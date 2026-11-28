@@ -2,7 +2,8 @@
 
 ## Automated checks
 
-- 49 unit tests: analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
+- 62 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
 
@@ -19,6 +20,16 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Played the multi-source montage preview and observed music/video montage-time synchronization across a source transition.
 - Verified the mobile layout at 390 x 844 without horizontal page overflow.
 - Verified service-worker activation and caching of all runtime assets, including the WASM engine; no third-party runtime resource requests were observed.
+
+## Kuaishou / audio cleanup verification
+
+- Backend's 35 mocked tests passed locally and on the actual Ubuntu Python 3.10 host, including public-IP/redirect/TLS pinning, deadline watchdog, bounded file readers, HTTP/CORS, rate/cache/expiry and cleanup behavior. Primary-photo scoping excludes recommendations/advertisements and rejects ambiguous photo identities.
+- A real public Kuaishou gameplay share was imported through the deployed HTTPS service into the production browser build, with no login cookies or CAPTCHA bypass.
+- The actual self-hosted MRX ONNX model processed the soundtrack in five blocks. The resulting effects-only MP4 decoded in the browser as **1280 x 720, 75.19 seconds**, approximately 24 MB. The model did not run on the VPS. Video was remuxed with stream-copy, not resized or re-encoded.
+- Original/processed comparison controls and download links were present. Switching between editor/import tabs retained the result; **Добавить в монтаж** attached the processed File to the normal editor.
+- After transfer, server cache contained only its two ownership/lock marker files (12 KiB total). Existing merchant services stayed active. Observed idle importer/proxy RSS remained about 12 / 19 MiB, with separate CPU and memory limits.
+- No source footage, signed CDN URLs, customer recordings or inference outputs were added to source control or the offline archive.
+- This is a functional test, **not** a measured guarantee that all Chinese dialogue/music was removed or every game effect survived. Burned-in watermark removal is not implemented or certified; no such success is inferred from downloading a direct stream.
 
 ## Scope not demonstrated by these tests
 

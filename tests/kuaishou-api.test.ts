@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {extractKuaishouLinks,parseImportJob,validateVideoBlob,importFromKuaishou} from '../src/kuaishou-api';
+
+test('extracts genuine public share links from prose, strips punctuation and deduplicates',()=>{
+  assert.deepEqual(extractKuaishouLinks('快手：https://v.kuaishou.com/AbCd。 https://v.kuaishou.com/AbCd\nhttps://www.kuaishou.com/short-video/3xyz?x=1.'),['https://v.kuaishou.com/AbCd','https://www.kuaishou.com/short-video/3xyz?x=1']);
+});
+test('rejects private, deceptive, credentialed and non-HTTPS hosts',()=>{
+  for(const link of ['http://v.kuaishou.com/a','https://kuaishou.com.evil.example/a','https://127.0.0.1/a','file:///tmp/test','https://user:pass@kuaishou.com/a','https://v.kuaishou.com:8443/a','https://www.kuaishou.com/'])assert.throws(()=>extractKuaishouLinks(link));
+});
+test('bounds batch and input text',()=>{assert.throws(()=>extractKuaishouLinks('x'.repeat(20001)));assert.throws(()=>extractKuaishouLinks(Array.from({length:11},(_,i)=>'https://v.kuaishou.com/v'+i).join('\n')));});
+test('download validates measured size and MP4 header, not just a nonempty response',async()=>{
+  const data=new Uint8Array(24);new DataView(data.buffer).setUint32(0,24,false);data.set(new TextEncoder().encode('ftypisom'),4);
+  await validateVideoBlob(new Blob([data]),24);
+  await assert.rejects(validateVideoBlob(new Blob([data]),100000),/не полностью/);
+  await assert.rejects(validateVideoBlob(new Blob(['<html>restricted</html>'])),/Вместо MP4/);
+  await assert.rejects(validateVideoBlob(new Blob([])),/пустое/);
+});
+test('a stalled initial fetch is stopped by the overall deadline',async context=>{
+  context.mock.timers.enable({apis:['setTimeout']});
+  const original=globalThis.fetch;
+  globalThis.fetch=async(_input,init)=>new Promise((_resolve,reject)=>init?.signal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));
+  try{
+    const promise=importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{});
+    const rejection=assert.rejects(promise,/трёх минут/);
+    context.mock.timers.tick(180001);await rejection;
+  }finally{globalThis.fetch=original;context.mock.timers.reset();}
+});
+test('job response validates opaque ids and display-only fields',()=>{
+  const job=parseImportJob({id:'a'.repeat(32),state:'ready',progress:7,message:'ok',fileName:'clip.mp4',bytes:32,watermark:'guaranteed-clean'});
+  assert.equal(job.progress,1);assert.equal(job.watermark,'unverified-source');assert.equal(job.fileName,'clip.mp4');
+  for(const raw of [null,[],{id:'a'.repeat(32),state:['ready'],progress:1,message:'ok'},{id:'../secret',state:'ready',progress:1,message:'ok'},{id:'x'.repeat(32),state:'ready',progress:NaN,message:'ok'}])assert.throws(()=>parseImportJob(raw));
+});

@@ -29,6 +29,16 @@ The upstream Dockerfile/build scripts describe the FFmpeg, x264 and other linked
 - Source: https://github.com/facebook/react
 - Full notices: `public/licenses/react-MIT.txt`, `react-dom-MIT.txt`, and `scheduler-MIT.txt`.
 
+## On-device soundtrack separation
+
+- `@audio/neural-separate` 0.7.1, `@audio/neural-runtime`, `@audio/resample-sinc`, and `fourier-transform`: MIT; exact versions are in `package-lock.json` and notices under `public/licenses/audio-*.txt`.
+- Source: https://github.com/audiojs/neural/tree/main/packages/neural-separate and the package's included `NOTICE`/export scripts.
+- MRX cinematic dialogue/music/effects weights: MIT, pinned `audiojs/mrx` revision `dedc823a0bea2ed085d19e8b7f32589d35169ee8`; SHA-256 `d876c92d224f5d8cd2207d528b23369da895a6de71fb24132416fcb16f9f8424`. Original model: MERL cocktail-fork separation. Full license and model card: `audio-mrx-MIT.txt`, `audio-mrx-MODEL-CARD.md`.
+- TIGER-DnR weights: Apache-2.0, pinned `audiojs/tiger-dnr` revision `1c959ab7ff8794dc5663b104ba301687ab95d2ab`; SHA-256 `2189859ac7e89cf4d9d284c6f393e737aaa2b3233ed7ee424ad622012bce7bca`. Original model: JusperLee/TIGER-DnR. Full license and model card: `audio-tiger-Apache-2.0.txt`, `audio-tiger-MODEL-CARD.md`.
+- ONNX Runtime Web 1.31.1: MIT plus included third-party notices. Microsoft source: https://github.com/microsoft/onnxruntime/tree/v1.31.1 . Full notices: `audio-onnxruntime-MIT.txt`, `audio-onnxruntime-ThirdPartyNotices.txt`.
+
+Model files are redistributed unchanged; no training or fine-tuning is claimed. The vendor script verifies pinned model and notice checksums before publishing. Runtime inference reads only same-origin copies. Cinematic-model quality measurements are not guarantees about any PUBG recording or language. No research-only/noncommercial Demucs weights are distributed.
+
 ## Development-only tools
 
 Vite, TypeScript, tsx, esbuild and type declarations are development dependencies. Their licenses and exact dependency graph are available in their npm distributions and `package-lock.json`; they are not runtime server services.

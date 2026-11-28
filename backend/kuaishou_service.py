@@ -1,0 +1,1031 @@
+"""Bounded public Kuaishou importer. Python 3.10+, standard library only."""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import hashlib
+import html
+from html.parser import HTMLParser
+import http.client
+import ipaddress
+import json
+import os
+from pathlib import Path
+import queue
+import re
+import secrets
+import signal
+import shutil
+import socket
+import ssl
+import struct
+import tempfile
+import threading
+import time
+from urllib.parse import urljoin, urlsplit
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HTML_LIMIT = 6 * 1024 * 1024
+JSON_PARSE_BUDGET = 2 * 1024 * 1024
+MEDIA_LIMIT = 250 * 1024 * 1024
+CACHE_LIMIT = 600 * 1024 * 1024
+TTL = 600
+WALL_TIME = 120
+REDIRECT_LIMIT = 5
+USER_AGENT = ('Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) '
+              'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1')
+ORIGINS = frozenset(['https://jitteryy.github.io'] + [
+    f'http://{host}:{port}' for host in ('127.0.0.1', 'localhost')
+    for port in (8789, 5178, 5180)])
+SHARE_HOSTS = frozenset(('www.kuaishou.com', 'v.kuaishou.com', 'm.gifshow.com'))
+# A suffix match always includes a dot boundary. Never accept arbitrary CDN hosts.
+MEDIA_SUFFIXES = ('kwai.net', 'yximgs.com', 'kwaicdn.com', 'gifshow.com', 'kuaishou.com')
+REDIRECT_CODES = (301, 302, 303, 307, 308)
+CACHE_MARKER = 'hitori-kuaishou-public-cache-v1\n'
+CACHE_PREFIX = 'hitori-kuaishou-'
+
+
+class CacheDirectory:
+    """Single owner and crash recovery, never a sweep of arbitrary data-dir contents."""
+    def __init__(self, parent):
+        parent = Path(parent).resolve()
+        parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.lockfile = (parent / '.hitori-kuaishou.lock').open('a+b')
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                self.lockfile.seek(0)
+                if self.lockfile.read(1) == b'':
+                    self.lockfile.write(b'0')
+                    self.lockfile.flush()
+                self.lockfile.seek(0)
+                msvcrt.locking(self.lockfile.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.lockfile.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.lockfile.close()
+            raise RuntimeError('Another importer already owns this data directory') from None
+        for candidate in parent.glob(CACHE_PREFIX + '*'):
+            marker = candidate / '.owner'
+            try:
+                if (candidate.is_dir() and not candidate.is_symlink() and not marker.is_symlink() and
+                        marker.stat().st_size == len(CACHE_MARKER) and
+                        marker.read_text(encoding='ascii') == CACHE_MARKER):
+                    shutil.rmtree(candidate)
+            except OSError:
+                pass
+        self.root = Path(tempfile.mkdtemp(prefix=CACHE_PREFIX, dir=parent))
+        (self.root / '.owner').write_text(CACHE_MARKER, encoding='ascii', newline='')
+
+    def close(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+        if os.name == 'nt':
+            import msvcrt
+            self.lockfile.seek(0)
+            msvcrt.locking(self.lockfile.fileno(), msvcrt.LK_UNLCK, 1)
+        self.lockfile.close()
+
+
+class ImportFailure(Exception):
+    """Safe user-facing failure; never include upstream URLs, response bodies or IPs."""
+
+
+class AdmissionFailure(ImportFailure):
+    def __init__(self, message, status=429):
+        super().__init__(message)
+        self.status = status
+
+
+def validate_url(url: str, media=False):
+    if (not isinstance(url, str) or len(url) > 8192 or
+            re.search(r'[\s\x00-\x1f\x7f\\]', url)):
+        raise ImportFailure('Некорректная ссылка.')
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ''
+        if (parts.scheme != 'https' or parts.username is not None or
+                parts.password is not None or parts.port is not None or
+                '#' in url or not host.isascii() or parts.netloc.lower() != host or
+                not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*', host)):
+            raise ValueError()
+    except ValueError:
+        raise ImportFailure('Допустимы только обычные HTTPS-ссылки без порта и фрагмента.') from None
+    allowed = (any(host == suffix or host.endswith('.' + suffix) for suffix in MEDIA_SUFFIXES)
+               if media else host in SHARE_HOSTS)
+    if not allowed:
+        raise ImportFailure('Этот адрес не входит в список публичных серверов Kuaishou.')
+    if not media:
+        patterns = {
+            'www.kuaishou.com': r'/(?:short-video|f)/[A-Za-z0-9_-]+/?',
+            'v.kuaishou.com': r'/[A-Za-z0-9_-]+/?',
+            'm.gifshow.com': r'/fw/photo/[A-Za-z0-9_-]+/?',
+        }
+        if not re.fullmatch(patterns[host], parts.path):
+            raise ImportFailure('Нужна публичная ссылка на одно видео Kuaishou.')
+    return parts
+
+
+def parse_share_text(text):
+    if not isinstance(text, str) or len(text) > 4096:
+        raise ImportFailure('Вставьте одну ссылку Kuaishou (до 4096 символов).')
+    urls = re.findall(r'https?://[^\s<>"\u201c\u201d]+', text)
+    if len(urls) != 1:
+        raise ImportFailure('Вставьте ровно одну публичную ссылку Kuaishou.')
+    url = urls[0].rstrip('.,;!?)\u3002\uff0c\uff1b\uff01\uff09\u3011\u300b')
+    parts = validate_url(url)
+    # m.gifshow is a redirect target, not a supported pasted share URL.
+    if parts.hostname == 'm.gifshow.com':
+        raise ImportFailure('Используйте исходную ссылку kuaishou.com.')
+    return url
+
+
+def public_addresses(host):
+    try:
+        addresses = list(dict.fromkeys(info[4][0] for info in
+                                      socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)))
+        if not addresses:
+            raise ValueError()
+        for address in addresses:
+            ip = ipaddress.ip_address(address)
+            # IPv4-mapped IPv6, 6to4 and Teredo complicate routing; do not use them.
+            if (not ip.is_global or ip.is_multicast or ip.is_unspecified or
+                    (isinstance(ip, ipaddress.IPv4Address) and
+                     (ip in ipaddress.ip_network('192.0.0.0/24') or
+                      ip in ipaddress.ip_network('192.88.99.0/24'))) or
+                    (isinstance(ip, ipaddress.IPv6Address) and
+                     (ip not in ipaddress.ip_network('2000::/3') or
+                      ip.ipv4_mapped or ip.sixtofour or ip.teredo))):
+                raise ValueError()
+        return addresses
+    except (OSError, ValueError):
+        raise ImportFailure('Не удалось безопасно определить публичный адрес сервера.') from None
+
+
+def remaining(deadline):
+    value = deadline - time.monotonic()
+    if value <= 0:
+        raise ImportFailure('Превышено время импорта (120 секунд).')
+    return min(12, value)
+
+
+class PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, address, timeout):
+        super().__init__(host, port=443, timeout=timeout, context=ssl.create_default_context())
+        self.address = address
+        self.deadline = time.monotonic() + timeout
+        self._transport_lock = threading.Lock()
+        self._transport = None
+        self._watchdog = None
+        self._expired = False
+        self._receiving_headers = False
+
+    def _expire(self):
+        # A per-read timeout is insufficient: HTTP header/chunk parsers can keep
+        # receiving tiny increments forever inside one getresponse()/read1().
+        with self._transport_lock:
+            self._expired = True
+            if self._transport is not None:
+                try:
+                    self._transport.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def connect(self):
+        # No second hostname lookup, proxy support, cookies, credentials or custom CA bypass.
+        raw = socket.create_connection((self.address, 443), self.timeout)
+        with self._transport_lock:
+            self._transport = raw
+            self._watchdog = threading.Timer(max(0, self.deadline - time.monotonic()), self._expire)
+            self._watchdog.daemon = True
+            self._watchdog.start()
+        try:
+            # Install the TLS transport BEFORE the potentially blocking handshake.
+            wrapped = self._context.wrap_socket(raw, server_hostname=self.host,
+                                                do_handshake_on_connect=False)
+            with self._transport_lock:
+                self._transport = wrapped
+                self.sock = wrapped
+                if self._expired:
+                    wrapped.shutdown(socket.SHUT_RDWR)
+            wrapped.do_handshake()
+        except BaseException:
+            self.close()
+            raw.close()
+            raise
+
+    def getresponse(self):
+        self._receiving_headers = True
+        response = None
+        try:
+            response = super().getresponse()
+            remaining(self.deadline)
+            return response
+        except BaseException:
+            self._receiving_headers = False
+            if response is not None:
+                response.close()
+            self.close()
+            raise
+        finally:
+            self._receiving_headers = False
+
+    def close(self):
+        if self._receiving_headers:
+            # http.client calls close() to detach a Connection: close response.
+            # Keep our transport reference and watchdog alive for its BODY too.
+            self.sock = None
+            return
+        with self._transport_lock:
+            if self._watchdog is not None:
+                self._watchdog.cancel()
+                self._watchdog = None
+            transport, self._transport = self._transport, None
+            if transport is not None:
+                transport.close()
+        super().close()
+
+
+class Network:
+    def __init__(self):
+        # Bound DNS work even when the OS resolver stalls. Admission is separately budgeted.
+        self.resolver = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='dns')
+
+    def close(self):
+        self.resolver.shutdown(wait=False, cancel_futures=True)
+
+    def open(self, url, media, deadline):
+        for redirect in range(REDIRECT_LIMIT + 1):
+            parts = validate_url(url, media=media)
+            try:
+                addresses = self.resolver.submit(public_addresses, parts.hostname).result(
+                    timeout=min(5, remaining(deadline)))
+            except concurrent.futures.TimeoutError:
+                raise ImportFailure('Сервер не ответил на запрос DNS.') from None
+            conn = None
+            for address in addresses:
+                try:
+                    conn = PinnedHTTPSConnection(parts.hostname, address, remaining(deadline))
+                    conn.deadline = deadline
+                    target = parts.path or '/'
+                    if parts.query:
+                        target += '?' + parts.query
+                    conn.request('GET', target, headers={
+                        'User-Agent': USER_AGENT, 'Accept-Language': 'zh-CN,zh;q=0.9',
+                        'Accept-Encoding': 'identity', 'Accept': '*/*', 'Connection': 'close'})
+                    response = conn.getresponse()
+                    break
+                except (OSError, http.client.HTTPException):
+                    if conn:
+                        conn.close()
+                    conn = None
+            if conn is None:
+                raise ImportFailure('Публичный сервер недоступен или TLS-проверка не пройдена.')
+            if response.status in REDIRECT_CODES:
+                location = response.getheader('Location')
+                response.close()
+                conn.close()
+                if not location or redirect == REDIRECT_LIMIT:
+                    raise ImportFailure('Слишком много перенаправлений или неверная ссылка.')
+                url = urljoin(url, location)
+                # Re-check host, URL and all IPs at EVERY redirect, including same-host redirects.
+                validate_url(url, media=media)
+                continue
+            if response.status != 200:
+                response.close()
+                conn.close()
+                raise ImportFailure('Видео недоступно публично. Вход и обход ограничений не поддерживаются.')
+            if response.getheader('Content-Encoding', 'identity').lower() not in ('', 'identity'):
+                response.close()
+                conn.close()
+                raise ImportFailure('Сервер вернул неподдерживаемое сжатие.')
+            return conn, response
+        raise ImportFailure('Слишком много перенаправлений.')
+
+    @staticmethod
+    def blocks(conn, response, limit, deadline):
+        try:
+            try:
+                size = int(response.getheader('Content-Length') or 0)
+            except ValueError:
+                raise ImportFailure('Сервер сообщил некорректный размер файла.') from None
+            if size < 0 or size > limit:
+                raise ImportFailure('Видео или страница превышает допустимый размер.')
+            received = 0
+            while True:
+                timeout = remaining(deadline)
+                # HTTPResponse may own the socket after Connection: close.
+                if response.fp and getattr(response.fp, 'raw', None):
+                    response.fp.raw._sock.settimeout(timeout)
+                block = response.read1(min(64 * 1024, limit - received + 1))
+                remaining(deadline)
+                if not block:
+                    break
+                received += len(block)
+                if received > limit:
+                    raise ImportFailure('Видео или страница превышает допустимый размер.')
+                yield block
+            if size and received != size:
+                raise ImportFailure('Публичный сервер прервал передачу файла.')
+        except (OSError, http.client.HTTPException):
+            raise ImportFailure('Передача прервана или превышено время ожидания.') from None
+        finally:
+            response.close()
+            conn.close()
+
+    def page(self, url, deadline):
+        conn, response = self.open(url, False, deadline)
+        content_type = response.getheader('Content-Type', '').lower()
+        if content_type and not ('text/html' in content_type or 'application/xhtml+xml' in content_type):
+            response.close()
+            conn.close()
+            raise ImportFailure('Ссылка не ведёт на публичную страницу видео.')
+        return b''.join(self.blocks(conn, response, HTML_LIMIT, deadline)).decode('utf-8', 'replace')
+
+
+class PageParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.scripts = []
+        self.script = None
+        self.in_title = False
+        self.title = ''
+        self.metadata = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'script':
+            self.script = []
+        elif tag == 'title':
+            self.in_title = True
+        elif tag == 'meta':
+            name = attrs.get('property', attrs.get('name', '')).lower()
+            content = attrs.get('content', '')
+            if name in ('og:video', 'og:video:url', 'og:video:secure_url'):
+                self.metadata.append({'url': content})
+            if name == 'og:title':
+                self.title = content
+
+    def handle_data(self, data):
+        if self.script is not None:
+            self.script.append(data)
+        if self.in_title:
+            self.title += data
+
+    def handle_endtag(self, tag):
+        if tag == 'script' and self.script is not None:
+            self.scripts.append(''.join(self.script))
+            self.script = None
+        elif tag == 'title':
+            self.in_title = False
+
+
+def number(value):
+    try:
+        result = float(value)
+        return result if 0 < result < 1e10 else 0
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def known_quality(url):
+    path = urlsplit(url).path.lower()
+    if re.search(r'(?:hd15|_hd|1080p)', path):
+        return 3
+    if '720p' in path:
+        return 2
+    if '_b_' in path:
+        return 1
+    return 0
+
+
+def excluded_media_branch(key):
+    name = re.sub(r'[^a-z0-9]', '', str(key).lower())
+    return (name.startswith(('recommend', 'related', 'suggested', 'advert', 'sponsor')) or
+            bool(re.match(r'^ad(?:[A-Z_]|$)', str(key))) or
+            name in ('ad', 'ads', 'adinfo', 'adphoto', 'adphotos', 'adlist', 'adfeed', 'aditems',
+                     'commercial', 'commercials', 'promotion', 'promotions'))
+
+
+def primary_media_scopes(roots, json_budget):
+    """Find an unambiguous public photo, without equating numeric IDs to URL tokens."""
+    stack = [(value, False) for value in roots]
+    scopes = []
+    blocked = False
+    visited = 0
+    while stack:
+        item, named_photo = stack.pop()
+        visited += 1
+        if visited > 100000:
+            raise ImportFailure('Слишком сложная страница видео.')
+        if isinstance(item, dict):
+            fields = {str(key).lower().replace('_', ''): key for key in item}
+            has_media = 'mainmvurls' in fields or 'manifest' in fields
+            is_primary = ((named_photo and (has_media or 'photoid' in fields or 'id' in fields)) or
+                          (has_media and 'photoid' in fields))
+            if is_primary:
+                identity = None
+                for field in ('photoid', 'id'):
+                    value = item.get(fields.get(field))
+                    if isinstance(value, (str, int)) and not isinstance(value, bool):
+                        identity = (field, str(value))
+                        break
+                # Only rendition fields and their quality/cleanliness context belong
+                # to this scope; unrelated MP4s elsewhere in the photo are not streams.
+                allowed = {'mainmvurls', 'manifest', 'height', 'width', 'videoheight', 'videowidth',
+                           'bitrate', 'avgbitrate', 'bandwidth', 'watermark', 'haswatermark',
+                           'iswatermark', 'nowatermark'}
+                scopes.append((identity, {key: value for key, value in item.items()
+                                          if str(key).lower().replace('_', '') in allowed}))
+            for key, value in item.items():
+                if excluded_media_branch(key):
+                    blocked = True
+                    continue
+                name = str(key).lower().replace('_', '')
+                # A manifest cannot establish another photo identity. Its encoded
+                # JSON is decoded later by the bounded rendition extractor.
+                if is_primary and name in ('manifest', 'mainmvurls'):
+                    continue
+                stack.append((value, name in ('photo', 'mainphoto', 'currentphoto', 'photodetail')))
+        elif isinstance(item, list):
+            stack.extend((value, named_photo) for value in item)
+        elif isinstance(item, str) and item.lstrip().startswith(('{', '[')):
+            size = len(item.encode('utf-8'))
+            if size <= json_budget:
+                json_budget -= size
+                try:
+                    stack.append((json.loads(item), named_photo))
+                except (ValueError, RecursionError):
+                    pass
+    if len(scopes) > 1:
+        identities = [identity for identity, _ in scopes]
+        if any(identity is None for identity in identities) or len(set(identities)) != 1:
+            raise ImportFailure('На странице несколько видео; исходное видео не удалось определить безопасно.')
+    return ([scope for _, scope in scopes] if scopes else roots), bool(scopes), blocked, json_budget
+
+
+def parse_page(source):
+    """Extract JSON/SSR and metadata, never evaluate JavaScript or fabricate stream URLs."""
+    parser = PageParser()
+    parser.feed(source)
+    decoder = json.JSONDecoder()
+    roots = list(parser.metadata)
+    json_budget = JSON_PARSE_BUDGET
+    for script in parser.scripts:
+        if len(script.encode('utf-8')) > json_budget:
+            continue
+        # JSON scripts and assignments such as window.__APOLLO_STATE__ = {...}.
+        # raw_decode is only attempted at top-level container starts, not every nested brace.
+        position = 0
+        attempts = 0
+        while position < len(script) and attempts < 128:
+            match = re.search(r'[\[{]', script[position:])
+            if not match:
+                break
+            start = position + match.start()
+            attempts += 1
+            try:
+                value, end = decoder.raw_decode(script, start)
+                roots.append(value)
+                json_budget -= len(script[start:end].encode('utf-8'))
+                position = end
+            except (ValueError, RecursionError):
+                position = start + 1
+    roots, primary_scope, blocked_branches, json_budget = primary_media_scopes(roots, json_budget)
+    candidates = {}
+    visited = 0
+    stack = [(root, {}) for root in roots]
+    while stack:
+        item, context = stack.pop()
+        visited += 1
+        if visited > 100000:
+            raise ImportFailure('Слишком сложная страница видео.')
+        if isinstance(item, dict):
+            lower = {str(k).lower(): v for k, v in item.items()}
+            local = dict(context)
+            # Prefer an explicitly offered non-watermarked rendition, but never claim
+            # pixel-level verification. Do not infer this from download/play URL names.
+            for flag in ('watermark', 'haswatermark', 'iswatermark'):
+                if type(lower.get(flag)) is bool:
+                    local['clean'] = -1 if lower[flag] else 1
+            if lower.get('nowatermark') is True:
+                local['clean'] = 1
+            for target, keys in (
+                ('height', ('height', 'videoheight', 'video_height')),
+                ('width', ('width', 'videowidth', 'video_width')),
+                ('bitrate', ('bitrate', 'avgbitrate', 'bit_rate', 'bandwidth')),
+            ):
+                for key in keys:
+                    val = number(lower.get(key))
+                    if val:
+                        local[target] = val
+                        break
+            # Do not borrow a sibling representation's dimensions or bitrate.
+            for key, val in item.items():
+                if excluded_media_branch(key):
+                    continue
+                child = dict(local)
+                field = str(key).lower().replace('_', '')
+                if field in ('nowatermarkurl', 'nowatermarkplayurl', 'playurlwithoutwatermark', 'unwatermarkedurl'):
+                    child['clean'] = 1
+                elif field in ('watermarkurl', 'watermarkedurl'):
+                    child['clean'] = -1
+                if isinstance(val, list):
+                    child = {'clean': child.get('clean', 0)}
+                stack.append((val, child))
+        elif isinstance(item, list):
+            stack.extend((value, context) for value in item)
+        elif isinstance(item, str):
+            value = html.unescape(item)
+            if value.lstrip().startswith(('{', '[')) and len(value.encode('utf-8')) <= json_budget:
+                json_budget -= len(value.encode('utf-8'))
+                try:
+                    stack.append((json.loads(value), context))
+                except (ValueError, RecursionError):
+                    pass
+            if not value.startswith('https://'):
+                continue
+            try:
+                parts = validate_url(value, media=True)
+            except ImportFailure:
+                continue
+            if not parts.path.lower().endswith('.mp4'):
+                continue
+            entry = {'url': value, 'height': context.get('height', 0),
+                     'width': context.get('width', 0), 'bitrate': context.get('bitrate', 0)}
+            entry['rank'] = (context.get('clean', 0), entry['height'], entry['bitrate'], known_quality(value))
+            if value not in candidates or entry['rank'] > candidates[value]['rank']:
+                candidates[value] = entry
+                if len(candidates) > 1024:
+                    raise ImportFailure('Страница предлагает слишком много потоков.')
+    # Some SSR templates expose escaped URL string literals without a JSON object.
+    # Decode JSON string escapes, rather than guessing by URL rewriting.
+    fallback_source = '' if primary_scope or blocked_branches else source
+    for match in re.finditer(r'"(https:(?:[^"\\]|\\.){1,8192})"', fallback_source):
+        try:
+            value = json.loads('"' + match.group(1) + '"')
+            parts = validate_url(html.unescape(value), media=True)
+            if parts.path.lower().endswith('.mp4'):
+                value = html.unescape(value)
+                candidates.setdefault(value, {'url': value, 'height': 0, 'width': 0, 'bitrate': 0,
+                                              'rank': (0, 0, 0, known_quality(value))})
+                if len(candidates) > 1024:
+                    break
+        except (ValueError, ImportFailure):
+            continue
+    if not candidates:
+        raise ImportFailure('Публичный MP4 не найден. Видео удалено, ограничено или требует входа/капчи.')
+    title = re.sub(r'[\x00-\x1f\x7f]', '', html.unescape(parser.title)).strip()[:200]
+    return title or 'Видео Kuaishou', sorted(candidates.values(), key=lambda item: item['rank'], reverse=True)
+
+
+def mp4_header(block):
+    """Require an ISO BMFF ftyp box at the start; reject HTML and invalid box sizes."""
+    if len(block) < 16 or block[4:8] != b'ftyp':
+        return False
+    size = struct.unpack('>I', block[:4])[0]
+    return 16 <= size <= 4096 and block[8:12] in (
+        b'isom', b'iso2', b'iso4', b'iso5', b'iso6', b'mp41', b'mp42', b'avc1', b'M4V ', b'dash')
+
+
+class Store:
+    def __init__(self, data_dir, network=None, clock=time.time):
+        self.cache = CacheDirectory(data_dir)
+        self.root = self.cache.root
+        self.network = network if network is not None else Network()
+        self.clock = clock
+        self.lock = threading.RLock()
+        self.jobs = {}
+        self.queue = queue.Queue(maxsize=2)
+        self.active = None
+        self.stopped = threading.Event()
+        self.salt = secrets.token_bytes(32)
+        self.admissions = []
+        self.worker = threading.Thread(target=self._run, daemon=True, name='import-worker')
+        self.worker.start()
+
+    def _prune(self):
+        now = self.clock()
+        for key, job in list(self.jobs.items()):
+            if job['_expires'] <= now and key != self.active:
+                self._unlink(job)
+                del self.jobs[key]
+        self.admissions = [(stamp, iphash) for stamp, iphash in self.admissions if stamp > now - 86400]
+
+    def _unlink(self, job):
+        # Close readers too: unlinked-but-open files must not escape the disk budget.
+        for reader in job.get('_readers', set()):
+            reader.close()
+        job.get('_readers', set()).clear()
+        # Both paths are generated by this service, never from request data or upstream titles.
+        for suffix in ('.mp4', '.part'):
+            try:
+                (self.root / (job['id'] + suffix)).unlink(missing_ok=True)
+            except OSError:
+                pass  # A reader on Windows may temporarily hold a deleted file; close() retries.
+
+    @staticmethod
+    def public(job):
+        return {key: value for key, value in job.items() if not key.startswith('_')}
+
+    def submit(self, text, ip):
+        url = parse_share_text(text)
+        with self.lock:
+            self._prune()
+            now = self.clock()
+            digest = hashlib.sha256(self.salt + ip.encode()).digest()
+            if len(self.admissions) >= 24:
+                raise AdmissionFailure('Дневной лимит импорта исчерпан. Попробуйте завтра.')
+            if sum(stamp > now - 3600 and hashed == digest for stamp, hashed in self.admissions) >= 12:
+                raise AdmissionFailure('Лимит: 12 импортов в час. Попробуйте позже.')
+            # Reservations include a possible full 250 MiB for every pending job.
+            reserved = sum(job.get('bytes', 0) if job['state'] == 'ready' else
+                           MEDIA_LIMIT if job['state'] in ('queued', 'resolving', 'downloading') else 0
+                           for job in self.jobs.values())
+            if reserved + MEDIA_LIMIT > CACHE_LIMIT:
+                raise AdmissionFailure('Кэш занят. Удалите предыдущий импорт или подождите.', 503)
+            if self.queue.full():
+                raise AdmissionFailure('Очередь заполнена. Попробуйте позже.', 503)
+            if shutil.disk_usage(self.root).free < MEDIA_LIMIT + 64 * 1024 * 1024:
+                raise AdmissionFailure('Недостаточно места для безопасного импорта.', 503)
+            job_id = secrets.token_hex(24)
+            job = {'id': job_id, 'state': 'queued', 'progress': 0,
+                   'message': 'Ожидание импорта', 'expiresAt': int((now + TTL) * 1000),
+                   'watermark': 'unverified-source', '_url': url, '_expires': now + TTL,
+                   '_cancel': threading.Event()}
+            self.jobs[job_id] = job
+            self.admissions.append((now, digest))
+            self.queue.put_nowait(job_id)
+            return self.public(job)
+
+    def get(self, job_id):
+        with self.lock:
+            self._prune()
+            job = self.jobs.get(job_id)
+            return self.public(job) if job else None
+
+    def delete(self, job_id):
+        with self.lock:
+            self._prune()
+            job = self.jobs.pop(job_id, None)
+            if not job:
+                return False
+            job['_cancel'].set()
+            self._unlink(job)
+            return True
+
+    def open_file(self, job_id):
+        with self.lock:
+            self._prune()
+            job = self.jobs.get(job_id)
+            if not job or job['state'] != 'ready':
+                return None
+            readers = job.setdefault('_readers', set())
+            readers.difference_update(reader for reader in tuple(readers) if reader.closed)
+            # The opaque token is not an unlimited bandwidth capability. Count starts,
+            # including aborted transfers, atomically across ALL clients/IPs.
+            if readers or job.get('_file_starts', 0) >= 2:
+                return None
+            job['_file_starts'] = job.get('_file_starts', 0) + 1
+            try:
+                file = (self.root / (job_id + '.mp4')).open('rb')
+                readers.add(file)
+                return file, self.public(job)
+            except OSError:
+                return None
+
+    def release_file(self, job_id, file):
+        file.close()
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if job:
+                job.get('_readers', set()).discard(file)
+
+    def _update(self, job, **fields):
+        with self.lock:
+            if job['_cancel'].is_set() or self.stopped.is_set():
+                raise ImportFailure('Импорт отменён.')
+            job.update(fields)
+
+    def _download(self, job, stream, deadline):
+        conn, response = self.network.open(stream['url'], True, deadline)
+        content_type = response.getheader('Content-Type', '').split(';')[0].strip().lower()
+        if content_type not in ('video/mp4', 'application/octet-stream', 'binary/octet-stream', ''):
+            response.close()
+            conn.close()
+            raise ImportFailure('Публичный сервер вернул не MP4.')
+        try:
+            size = int(response.getheader('Content-Length') or 0)
+        except ValueError:
+            response.close()
+            conn.close()
+            raise ImportFailure('Некорректный размер видео.') from None
+        received = 0
+        prefix = bytearray()
+        path = self.root / (job['id'] + '.part')
+        blocks = self.network.blocks(conn, response, MEDIA_LIMIT, deadline)
+        try:
+            with path.open('wb') as output:
+                for block in blocks:
+                    self._update(job)
+                    if len(prefix) < 16:
+                        prefix.extend(block[:16 - len(prefix)])
+                        if len(prefix) == 16 and not mp4_header(prefix):
+                            raise ImportFailure('Сервер вернул неверный MP4 (возможно страницу ограничения).')
+                    output.write(block)
+                    received += len(block)
+                    self._update(job, bytes=received, progress=min(.98, .1 + .88 * received / (size or MEDIA_LIMIT)))
+            if not mp4_header(prefix) or received < struct.unpack('>I', prefix[:4])[0]:
+                raise ImportFailure('Пустой или некорректный MP4.')
+            return path, received
+        finally:
+            blocks.close()
+            response.close()
+            conn.close()
+
+    def _process(self, job):
+        deadline = time.monotonic() + WALL_TIME
+        self._update(job, state='resolving', progress=.02, message='Поиск публичного видео')
+        title, streams = parse_page(self.network.page(job['_url'], deadline))
+        self._update(job, state='downloading', progress=.1, message='Загрузка лучшего доступного потока', title=title)
+        failure = None
+        # A failed top rendition can fall back to another actual offered source; never mutate a URL.
+        for stream in streams[:8]:
+            try:
+                path, received = self._download(job, stream, deadline)
+                with self.lock:
+                    self._update(job)
+                    path.replace(self.root / (job['id'] + '.mp4'))
+                    expiry = self.clock() + TTL
+                    quality = (f"{int(stream['height'])}p" if stream['height'] else
+                               'HD (по источнику)' if known_quality(stream['url']) >= 3 else 'По источнику')
+                    self._update(job, state='ready', progress=1, message='Видео готово; водяной знак не проверен',
+                                 bytes=received, fileName='kuaishou-' + job['id'][:12] + '.mp4',
+                                 quality=quality, expiresAt=int(expiry * 1000), _expires=expiry)
+                return
+            except ImportFailure as exc:
+                failure = exc
+                self._unlink(job)
+                if job['_cancel'].is_set() or self.stopped.is_set():
+                    raise
+                remaining(deadline)
+        raise failure or ImportFailure('Публичный MP4 недоступен.')
+
+    def _run(self):
+        while not self.stopped.is_set():
+            try:
+                job_id = self.queue.get(timeout=1)
+            except queue.Empty:
+                with self.lock:
+                    self._prune()
+                continue
+            with self.lock:
+                self._prune()
+                job = self.jobs.get(job_id)
+                self.active = job_id
+            try:
+                if job:
+                    self._process(job)
+            except Exception as exc:
+                if job:
+                    with self.lock:
+                        self._unlink(job)
+                        if not job['_cancel'].is_set():
+                            message = str(exc) if isinstance(exc, ImportFailure) else 'Не удалось импортировать публичное видео.'
+                            job.update(state='error', progress=0, message=message, error=message)
+                            job.pop('bytes', None)
+            finally:
+                with self.lock:
+                    if job:
+                        job.pop('_url', None)
+                        if job['_cancel'].is_set():
+                            self._unlink(job)
+                    self.active = None
+                self.queue.task_done()
+
+    def close(self):
+        self.stopped.set()
+        with self.lock:
+            for job in self.jobs.values():
+                job['_cancel'].set()
+                self._unlink(job)
+        self.worker.join(timeout=14)
+        self.network.close()
+        if self.worker.is_alive():
+            # A bounded in-flight socket may still unwind. Never remove unrelated parent files.
+            threading.Thread(target=self._finish_close, daemon=True).start()
+        else:
+            self.cache.close()
+
+    def _finish_close(self):
+        self.worker.join()
+        self.cache.close()
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address, store):
+        if address[0] != '127.0.0.1':
+            raise ValueError('The service must bind to 127.0.0.1 only')
+        self.store = store
+        self.slots = threading.BoundedSemaphore(8)
+        super().__init__(address, Handler)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            request.close()
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+    def handle_error(self, request, client_address):
+        pass  # No IPs, URLs, titles, customer data or request tracebacks in logs.
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'KuaishouPublic/1'
+    sys_version = ''
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(12)
+
+    def log_message(self, format, *args):
+        pass
+
+    def _origin(self):
+        origin = self.headers.get('Origin')
+        return not origin or origin in ORIGINS
+
+    def _headers(self, status, content_type='application/json; charset=utf-8', length=0):
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(length))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Vary', 'Origin')
+        origin = self.headers.get('Origin')
+        if origin in ORIGINS:
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length')
+        self.end_headers()
+
+    def _json(self, status, value):
+        data = json.dumps(value, ensure_ascii=False).encode('utf-8')
+        self._headers(status, length=len(data))
+        self.wfile.write(data)
+
+    def _guard(self):
+        # Host protection also prevents DNS-rebinding browser access to the loopback service.
+        host = self.headers.get('Host', '')
+        allowed_hosts = {'127.0.0.1:' + str(self.server.server_port),
+                         'localhost:' + str(self.server.server_port)}
+        if host not in allowed_hosts or not self._origin():
+            self._json(403, {'error': 'Источник запроса не разрешён.'})
+            return False
+        return True
+
+    def _job_route(self):
+        match = re.fullmatch(r'/v1/jobs/([a-f0-9]{48})(/file)?', self.path)
+        return match.groups() if match else (None, None)
+
+    def do_OPTIONS(self):
+        if not self._guard():
+            return
+        if self.headers.get('Access-Control-Request-Method', '') not in ('GET', 'POST', 'DELETE'):
+            self._json(403, {'error': 'Метод не разрешён.'})
+            return
+        requested = self.headers.get('Access-Control-Request-Headers', '')
+        if any(header.strip().lower() != 'content-type' for header in requested.split(',') if header.strip()):
+            self._json(403, {'error': 'Заголовок не разрешён.'})
+            return
+        self.send_response(204)
+        origin = self.headers.get('Origin')
+        if origin in ORIGINS:
+            self.send_header('Access-Control-Allow-Origin', origin)
+        self.send_header('Vary', 'Origin')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Access-Control-Max-Age', '600')
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    def do_POST(self):
+        if not self._guard():
+            return
+        if self.path != '/v1/import':
+            self._json(404, {'error': 'Не найдено.'})
+            return
+        if (self.headers.get('Content-Type', '').split(';')[0].strip().lower() != 'application/json' or
+                self.headers.get('Transfer-Encoding')):
+            self._json(415, {'error': 'Нужен JSON без потокового кодирования.'})
+            return
+        try:
+            raw_length = self.headers.get_all('Content-Length', [])
+            if len(raw_length) != 1:
+                raise ValueError()
+            length = int(raw_length[0])
+            if not 0 < length <= 8192:
+                self._json(413, {'error': 'Запрос слишком большой.'})
+                return
+            data = self.rfile.read(length)
+            if len(data) != length:
+                raise ValueError()
+            payload = json.loads(data)
+            if not isinstance(payload, dict) or set(payload) != {'url'}:
+                raise ValueError()
+            # Trust only the socket peer, NEVER spoofable X-Forwarded-For / X-Real-IP.
+            job = self.server.store.submit(payload['url'], self.client_address[0])
+            self._json(202, job)
+        except AdmissionFailure as exc:
+            self._json(exc.status, {'error': str(exc)})
+        except ImportFailure as exc:
+            self._json(400, {'error': str(exc)})
+        except (ValueError, UnicodeError, RecursionError):
+            self._json(400, {'error': 'Некорректный JSON-запрос.'})
+
+    def do_GET(self):
+        if not self._guard():
+            return
+        if self.path == '/health':
+            self._json(200, {'ok': True})
+            return
+        job_id, file_route = self._job_route()
+        if job_id and file_route:
+            opened = self.server.store.open_file(job_id)
+            if not opened:
+                self._json(404, {'error': 'Файл не готов, уже скачивается, истёк или лимит скачиваний исчерпан.'})
+                return
+            file, job = opened
+            try:
+                self.send_response(200)
+                self.send_header('Content-Type', 'video/mp4')
+                self.send_header('Content-Length', str(job['bytes']))
+                self.send_header('Content-Disposition', 'attachment; filename="' + job['fileName'] + '"')
+                self.send_header('Cache-Control', 'no-store')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Referrer-Policy', 'no-referrer')
+                self.send_header('Vary', 'Origin')
+                origin = self.headers.get('Origin')
+                if origin in ORIGINS:
+                    self.send_header('Access-Control-Allow-Origin', origin)
+                    self.send_header('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length')
+                self.end_headers()
+                deadline = time.monotonic() + WALL_TIME
+                while True:
+                    self.connection.settimeout(remaining(deadline))
+                    block = file.read(64 * 1024)
+                    if not block:
+                        break
+                    self.wfile.write(block)
+            finally:
+                self.server.store.release_file(job_id, file)
+            return
+        job = self.server.store.get(job_id) if job_id else None
+        self._json(200, job) if job else self._json(404, {'error': 'Задание не найдено или истекло.'})
+
+    def do_DELETE(self):
+        if not self._guard():
+            return
+        job_id, file_route = self._job_route()
+        if job_id and not file_route and self.server.store.delete(job_id):
+            self._headers(204)
+        else:
+            self._json(404, {'error': 'Задание не найдено или истекло.'})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--bind', default='127.0.0.1', choices=['127.0.0.1'])
+    parser.add_argument('--port', type=int, default=8791)
+    parser.add_argument('--data-dir', default=os.environ.get('HITORI_MEDIA_DATA', './data'))
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error('port must be 1..65535')
+    def terminate(_signum, _frame):
+        raise KeyboardInterrupt()
+    signal.signal(signal.SIGTERM, terminate)
+    store = Store(args.data_dir)
+    try:
+        with Server((args.bind, args.port), store) as server:
+            server.serve_forever(poll_interval=.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        store.close()
+
+
+if __name__ == '__main__':
+    main()

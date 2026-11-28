@@ -1,6 +1,6 @@
 # HITORI CUT
 
-A personal, browser-based editor for short gameplay montages. Russian UI. No account, paid API, AI subscription, watermark, upload server, or export counter.
+A personal, browser-based editor for short gameplay montages, with a public Kuaishou-link importer and real on-device soundtrack separation. Russian UI. No account, paid inference API, AI subscription, added watermark, or export counter. Public-link downloads use a separate bounded service; audio processing and editing stay on the user's device.
 
 **Website:** https://jitteryy.github.io/hitori-cut/
 
@@ -14,6 +14,26 @@ A personal, browser-based editor for short gameplay montages. Russian UI. No acc
 The final selection must be 20–30 seconds. Defaults are 1080p, 60 fps, vertical 9:16, full sharp frame over a blurred background, clean cuts, continuous music and quieter gameplay audio. 720p/30 fps is a lighter option. Landscape export and center-cropping are also available.
 
 A JSON project saves settings, filenames and edit decisions, **not the media**. Keep original files. Reopen the JSON and reconnect the same originals, then attach music separately.
+
+## Kuaishou links and effects-only audio
+
+Open **Kuaishou · скачать и очистить**, paste up to ten public links/share messages, and click **Обработать ссылки**. Direct link: https://jitteryy.github.io/hitori-cut/#kuaishou
+
+The downloader reads public share-page streams, ranks the available renditions and copies the selected MP4. No resolution is invented or upscaled. It does not use login cookies, bypass CAPTCHA, paywalls, DRM or private access. Some links will fail if Kuaishou changes its page format or restricts public access.
+
+**Watermark scope:** a direct platform stream may omit a platform-added watermark. Burned-in creator names/logos/text are **not removed, inpainted or certified absent**. The UI labels this honestly. Do not represent somebody else's footage as your own.
+
+With cleanup enabled, a real MRX model (default) or TIGER model separates dialogue, music and effects, and only the **estimated effects** stem is used. All speech, including Chinese commentary and in-game speech, is treated as dialogue rather than translated. These models were trained on soundtracks, not specifically on PUBG. Speech/music can leak, and shots/footsteps can be damaged. Compare with the original.
+
+- Models run in a worker using single-thread ONNX Runtime Web/WASM, without COOP/COEP or a GPU requirement.
+- MRX weights: 31.3 MB; TIGER: 7.3 MB; same-origin ONNX runtime: about 15 MB. Model bytes and notices are pinned and SHA-256 checked. No audio is sent to external AI services.
+- Desktop browsers with several GB of free RAM are recommended. Around 3 GB can be required; CPU processing may take much longer than the recording. Keep the tab open. Cleanup caps input at 250 MiB, five minutes and 128 MiB decoded PCM.
+- Video is stream-copied (`-c:v copy`) while only the replacement audio is encoded to AAC. Stereo channels are preserved, not collapsed to mono. Original and processed MP4 downloads remain available; errors are not presented as successful cleanup.
+- Results survive switching between editor/import tabs. Retained original + processed results are capped at 600 MiB; download and remove old results when the budget is full.
+
+The public downloader has conservative resource limits: one download worker, bounded queue/cache, 250 MiB per video, 120-second network deadline, ten-minute expiry, at most two file-read attempts per job and one active reader. Admission is capped at 24 jobs per rolling day and 12 per hour. Behind the shipped loopback proxy the hourly limit is shared, not a user identity. These are download-service safeguards, **not an export quota**. Received files are deleted through the client API cleanup; stale jobs expire automatically.
+
+The static editor and audio models can work from the portable local copy. **Fetching a new Kuaishou link still requires internet and an available downloader.** Backend source is included under `backend/`; it is not hosted by GitHub Pages. See `backend/README.md` and `deploy-media/README.md` for operation. A website/free DNS provider or Kuaishou itself can change; this is not a promise of permanent service availability.
 
 ## Important limitations
 
@@ -47,7 +67,7 @@ Do not open `index.html` with `file://`: browser workers need HTTP(S), including
 
 ### Browser offline cache
 
-Click **Сохранить офлайн** on the website. It caches the app and roughly 32 MiB encoder in that browser. Revisit the same URL offline. The browser may evict storage or clear it with site data; the downloadable release is the stronger backup. Uploaded recordings and output files are not cached by the service worker.
+Click **Сохранить офлайн** on the website. It caches the app, video encoder, audio models and runtime (roughly 130 MB in this build) in that browser. Revisit the same URL offline. The browser may evict storage or clear it with site data; the downloadable release is the stronger backup. Uploaded recordings and output files are not cached by the service worker.
 
 ## Develop and build
 
@@ -63,7 +83,7 @@ npm run build
 python serve-local.py
 ```
 
-`postinstall` vendors pinned single-thread FFmpeg assets and license texts. All runtime assets are served from the same origin; no CDN, video upload, or remote inference is used. React and FFmpeg are bundled, not requested from third-party domains at runtime.
+`postinstall` vendors pinned single-thread FFmpeg, audio models, ONNX runtime assets and license texts. Model/runtime assets are served from the same origin; no external inference API is used. React, FFmpeg and the audio models are bundled, not fetched from a third-party model host at runtime. Link import uses the configured separate media endpoint; it never uploads your locally selected recordings or audio to a model service.
 
 Create a portable built archive:
 
@@ -80,6 +100,6 @@ There is no need to commit generated WASM or `dist`. The workflow obtains pinned
 
 ## Privacy and safety
 
-Media remains in local object URLs and worker memory. There is no analytics beacon, advertising tracker, user database, or upload endpoint. Hosting still processes ordinary asset-request technical data. Cancelling encoding terminates the worker; later work starts a fresh one. Inputs and outputs are not persisted by the app. Download projects/results yourself before closing the page.
+Locally selected media stays in object URLs and worker memory. There is no analytics beacon, advertising tracker, user database, or video-upload endpoint. For Kuaishou import, the link is sent to the dedicated downloader, which fetches a public stream into a private temporary cache and transfers it to the browser. Model separation never uploads audio. Hosting still processes ordinary request technical data. Cancelling encoding terminates the worker; later work starts a fresh one. Inputs and outputs are not persisted by the app. Download projects/results yourself before closing the page.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the GPL-licensed FFmpeg engine, wrapper and React licenses, corresponding source locations and rebuild information.

@@ -1,6 +1,11 @@
 node_modules/
 dist/
 public/ffmpeg/
+public/audio-models/
+public/onnx/
+backend/data/
+__pycache__/
+*.pyc
 playwright-report/
 test-results/
 *.mp4

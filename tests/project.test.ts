@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DEFAULT_SETTINGS,parseProject,serializeProject,sourceKey,clock,sizeLabel} from '../src/project';
+const file=new File(['demo'],'clip.mp4',{lastModified:123});
+const source={id:sourceKey(file),file,url:'blob:private',name:file.name,duration:60,width:1920,height:1080,candidates:[{time:10,score:1,reason:'audio' as const}],analyzed:true,audioAvailable:true};
+const segment={id:'clip1',sourceId:source.id,start:5,duration:25,score:1,reason:'audio' as const};
+const sample=()=>JSON.parse(serializeProject([source],[segment],DEFAULT_SETTINGS,'music.mp3'));
+test('project stores decisions, not media bytes or object URLs',()=>{const text=serializeProject([source],[segment],DEFAULT_SETTINGS,'music.mp3');assert.ok(!text.includes('blob:private'));assert.ok(!text.includes('base64'));const result=parseProject(text);assert.equal(result.sources[0].id,source.id);assert.equal(result.segments[0].duration,25);assert.equal(result.settings.resolution,1080);});
+test('source ids stable across selection and distinct metadata',()=>{assert.equal(sourceKey(file),sourceKey(file));assert.notEqual(sourceKey(file),sourceKey({name:'x.mp4',size:4,lastModified:123}));});
+test('invalid project inputs rejected',()=>{for(const value of ['{}','null','[]','<script>','x'.repeat(1024*1024+1)])assert.throws(()=>parseProject(value));});
+test('unsupported versions and dangerous ranges rejected',()=>{for(const mutate of [(x:any)=>x.version=2,(x:any)=>x.settings.duration=60,(x:any)=>x.settings.musicVolume=100,(x:any)=>x.settings.format=['vertical'],(x:any)=>x.settings.fps='60',(x:any)=>x.settings.resolution='1080',(x:any)=>x.sources.push(x.sources[0]),(x:any)=>x.segments[0].sourceId='missing',(x:any)=>x.segments[0].start=50,(x:any)=>x.segments[0].duration=31,(x:any)=>x.sources[0].candidates[0].time=1000,(x:any)=>x.sources[0].candidates[0].reason=['manual']]){const value=sample();mutate(value);assert.throws(()=>parseProject(JSON.stringify(value)));}});
+test('empty project allowed',()=>{const result=parseProject(serializeProject([],[],DEFAULT_SETTINGS,null));assert.deepEqual(result.segments,[]);});
+test('time and size labels bounded',()=>{assert.equal(clock(65.3),'01:05');assert.equal(clock(-5),'00:00');assert.equal(clock(NaN),'00:00');assert.equal(sizeLabel(1024**3),'1.0 ГБ');});

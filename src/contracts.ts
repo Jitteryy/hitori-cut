@@ -1,0 +1,42 @@
+export type FitMode = 'blur' | 'crop' | 'contain';
+export type OutputFormat = 'vertical' | 'landscape';
+export type Candidate = { time: number; score: number; reason: 'audio' | 'motion' | 'manual' | 'fallback' };
+export type VideoSource = {
+  id: string;
+  file: File;
+  url: string;
+  name: string;
+  duration: number;
+  width: number;
+  height: number;
+  candidates: Candidate[];
+  analyzed: boolean;
+  audioAvailable: boolean | null;
+};
+export type MusicAnalysis = { bpm: number | null; confidence: number; beats: number[]; waveform: number[]; duration: number };
+export type MusicSource = { file: File; url: string; name: string; duration: number; analysis: MusicAnalysis | null };
+export type Segment = { id: string; sourceId: string; start: number; duration: number; score: number; reason: Candidate['reason'] };
+export type EditSettings = {
+  duration: number;
+  format: OutputFormat;
+  fit: FitMode;
+  cropX: number;
+  resolution: 720 | 1080;
+  fps: 30 | 60;
+  musicStart: number;
+  musicVolume: number;
+  gameVolume: number;
+  bpm: number | null;
+};
+export type TaskProgress = { progress: number; message: string };
+export type ProgressCallback = (state: TaskProgress) => void;
+export type AnalyzeOptions = { signal?: AbortSignal; onProgress?: ProgressCallback };
+export type ExportRequest = {
+  sources: VideoSource[];
+  segments: Segment[];
+  music: MusicSource | null;
+  settings: EditSettings;
+  signal?: AbortSignal;
+  onProgress?: ProgressCallback;
+};
+export type ExportResult = { blob: Blob; fileName: string; width: number; height: number; duration: number };

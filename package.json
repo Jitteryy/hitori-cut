@@ -1,0 +1,27 @@
+{
+  "name": "hitori-cut",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5178",
+    "build": "tsc --noEmit && vite build && node scripts/build-offline.mjs",
+    "preview": "vite preview --host 127.0.0.1 --port 5178",
+    "test": "tsx --test tests/*.test.ts",
+    "postinstall": "node scripts/vendor-ffmpeg.mjs"
+  },
+  "dependencies": {
+    "@ffmpeg/ffmpeg": "0.12.15",
+    "@ffmpeg/core": "0.12.10",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.9.3",
+    "tsx": "4.23.15",
+    "vite": "7.3.8"
+  },
+  "overrides": { "esbuild": "0.28.2" }
+}

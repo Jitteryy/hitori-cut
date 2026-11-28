@@ -1,0 +1,14 @@
+node_modules/
+dist/
+public/ffmpeg/
+playwright-report/
+test-results/
+*.mp4
+*.mov
+*.webm
+*.mp3
+*.wav
+*.m4a
+*.zip
+.env*
+!.env.example

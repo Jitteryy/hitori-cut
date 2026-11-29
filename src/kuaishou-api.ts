@@ -83,7 +83,7 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
   const cancel=()=>controller.abort();signal.addEventListener('abort',cancel,{once:true});
   let phase:'resolve'|'file'|'verify'='resolve';
   const timeout=()=>{expired=true;controller.abort();};
-  let timer=setTimeout(timeout,180000);
+  let timer=setTimeout(timeout,660000);
   const requestSignal=controller.signal;
   const reportServer=(state:ImportJob)=>onProgress({...state,progress:state.progress*.55});
   let job:ImportJob|null=null;
@@ -109,7 +109,7 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
     return {file,job,metadata};
   }catch(error){
     if(signal.aborted)throw new DOMException('Отменено','AbortError');
-    if(expired)throw new Error(phase==='resolve'?'Получение ролика сервером заняло больше трёх минут. Попробуй повторить позже.':'Передача видео заняла больше восьми минут и остановлена. Неполный файл не сохранён.');
+    if(expired)throw new Error(phase==='resolve'?'Источник не передал ролик серверу за 11 минут. Запрос остановлен; можно попробовать позже.':'Передача видео заняла больше восьми минут и остановлена. Неполный файл не сохранён.');
     if(error instanceof TypeError||error instanceof IncompleteDownload)throw new Error(phase==='file'?'Сервер получил ролик, но передача файла оборвалась даже после повторного подключения. Неполный файл не сохранён.':phase==='verify'?'Файл получен, но браузер не смог проверить видео. Попробуй режим 1080p / 60 fps.':'Не удалось связаться с сервером импорта. Попробуй повторить запрос; монтажёр работает локально.');
     throw error;
   }finally{

@@ -32,8 +32,8 @@ test('a stalled initial fetch is stopped by the overall deadline',async context=
   globalThis.fetch=async(_input,init)=>new Promise((_resolve,reject)=>init?.signal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));
   try{
     const promise=importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{});
-    const rejection=assert.rejects(promise,/трёх минут/);
-    context.mock.timers.tick(180001);await rejection;
+    const rejection=assert.rejects(promise,/11 минут/);
+    context.mock.timers.tick(660001);await rejection;
   }finally{globalThis.fetch=original;context.mock.timers.reset();}
 });
 function transferFixture(){

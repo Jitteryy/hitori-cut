@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildQualityCommand, parseVideoProbe, getQualityDimensions, convertVideoQuality, cancelVideoQuality } from '../src/video-quality.ts';
+import { buildQualityCommand, parseVideoProbe, getQualityDimensions, convertVideoQuality, cancelVideoQuality, validateQualityOutput } from '../src/video-quality.ts';
 
 const sample = (video = '768x576 [SAR 1:1 DAR 4:3], 30000/1001 fps, 30 tbr, 15360 tbn', audio = true) => `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from '/quality-input/source':
   Metadata:
@@ -71,7 +71,9 @@ test('full 22 second command encodes real 1440x1080 H264/60, no crop or optical-
   assert.equal(value('-c:v'), 'libx264');
   assert.equal(value('-pix_fmt'), 'yuv420p');
   assert.equal(value('-crf'), '18');
-  assert.equal(value('-preset'), 'veryfast');
+  assert.equal(value('-preset'), 'superfast');
+  assert.ok(Number(value('-maxrate'))<=16_000_000);
+  assert.equal(Number(value('-bufsize')),Number(value('-maxrate'))*2);
   assert.equal(value('-c:a'), 'aac');
   assert.equal(value('-b:a'), '192k');
   assert.equal(value('-ac'), '2');
@@ -92,10 +94,21 @@ test('full 301 seconds allowed, frame padding bounded by exact source duration; 
   assert.ok(args.includes('0:a:0?'));
   assert.ok(args.join(' ').includes('scale=1080:1440'));
   assert.ok(args.join(' ').includes('tpad=stop_mode=clone:stop_duration=301.000000'));
+  const rate=Number(args[args.indexOf('-maxrate')+1]);
+  assert.ok(rate*301/8<230*1024**2,'long software export reserves mux/audio space instead of relying only on -fs');
   for (const duration of [0, -1, NaN, Infinity, 301.01]) assert.throws(() => buildQualityCommand({ ...source, duration }));
   for (const fps of [0, -1, NaN, Infinity, 1001]) assert.throws(() => buildQualityCommand({ ...source, fps }));
 });
 
+test('native and software outputs must pass the same full-length dimensions/fps/audio checks',()=>{
+  const source={...parseVideoProbe(sample('1152x720, 60 fps')),duration:105.19};
+  const dimensions=getQualityDimensions(source.width,source.height);
+  const output={...source,...dimensions,sar:1,rotation:0};
+  validateQualityOutput(output,source,dimensions);
+  for(const patch of [{width:1152},{height:720},{fps:30},{fps:null},{fps:NaN},{sar:NaN},{duration:NaN},{duration:20},{duration:106},{hasAudio:false},{rotation:90}]){
+    assert.throws(()=>validateQualityOutput({...output,...patch},source,dimensions));
+  }
+});
 test('public API rejects pre-aborted and invalid size inputs without loading workers', async () => {
   cancelVideoQuality(); // idempotent when idle
   const controller = new AbortController(); controller.abort();

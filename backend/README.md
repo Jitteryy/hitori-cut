@@ -83,7 +83,11 @@ unavailable/changed/restricted page fails safely. MP4 MIME and the opening ISO B
 - HTML: 6 MiB; structured JSON parse budget: 2 MiB; at most 1,024 stream
   candidates and 100,000 traversed metadata nodes. MP4: 250 MiB; total
   cache/reservations: 600 MiB.
-- Import wall deadline: 120 seconds including redirects, resolution and upstream download.
+- Public share-page deadline: 120 seconds, including redirects/DNS/headers/page bytes.
+  Offered CDN media gets a separate 480-second deadline created exactly once after
+  primary extraction; all candidate/mirror attempts share it. Slow but progressing
+  media is not stopped by the old combined 120-second cap. Idle socket and absolute
+  watchdog protections are retained.
   Delivery of the ready file to a slower client has a separate absolute 480-second
   deadline (still below its 600-second TTL), with the existing bounded read starts
   and one-active-reader policy unchanged. The browser retries one interrupted

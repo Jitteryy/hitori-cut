@@ -73,7 +73,7 @@ export default function KuaishouPanel({onUseInEditor,onBusyChange}:Props){
     try{links=extractKuaishouLinks(text);}catch(error){setError(messageOf(error));return;}
     const abort=begin();if(!abort)return;
     const wants1080=qualityFormat==='1080p60';
-    let finished=0;const errors:string[]=[];const working=[...results];
+    let finished=0,hdReady=0;const errors:string[]=[];const working=[...results];
     try{
       for(let index=0;index<links.length;index++){
         if(abort.signal.aborted)break;
@@ -101,7 +101,7 @@ export default function KuaishouPanel({onUseInEditor,onBusyChange}:Props){
               const fields=await prepare1080(editFile,abort,step=>part(start+step.progress*(.99-start),step.message));
               check(abort);editFile=fields.editFile;
               file=fields.file;quality=fields.quality;sourceQuality=fields.sourceQuality;qualityNote=fields.qualityNote;delivery=fields.delivery;duration=fields.duration;
-            }catch(error){check(abort);delivery='failed';qualityNote='1080p / 60 fps не подготовлен: '+messageOf(error);errors.push(`Ссылка ${index+1}: не удалось подготовить 1080p / 60 fps. Источник сохранён отдельно.`);}
+            }catch(error){check(abort);delivery='failed';qualityNote='1080p / 60 fps не подготовлен: '+messageOf(error);errors.push(`Ссылка ${index+1}: ${qualityNote} Исходный файл сохранён отдельно.`);}
           }
           check(abort);
           if(retainedBytes([...working,{file,editFile,original:downloaded.file}])>MAX_RETAINED_BYTES)throw new Error('Результат превысил бюджет памяти вкладки. Скачай предыдущие файлы и очисти список.');
@@ -109,12 +109,13 @@ export default function KuaishouPanel({onUseInEditor,onBusyChange}:Props){
           const originalUrl=downloaded.file===file?url:URL.createObjectURL(downloaded.file);
           const editUrl=editFile===file?url:editFile===downloaded.file?originalUrl:URL.createObjectURL(editFile);
           const result:Downloaded={id:crypto.randomUUID(),name:file.name,file,editFile,original:downloaded.file,url,originalUrl,editUrl,cleaned,warning,quality,sourceQuality,qualityNote,delivery,duration};
-          working.push(result);setResults(current=>[result,...current]);finished++;
+          working.push(result);setResults(current=>[result,...current]);finished++;if(delivery==='1080p60')hdReady++;
           part(1,delivery==='1080p60'?'MP4 1080p / 60 fps готов.':delivery==='failed'?'Источник сохранён; 1080p / 60 fps не подготовлен.':'Поток источника сохранён.');
         }catch(error){if(abort.signal.aborted)break;errors.push(`Ссылка ${index+1}: ${messageOf(error)}`);}
       }
       if(!mounted.current)return;
       if(abort.signal.aborted)setStatus(`Остановлено. Готовых файлов: ${finished}.`);
+      else if(finished&&wants1080&&hdReady<finished){setProgress(hdReady?1:0);setStatus(hdReady?`1080p / 60 fps готово: ${hdReady} из ${links.length}. У остальных сохранены только исходники; причины ниже.`:`1080p / 60 fps не готов. Сохранено исходников: ${finished}. Точная причина указана ниже.`);}
       else if(finished){setProgress(1);setStatus(errors.length?`Сохранено ${finished} из ${links.length}. Не все этапы выполнены — проверь предупреждения.`:`Готово: ${finished} из ${links.length}. Результаты ниже.`);}
       else{setProgress(0);setStatus('Видео не получено. Причина указана ниже — после исправления можно повторить загрузку.');}
       if(errors.length)setError(errors.join(' '));

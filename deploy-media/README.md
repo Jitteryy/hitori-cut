@@ -19,7 +19,7 @@ The deployment was checked on the existing Ubuntu Python 3.10 host with the back
 - Python: 160 MiB hard memory ceiling, 25% of one CPU; proxy: 128 MiB and 20% CPU.
 - No server-side FFmpeg, Torch, GPU inference, model downloads, package installation or new paid service.
 - HTTPS only, bounded redirects, strict public share/CDN host allowlists, public-IP checks and TLS-SNI-preserving IP pinning. Every redirect is revalidated. The socket watchdog applies the absolute upstream deadline, including HTTP framing.
-- One download worker, bounded request slots/queue, 250 MiB/file, 600 MiB reserved cache budget, 120-second upstream deadline, a separate 480-second ready-file transfer deadline, ten-minute expiry.
+- One download worker, bounded request slots/queue, 250 MiB/file, 600 MiB reserved cache budget, 120-second public-page deadline, one shared 480-second CDN-media deadline across candidates, a separate 480-second ready-file transfer deadline, ten-minute expiry.
 - Large video delivery uses TCP HTTP/1.1 and HTTP/2. HTTP/3 is disabled on this dedicated proxy, and `Alt-Svc: clear` removes previously advertised QUIC routes. This is a transport reliability mitigation; do not infer that every interrupted transfer was caused by QUIC.
 - 24 admissions per rolling day; 12 per rolling hour/socket-peer hash. **Behind the loopback proxy the hourly bucket is shared.** This is intentionally conservative, not authenticated per-user billing. Admission counters are in memory and reset on service restart.
 - Each opaque job permits two file-read starts and one concurrent reader. DELETE/expiry cancels active readers. CORS is not authentication; opaque random job IDs and hard resource budgets limit exposure of the deliberately public endpoint.

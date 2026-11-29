@@ -31,6 +31,8 @@ MEDIA_LIMIT = 250 * 1024 * 1024
 CACHE_LIMIT = 600 * 1024 * 1024
 TTL = 600
 WALL_TIME = 120
+# CDN media may be much slower than the small public share page. One bound for all renditions.
+MEDIA_FETCH_TIME = 480
 # Slow client downloads have a separate absolute bound, shorter than the ready-file TTL.
 FILE_TRANSFER_TIME = 480
 REDIRECT_LIMIT = 5
@@ -167,7 +169,7 @@ def public_addresses(host):
 def remaining(deadline):
     value = deadline - time.monotonic()
     if value <= 0:
-        raise ImportFailure('Превышено время импорта (120 секунд).')
+        raise ImportFailure('Истёк срок сетевого запроса к источнику видео.')
     return min(12, value)
 
 
@@ -835,6 +837,7 @@ class Store:
         deadline = time.monotonic() + WALL_TIME
         self._update(job, state='resolving', progress=.02, message='Поиск публичного видео')
         title, streams = parse_page(self.network.page(job['_url'], deadline))
+        deadline = time.monotonic() + MEDIA_FETCH_TIME
         self._update(job, state='downloading', progress=.1, message='Загрузка лучшего доступного потока', title=title)
         failure = None
         # A failed top rendition can fall back to another actual offered source; never mutate a URL.

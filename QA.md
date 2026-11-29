@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- 143 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 150 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
@@ -49,6 +49,16 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Re-uploading identical bytes kept the two-item library count. Deleting a selected item removed it from the library but retained its active montage copy.
 - Library-only axe scan: **0 violations, 0 incomplete checks**. At 390 x 844, no horizontal document overflow.
 - This verifies local browser storage, not server backup, cross-device synchronization or immunity to clearing browser/site data.
+
+## Native full-length conversion (v1.6.0)
+
+- Previous smoke tests proved download delivery, not the full requested 105-second cleanup+1080p route. The old single-thread x264 path had a 30-minute ceiling and unbounded CRF bitrate before its final size cap; long busy footage could exceed time, size or memory. The screenshot did not expose its detailed card error, so the precise historic encode exception is not asserted.
+- Added a bounded native WebCodecs/Mediabunny path: full-frame high-quality scaling, explicit rational CFR60 samples, H.264 native encoding (hardware preference with native software alternative), AAC packet copy, capped streaming Blob writer. Input/output are independently FFmpeg-probed before HD success. Software fallback remains available with duration-derived VBV and superfast preset.
+- Real full-core scenario used the exact **40,462,871-byte, 1152x720/60, 105-second** public-source file, not a tiny substitute: **MRX cleanup enabled**, then full-length 1080p/60 conversion. MRX produced **42,481,036 bytes**; native encoding plus independent input/output probe completed in **76.38 seconds** and produced **159,641,609 bytes**.
+- Independent native FFmpeg verified and fully decoded that final actual MP4: **H.264 High, yuv420p, 1728x1080, SAR1:1, DAR8:5, 60fps, 6312 frames, 105.20 seconds**, stereo AAC-LC about192kb/s. A frame from the middle was visually inspected for full HUD/framing. Copies remain outside source control.
+- Six native-helper tests pass. Real 0.5-second browser smoke additionally verified actual 15→30 sample repetition with exact `i/60` timestamps, byte-identical AAC packet/timestamp copy, native-software fallback and cancellation/restart. The full 105-second native test is distinct from that short helper smoke.
+- A new actual default-flow attempt also exposed a slow-CDN source fetch hitting the former combined120s bound before any File was created. Source handling now separates120s page/480s shared media and660s client-resolution budgets, preserving absolute watchdogs, idle bounds, cache/rate/memory/CPU limits. The candidate loop cannot reset its media deadline. **54 backend tests passed locally/on production Python3.10; 150 frontend tests pass.**
+- HD failures now display their detailed reason in the main alert and do not turn an original-only fallback into a completed HD progress bar.
 
 ## Interrupted video delivery (v1.5.2)
 

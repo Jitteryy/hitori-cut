@@ -789,6 +789,35 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(cached_files(self.store), [])
 
 
+class SourceBudgetTests(unittest.TestCase):
+    def test_media_budget_is_separate_from_page_and_shared_by_all_candidates(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = s.Store.__new__(s.Store)
+            store.root = Path(folder)
+            store.lock = threading.RLock()
+            store.stopped = threading.Event()
+            store.clock = lambda: 0
+            store.network = Mock()
+            store.network.page.return_value = PAGE
+            job = {'id': 'b' * 48, '_url': URL, '_cancel': threading.Event()}
+            deadlines = []
+            def download(_job, stream, deadline):
+                deadlines.append(deadline)
+                if len(deadlines) == 1:
+                    raise s.ImportFailure('First offered source unavailable')
+                path = store.root / (job['id'] + '.part')
+                path.write_bytes(MP4)
+                return path, len(MP4)
+            store._download = download
+            with patch.object(s.time, 'monotonic', side_effect=[0, 100, 101]):
+                store._process(job)
+            self.assertEqual(store.network.page.call_args.args[1], 120)
+            self.assertEqual(deadlines, [580, 580])
+            self.assertEqual(job['state'], 'ready')
+            self.assertEqual(job['bytes'], len(MP4))
+            self.assertEqual(s.MEDIA_FETCH_TIME, 480)
+
+
 class TransferTests(unittest.TestCase):
     def handler(self, file, size):
         handler = s.Handler.__new__(s.Handler)

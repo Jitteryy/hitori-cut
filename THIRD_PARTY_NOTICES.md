@@ -22,6 +22,13 @@ The upstream Dockerfile/build scripts describe the FFmpeg, x264 and other linked
 - Source: https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v12.15/packages/ffmpeg
 - Full upstream notice: `public/licenses/ffmpeg-wrapper-MIT.txt`.
 
+## Native browser media toolkit
+
+- Mediabunny, exactly 1.66.5: Mozilla Public License 2.0 (file-level copyleft); it is not relicensed as MIT.
+- Full license: `public/licenses/mediabunny-MPL-2.0.txt` (included in the website/offline distribution).
+- Unmodified corresponding source is included in the pinned npm source distribution: https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.5.tgz (`src/`), also available from https://github.com/Vanilagy/mediabunny . No changes are made to the dependency's source.
+- WebCodecs uses browser-provided codecs on the device. No external video-conversion API or subscription is used.
+
 ## React, React DOM and Scheduler
 
 - Packages and exact versions are recorded in `package-lock.json`.

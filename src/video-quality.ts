@@ -74,10 +74,12 @@ export function buildQualityCommand(source: VideoProbe): string[] {
   if (source.fps !== null && (!positive(source.fps) || source.fps > 1000)) throw new Error('Некорректная частота кадров исходного видео.');
   const size = getQualityDimensions(source.width, source.height, source.sar, source.rotation);
   const duration = source.duration.toFixed(6);
+  const audioRate=source.hasAudio?192_000:0;
+  const maxrate=Math.max(1_000_000,Math.min(16_000_000,Math.floor((OUTPUT_LIMIT-8*1024**2)*8/source.duration*.9-audioRate)));
   return ['-hide_banner', '-threads', '1', '-filter_threads', '1', '-i', INPUT,
     '-map', '0:V:0', '-map', '0:a:0?',
     '-vf', `scale=${size.width}:${size.height}:flags=lanczos,setsar=1,fps=60,tpad=stop_mode=clone:stop_duration=${duration}`,
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-threads', '1',
+    '-c:v', 'libx264', '-preset', 'superfast', '-crf', '18', '-maxrate', String(maxrate), '-bufsize', String(maxrate*2), '-pix_fmt', 'yuv420p', '-threads', '1',
     '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-t', duration,
     // Reserve headroom for MP4 finalization/index tables; verify length after encoding.
     '-fs', String(OUTPUT_LIMIT), '-movflags', '+faststart', '-map_metadata', '-1',
@@ -114,31 +116,36 @@ async function exec(job: Job, args: string[], duration = 1, onProgress?: (fracti
   check(job);
   const ff = job.ff!;
   const logs: string[] = [];
+  let lastTime=0;
   const log = ({ message }: LogEvent) => { logs.push(message); if (logs.length > 400) logs.shift(); };
   const progress = ({ time }: ProgressEvent) => {
-    if (Number.isFinite(time)) onProgress?.(Math.min(0.99, Math.max(0, time / 1_000_000 / duration)));
+    if (Number.isFinite(time)){lastTime=Math.max(lastTime,time/1_000_000);onProgress?.(Math.min(0.99, Math.max(0, lastTime / duration)));}
   };
   ff.on('log', log); ff.on('progress', progress);
   try {
     const status = await wait(job, ff.exec(args), onProgress ? MAX_WALL_MS : 90000);
-    if (status !== 0) throw new Error('FFmpeg не смог обработать видео. Поддерживается обычный MP4/H.264; браузеру может не хватать памяти.');
+    if (status !== 0){
+      const memory=/out of memory|memory access out of bounds|Cannot enlarge memory/i.test(logs.join('\n'));
+      throw new Error(memory?'Видеокодеру не хватило памяти. Исходник сохранён.':`Программный видеокодер остановился (код ${status}, обработано ${lastTime.toFixed(1)} из ${duration.toFixed(1)} с). Исходник сохранён.`);
+    }
     return logs;
   } finally { ff.off('log', log); ff.off('progress', progress); }
 }
 
-async function mount(job: Job, file: File, report: (progress: number, message: string) => void): Promise<void> {
+async function mount(job: Job, file: File, report: (progress: number, message: string) => void, directory = '/quality-input', name = 'source'): Promise<string> {
   const ff = job.ff!;
-  await wait(job, ff.createDir('/quality-input'));
+  await wait(job, ff.createDir(directory));
   let mounted = false;
   try {
-    mounted = await wait(job, ff.mount('WORKERFS' as Parameters<FFmpeg['mount']>[0], { blobs: [{ name: 'source', data: file }] }, '/quality-input'));
+    mounted = await wait(job, ff.mount('WORKERFS' as Parameters<FFmpeg['mount']>[0], { blobs: [{ name, data: file }] }, directory));
   } catch { check(job); }
   if (!mounted) {
     if (file.size > 64 * 1024 * 1024) throw new Error('Браузер не поддерживает WORKERFS. Резервное копирование в память ограничено 64 МиБ; откройте запись в настольном Chrome.');
     report(0.04, 'WORKERFS недоступен: резервная копия файла в память (не более 64 МиБ).');
     const buffer = await wait(job, file.arrayBuffer());
-    await wait(job, ff.writeFile(INPUT, new Uint8Array(buffer)));
+    await wait(job, ff.writeFile(`${directory}/${name}`, new Uint8Array(buffer)));
   }
+  return `${directory}/${name}`;
 }
 
 function probe(job: Job, path: string): Promise<string[]> {
@@ -146,7 +153,16 @@ function probe(job: Job, path: string): Promise<string[]> {
   return exec(job, ['-hide_banner', '-threads', '1', '-i', path, '-map', '0:V:0', '-map', '0:a:0?', '-t', '0', '-f', 'null', '-']);
 }
 
-/** Local CPU conversion: 1080p is scaling, 60 fps repeats frames; it cannot restore lost detail/motion. */
+export function validateQualityOutput(result: VideoProbe, source: VideoProbe, dimensions: {width:number;height:number}): void {
+  if (!positive(result.duration) || !positive(result.sar) || !positive(result.fps ?? 0)
+    || result.width !== dimensions.width || result.height !== dimensions.height || Math.abs(result.sar - 1) > 0.00001
+    || result.fps === null || Math.abs(result.fps - 60) > 0.001 || result.rotation % 360 !== 0
+    || Math.abs(result.duration - source.duration) > 0.25 || result.hasAudio !== source.hasAudio) {
+    throw new Error(`MP4 не прошёл проверку: ожидалось ${dimensions.width}×${dimensions.height}, 60 fps, ${source.duration.toFixed(2)} с, звук ${source.hasAudio?'есть':'нет'}; получено ${result.width}×${result.height}, ${result.fps??'неизвестно'} fps, ${result.duration.toFixed(2)} с, звук ${result.hasAudio?'есть':'нет'}. Неполный результат не выдан.`);
+  }
+}
+
+/** Local conversion, native WebCodecs first, bounded WASM fallback. No detail/motion restoration. */
 export async function convertVideoQuality(file: File, options: QualityOptions = {}): Promise<QualityResult> {
   if (options.signal?.aborted) throw abortError();
   if (active) throw new Error('Конвертация видео уже выполняется. Дождитесь завершения или отмените её.');
@@ -179,27 +195,40 @@ export async function convertVideoQuality(file: File, options: QualityOptions = 
     const dimensions = getQualityDimensions(source.width, source.height, source.sar, source.rotation);
     const command = buildQualityCommand(source);
     const message = `Конвертация всей записи в ${dimensions.width}×${dimensions.height}, 60 fps. Масштабирование не восстанавливает детали; недостающие кадры повторяются. Это может занять несколько минут…`;
-    report(0.07, message);
-    await exec(job, command, source.duration, p => report(0.07 + p * 0.87, message));
-    report(0.95, 'Проверка готового MP4: разрешение, 60 fps, звук и полная длительность…');
-    const result = parseVideoProbe(await probe(job, OUTPUT));
-    if (result.width !== dimensions.width || result.height !== dimensions.height || Math.abs(result.sar - 1) > 0.00001
-      || result.fps === null || Math.abs(result.fps - 60) > 0.001 || result.rotation % 360 !== 0
-      || Math.abs(result.duration - source.duration) > 0.25 || result.hasAudio !== source.hasAudio) {
-      throw new Error('Готовый MP4 не прошёл проверку размеров, 60 fps, звука или полной длительности. Файл не будет выдан; возможно, превышен лимит 250 МиБ.');
+    report(0.07, 'Проверка быстрого видеокодирования браузера…');
+    let converted:File|undefined,result:VideoProbe|undefined;
+    try {
+      const {nativeEncodeVideo}=await wait(job,import('./native-video-quality'));
+      const native=await wait(job,nativeEncodeVideo(file,{...dimensions,duration:source.duration,fps:60,signal:job.controller.signal,
+        onProgress:p=>report(.07+.87*p,'Быстрое кодирование полной записи в 1080p / 60 fps…')}),MAX_WALL_MS);
+      if(native){
+        if(!native.size||native.size>=OUTPUT_LIMIT)throw new Error('Быстрый конвертер превысил допустимый размер файла.');
+        const path=await mount(job,native,report,'/quality-native','video.mp4');
+        report(.95,'Проверка быстрого MP4: размеры, 60 fps, звук и полная длительность…');
+        result=parseVideoProbe(await probe(job,path));validateQualityOutput(result,source,dimensions);converted=native;
+      }
+    } catch(error) {
+      check(job);
+      report(last,`Быстрое кодирование не завершилось: ${error instanceof Error?error.message:'неизвестная ошибка'}. Запускаю резервный программный режим…`);
     }
-    const output = await wait(job, ff.readFile(OUTPUT));
-    if (!(output instanceof Uint8Array) || !output.byteLength) throw new Error('Конвертер создал пустое видео.');
-    if (output.byteLength >= OUTPUT_LIMIT) throw new Error('Достигнут предел размера MP4 (250 МиБ с резервом для индекса). Видео могло быть обрезано; файл не будет выдан.');
-    // readFile transfers ownership out of the worker. No extra Uint8Array.from media copy.
-    const converted = new File([output as Uint8Array<ArrayBuffer>], `${file.name.replace(/\.[^.]+$/, '') || 'video'}-1080p60.mp4`, { type: 'video/mp4' });
+    if(!converted){
+      report(last,message);
+      await exec(job, command, source.duration, p => report(0.07 + p * 0.87, message));
+      report(0.95, 'Проверка готового MP4: разрешение, 60 fps, звук и полная длительность…');
+      result = parseVideoProbe(await probe(job, OUTPUT));validateQualityOutput(result,source,dimensions);
+      const output = await wait(job, ff.readFile(OUTPUT));
+      if (!(output instanceof Uint8Array) || !output.byteLength) throw new Error('Конвертер создал пустое видео.');
+      if (output.byteLength >= OUTPUT_LIMIT) throw new Error('Достигнут предел размера MP4 (250 МиБ с резервом для индекса). Видео могло быть обрезано; файл не будет выдан.');
+      converted = new File([output as Uint8Array<ArrayBuffer>], `${file.name.replace(/\.[^.]+$/, '') || 'video'}-1080p60.mp4`, { type: 'video/mp4' });
+    }
+    const verified=result!;
     check(job);
     const rotated = Math.abs(source.rotation % 180) === 90;
     const displayWidth = rotated ? source.height : source.width * source.sar;
     const displayHeight = rotated ? source.width * source.sar : source.height;
     report(1, 'MP4 готов: полная запись, 1080p / 60 fps. Детали и движение исходника не восстанавливаются.');
     check(job);
-    return { file: converted, ...dimensions, fps: result.fps, duration: result.duration,
+    return { file: converted, ...dimensions, fps: verified.fps!, duration: verified.duration,
       sourceWidth: source.width, sourceHeight: source.height, sourceFps: source.fps,
       upscaled: dimensions.width > displayWidth || dimensions.height > displayHeight,
       duplicatedFrames: source.fps < 60 };

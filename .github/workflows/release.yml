@@ -1,0 +1,49 @@
+name: Build portable release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag matching package.json
+        required: true
+        type: string
+      ref:
+        description: Source commit or branch to package
+        required: true
+        default: main
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: portable-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Validate release version
+        run: python3 -c 'import json,os; assert os.environ["RELEASE_TAG"] == "v"+json.load(open("package.json"))["version"], "Tag does not match package version"'
+      - run: npm ci
+      - run: npm test
+      - run: python3 -m unittest discover -s backend -p 'test_*.py'
+      - run: npm run build
+      - run: python3 scripts/package-offline.py
+      - name: Publish portable ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --target "$(git rev-parse HEAD)" --title "HITORI CUT $RELEASE_TAG" --generate-notes --draft
+          fi
+          gh release upload "$RELEASE_TAG" hitori-cut-offline.zip --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --latest

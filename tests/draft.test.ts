@@ -50,7 +50,7 @@ test('canonical project serialization strips accidental media fields at every le
   project.sources = [{ id: 'source', name: 'clip.mp4', size: 42, lastModified: 1, duration: 10,
     candidates: [{ time: 3, score: 1, reason: 'manual', bytes: 'secret-candidate' }],
     file: { bytes: 'secret-file' }, url: 'blob:private-source' }];
-  project.segments = [{ id: 'clip', sourceId: 'source', start: 0, duration: 5, score: 1, reason: 'manual', url: 'blob:private-segment' }];
+  project.segments = [{ id: 'clip', sourceId: 'source', start: 0, duration: 10, score: 1, reason: 'manual', url: 'blob:private-segment' }];
   project.settings.bytes = 'secret-settings';
   project.music = { url: 'blob:private-music', bytes: 'secret-music' };
   const { drafts, values } = fixture();

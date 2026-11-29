@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_SETTINGS,parseProject,serializeProject,sourceKey,clock,sizeLabel} from '../src/project';
+import {DEFAULT_SETTINGS as FULL_DEFAULT_SETTINGS,parseProject,serializeProject,sourceKey,clock,sizeLabel} from '../src/project';
+import {fullVideoSegments,validateFullVideo} from '../src/full-video';
+const DEFAULT_SETTINGS={...FULL_DEFAULT_SETTINGS,keepFullVideo:false};
 const file=new File(['demo'],'clip.mp4',{lastModified:123});
 const source={id:sourceKey(file),file,url:'blob:private',name:file.name,duration:60,width:1920,height:1080,candidates:[{time:10,score:1,reason:'audio' as const}],analyzed:true,audioAvailable:true};
 const segment={id:'clip1',sourceId:source.id,start:5,duration:25,score:1,reason:'audio' as const};
@@ -9,5 +11,24 @@ test('project stores decisions, not media bytes or object URLs',()=>{const text=
 test('source ids stable across selection and distinct metadata',()=>{assert.equal(sourceKey(file),sourceKey(file));assert.notEqual(sourceKey(file),sourceKey({name:'x.mp4',size:4,lastModified:123}));});
 test('invalid project inputs rejected',()=>{for(const value of ['{}','null','[]','<script>','x'.repeat(1024*1024+1)])assert.throws(()=>parseProject(value));});
 test('unsupported versions and dangerous ranges rejected',()=>{for(const mutate of [(x:any)=>x.version=2,(x:any)=>x.settings.duration=60,(x:any)=>x.settings.musicVolume=100,(x:any)=>x.settings.format=['vertical'],(x:any)=>x.settings.fps='60',(x:any)=>x.settings.resolution='1080',(x:any)=>x.sources.push(x.sources[0]),(x:any)=>x.segments[0].sourceId='missing',(x:any)=>x.segments[0].start=50,(x:any)=>x.segments[0].duration=31,(x:any)=>x.sources[0].candidates[0].time=1000,(x:any)=>x.sources[0].candidates[0].reason=['manual']]){const value=sample();mutate(value);assert.throws(()=>parseProject(JSON.stringify(value)));}});
-test('empty project allowed',()=>{const result=parseProject(serializeProject([],[],DEFAULT_SETTINGS,null));assert.deepEqual(result.segments,[]);});
-test('time and size labels bounded',()=>{assert.equal(clock(65.3),'01:05');assert.equal(clock(-5),'00:00');assert.equal(clock(NaN),'00:00');assert.equal(sizeLabel(1024**3),'1.0 ГБ');});
+test('empty project allowed',()=>{const result=parseProject(serializeProject([],[],FULL_DEFAULT_SETTINGS,null));assert.deepEqual(result.segments,[]);});
+test('new projects preserve the entire recording and selected sound settings',()=>{
+  assert.equal(FULL_DEFAULT_SETTINGS.keepFullVideo,true);
+  const settings={...FULL_DEFAULT_SETTINGS,musicVolume:.6,gameVolume:.2,musicStart:4};
+  const result=parseProject(serializeProject([source],fullVideoSegments([source]),settings,'own.wav'));
+  assert.equal(result.settings.keepFullVideo,true);assert.equal(result.segments[0].start,0);assert.equal(result.segments[0].duration,60);
+  assert.equal(result.musicName,'own.wav');assert.deepEqual(result.settings,settings);
+});
+test('full project rejects cropped time ranges, absent sources and nonboolean flags',()=>{
+  const value=JSON.parse(serializeProject([source],fullVideoSegments([source]),FULL_DEFAULT_SETTINGS,null));
+  for(const change of [(p:any)=>p.segments[0].start=1,(p:any)=>p.segments[0].duration=25,(p:any)=>p.segments=[],(p:any)=>p.settings.keepFullVideo='true']){
+    const copy=structuredClone(value);change(copy);assert.throws(()=>parseProject(JSON.stringify(copy)));
+  }
+});
+test('legacy projects remain readable; larger full drafts retain all footage even when export is blocked',()=>{
+  const old=sample();delete old.settings.keepFullVideo;assert.equal(parseProject(JSON.stringify(old)).settings.keepFullVideo,false);
+  const sources=[{...source,duration:200},{...source,id:'second',duration:200}];const clips=fullVideoSegments(sources);
+  const project=parseProject(serializeProject(sources,clips,FULL_DEFAULT_SETTINGS,null));
+  assert.equal(project.segments.reduce((sum,s)=>sum+s.duration,0),400);assert.ok(validateFullVideo(sources,clips));
+});
+test('time and size labels bounded',()=>{assert.equal(clock(65.3),'01:05');assert.equal(clock(105.1,true),'01:45.1');assert.equal(clock(59.999,true),'00:59.9');assert.equal(clock(-5),'00:00');assert.equal(clock(NaN),'00:00');assert.equal(sizeLabel(1024**3),'1.0 ГБ');});

@@ -2,10 +2,56 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   nativeEncodeVideo, nativeFrameCount, nativeFrameTiming, nativeVideoBitrate,
-  validateNativeGeometry, NativeVideoParts, NATIVE_OUTPUT_LIMIT,
+  validateNativeGeometry, NativeVideoParts, NATIVE_OUTPUT_LIMIT, nativeDrawRect, drawNativeFrame,
 } from '../src/native-video-quality.ts';
 
 const options = { width: 1728, height: 1080, duration: 105, fps: 60 as const };
+
+test('explicit framing alone enables 720/1080 vertical/landscape geometry and 30/60fps', async () => {
+  const framing = { fit: 'blur' as const, cropX: 0.5 };
+  for (const [width, height] of [[720, 1280], [1280, 720], [1080, 1920], [1920, 1080]]) {
+    assert.doesNotThrow(() => validateNativeGeometry(width, height, framing));
+    for (const fps of [30, 60] as const) {
+      assert.equal(await nativeEncodeVideo(new File(['test'], 'source.mp4'), { ...options, width, height, fps, framing }), null);
+    }
+  }
+  for (const [w, h] of [[1728, 1080], [1080, 1080], [721, 1280], [3840, 2160]]) {
+    assert.throws(() => validateNativeGeometry(w, h, framing));
+  }
+  for (const cropX of [-1, 2, NaN]) assert.throws(() => validateNativeGeometry(1080, 1920, { ...framing, cropX }));
+});
+
+test('optional 30fps timing retains the real final partial frame and exact rational boundaries', () => {
+  assert.equal(nativeFrameCount(105.19, 30), 3156);
+  assert.equal(nativeFrameCount(105.19, 60), 6312);
+  assert.equal(nativeFrameCount(301, 30), 9030);
+  assert.equal(nativeFrameCount(1 + 1e-7, 30), 31);
+  assert.deepEqual(nativeFrameTiming(3155, 30), { timestamp: 3155 / 30, duration: 1 / 30 });
+  assert.throws(() => nativeFrameTiming(9030, 30));
+  assert.throws(() => nativeFrameCount(105, 24 as 30));
+});
+
+test('contain and blur foreground preserve every edge; only explicit crop discards image edges', () => {
+  const rect = nativeDrawRect(1080, 1920, 1920, 1080, 'contain');
+  assert.equal(rect.x, 0);
+  assert.equal(rect.width, 1080);
+  assert.equal(rect.height, 607.5);
+  assert.equal(rect.y, (1920 - 607.5) / 2);
+  for (const cropX of [0, 0.5, 1]) {
+    const crop = nativeDrawRect(1080, 1920, 1920, 1080, 'crop', cropX);
+    assert.equal(crop.height, 1920);
+    assert.equal(crop.x, (1080 - crop.width) * cropX);
+  }
+  const calls: { filter: string; rect: number[] }[] = [];
+  const context = { filter: 'none', fillStyle: '', save() {}, restore() {}, fillRect() {} };
+  const sample = { draw(_ctx: unknown, ...rect: number[]) { calls.push({ filter: context.filter, rect }); } };
+  drawNativeFrame(sample as Parameters<typeof drawNativeFrame>[0], context as unknown as CanvasRenderingContext2D,
+    1080, 1920, 1920, 1080, { fit: 'blur', cropX: 1 });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].filter, 'blur(24px)');
+  assert.equal(calls[1].filter, 'none');
+  assert.deepEqual(calls[1].rect, [rect.x, rect.y, rect.width, rect.height]);
+});
 
 test('native geometry accepts full 1152x720 HUD scaled to 1728x1080, portrait, square and maximum panorama', () => {
   for (const [w, h] of [[1728, 1080], [1080, 1728], [1080, 1080], [1440, 1080], [3840, 1080], [1080, 3840]]) {

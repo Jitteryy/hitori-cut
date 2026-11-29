@@ -1,5 +1,6 @@
 import type { EditSettings, MusicSource, Segment, VideoSource } from './contracts';
 import { validateSegments } from './planner';
+import {validateFullVideo} from './full-video';
 
 export type PresetId = 'shorts' | 'youtube' | 'quick';
 export type OutputPreset = { id: PresetId; name: string; description: string; patch: Partial<EditSettings> };
@@ -58,17 +59,18 @@ export function inspectMontage(sources: VideoSource[], segments: Segment[], musi
   if (!sources.length) add('missing-video', 'error', 'Добавьте хотя бы одну запись игры.');
   if (sources.some(source => !localFile(source.file))) add('video-files', 'error', 'Выберите локальные видеофайлы заново: часть файлов недоступна или пуста.');
 
-  const segmentError = validateSegments(sources, segments);
-  if (segmentError) add('segments', 'error', SEGMENT_MESSAGES[segmentError] ?? 'Проверьте фрагменты или соберите монтаж заново.');
-  if (!Number.isFinite(settings.duration) || settings.duration < 20 || settings.duration > 30) {
+  const full=settings.keepFullVideo===true;
+  const segmentError = full?validateFullVideo(sources,segments):validateSegments(sources, segments);
+  if (segmentError) add('segments', 'error', full?(/[А-Яа-яЁё]/.test(segmentError)?segmentError:'Нужны полные записи от начала до конца, в порядке добавления. Суммарно не более 5 минут.'):SEGMENT_MESSAGES[segmentError] ?? 'Проверьте фрагменты или соберите монтаж заново.');
+  if (!full&&(!Number.isFinite(settings.duration) || settings.duration < 20 || settings.duration > 30)) {
     add('target-duration', 'error', 'Выберите длительность от 20 до 30 секунд.');
   }
   const total = segments.reduce((sum, segment) => sum + segment.duration, 0);
-  if (segments.length && (!Number.isFinite(total) || total < 20 - EPSILON || total > 30 + EPSILON)) {
+  if (!full&&segments.length && (!Number.isFinite(total) || total < 20 - EPSILON || total > 30 + EPSILON)) {
     add('selected-duration', 'error', 'Суммарная длительность фрагментов должна быть 20–30 секунд.');
   }
   // A manual 20–30s selection is exportable independently of the automatic target.
-  if (!segments.length && sources.length && sources.every(source => validDuration(source.duration)) && new Set(sources.map(source => source.id)).size === sources.length) {
+  if (!full&&!segments.length && sources.length && sources.every(source => validDuration(source.duration)) && new Set(sources.map(source => source.id)).size === sources.length) {
     const available = sources.reduce((sum, source) => sum + source.duration, 0);
     if (validDuration(settings.duration) && available + EPSILON < settings.duration) {
       add('insufficient-footage', 'error', 'Для выбранной длительности не хватает уникального видео: добавьте запись или сократите монтаж.');
@@ -90,7 +92,8 @@ export function inspectMontage(sources: VideoSource[], segments: Segment[], musi
       }
     }
   }
-  if (segments.length && segments.every(segment => segment.reason === 'fallback')) {
+  if(full&&!segmentError)add('full-video','info','Все записи целиком, в порядке добавления: начало, середина и конец сохраняются.');
+  if (!full&&segments.length && segments.every(segment => segment.reason === 'fallback')) {
     add('fallback-only', 'warning', 'Выбраны только резервные фрагменты. Просмотрите их и добавьте ручные метки нужных моментов.');
   }
 

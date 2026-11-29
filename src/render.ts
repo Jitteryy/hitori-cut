@@ -1,4 +1,6 @@
 import type { FFmpeg, LogEvent, ProgressEvent } from '@ffmpeg/ffmpeg';
+import { validateFullVideo } from './full-video';
+import { nativeEncodeVideo, nativeFrameCount } from './native-video-quality';
 import type {
   EditSettings, ExportRequest, ExportResult, ProgressCallback, Segment, VideoSource,
 } from './contracts';
@@ -32,14 +34,18 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
   const dimensions = getOutputDimensions(settings);
   if (settings.fps !== 30 && settings.fps !== 60) throw new Error('Output FPS must be 30 or 60.');
   if (!['blur', 'contain', 'crop'].includes(settings.fit)) throw new Error('Invalid fit mode.');
-  bounded(settings.duration, 20, 30, 'Target duration');
+  const full = settings.keepFullVideo === true;
+  if (full) {
+    const error = validateFullVideo(sources, segments);
+    if (error) throw new Error(error);
+  } else bounded(settings.duration, 20, 30, 'Target duration');
   bounded(settings.cropX, 0, 1, 'Crop position');
   bounded(settings.musicStart, 0, Number.MAX_SAFE_INTEGER, 'Music start');
   bounded(settings.musicVolume, 0, 1, 'Music volume');
   bounded(settings.gameVolume, 0, 1, 'Gameplay volume');
   if (settings.bpm !== null) bounded(settings.bpm, 1, 400, 'BPM');
   if (sources.length < 1 || sources.length > 10) throw new Error('Choose 1–10 source recordings.');
-  if (segments.length < 1 || segments.length > 120) throw new Error('Choose 1–120 cuts.');
+  if (segments.length < 1 || segments.length > (full ? 10 : 120)) throw new Error(full ? 'Choose 1–10 full recordings.' : 'Choose 1–120 cuts.');
   const byId = new Map<string, VideoSource>();
   const validateFile = (file: File, label: string) => {
     if (!file || !Number.isSafeInteger(file.size) || file.size <= 0 || typeof file.arrayBuffer !== 'function') {
@@ -69,20 +75,20 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
     const source = byId.get(segment.sourceId);
     if (!source) throw new Error(`Unknown recording for cut ${segment.id}.`);
     bounded(segment.start, 0, source.duration, 'Cut start');
-    bounded(segment.duration, 1 / settings.fps, 30, 'Cut duration');
+    bounded(segment.duration, full ? 0.2 : 1 / settings.fps, full ? 301 : 30, 'Cut duration');
     bounded(segment.score, 0, Number.MAX_SAFE_INTEGER, 'Cut score');
     if (!['audio', 'motion', 'manual', 'fallback'].includes(segment.reason)) throw new Error('Invalid cut reason.');
     if (segment.start + segment.duration > source.duration + EPSILON) throw new Error('A cut extends beyond its recording.');
     elapsed += segment.duration;
     // Round cumulative boundaries, not each duration independently: many cuts
     // must not accumulate seconds of drift relative to music/the requested end.
-    const endFrame = Math.round(elapsed * settings.fps);
+    const endFrame = full ? previousFrame + nativeFrameCount(segment.duration, settings.fps) : Math.round(elapsed * settings.fps);
     const frames = endFrame - previousFrame;
     previousFrame = endFrame;
     return { source, segment, frames, duration: frames / settings.fps };
   });
-  bounded(elapsed, 20 - EPSILON, 30 + EPSILON, 'Selected duration (seconds)');
-  return { ...dimensions, duration: Math.min(30, previousFrame / settings.fps), clips };
+  if (!full) bounded(elapsed, 20 - EPSILON, 30 + EPSILON, 'Selected duration (seconds)');
+  return { ...dimensions, duration: full ? previousFrame / settings.fps : Math.min(30, previousFrame / settings.fps), clips };
 }
 
 /** Entire sharp image stays visible in blur/contain; only crop discards pixels. */
@@ -104,9 +110,18 @@ export function buildVideoFilter(settings: EditSettings, frames: number): string
   return `${head},${contain},pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p,setsar=1[v]`;
 }
 
+// Bound all retained video intermediates together, leaving space for stereo PCM,
+// MP4/Matroska tables, rate-control overshoot and the final packaging pass.
+export const FULL_INTERMEDIATE_LIMIT = 250 * 1024 * 1024;
+export function fullVideoBitrate(duration: number): number {
+  bounded(duration, 0.2, 302, 'Full encoded duration');
+  const reserve = duration * 48_000 * 2 * 4 + 12 * 1024 * 1024;
+  return Math.min(12_000_000, Math.floor((FULL_INTERMEDIATE_LIMIT - reserve) * 8 / duration / 1.15));
+}
+
 export type ClipCommandOptions = {
   inputPath: string; outputPath: string; segment: Segment;
-  settings: EditSettings; frames: number; hasAudio: boolean;
+  settings: EditSettings; frames: number; hasAudio: boolean; videoBitrate?: number;
 };
 
 export function buildClipCommand(options: ClipCommandOptions): string[] {
@@ -114,14 +129,36 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
   const duration = number(frames / settings.fps);
   const args = ['-ss', number(segment.start), '-t', number(segment.duration), '-threads', '1', '-i', inputPath];
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
+  const full = settings.keepFullVideo === true;
   const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]aresample=48000,` +
-    `aformat=sample_fmts=s16:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${duration}[a]`;
+    `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${duration}[a]`;
   args.push('-filter_complex_threads', '1', '-filter_complex', `${buildVideoFilter(settings, frames)};${audio}`,
     '-map', '[v]', '-map', '[a]', '-t', duration,
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-threads', '1',
+    '-c:v', 'libx264', '-preset', settings.keepFullVideo === true ? 'superfast' : 'veryfast',
+    ...(settings.keepFullVideo === true
+      ? ['-b:v', String(options.videoBitrate ?? fullVideoBitrate(frames / settings.fps)),
+        '-maxrate', String(options.videoBitrate ?? fullVideoBitrate(frames / settings.fps)),
+        '-bufsize', String(2 * (options.videoBitrate ?? fullVideoBitrate(frames / settings.fps)))]
+      : ['-crf', '18']), '-threads', '1',
     '-pix_fmt', 'yuv420p', '-r', String(settings.fps), '-fps_mode', 'cfr',
-    // PCM intermediates avoid a fresh AAC encoder's priming at every cut.
-    '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-map_metadata', '-1', outputPath);
+    // Float PCM in full mode retains AAC overshoots until the final volume mix.
+    // Legacy PCM stays unchanged; both avoid AAC priming at every cut.
+    '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2', '-map_metadata', '-1', outputPath);
+  return args;
+}
+
+/** Native video is already framed/encoded. Only decode audio to priming-free PCM. */
+export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoBitrate'>): string[] {
+  const { inputPath, outputPath, frames, settings, hasAudio } = options;
+  const full = settings.keepFullVideo === true;
+  const duration = number(frames / settings.fps);
+  const args = ['-threads', '1', '-i', inputPath];
+  if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
+  args.push('-filter_complex_threads', '1', '-filter_complex',
+    `[${hasAudio ? '0:a:0' : '1:a:0'}]aresample=48000,aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,` +
+    `asetpts=PTS-STARTPTS,apad,atrim=duration=${duration}[a]`,
+    '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2',
+    '-t', duration, '-map_metadata', '-1', outputPath);
   return args;
 }
 
@@ -145,7 +182,8 @@ export type FinalCommandOptions = {
 export function buildFinalCommand({ listPath, outputPath, musicPath, settings, duration }: FinalCommandOptions): string[] {
   // Defense in depth: manual trim/container tolerances must never allow a
   // requested output longer than the product's hard thirty-second ceiling.
-  const outputDuration = Math.min(duration, 30);
+  if (settings.keepFullVideo === true) bounded(duration, 0.2, 301 + 10 / settings.fps, 'Full output duration');
+  const outputDuration = settings.keepFullVideo === true ? duration : Math.min(duration, 30);
   const end = number(outputDuration);
   const args = ['-f', 'concat', '-safe', '1', '-i', listPath];
   if (musicPath) args.push('-ss', number(settings.musicStart), '-t', end, '-i', musicPath);
@@ -174,7 +212,22 @@ export function isAudioStreamLog(message: string): boolean {
   return /^\s*Stream #0:\d+[^:\r\n]*:\s*Audio:/m.test(message);
 }
 
-type Job = { cancelled: boolean };
+export function parseProbeDuration(message: string): number | null {
+  const match = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(message);
+  return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
+}
+
+export function validateFullOutputDuration(actual: number, planned: number, sources: readonly Pick<VideoSource, 'duration'>[], fps: 30 | 60): void {
+  const original = sources.reduce((sum, source) => sum + source.duration, 0);
+  // FFmpeg metadata is rounded to 10ms; AAC may extend the container by one packet.
+  // Video itself is CFR and verified natively per packet / via the software frame filter.
+  if (!Number.isFinite(actual) || actual < original - 0.011 || Math.abs(actual - planned) > 0.035
+    || actual - original > sources.length / fps + 0.035) {
+    throw new Error(`Full video duration verification failed (${actual}s; expected ${planned}s). No partial video will be returned.`);
+  }
+}
+
+type Job = { cancelled: boolean; controller: AbortController };
 let encoder: FFmpeg | null = null;
 let active: Job | null = null;
 const abortError = () => new DOMException('Encoding cancelled.', 'AbortError');
@@ -182,7 +235,7 @@ function checkJob(job: Job): void { if (job.cancelled) throw abortError(); }
 
 /** Hard stop, including load/mount/exec; the next operation creates a fresh worker. */
 export function cancelEncoder(): void {
-  if (active) active.cancelled = true;
+  if (active) { active.cancelled = true; active.controller.abort(); }
   const old = encoder;
   encoder = null;
   old?.terminate();
@@ -200,7 +253,7 @@ function progressReporter(callback?: ProgressCallback): (progress: number, messa
 async function exclusive<T>(signal: AbortSignal | undefined, work: (job: Job) => Promise<T>): Promise<T> {
   if (signal?.aborted) throw abortError();
   if (active) throw new Error('The encoder is busy. Wait for the current task or cancel it first.');
-  const job: Job = { cancelled: false };
+  const job: Job = { cancelled: false, controller: new AbortController() };
   active = job;
   const abort = () => cancelEncoder();
   signal?.addEventListener('abort', abort, { once: true });
@@ -254,22 +307,72 @@ export async function warmEncoder(onProgress?: ProgressCallback, signal?: AbortS
 }
 
 async function execChecked(ff: FFmpeg, args: string[], job: Job, duration: number,
-  onProgress: (fraction: number) => void): Promise<void> {
+  onProgress: (fraction: number) => void): Promise<number | null> {
   checkJob(job);
   const logs: string[] = [];
-  const log = ({ message }: LogEvent) => { logs.push(message); if (logs.length > 12) logs.shift(); };
+  let size: number | null = null;
+  const log = ({ message }: LogEvent) => {
+    const match = /Lsize=\s*(\d+)\s*(kB|KiB)/.exec(message);
+    if (match) size = Number(match[1]) * 1024;
+    logs.push(message); if (logs.length > 12) logs.shift();
+  };
   const progress = ({ time }: ProgressEvent) => {
     if (Number.isFinite(time)) onProgress(Math.min(0.99, Math.max(0, time / 1_000_000 / duration)));
   };
   ff.on('log', log);
   ff.on('progress', progress);
   try {
-    const status = await ff.exec(args);
+    const status = await ff.exec(args, 8 * 60 * 1000);
     checkJob(job);
-    if (status !== 0) throw new Error(`Video encoder failed (exit ${status}). ${logs.slice(-6).join('\n')}`);
+    if (status !== 0) throw new Error(`Video encoder failed (exit ${status}, possibly the eight-minute deadline). ${logs.slice(-6).join('\n')}`);
+    return size;
   } finally {
     ff.off('log', log);
     ff.off('progress', progress);
+  }
+}
+
+export function validateFullVideoTrackMetadata(duration: number, width: number, height: number,
+  packetCount: number, plan: RenderPlan): void {
+  const original = plan.clips.reduce((sum, clip) => sum + clip.segment.duration, 0);
+  const expectedPackets = plan.clips.reduce((sum, clip) => sum + clip.frames, 0);
+  // Matroska's millisecond timebase can shift the last packet boundary by 1ms.
+  // Permit that mux-only rounding, but never a missing frame: count every final MP4 packet.
+  const muxTolerance = 0.002 + 1e-9;
+  if (!Number.isFinite(duration) || Math.abs(duration - plan.duration) > muxTolerance
+    || duration < original - muxTolerance || packetCount !== expectedPackets
+    || width !== plan.width || height !== plan.height) {
+    throw new Error(`Full output video track verification failed (${duration}s, ${width}×${height}, ${packetCount}/${expectedPackets} frames); no partial result will be returned.`);
+  }
+}
+
+/** Inspect the actual video track, not just the audio/container duration or requested plan. */
+async function verifyFullVideoTrack(blob: Blob, plan: RenderPlan, job: Job): Promise<void> {
+  const { Input, BlobSource, MP4 } = await import('mediabunny');
+  const input = new Input({ formats: [MP4], source: new BlobSource(blob, { maxCacheSize: 4 * 1024 * 1024 }) });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const abort = () => input.dispose();
+  job.controller.signal.addEventListener('abort', abort, { once: true });
+  try {
+    await Promise.race([
+      (async () => {
+        checkJob(job);
+        const video = await input.getPrimaryVideoTrack();
+        if (!video) throw new Error('Full output has no video track.');
+        const duration = await input.computeDuration([video]);
+        const width = await video.getDisplayWidth(), height = await video.getDisplayHeight();
+        const stats = await video.computePacketStats(); // Metadata-only scan: no decoding or full-file byte copy.
+        validateFullVideoTrackMetadata(duration, width, height, stats.packetCount, plan);
+        checkJob(job);
+      })(),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => {
+        input.dispose(); reject(new Error('Full output video-track verification exceeded 30 seconds.'));
+      }, 30_000); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    job.controller.signal.removeEventListener('abort', abort);
+    input.dispose();
   }
 }
 
@@ -333,7 +436,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       try {
         // A zero-duration null transcode prints stream metadata without reading
         // the full recording or relying on this core's nonfunctional ffprobe.
-        const status = await ff.exec(buildAudioProbeCommand(path));
+        const status = await ff.exec(buildAudioProbeCommand(path), 30_000);
         checkJob(job);
         if (status !== 0) {
           throw new Error(`Could not inspect the recording's audio (exit ${status}). Try a standard MP4, MOV, or WebM file. ${logs.join('\n')}`);
@@ -347,11 +450,14 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       await ff.createDir(root); rootCreated = true;
       await ff.createDir(inputDir); inputCreated = true;
       const audioBySource = new Map<string, boolean>();
+      const full = request.settings.keepFullVideo === true;
+      const videoBitrate = full ? fullVideoBitrate(plan.duration) : undefined;
+      let intermediateBytes = 0;
       let completed = 0;
       for (let i = 0; i < plan.clips.length; i++) {
         checkJob(job);
         const clip = plan.clips[i];
-        const input = await mountInput(clip.source.file);
+        let input = await mountInput(clip.source.file);
         let hasAudio = false;
         if (request.settings.gameVolume > 0) {
           if (!audioBySource.has(clip.source.id)) audioBySource.set(clip.source.id, await probeAudio(input));
@@ -359,12 +465,37 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         }
         const output = `${root}/clip-${i}.mkv`;
         files.add(output);
-        const message = `Rendering cut ${i + 1}/${plan.clips.length}…`;
+        const message = full ? `Обрабатываю запись целиком ${i + 1}/${plan.clips.length}…`
+          : `Rendering cut ${i + 1}/${plan.clips.length}…`;
         report(0.05 + 0.78 * completed / plan.duration, message);
-        await execChecked(ff, buildClipCommand({ inputPath: input, outputPath: output,
-          segment: clip.segment, settings: request.settings, frames: clip.frames, hasAudio }), job, clip.duration,
-        (fraction) => report(0.05 + 0.78 * (completed + clip.duration * fraction) / plan.duration, message));
+        const onClipProgress = (fraction: number) => report(0.05 + 0.78 *
+          (completed + clip.duration * fraction) / plan.duration, message);
+        let native: File | null = null;
+        if (full && clip.source.file.size <= 250 * 1024 * 1024) {
+          // Null alone permits software fallback. Codec/data/timeout failures must
+          // remain visible rather than silently restarting an expensive encode.
+          native = await nativeEncodeVideo(clip.source.file, {
+            width: plan.width, height: plan.height, duration: clip.segment.duration, fps: request.settings.fps,
+            framing: { fit: request.settings.fit, cropX: request.settings.cropX }, videoBitrate,
+            signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
+          });
+          checkJob(job);
+        }
+        if (native) {
+          await releaseInput();
+          input = await mountInput(native);
+        }
+        const options = { inputPath: input, outputPath: output, segment: clip.segment,
+          settings: request.settings, frames: clip.frames, hasAudio, videoBitrate };
+        const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
+          job, clip.duration, fraction => onClipProgress(native ? 0.9 + fraction * 0.1 : fraction));
         await releaseInput();
+        if (full) {
+          // The encode summary reports the actual muxed size (rounded up here).
+          // Older cores without that summary are checked via a bounded readback.
+          intermediateBytes += bytes === null ? (await ff.readFile(output)).length : bytes + 1024;
+          if (intermediateBytes > FULL_INTERMEDIATE_LIMIT) throw new Error('Full video intermediates exceed 250 MiB. No partial video will be returned.');
+        }
         completed += clip.duration;
       }
       let musicPath: string | null = null;
@@ -382,15 +513,30 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         settings: request.settings, duration: plan.duration }), job, plan.duration,
       (fraction) => report(0.84 + fraction * 0.15, 'Mixing music and packaging MP4…'));
       checkJob(job);
+      let actualDuration = plan.duration;
+      if (full) {
+        let probed: number | null = null;
+        const log = ({ message }: LogEvent) => { probed = parseProbeDuration(message) ?? probed; };
+        ff.on('log', log);
+        try {
+          const status = await ff.exec(buildAudioProbeCommand(output), 30_000);
+          checkJob(job);
+          if (status !== 0 || probed === null) throw new Error('Could not verify the full output duration. No partial video will be returned.');
+          validateFullOutputDuration(probed, plan.duration, request.sources, request.settings.fps);
+          actualDuration = probed;
+        } finally { ff.off('log', log); }
+      }
       // Delete intermediates before transferring final bytes out of WASM.
       await releaseInput();
       for (let i = 0; i < plan.clips.length; i++) await remove(`${root}/clip-${i}.mkv`);
       const data = await ff.readFile(output);
       checkJob(job);
       if (!(data instanceof Uint8Array) || data.byteLength === 0) throw new Error('The encoder produced an empty MP4.');
+      if (full && data.byteLength > FULL_INTERMEDIATE_LIMIT) throw new Error('Full output exceeds 250 MiB. No partial video will be returned.');
       const blob = new Blob([data as Uint8Array<ArrayBuffer>], { type: 'video/mp4' });
+      if (full) await verifyFullVideoTrack(blob, plan, job);
       report(1, 'MP4 ready');
-      return { blob, fileName: 'hitori-cut.mp4', width: plan.width, height: plan.height, duration: plan.duration };
+      return { blob, fileName: 'hitori-cut.mp4', width: plan.width, height: plan.height, duration: actualDuration };
     } finally {
       // Terminated workers already lost their entire FS. Do not send cleanup
       // messages to them, and never leave a retained source mount on success.

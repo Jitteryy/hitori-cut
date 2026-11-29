@@ -1,28 +1,29 @@
 # HITORI CUT
 
-A personal, browser-based editor for short gameplay montages, with a reusable local sound library, public Kuaishou-link importer and real on-device soundtrack separation. Russian UI. No account, paid inference API, AI subscription, added watermark, or export counter. Public-link downloads use a separate bounded service; audio processing and editing stay on the user's device.
+A personal, browser-based editor for complete gameplay videos, with a reusable local sound library, public Kuaishou-link importer and straightforward local volume/music mixing. Russian UI. No account, paid inference API, AI subscription, added watermark, or export counter. Public-link downloads use a separate bounded service; audio processing and editing stay on the user's device.
 
 **Website:** https://jitteryy.github.io/hitori-cut/
 
 ## Use
 
-1. Add 1–10 original recordings, up to five minutes and 1.5 GiB per file.
-2. Add your own music and choose a 20, 25, or 30 second target.
-3. Click **Подобрать моменты**. Review the suggested clips. Use **Здесь килл** to mark an action endpoint in the source, or replace/trim/reorder clips.
-4. Click **Собрать MP4**, then download and check the actual result before publishing it yourself.
+1. Add1–10 original recordings, up to five minutes **in total** and1.5GiB per file.
+2. Choose your own sound, volume, picture format and quality.
+3. Click **Сохранить видео целиком**. Every recording is kept from start to finish, in upload order. No action selection, random cuts, reordered opening or20–30-second shortening runs.
+4. Download the MP4 and check it before publishing it yourself.
 
-The final selection must be 20–30 seconds. Defaults are 1080p, 60 fps, vertical 9:16, full sharp frame over a blurred background, clean cuts, continuous music and quieter gameplay audio. 720p/30 fps is a lighter option. Landscape export and center-cropping are also available.
+Defaults remain1080p,60fps, vertical9:16 with the entire sharp frame over a blurred background, continuous optional music and quieter gameplay audio.720p/30fps is a lighter option. Landscape and explicit picture-cropping options remain available; temporal duration is never silently shortened. If total duration exceeds301seconds or a resource ceiling cannot be met, export is blocked with an error, not returned as a truncated success.
 
 A JSON project saves settings, filenames and edit decisions, **not the media**. Keep original files. Reopen the JSON and reconnect the same originals, then attach music separately.
 
-## Faster montage workflow
+## Complete-video workflow
 
-- **Собрать черновик MP4** analyzes the loaded recordings, creates a 20–30-second plan and exports it in one pass. It is still heuristic: review the output before publishing. Cancel remains available during analysis/encoding.
-- Output presets: Shorts/TikTok (vertical 1080p/60, full frame over blur), YouTube (landscape 1080p/60, contain), and quick export (vertical 720p/30). They preserve soundtrack offsets, mix, BPM and selected duration.
-- The opening clip favors a manual mark, otherwise the best measured activity score. **Сильный момент в начало** reorders an existing selection without changing its footage/timing; it does not recognize kills.
-- Undo/redo retains up to 40 editing snapshots (up to 39 undo steps) for cuts and settings. Source/sound changes reset that history, because media Files are not stored there.
-- Keyboard: **K** marks the current source moment (also works with a Russian keyboard layout), **Space** plays/pauses an unfocused source preview, arrows seek five seconds, **Ctrl/Cmd+Z** undoes and **Ctrl/Cmd+Shift+Z** redoes. Form inputs retain native keyboard editing. Manual marks are visible, seekable and removable.
-- Advisory preflight flags short soundtracks, fallback-only selection, framing/upscale risks and invalid selections before export. The encoder still performs authoritative validation.
+- The timeline shows one complete, read-only range per recording:00:00 through its original end. Trim/replace/reorder/action-selection and20/25/30-second controls are not shown in the normal editor. Multiple videos follow their original input order.
+- Output presets remain Shorts/TikTok (vertical1080p/60, full sharp frame over blur), YouTube (landscape1080p/60, contain), and quick export (vertical720p/30). They preserve sound choices and the complete duration.
+- Full export first tries native WebCodecs encoding with the chosen contain/blur/crop framing; the ordinary Kuaishou quality converter retains its strict original-aspect contract. Native intermediates are remuxed without another video encode. Unsupported native capability uses a bounded software fallback; operational errors are not silently hidden.
+- Full-video rendering has a250MiB combined intermediate/output cap, duration-derived bitrate bounds, 30-minute per-command software timeouts and explicit final duration verification. It preserves the final partial video frame by rounding **up**, not trimming to a short target. Low-frame-rate sources still repeat frames for60fps; no new motion/detail is invented.
+- Undo/redo retains up to40 settings snapshots. The whole-video flag survives history copies, JSON, autosave and reconnect. Opening a legacy cut project preserves its sound/output settings but explicitly uses complete source recordings instead of its old cuts; the original JSON file is untouched.
+- Keyboard: **Space** plays/pauses, arrows seek five seconds, **Ctrl/Cmd+Z** undoes settings and **Ctrl/Cmd+Shift+Z** redoes. Form inputs retain native editing. No kill-marking shortcut runs in whole-video mode.
+- Preflight checks complete source coverage/order, file availability, duration bounds, short soundtracks and framing/upscale risks. The encoder validates again before loading/encoding.
 
 ## Recoverable local drafts
 
@@ -87,7 +88,7 @@ The static editor and local volume/music processing can work from the portable l
 
 ## Important limitations
 
-- This is **not a kill-recognition model**. Action selection uses approximate audio transients and sparse visual motion. It can select movement or gunfire without a kill. Manual marks are the reliable correction.
+- Normal export does not recognize kills or select highlights: it retains all input footage. Legacy heuristic planner source/tests are retained for compatibility, not invoked by the whole-video interface.
 - Full browser audio decoding is deliberately capped at 24 MiB / 90 seconds for a video, and 24 MiB / 180 seconds for music. Longer/larger recordings use bounded visual sampling instead. Music can still be used in the export when automatic tempo detection is unavailable.
 - Visual analysis samples at most 60 frames per recording. Short events can be missed. Automatic tempo and beat alignment are approximate, not perfect music understanding.
 - Short music is padded with silence after it ends, not silently repeated. Choose a long enough music section.

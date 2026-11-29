@@ -1,7 +1,11 @@
 import type { Input, Output, VideoSample, VideoEncodingAdditionalOptions } from 'mediabunny';
 
+export type NativeFraming = { fit: 'blur' | 'contain' | 'crop'; cropX: number };
 export type NativeVideoOptions = {
-  width: number; height: number; duration: number; fps: 60;
+  width: number; height: number; duration: number; fps: 30 | 60;
+  /** Explicit renderer framing enables standard 720/1080 output and 30fps. Omission preserves the strict original converter. */
+  framing?: NativeFraming;
+  videoBitrate?: number;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
 };
@@ -13,21 +17,35 @@ const STALL_MS = 45_000;
 const FPS = 60;
 const abortError = () => new DOMException('Конвертация видео отменена.', 'AbortError');
 
-export function nativeFrameCount(duration: number): number {
+function validateFPS(fps: number): void {
+  if (fps !== 30 && fps !== 60) throw new Error('Ожидается 30 или 60 fps.');
+}
+
+export function nativeFrameCount(duration: number, fps: 30 | 60 = FPS): number {
+  validateFPS(fps);
   if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_SECONDS) {
     throw new Error('Допустима полная запись длительностью до 301 секунды.');
   }
   // Ignore only floating-point noise at an exact frame boundary. Never floor away a real final frame.
-  return Math.max(1, Math.ceil(duration * FPS - 1e-9));
+  return Math.max(1, Math.ceil(duration * fps - 1e-9));
 }
 
 /** Rational seconds are retained by Mediabunny, rather than accumulating rounded 16667us durations. */
-export function nativeFrameTiming(index: number): { timestamp: number; duration: number } {
-  if (!Number.isSafeInteger(index) || index < 0 || index >= MAX_SECONDS * FPS) throw new Error('Некорректный номер кадра.');
-  return { timestamp: index / FPS, duration: 1 / FPS };
+export function nativeFrameTiming(index: number, fps: 30 | 60 = FPS): { timestamp: number; duration: number } {
+  validateFPS(fps);
+  if (!Number.isSafeInteger(index) || index < 0 || index >= MAX_SECONDS * fps) throw new Error('Некорректный номер кадра.');
+  return { timestamp: index / fps, duration: 1 / fps };
 }
 
-export function validateNativeGeometry(width: number, height: number): void {
+export function validateNativeGeometry(width: number, height: number, framing?: NativeFraming): void {
+  if (framing) {
+    if (!['blur', 'contain', 'crop'].includes(framing.fit) || !Number.isFinite(framing.cropX)
+      || framing.cropX < 0 || framing.cropX > 1) throw new Error('Некорректное кадрирование.');
+    if (![[720, 1280], [1280, 720], [1080, 1920], [1920, 1080]].some(([w, h]) => width === w && height === h)) {
+      throw new Error('Ожидаются стандартные размеры 720p или 1080p.');
+    }
+    return;
+  }
   if (![width, height].every(n => Number.isSafeInteger(n) && n >= 1080 && n <= 3840 && n % 2 === 0)
     || Math.min(width, height) !== 1080) throw new Error('Ожидаются чётные размеры полного кадра 1080p, длинная сторона до 3840.');
 }
@@ -39,6 +57,36 @@ export function nativeVideoBitrate(duration: number, audioBytes = 0): number {
   const bitrate = Math.min(12_000_000, Math.floor((NATIVE_OUTPUT_LIMIT - 4 * 1024 * 1024 - audioBytes) * 8 / seconds / 1.12));
   if (bitrate < 1_000_000) throw new Error('Звук и полная запись не помещаются в лимит 242 МиБ.');
   return bitrate;
+}
+
+export function nativeDrawRect(width: number, height: number, sourceWidth: number, sourceHeight: number,
+  fit: 'contain' | 'crop', cropX = 0.5) {
+  const scale = (fit === 'contain' ? Math.min : Math.max)(width / sourceWidth, height / sourceHeight);
+  const w = sourceWidth * scale, h = sourceHeight * scale;
+  return { x: (width - w) * (fit === 'crop' ? cropX : 0.5), y: (height - h) / 2, width: w, height: h };
+}
+
+/** sample.draw, unlike drawImage(VideoFrame), preserves rotation, mirroring and sample aspect ratio. */
+export function drawNativeFrame(sample: Pick<VideoSample, 'draw'>,
+  context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
+  width: number, height: number, sourceWidth: number, sourceHeight: number, framing?: NativeFraming): void {
+  const draw = (fit: 'contain' | 'crop', cropX = 0.5, expansion = 0) => {
+    const rect = nativeDrawRect(width + expansion * 2, height + expansion * 2, sourceWidth, sourceHeight, fit, cropX);
+    sample.draw(context, rect.x - expansion, rect.y - expansion, rect.width, rect.height);
+  };
+  context.save();
+  try {
+    context.filter = 'none';
+    context.fillStyle = 'black';
+    context.fillRect(0, 0, width, height);
+    if (!framing) { sample.draw(context, 0, 0, width, height); return; }
+    if (framing.fit === 'blur') {
+      context.filter = 'blur(24px)';
+      draw('crop', 0.5, 48); // Extend the background beyond the canvas so blur cannot reveal black edges.
+      context.filter = 'none';
+    }
+    draw(framing.fit === 'crop' ? 'crop' : 'contain', framing.cropX);
+  } finally { context.restore(); }
 }
 
 type Segment = { start: number; blob: Blob };
@@ -82,9 +130,10 @@ type EncoderChoice = {
   hardwareAcceleration: NonNullable<VideoEncodingAdditionalOptions['hardwareAcceleration']>;
   bitrateMode: 'constant' | 'variable';
 };
-async function chooseEncoder(width: number, height: number, bitrate: number, wait: <T>(p: Promise<T>) => Promise<T>): Promise<EncoderChoice | null> {
+async function chooseEncoder(width: number, height: number, bitrate: number, fps: 30 | 60,
+  wait: <T>(p: Promise<T>) => Promise<T>): Promise<EncoderChoice | null> {
   // Unlike Mediabunny's automatic AVC level selection, account for macroblocks *per second* at 60fps.
-  const blocksPerSecond = Math.ceil(width / 16) * Math.ceil(height / 16) * FPS;
+  const blocksPerSecond = Math.ceil(width / 16) * Math.ceil(height / 16) * fps;
   const level = blocksPerSecond <= 522_240 ? '2a' : '33'; // level 4.2 / 5.1
   for (const hardwareAcceleration of ['prefer-hardware', 'prefer-software'] as const) {
     for (const bitrateMode of ['constant', 'variable'] as const) {
@@ -95,7 +144,7 @@ async function chooseEncoder(width: number, height: number, bitrate: number, wai
         try {
           support = await wait(VideoEncoder.isConfigSupported({
             codec: fullCodecString, width, height, displayWidth: width, displayHeight: height,
-            framerate: FPS, bitrate, bitrateMode, latencyMode: 'quality', hardwareAcceleration,
+            framerate: fps, bitrate, bitrateMode, latencyMode: 'quality', hardwareAcceleration,
             alpha: 'discard', avc: { format: 'avc' },
           }));
         } catch (error) {
@@ -113,13 +162,16 @@ async function chooseEncoder(width: number, height: number, bitrate: number, wai
 /**
  * Local native WebCodecs H.264 encoding. Null means unavailable native encoding/decoding or AAC-copy capability.
  * All operational/validation errors reject. Cancellation always rejects with AbortError (never null).
- * Exactly ceil(duration*60) real samples are submitted; low-FPS input is explicitly repeated, never interpolated.
+ * Exactly ceil(duration*fps) real samples are submitted; low-FPS input is explicitly repeated, never interpolated.
  */
 export async function nativeEncodeVideo(file: File, options: NativeVideoOptions): Promise<File | null> {
   if (options.signal?.aborted) throw abortError();
-  validateNativeGeometry(options.width, options.height);
-  const frameCount = nativeFrameCount(options.duration);
-  if (options.fps !== FPS) throw new Error('Нативный конвертер поддерживает только 60 fps.');
+  validateNativeGeometry(options.width, options.height, options.framing);
+  const fps = options.fps;
+  const frameCount = nativeFrameCount(options.duration, fps);
+  if (!options.framing && fps !== FPS) throw new Error('Нативный конвертер поддерживает только 60 fps.');
+  if (options.videoBitrate !== undefined && (!Number.isSafeInteger(options.videoBitrate)
+    || options.videoBitrate < 1_000_000 || options.videoBitrate > 12_000_000)) throw new Error('Некорректный видеобитрейт.');
   if (!file?.size || file.size > INPUT_LIMIT) throw new Error('Выберите непустой видеофайл размером не более 250 МиБ.');
   if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined' || typeof VideoFrame === 'undefined'
     || (typeof OffscreenCanvas === 'undefined' && typeof document === 'undefined')) return null;
@@ -186,7 +238,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     }
     const displayWidth = await wait(video.getDisplayWidth());
     const displayHeight = await wait(video.getDisplayHeight());
-    if (Math.abs(displayWidth / displayHeight / (options.width / options.height) - 1) > 1 / 540) {
+    if (!options.framing && Math.abs(displayWidth / displayHeight / (options.width / options.height) - 1) > 1 / 540) {
       throw new Error('Размеры 1080p не сохраняют полное соотношение сторон исходника.');
     }
     let audioBytes = 0;
@@ -203,8 +255,8 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
         }
       } finally { void metadata.return().catch(() => {}); }
     }
-    const bitrate = nativeVideoBitrate(options.duration, audioBytes);
-    const choice = await chooseEncoder(options.width, options.height, bitrate, wait);
+    const bitrate = Math.min(nativeVideoBitrate(options.duration, audioBytes), options.videoBitrate ?? 12_000_000);
+    const choice = await chooseEncoder(options.width, options.height, bitrate, fps, wait);
     check();
     if (!choice) return null;
     canvas = typeof OffscreenCanvas !== 'undefined'
@@ -229,16 +281,16 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
       latencyMode: 'quality', alpha: 'discard', keyFrameInterval: 2,
       onEncodedPacket(packet) {
         // Catch missing, duplicate or shifted native timestamps before returning a falsely labelled CFR file.
-        const index = Math.round(packet.timestamp * FPS);
-        if (index < 0 || index >= frameCount || Math.abs(packet.timestamp - index / FPS) > 0.000002
-          || Math.abs(packet.duration - 1 / FPS) > 0.000002 || encodedFrames[index]) {
-          stop(new Error('Нативный кодек нарушил временные метки 60 fps.'));
+        const index = Math.round(packet.timestamp * fps);
+        if (index < 0 || index >= frameCount || Math.abs(packet.timestamp - index / fps) > 0.000002
+          || Math.abs(packet.duration - 1 / fps) > 0.000002 || encodedFrames[index]) {
+          stop(new Error(`Нативный кодек нарушил временные метки ${fps} fps.`));
           return;
         }
         encodedFrames[index] = 1; encodedCount++;
       },
     });
-    output.addVideoTrack(videoSource, { frameRate: FPS });
+    output.addVideoTrack(videoSource, { frameRate: fps });
     const audioSource = audio ? new mb.EncodedAudioPacketSource('aac') : undefined;
     if (audioSource) output.addAudioTrack(audioSource);
     await wait(output.start());
@@ -265,17 +317,17 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     const second = await readSample();
     upcoming = second.done ? undefined : second.value;
     let drawn: VideoSample | undefined;
-    const message = `Быстрый локальный H.264: ${options.width}×${options.height}, 60 fps, вся запись. Недостающие кадры повторяются.`;
+    const message = `Быстрый локальный H.264: ${options.width}×${options.height}, ${fps} fps, вся запись. Недостающие кадры повторяются.`;
     for (let index = 0; index < frameCount; index++) {
       check();
-      const timing = nativeFrameTiming(index);
+      const timing = nativeFrameTiming(index, fps);
       while (upcoming && upcoming.timestamp <= timing.timestamp + 1e-7) {
         current.close(); current = upcoming; upcoming = undefined;
         const next = await readSample();
         upcoming = next.done ? undefined : next.value;
       }
       if (drawn !== current) {
-        current.draw(context, 0, 0, options.width, options.height); // Full image, SAR/rotation/flip applied; no crop.
+        drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing);
         drawn = current;
       }
       const sample = new mb.VideoSample(canvas, timing);
@@ -283,7 +335,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
         // Awaiting add() caps native encodeQueueSize at four and propagates mux/writer backpressure.
         await wait(videoSource.add(sample));
       } finally { sample.close(); }
-      await copyAudioUntil((index + 1) / FPS);
+      await copyAudioUntil((index + 1) / fps);
       if (index % 30 === 0) report(0.03 + 0.92 * (index + 1) / frameCount, message);
     }
     await copyAudioUntil(options.duration);
@@ -292,12 +344,12 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     }
     if (audioIterator) await wait(audioIterator.return());
     videoSource.close(); audioSource?.close();
-    report(0.96, 'Завершение MP4 и проверка всех временных меток 60 fps…');
+    report(0.96, `Завершение MP4 и проверка всех временных меток ${fps} fps…`);
     await wait(output.finalize());
     if (encodedCount !== frameCount) throw new Error('Нативный кодек пропустил кадры; неполный файл не будет выдан.');
-    const result = parts.finish(`${file.name.replace(/\.[^.]+$/, '') || 'video'}-1080p60.mp4`);
+    const result = parts.finish(`${file.name.replace(/\.[^.]+$/, '') || 'video'}-${options.framing ? `${options.height}p${fps}` : '1080p60'}.mp4`);
     check();
-    report(1, 'Полная запись 1080p / 60 fps готова.');
+    report(1, `Полная запись ${options.width}×${options.height} / ${fps} fps готова.`);
     return result;
   } catch (error) {
     if (controller.signal.aborted) throw controller.signal.reason;

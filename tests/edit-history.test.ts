@@ -129,6 +129,13 @@ test('history stores only segment/settings fields, never accidental media proper
   assert.equal(history.push(input), false);
 });
 
+test('whole-video mode survives undo/redo instead of silently reverting to cuts',()=>{
+  const initial=snapshot();initial.settings.keepFullVideo=true;
+  const history=createEditHistory(initial);const changed=snapshot();changed.settings.keepFullVideo=true;changed.settings.gameVolume=.1;
+  history.push(changed);assert.equal(history.undo()!.settings.keepFullVideo,true);assert.equal(history.redo()!.settings.keepFullVideo,true);
+  assert.equal(history.current().settings.keepFullVideo,true);
+});
+
 test('settings and segment order are undoable changes', () => {
   const history = createEditHistory(snapshot());
   const settingsEdit = snapshot();

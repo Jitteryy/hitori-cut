@@ -4,6 +4,7 @@ import test from 'node:test';
 import type { EditSettings, MusicSource, Segment, VideoSource } from '../src/contracts.ts';
 import { PRESETS, applyPreset, inspectMontage, strongOpening } from '../src/montage-tools.ts';
 import { planMontage, validateSegments } from '../src/planner.ts';
+import {fullVideoSegments} from '../src/full-video';
 
 function settings(patch: Partial<EditSettings> = {}): EditSettings {
   return { duration: 25, format: 'vertical', fit: 'blur', cropX: 0.31, resolution: 720,
@@ -106,6 +107,18 @@ test('opening preserves IDs, times, total and validity across deterministic plan
     assert.equal(result[0], bestManual);
     assert.deepEqual(result.slice(1), original.filter(item => item !== bestManual));
   }
+});
+
+test('full-video preflight accepts short/105s whole sources without fake cut or target warnings',()=>{
+  for(const duration of [.5,105.19]){
+    const inputs=[source({duration,analyzed:false})];const options=settings({keepFullVideo:true});
+    const result=inspectMontage(inputs,fullVideoSegments(inputs),null,options);
+    assert.equal(result.some(item=>item.kind==='error'),false);
+    for(const id of ['fallback-only','target-duration','selected-duration','insufficient-footage'])assert.equal(result.some(item=>item.id===id),false);
+    assert.ok(result.some(item=>item.id==='full-video'));
+  }
+  const inputs=[source({duration:105.19})];
+  assert.ok(inspectMontage(inputs,[segment({duration:25})],null,settings({keepFullVideo:true})).some(item=>item.kind==='error'));
 });
 
 test('preflight accepts 20 and 30 second boundaries and exact remaining music', () => {

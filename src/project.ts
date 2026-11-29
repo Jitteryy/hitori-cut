@@ -1,5 +1,6 @@
 import type { Candidate, EditSettings, Segment, VideoSource } from './contracts';
-export const DEFAULT_SETTINGS: EditSettings = {duration:25,format:'vertical',fit:'blur',cropX:.5,resolution:1080,fps:60,musicStart:0,musicVolume:.85,gameVolume:.25,bpm:null};
+import {validateFullVideo} from './full-video';
+export const DEFAULT_SETTINGS: EditSettings = {keepFullVideo:true,duration:25,format:'vertical',fit:'blur',cropX:.5,resolution:1080,fps:60,musicStart:0,musicVolume:.85,gameVolume:.25,bpm:null};
 export type SavedSource = {id:string;name:string;size:number;lastModified:number;duration:number;candidates:Candidate[]};
 export type Project = {version:1;settings:EditSettings;sources:SavedSource[];segments:Segment[];musicName:string|null};
 const finite=(value:unknown,min:number,max:number):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;
@@ -20,6 +21,8 @@ export function parseProject(text:string):Project {
   try{value=JSON.parse(text);}catch{throw new Error('Это не JSON-проект HITORI CUT.');}
   if(!object(value)||value.version!==1||!object(value.settings)||!Array.isArray(value.sources)||!Array.isArray(value.segments))throw new Error('Неподдерживаемый формат проекта.');
   const s=value.settings;
+  if(s.keepFullVideo!==undefined&&typeof s.keepFullVideo!=='boolean')throw new Error('В проекте недопустимый режим длительности.');
+  const full=s.keepFullVideo===true;
   if(!finite(s.duration,20,30)||!member(s.format,['vertical','landscape'])||!member(s.fit,['blur','crop','contain'])||!finite(s.cropX,0,1)||(s.resolution!==720&&s.resolution!==1080)||(s.fps!==30&&s.fps!==60)||!finite(s.musicStart,0,36000)||!finite(s.musicVolume,0,1)||!finite(s.gameVolume,0,1)||(s.bpm!==null&&!finite(s.bpm,40,240)))throw new Error('В проекте недопустимые настройки.');
   if(value.sources.length>10||value.segments.length>30)throw new Error('Слишком много записей или фрагментов в проекте.');
   const ids=new Set<string>();
@@ -34,19 +37,21 @@ export function parseProject(text:string):Project {
   });
   const segmentIds=new Set<string>();
   const segments:Segment[]=value.segments.map(raw=>{
-    if(!object(raw)||typeof raw.id!=='string'||raw.id.length>100||segmentIds.has(raw.id)||typeof raw.sourceId!=='string'||!ids.has(raw.sourceId)||!finite(raw.start,0,301)||!finite(raw.duration,.1,30)||!finite(raw.score,0,1e9)||!member(raw.reason,['audio','motion','manual','fallback']))throw new Error('Некорректный фрагмент в проекте.');
+    if(!object(raw)||typeof raw.id!=='string'||raw.id.length>110||segmentIds.has(raw.id)||typeof raw.sourceId!=='string'||!ids.has(raw.sourceId)||!finite(raw.start,0,301)||!finite(raw.duration,.1,full?301:30)||!finite(raw.score,0,1e9)||!member(raw.reason,['audio','motion','manual','fallback']))throw new Error('Некорректный фрагмент в проекте.');
     const source=sources.find(source=>source.id===raw.sourceId)!;
     if(raw.start+raw.duration>source.duration+.05)throw new Error('Фрагмент выходит за границы записи.');
     segmentIds.add(raw.id);
     return {id:raw.id,sourceId:raw.sourceId,start:raw.start,duration:raw.duration,score:raw.score,reason:raw.reason as Candidate['reason']};
   });
-  if(segments.reduce((sum,item)=>sum+item.duration,0)>30.05)throw new Error('Ролик в проекте длиннее 30 секунд.');
-  const settings:EditSettings={duration:s.duration,format:s.format as EditSettings['format'],fit:s.fit as EditSettings['fit'],cropX:s.cropX,resolution:s.resolution as 720|1080,fps:s.fps as 30|60,musicStart:s.musicStart,musicVolume:s.musicVolume,gameVolume:s.gameVolume,bpm:s.bpm};
+  if(full){const issue=sources.length?validateFullVideo(sources,segments,3010):segments.length?'В проекте нет исходников.':null;if(issue)throw new Error(issue);}
+  else if(segments.reduce((sum,item)=>sum+item.duration,0)>30.05)throw new Error('Ролик в проекте длиннее 30 секунд.');
+  const settings:EditSettings={keepFullVideo:full,duration:s.duration,format:s.format as EditSettings['format'],fit:s.fit as EditSettings['fit'],cropX:s.cropX,resolution:s.resolution as 720|1080,fps:s.fps as 30|60,musicStart:s.musicStart,musicVolume:s.musicVolume,gameVolume:s.gameVolume,bpm:s.bpm};
   return {version:1,settings,sources,segments,musicName:typeof value.musicName==='string'?value.musicName.slice(0,512):null};
 }
 export function clock(seconds:number,precise=false) {
   const safe=Math.max(0,Number.isFinite(seconds)?seconds:0);
-  const min=Math.floor(safe/60),sec=Math.floor(safe%60);
-  return `${String(min).padStart(2,'0')}:${String(sec).padStart(2,'0')}${precise?'.'+Math.floor(safe%1*10):''}`;
+  const ticks=Math.floor(safe*10+1e-7),display=precise?ticks/10:safe;
+  const min=Math.floor(display/60),sec=Math.floor(display%60);
+  return `${String(min).padStart(2,'0')}:${String(sec).padStart(2,'0')}${precise?'.'+ticks%10:''}`;
 }
 export function sizeLabel(bytes:number){return bytes>=1024**3?(bytes/1024**3).toFixed(1)+' ГБ':Math.round(bytes/1024**2)+' МБ';}

@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- 184 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 212 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
@@ -49,6 +49,17 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Re-uploading identical bytes kept the two-item library count. Deleting a selected item removed it from the library but retained its active montage copy.
 - Library-only axe scan: **0 violations, 0 incomplete checks**. At 390 x 844, no horizontal document overflow.
 - This verifies local browser storage, not server backup, cross-device synchronization or immunity to clearing browser/site data.
+
+## Whole-video export instead of automatic cuts (v1.9.0)
+
+- Standard editor defaults to `keepFullVideo:true`. It derives one complete range per source, starting at0 and ending at the original duration, in upload order. No action analysis, opening-score reorder,20/25/30 buttons, trim/replace controls or kill-mark shortcut runs in this mode. Audio library, own soundtrack/offset/volume, framing, resolution/FPS and Kuaishou download workflow remain.
+- Strict whole-video coverage/order validation runs in UI, project recovery and renderer. More than301seconds combined blocks export with a message; nothing is silently shortened. Full drafts may retain up to10 whole sources/3010seconds for recovery/removing excess inputs. Legacy JSON remains readable; the editor explicitly reopens complete originals instead of applying the old cut decisions. Mode survives undo/redo, autosave and reconnect; incomplete pending projects cannot export a missing-source subset.
+- Native WebCodecs fast path now supports the editor's explicit blur/contain/crop framing and720/1080p at30/60fps. The original-aspect Kuaishou converter contract remains strict when no framing is requested. Full frame counts round up. Native intermediates copy video and use Float32PCM audio to avoid clipping over-full-scale decoded source peaks before volume attenuation; total bitrate/PCM/output budgets and cancellation/timeouts remain bounded.
+- Real production-build browser UI test loaded the actual40,462,871-byte105.1-second gameplay, selected an8-second own WAV from the persistent library and used default **vertical1080p/60, full sharp frame over blur, game25%/music85%**. One-click whole-video export finished in **120.77seconds**, producing **157,840,004bytes**, actualvideo1080×1920, SAR1:1, **6306frames**, video end105.099seconds. Full output decoded independently with native FFmpeg without errors.
+- The first full run exposed an overstrict tail check: Matroska→MP4 stream-copy rounds end time by1ms. Fixed with a bounded2ms mux tolerance **plus exact final video-packet count**, not a broad duration waiver. Complete MP4 video metadata/count is checked separately from audio/container duration. No partial output was offered on the initial rejected attempt.
+- Actual source/result scenes independently compared at0.2s,52s and104.9s; sharp-region SSIM0.938/0.914/0.945 after presentation scaling/cropping for measurement. This establishes scene/time coverage, not lossless quality or subjective listening perfection. The final104.9s frame was visually checked: the original ending/results screen and full HUD remain.
+- Additional real UI/native test joined two complete synthetic sources (0.5s with audio, then13s silent) at720p/30: actual output13.5s, no minimum20s padding/cut requirement. Changing the preset and undoing returned720p/30 with both complete ranges intact and no cut controls.
+- Reload/recover/relink of that full project automatically restored the saved own sound and full source range before export. At320px, populated editor scroll width remained320px. Frontend **212tests**, backend **54tests**, TypeScript and production build passed. No backend/merchant-service changes.
 
 ## Simple quieter original + own soundtrack (v1.8.0)
 

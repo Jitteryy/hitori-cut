@@ -17,6 +17,8 @@ export type MusicAnalysis = { bpm: number | null; confidence: number; beats: num
 export type MusicSource = { file: File; url: string; name: string; duration: number; analysis: MusicAnalysis | null };
 export type Segment = { id: string; sourceId: string; start: number; duration: number; score: number; reason: Candidate['reason'] };
 export type EditSettings = {
+  /** Preserve every source from beginning to end. Missing flag keeps legacy projects compatible. */
+  keepFullVideo?: boolean;
   duration: number;
   format: OutputFormat;
   fit: FitMode;

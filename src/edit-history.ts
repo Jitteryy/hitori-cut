@@ -11,6 +11,7 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
       duration: segment.duration, score: segment.score, reason: segment.reason,
     })),
     settings: {
+      ...(s.keepFullVideo===undefined?{}:{keepFullVideo:s.keepFullVideo}),
       duration: s.duration, format: s.format, fit: s.fit, cropX: s.cropX,
       resolution: s.resolution, fps: s.fps, musicStart: s.musicStart,
       musicVolume: s.musicVolume, gameVolume: s.gameVolume, bpm: s.bpm,

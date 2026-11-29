@@ -53,18 +53,26 @@ In **Твои звуки**, click **Добавить звуки** and select mus
 
 ## Kuaishou links and effects-only audio
 
+**Download format:** the default is now **1080p / 60 fps**. This is a real H.264/AAC MP4 conversion on the device, not just a renamed quality label. Full source duration (up to 301 seconds), full frame/HUD and proportions are retained: 4:3 becomes 1440x1080, 16:9 becomes 1920x1080, portrait 9:16 becomes 1080x1920. Choose **Оригинальный размер** to keep the platform stream without picture re-encoding.
+
+**Source quality versus output format:** the downloader ranks the public primary video's H264/HEVC renditions by explicit metadata; native FPS is used only when provided. Output 1080p/60 does not recover details missing from a 576p source or invent motion missing from 30 fps. Upscaling/frame repetition is disclosed in each result. Native Full HD/60 requires a genuinely suitable original.
+
+The client converter uses Lanczos, H.264 CRF 18 and AAC 192k. It verifies actual output dimensions, SAR, 60 fps, audio presence and duration before presenting an HD result. Encoding is single-thread CPU work and can take much longer than the clip; keep the tab open. Input/output are limited to 250 MiB, with a conservative file-size cap during encoding and a 30-minute deadline. Extreme aspect ratios are rejected, not cropped. Canceling a per-result **Подготовить 1080p / 60 fps** upgrade retains its source.
+
+The processed native-size file is retained for the editor to avoid double video re-encoding. The handoff selects 1080p/60 export settings; a compatible H.264 fallback is used if the original codec cannot play in the browser. When the native cleaned file differs from the HD download, its additional download link supplies the media needed for project restoration. A failed conversion is explicitly marked as not 1080p/60; the source remains distinguishable and can be retried.
+
 Open **Kuaishou · скачать и очистить**, paste up to ten public links/share messages, and click **Обработать ссылки**. Direct link: https://jitteryy.github.io/hitori-cut/#kuaishou
 
 The downloader reads public share-page streams, ranks the available renditions and copies the selected MP4. No resolution is invented or upscaled. It does not use login cookies, bypass CAPTCHA, paywalls, DRM or private access. Some links will fail if Kuaishou changes its page format or restricts public access.
 
 **Watermark scope:** a direct platform stream may omit a platform-added watermark. Burned-in creator names/logos/text are **not removed, inpainted or certified absent**. The UI labels this honestly. Do not represent somebody else's footage as your own.
 
-With cleanup enabled, a real MRX model (default) or TIGER model separates dialogue, music and effects, and only the **estimated effects** stem is used. All speech, including Chinese commentary and in-game speech, is treated as dialogue rather than translated. These models were trained on soundtracks, not specifically on PUBG. Speech/music can leak, and shots/footsteps can be damaged. Compare with the original.
+With cleanup enabled, a real MRX model (default) or TIGER model first separates dialogue, music and effects, and only the **estimated effects** stem is used. All speech, including Chinese commentary and in-game speech, is treated as dialogue rather than translated. These models were trained on soundtracks, not specifically on PUBG. Speech/music can leak, and shots/footsteps can be damaged. Compare with the original.
 
 - Models run in a worker using single-thread ONNX Runtime Web/WASM, without COOP/COEP or a GPU requirement.
 - MRX weights: 31.3 MB; TIGER: 7.3 MB; same-origin ONNX runtime: about 15 MB. Model bytes and notices are pinned and SHA-256 checked. No audio is sent to external AI services.
 - Desktop browsers with several GB of free RAM are recommended. Around 3 GB can be required; CPU processing may take much longer than the recording. Keep the tab open. Cleanup caps input at 250 MiB, five minutes and 128 MiB decoded PCM.
-- Video is stream-copied (`-c:v copy`) while only the replacement audio is encoded to AAC. Stereo channels are preserved, not collapsed to mono. Original and processed MP4 downloads remain available; errors are not presented as successful cleanup.
+- During the audio-cleanup stage video is stream-copied (`-c:v copy`) while only the replacement audio is encoded to AAC. Optional 1080p/60 delivery then re-encodes video explicitly. Stereo channels are preserved, not collapsed to mono. Original and processed MP4 downloads remain available; errors are not presented as successful cleanup.
 - Results survive switching between editor/import tabs. Retained original + processed results are capped at 600 MiB; download and remove old results when the budget is full.
 
 The public downloader has conservative resource limits: one download worker, bounded queue/cache, 250 MiB per video, 120-second network deadline, ten-minute expiry, at most two file-read attempts per job and one active reader. Admission is capped at 24 jobs per rolling day and 12 per hour. Behind the shipped loopback proxy the hourly limit is shared, not a user identity. These are download-service safeguards, **not an export quota**. Received files are deleted through the client API cleanup; stale jobs expire automatically.
@@ -77,7 +85,7 @@ The static editor and audio models can work from the portable local copy. **Fetc
 - Full browser audio decoding is deliberately capped at 24 MiB / 90 seconds for a video, and 24 MiB / 180 seconds for music. Longer/larger recordings use bounded visual sampling instead. Music can still be used in the export when automatic tempo detection is unavailable.
 - Visual analysis samples at most 60 frames per recording. Short events can be missed. Automatic tempo and beat alignment are approximate, not perfect music understanding.
 - Short music is padded with silence after it ends, not silently repeated. Choose a long enough music section.
-- Export re-encodes the selected video using H.264, CRF 19, and AAC audio. It is not lossless or a guarantee of unchanged quality. 60 fps cannot add real motion detail absent from a 30 fps source. Platforms apply their own compression.
+- Export re-encodes the selected video using H.264, CRF 18 with Lanczos scaling, and AAC audio. It is not lossless or a guarantee of unchanged quality. 60 fps cannot add real motion detail absent from a 30 fps source. Platforms apply their own compression.
 - Browser-native decoding must support each source for analysis/preview. Standard H.264 MP4 is recommended. HEVC/MKV support varies.
 - Prefer current desktop Chrome or Edge. 1080p/60 fps can be slow and memory-intensive; keep the tab open. Phones may run out of memory. Choose 720p/30 fps if needed.
 - The single-thread WebAssembly engine does not need SharedArrayBuffer, COOP/COEP headers, or a backend. WORKERFS reads original files in slices. Where unavailable, the copying fallback rejects files over 64 MiB rather than copying gigabytes into memory.

@@ -89,11 +89,11 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
 export function buildVideoFilter(settings: EditSettings, frames: number): string {
   const { width: w, height: h } = getOutputDimensions(settings);
   const duration = number(frames / settings.fps);
-  const head = `[0:v:0]setpts=PTS-STARTPTS,scale=trunc(iw*sar/2)*2:ih,setsar=1,` +
+  const head = `[0:v:0]setpts=PTS-STARTPTS,scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,` +
     `fps=fps=${settings.fps}:start_time=0,tpad=stop_mode=clone:stop_duration=${duration},` +
     `trim=end_frame=${frames},setpts=N/(${settings.fps}*TB)`;
-  const contain = `scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2`;
-  const cover = `scale=${w}:${h}:force_original_aspect_ratio=increase:force_divisible_by=2`;
+  const contain = `scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos`;
+  const cover = `scale=${w}:${h}:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos`;
   if (settings.fit === 'blur') {
     return `${head},split=2[bg][fg];[bg]${cover},crop=${w}:${h},gblur=sigma=24:steps=2[fill];` +
       `[fg]${contain}[sharp];[fill][sharp]overlay=(W-w)/2:(H-h)/2:shortest=1,format=yuv420p,setsar=1[v]`;
@@ -118,7 +118,7 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
     `aformat=sample_fmts=s16:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${duration}[a]`;
   args.push('-filter_complex_threads', '1', '-filter_complex', `${buildVideoFilter(settings, frames)};${audio}`,
     '-map', '[v]', '-map', '[a]', '-t', duration,
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-threads', '1',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-threads', '1',
     '-pix_fmt', 'yuv420p', '-r', String(settings.fps), '-fps_mode', 'cfr',
     // PCM intermediates avoid a fresh AAC encoder's priming at every cut.
     '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-map_metadata', '-1', outputPath);

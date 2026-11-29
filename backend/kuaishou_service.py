@@ -390,6 +390,34 @@ def number(value):
         return 0
 
 
+def frame_rate(value):
+    """Only explicit, bounded metadata; never infer FPS from a URL or label."""
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, str) and len(value) <= 32 and re.fullmatch(r'\d+(?:\.\d+)?/\d+(?:\.\d+)?', value):
+        numerator, denominator = value.split('/')
+        value = number(numerator) / number(denominator) if number(denominator) else 0
+    result = number(value)
+    return result if result <= 240 else 0
+
+
+def video_resource_manifests(value, json_budget):
+    """Restrict a photo's videoResource to explicitly offered codec manifests."""
+    if isinstance(value, str):
+        size = len(value.encode('utf-8'))
+        if size > json_budget:
+            return {}, json_budget
+        json_budget -= size
+        try:
+            value = json.loads(value)
+        except (ValueError, RecursionError):
+            return {}, json_budget
+    if not isinstance(value, dict):
+        return {}, json_budget
+    return {key: manifest for key, manifest in value.items()
+            if str(key).lower() in ('h264', 'hevc', 'h265')}, json_budget
+
+
 def known_quality(url):
     path = urlsplit(url).path.lower()
     if re.search(r'(?:hd15|_hd|1080p)', path):
@@ -409,20 +437,68 @@ def excluded_media_branch(key):
                      'commercial', 'commercials', 'promotion', 'promotions'))
 
 
+def apollo_reference(value, cache):
+    """Resolve only Apollo's exact reference shape within the same SSR cache."""
+    if (isinstance(value, dict) and value.get('type') == 'id' and
+            set(value) <= {'type', 'generated', 'id', 'typename'} and
+            isinstance(value.get('id'), str) and isinstance(cache, dict)):
+        return cache.get(value['id'])
+    return None
+
+
+def apollo_media_value(value, cache, budget, depth=0, references=frozenset()):
+    """Expand rendition references, not a cache-wide search for arbitrary media."""
+    budget[0] -= 1
+    if budget[0] < 0 or depth > 64:
+        raise ImportFailure('Слишком сложная страница видео.')
+    target = apollo_reference(value, cache)
+    if (isinstance(value, dict) and value.get('type') == 'id' and
+            set(value) <= {'type', 'generated', 'id', 'typename'}):
+        if target is None:
+            return {}
+        identity = value['id']
+        if identity in references:
+            return {}
+        return apollo_media_value(target, cache, budget, depth + 1, references | {identity})
+    if isinstance(value, dict):
+        if value.get('type') == 'json' and set(value) == {'type', 'json'}:
+            return apollo_media_value(value['json'], cache, budget, depth + 1, references)
+        return {key: apollo_media_value(child, cache, budget, depth + 1, references)
+                for key, child in value.items() if not excluded_media_branch(key)}
+    if isinstance(value, list):
+        return [apollo_media_value(child, cache, budget, depth + 1, references) for child in value]
+    return value
+
+
 def primary_media_scopes(roots, json_budget):
     """Find an unambiguous public photo, without equating numeric IDs to URL tokens."""
-    stack = [(value, False) for value in roots]
+    stack = []
+    for value in roots:
+        cache = value.get('defaultClient') if isinstance(value, dict) else None
+        # Normalized records are not independent videos: follow only this query's
+        # reachable graph, never scan unrelated cached photos/recommendations.
+        stack.append((cache.get('ROOT_QUERY', {}) if isinstance(cache, dict) else value,
+                      False, cache))
+    resolved = set()
+    rendition_budget = [100000]
     scopes = []
     blocked = False
     visited = 0
     while stack:
-        item, named_photo = stack.pop()
+        item, named_photo, cache = stack.pop()
+        target = apollo_reference(item, cache)
+        if target is not None:
+            reference = (id(cache), item['id'], named_photo)
+            if reference in resolved:
+                continue
+            resolved.add(reference)
+            item = target
         visited += 1
         if visited > 100000:
             raise ImportFailure('Слишком сложная страница видео.')
         if isinstance(item, dict):
             fields = {str(key).lower().replace('_', ''): key for key in item}
-            has_media = 'mainmvurls' in fields or 'manifest' in fields
+            has_media = any(field in fields for field in ('mainmvurls', 'manifest', 'videoresource'))
             is_primary = ((named_photo and (has_media or 'photoid' in fields or 'id' in fields)) or
                           (has_media and 'photoid' in fields))
             if is_primary:
@@ -434,11 +510,12 @@ def primary_media_scopes(roots, json_budget):
                         break
                 # Only rendition fields and their quality/cleanliness context belong
                 # to this scope; unrelated MP4s elsewhere in the photo are not streams.
-                allowed = {'mainmvurls', 'manifest', 'height', 'width', 'videoheight', 'videowidth',
-                           'bitrate', 'avgbitrate', 'bandwidth', 'watermark', 'haswatermark',
-                           'iswatermark', 'nowatermark'}
-                scopes.append((identity, {key: value for key, value in item.items()
-                                          if str(key).lower().replace('_', '') in allowed}))
+                allowed = {'mainmvurls', 'manifest', 'videoresource', 'height', 'width', 'videoheight', 'videowidth',
+                           'bitrate', 'avgbitrate', 'bandwidth', 'fps', 'framerate', 'avgframerate',
+                           'watermark', 'haswatermark', 'iswatermark', 'nowatermark'}
+                scopes.append((identity, {
+                    key: apollo_media_value(value, cache, rendition_budget) if isinstance(cache, dict) else value
+                    for key, value in item.items() if str(key).lower().replace('_', '') in allowed}))
             for key, value in item.items():
                 if excluded_media_branch(key):
                     blocked = True
@@ -446,17 +523,17 @@ def primary_media_scopes(roots, json_budget):
                 name = str(key).lower().replace('_', '')
                 # A manifest cannot establish another photo identity. Its encoded
                 # JSON is decoded later by the bounded rendition extractor.
-                if is_primary and name in ('manifest', 'mainmvurls'):
+                if is_primary and name in ('manifest', 'mainmvurls', 'videoresource'):
                     continue
-                stack.append((value, name in ('photo', 'mainphoto', 'currentphoto', 'photodetail')))
+                stack.append((value, name in ('photo', 'mainphoto', 'currentphoto', 'photodetail'), cache))
         elif isinstance(item, list):
-            stack.extend((value, named_photo) for value in item)
+            stack.extend((value, named_photo, cache) for value in item)
         elif isinstance(item, str) and item.lstrip().startswith(('{', '[')):
             size = len(item.encode('utf-8'))
             if size <= json_budget:
                 json_budget -= size
                 try:
-                    stack.append((json.loads(item), named_photo))
+                    stack.append((json.loads(item), named_photo, cache))
                 except (ValueError, RecursionError):
                     pass
     if len(scopes) > 1:
@@ -522,17 +599,24 @@ def parse_page(source):
                     if val:
                         local[target] = val
                         break
-            # Do not borrow a sibling representation's dimensions or bitrate.
+            for key in ('fps', 'framerate', 'frame_rate', 'avgframerate', 'avg_frame_rate'):
+                fps = frame_rate(lower.get(key))
+                if fps:
+                    local['fps'] = fps
+                    break
+            # Do not borrow a sibling representation's dimensions, FPS or bitrate.
             for key, val in item.items():
                 if excluded_media_branch(key):
                     continue
                 child = dict(local)
                 field = str(key).lower().replace('_', '')
+                if field == 'videoresource':
+                    val, json_budget = video_resource_manifests(val, json_budget)
                 if field in ('nowatermarkurl', 'nowatermarkplayurl', 'playurlwithoutwatermark', 'unwatermarkedurl'):
                     child['clean'] = 1
                 elif field in ('watermarkurl', 'watermarkedurl'):
                     child['clean'] = -1
-                if isinstance(val, list):
+                if isinstance(val, list) and field not in ('backupurl', 'backupurls'):
                     child = {'clean': child.get('clean', 0)}
                 stack.append((val, child))
         elif isinstance(item, list):
@@ -554,8 +638,10 @@ def parse_page(source):
             if not parts.path.lower().endswith('.mp4'):
                 continue
             entry = {'url': value, 'height': context.get('height', 0),
-                     'width': context.get('width', 0), 'bitrate': context.get('bitrate', 0)}
-            entry['rank'] = (context.get('clean', 0), entry['height'], entry['bitrate'], known_quality(value))
+                     'width': context.get('width', 0), 'fps': context.get('fps', 0),
+                     'bitrate': context.get('bitrate', 0)}
+            entry['rank'] = (context.get('clean', 0), entry['height'], entry['width'],
+                             entry['fps'], entry['bitrate'], known_quality(value))
             if value not in candidates or entry['rank'] > candidates[value]['rank']:
                 candidates[value] = entry
                 if len(candidates) > 1024:
@@ -569,8 +655,8 @@ def parse_page(source):
             parts = validate_url(html.unescape(value), media=True)
             if parts.path.lower().endswith('.mp4'):
                 value = html.unescape(value)
-                candidates.setdefault(value, {'url': value, 'height': 0, 'width': 0, 'bitrate': 0,
-                                              'rank': (0, 0, 0, known_quality(value))})
+                candidates.setdefault(value, {'url': value, 'height': 0, 'width': 0, 'fps': 0, 'bitrate': 0,
+                                              'rank': (0, 0, 0, 0, 0, known_quality(value))})
                 if len(candidates) > 1024:
                     break
         except (ValueError, ImportFailure):

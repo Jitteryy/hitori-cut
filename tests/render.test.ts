@@ -142,7 +142,7 @@ test('blur fills behind an uncropped sharp foreground', () => {
   const filter = buildVideoFilter(settings(), 750);
   assert.match(filter, /split=2\[bg\]\[fg\]/);
   assert.match(filter, /\[bg\].*force_original_aspect_ratio=increase.*gblur=/);
-  assert.match(filter, /\[fg\]scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2\[sharp\]/);
+  assert.match(filter, /\[fg\]scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos\[sharp\]/);
   assert.match(filter, /\[fill\]\[sharp\]overlay=\(W-w\)\/2:\(H-h\)\/2/);
   assert.match(filter, /setsar=1/);
   assert.match(filter, /fps=fps=30:start_time=0/);
@@ -181,7 +181,7 @@ test('clip command seeks and decodes only selected input range, encodes high qua
   assert.ok(args.indexOf('-t') < args.indexOf('-i'));
   assert.equal(args.filter(a => a === '-i').length, 1);
   assert.equal(option(args, '-c:v'), 'libx264');
-  assert.equal(option(args, '-crf'), '19');
+  assert.equal(option(args, '-crf'), '18');
   assert.equal(option(args, '-pix_fmt'), 'yuv420p');
   assert.equal(option(args, '-r'), '60');
   assert.equal(option(args, '-threads'), '1');

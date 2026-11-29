@@ -57,6 +57,10 @@ Input fragments, explicit ports
 (including 443), credentials, local URLs, and non-HTTPS upstreams are rejected.
 
 The extractor reads public JSON/SSR and OG video metadata without executing JS.
+It also follows bounded, reachable Apollo primary-photo references and reads explicit
+H264/HEVC `videoResource` manifests. Backup URLs retain their rendition metadata.
+Within the existing watermark preference, candidates rank by dimensions, explicitly
+provided FPS, then bitrate; FPS is never guessed from a URL or a quality label.
 When an explicit primary photo exists, only its `manifest` and `mainMvUrls`
 renditions are considered; recommendation/related/ad branches and unrelated OG or
 raw MP4 literals cannot re-enter through a global fallback. Multiple independent

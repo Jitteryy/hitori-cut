@@ -41,7 +41,7 @@ async function responseError(response:Response):Promise<Error>{
   return new Error(response.status===429?'Сработало ограничение нагрузки. Попробуй позже.':`Обработчик недоступен (${response.status}). Попробуй позже.`);
 }
 function delay(ms:number,signal:AbortSignal):Promise<void>{return new Promise((resolve,reject)=>{if(signal.aborted){reject(new DOMException('Отменено','AbortError'));return;}const abort=()=>{clearTimeout(timer);reject(new DOMException('Отменено','AbortError'));};const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);signal.addEventListener('abort',abort,{once:true});});}
-export async function importFromKuaishou(url:string,signal:AbortSignal,onProgress:(job:ImportJob)=>void):Promise<{file:File;job:ImportJob}>{
+export async function importFromKuaishou(url:string,signal:AbortSignal,onProgress:(job:ImportJob)=>void,options:{videoValidation?:'browser'|'encoder'}={}):Promise<{file:File;job:ImportJob;metadata?:{duration:number;width:number;height:number}}>{
   if(signal.aborted)throw new DOMException('Отменено','AbortError');
   const controller=new AbortController();let expired=false;
   const cancel=()=>controller.abort();signal.addEventListener('abort',cancel,{once:true});
@@ -72,8 +72,10 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
     await validateVideoBlob(blob,announced);
     const name=(job.fileName||'kuaishou-video.mp4').replace(/[^a-zA-Z0-9_.-]/g,'_').slice(0,120);
     const file=new File([blob],name,{type:'video/mp4'});
-    await getVideoMetadata(file,requestSignal);
-    return {file,job};
+    // HEVC/AV1 originals may be valid but not playable by this browser. In HD mode
+    // the caller's FFmpeg probe must validate and convert them before reporting success.
+    const metadata=options.videoValidation==='encoder'?undefined:await getVideoMetadata(file,requestSignal);
+    return {file,job,metadata};
   }catch(error){
     if(signal.aborted)throw new DOMException('Отменено','AbortError');
     if(expired)throw new Error('Загрузка заняла больше трёх минут. Попробуй повторить позже.');

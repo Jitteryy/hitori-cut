@@ -360,6 +360,159 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(streams[0]['bitrate'], 2547)
         self.assertTrue(streams[0]['url'].endswith('/primary_hd15.mp4'))
 
+    def test_normalized_apollo_primary_photo_and_json_video_resource(self):
+        def ref(identity):
+            return {'type': 'id', 'generated': False, 'id': identity, 'typename': 'Photo'}
+        def manifest(url, height, fps, bitrate):
+            return {'adaptationSet': [{'representation': [
+                {'url': url, 'height': height, 'width': 1920, 'frameRate': fps, 'avgBitrate': bitrate}]}]}
+        cache = {
+            'ROOT_QUERY': {'visionVideoDetail': ref('detail')},
+            'detail': {'photo': ref('primary')},
+            'primary': {'id': 'public-primary', 'manifest': ref('manifest'),
+                        'videoResource': {'type': 'json', 'json': {
+                            'h264': manifest('https://v1.kwaicdn.com/h264.mp4', 720, 60, 4000),
+                            'hevc': manifest('https://v1.kwaicdn.com/hevc.mp4', 1080, 60, 2000),
+                        }}},
+            'manifest': {'adaptationSet': [ref('adaptation')]},
+            'adaptation': {'representation': [ref('representation')]},
+            'representation': {'url': 'https://v1.kwaicdn.com/default.mp4', 'height': 576, 'frameRate': 30},
+            # Unlinked cache records are not independently declared primary photos.
+            'unlinked-detail': {'photo': ref('unlinked')},
+            'unlinked': {'id': 'other', 'manifest': manifest('https://v1.kwaicdn.com/other.mp4', 4320, 120, 9000)},
+        }
+        page = '<script>window.__APOLLO_STATE__=' + json.dumps({'defaultClient': cache, 'clients': {}}) + ';</script>'
+        streams = s.parse_page(page)[1]
+        self.assertEqual(len(streams), 3)
+        self.assertEqual(streams[0]['url'], 'https://v1.kwaicdn.com/hevc.mp4')
+        self.assertEqual(streams[0]['fps'], 60)
+        self.assertFalse(any('other.mp4' in stream['url'] for stream in streams))
+
+    def test_apollo_references_stay_in_same_cache_and_cycles_are_bounded(self):
+        ref = lambda identity: {'type': 'id', 'generated': False, 'id': identity, 'typename': 'Photo'}
+        for rendition in (ref('cycle'), ref('missing')):
+            cache = {'ROOT_QUERY': {'detail': ref('detail')}, 'detail': {'photo': ref('primary')},
+                     'primary': {'id': 'primary', 'manifest': rendition},
+                     'cycle': ref('cycle')}
+            page = '<script>' + json.dumps({'defaultClient': cache, 'clients': {
+                'elsewhere': {'missing': {'url': 'https://v1.kwaicdn.com/wrong.mp4'}}}}) + '</script>'
+            with self.subTest(rendition=rendition), self.assertRaises(s.ImportFailure):
+                s.parse_page(page)
+        nested = {'url': 'https://v1.kwaicdn.com/too-deep.mp4'}
+        for _ in range(66):
+            nested = {'nested': nested}
+        with self.assertRaises(s.ImportFailure):
+            s.parse_page('<script>' + json.dumps({'defaultClient': {
+                'ROOT_QUERY': {'detail': ref('detail')}, 'detail': {'photo': ref('primary')},
+                'primary': {'id': 'primary', 'manifest': nested}}}) + '</script>')
+
+    def test_primary_video_resource_codec_manifests_include_higher_hevc(self):
+        def resource(identity, height):
+            return {'photoId': identity, 'videoResource': {
+                'h264': {'adaptationSet': [{'representation': [
+                    {'url': 'https://v1.kwaicdn.com/h264.mp4', 'height': 720,
+                     'width': 1280, 'frameRate': 60, 'avgBitrate': 5000}]}]},
+                'hevc': json.dumps({'adaptationSet': [{'representation': [
+                    {'url': 'https://v1.kwaicdn.com/hevc.mp4', 'height': height,
+                     'width': 1920, 'frameRate': 30, 'avgBitrate': 2000}]}]}),
+                'preview': {'url': 'https://v1.kwaicdn.com/not-a-rendition.mp4', 'height': 9000},
+            }}
+        page = '<script>' + json.dumps({
+            'photo': resource('primary', 1080),
+            'recommended': {'photo': resource('other', 2160)},
+            'adModel': {'photo': resource('advert', 4320)},
+            'unrelated': 'https://v1.kwaicdn.com/unrelated_hd15.mp4',
+        }) + '</script>'
+        streams = s.parse_page(page)[1]
+        self.assertEqual(len(streams), 2)
+        self.assertEqual(streams[0]['url'], 'https://v1.kwaicdn.com/hevc.mp4')
+        self.assertEqual((streams[0]['width'], streams[0]['height'], streams[0]['fps']), (1920, 1080, 30))
+        # Codec preference must not trump an explicitly higher native resolution.
+        self.assertEqual(streams[1]['fps'], 60)
+
+    def test_encoded_video_resource_and_unchanged_media_host_policy(self):
+        resource = json.dumps({'H264': {'adaptationSet': [{'representation': [
+            {'url': 'https://v1.kwaicdn.com/offered.mp4', 'height': 1080, 'fps': 60},
+            {'url': 'https://evil.test/rejected.mp4', 'height': 2160},
+            {'url': 'https://v.m.chenzhongtech.com/rejected.mp4', 'height': 2160},
+        ]}]}})
+        page = '<script>' + json.dumps({'photo': {'photoId': 'primary', 'videoResource': resource}}) + '</script>'
+        streams = s.parse_page(page)[1]
+        self.assertEqual(len(streams), 1)
+        self.assertEqual(streams[0]['fps'], 60)
+        # The additional resource decoding consumes the existing shared JSON budget.
+        with patch.object(s, 'JSON_PARSE_BUDGET', len(page.encode())):
+            with self.assertRaises(s.ImportFailure):
+                s.parse_page(page)
+
+    def test_video_resource_primary_ambiguity_and_empty_codec_fail_closed(self):
+        def photo(identity):
+            return {'photoId': identity, 'videoResource': {'hevc': {'representation': [
+                {'url': 'https://v1.kwaicdn.com/offered.mp4', 'height': 1080}]}}}
+        with self.assertRaises(s.ImportFailure):
+            s.parse_page('<script>' + json.dumps({'photo': [photo('first'), photo('second')]}) + '</script>')
+        for resource in ({'preview': {'url': 'https://v1.kwaicdn.com/wrong.mp4'}}, {}, 'invalid JSON'):
+            with self.subTest(resource=resource), self.assertRaises(s.ImportFailure):
+                s.parse_page('<script>' + json.dumps({
+                    'photo': {'photoId': 'primary', 'videoResource': resource},
+                    'recommended': {'photo': photo('other')},
+                    'url': 'https://v1.kwaicdn.com/fallback.mp4',
+                }) + '</script>')
+
+    def test_explicit_resolution_then_native_fps_then_bitrate(self):
+        entries = [
+            {'url': 'https://v1.kwaicdn.com/high-bitrate.mp4', 'height': 1080, 'fps': 30, 'bitrate': 9000},
+            {'url': 'https://v1.kwaicdn.com/native60.mp4', 'height': 1080, 'frameRate': '60/1', 'bitrate': 3000},
+            {'url': 'https://v1.kwaicdn.com/native60-better.mp4', 'height': 1080, 'frame_rate': 60, 'bitrate': 4000},
+            {'url': 'https://v1.kwaicdn.com/lower.mp4', 'height': 720, 'fps': 120, 'bitrate': 9999},
+            {'url': 'https://v1.kwaicdn.com/named60fps.mp4', 'height': 1080, 'bitrate': 99999},
+        ]
+        streams = s.parse_page('<script>' + json.dumps(entries) + '</script>')[1]
+        self.assertEqual(streams[0]['url'], 'https://v1.kwaicdn.com/native60-better.mp4')
+        self.assertEqual(streams[1]['fps'], 60)
+        self.assertEqual(next(x for x in streams if 'named60fps' in x['url'])['fps'], 0)
+        self.assertAlmostEqual(s.frame_rate('60000/1001'), 59.94005994)
+        for invalid in (True, False, '60fps', '60/0', '0/1', 'NaN', -30, 1000):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(s.frame_rate(invalid), 0)
+
+    def test_resolution_width_precedes_fps_at_the_same_height(self):
+        page = '<script>' + json.dumps([
+            {'url': 'https://v1.kwaicdn.com/narrow.mp4', 'height': 1080, 'width': 1440, 'fps': 60},
+            {'url': 'https://v1.kwaicdn.com/full.mp4', 'height': 1080, 'width': 1920, 'fps': 30},
+        ]) + '</script>'
+        self.assertEqual(s.parse_page(page)[1][0]['url'], 'https://v1.kwaicdn.com/full.mp4')
+
+    def test_backup_urls_keep_only_their_representation_quality(self):
+        page = '<script>' + json.dumps({'photo': {'photoId': 'primary', 'manifest': {'representation': [
+            {'url': 'https://v1.kwaicdn.com/first.mp4', 'height': 1080, 'width': 1920,
+             'frameRate': 60, 'avgBitrate': 4000,
+             'backupUrl': ['https://v2.kwaicdn.com/first.mp4']},
+            {'url': 'https://v1.kwaicdn.com/second.mp4',
+             'backupUrl': ['https://v2.kwaicdn.com/second.mp4']},
+        ]}}}) + '</script>'
+        streams = s.parse_page(page)[1]
+        self.assertEqual(len(streams), 4)
+        for stream in streams:
+            expected = (1080, 1920, 60, 4000) if 'first.mp4' in stream['url'] else (0, 0, 0, 0)
+            self.assertEqual(tuple(stream[key] for key in ('height', 'width', 'fps', 'bitrate')), expected)
+
+    def test_sanitized_live_public_576p30_variants_do_not_claim_1080_or_60(self):
+        page = '<script>' + json.dumps({'opaque-cache-key': {'photo': {
+            'photoId': 'primary', 'width': 768, 'height': 576,
+            'manifest': {'adaptationSet': [{'representation': [
+                {'url': 'https://v23-3.kwaicdn.com/first.mp4', 'width': 768, 'height': 576,
+                 'frameRate': 30, 'avgBitrate': 1579, 'backupUrl': ['https://v1.kwaicdn.com/first.mp4']},
+                {'url': 'https://v23-3.kwaicdn.com/second.mp4', 'width': 768, 'height': 576,
+                 'frameRate': 30, 'avgBitrate': 865, 'backupUrl': ['https://v1.kwaicdn.com/second.mp4']},
+            ]}]},
+        }}}) + '</script>'
+        streams = s.parse_page(page)[1]
+        self.assertEqual(len(streams), 4)
+        self.assertTrue(all((stream['width'], stream['height'], stream['fps']) == (768, 576, 30)
+                            for stream in streams))
+        self.assertEqual([stream['bitrate'] for stream in streams], [1579, 1579, 865, 865])
+
     def test_json_encoded_manifest(self):
         page = '<script>' + json.dumps({'manifest': json.dumps({
             'representation': [{'url': 'https://v1.kwaicdn.com/a.mp4', 'height': 1080, 'bitrate': 4000}]

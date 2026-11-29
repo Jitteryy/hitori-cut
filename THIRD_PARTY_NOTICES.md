@@ -29,6 +29,10 @@ The upstream Dockerfile/build scripts describe the FFmpeg, x264 and other linked
 - Source: https://github.com/facebook/react
 - Full notices: `public/licenses/react-MIT.txt`, `react-dom-MIT.txt`, and `scheduler-MIT.txt`.
 
+## Interface font
+
+Manrope, Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope), SIL Open Font License 1.1. Unmodified Google Fonts v23 variable Cyrillic/Latin WOFF2 subsets are bundled under `public/fonts/`; full license: `public/licenses/manrope-OFL.txt`. Source URLs and design decisions are recorded in `DESIGN.md`. Fonts are served locally, not from a runtime CDN.
+
 ## On-device soundtrack separation
 
 - `@audio/neural-separate` 0.7.1, `@audio/neural-runtime`, `@audio/resample-sinc`, and `fourier-transform`: MIT; exact versions are in `package-lock.json` and notices under `public/licenses/audio-*.txt`.

@@ -21,6 +21,15 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Verified the mobile layout at 390 x 844 without horizontal page overflow.
 - Verified service-worker activation and caching of all runtime assets, including the WASM engine; no third-party runtime resource requests were observed.
 
+## Night studio redesign verification
+
+- Editor, Kuaishou form, stored-sound controls and output states share dark slate surfaces and self-hosted Manrope (verified browser-computed weight 800 / 46 px on the importer heading). Both Cyrillic/Latin font requests are same-origin and load successfully.
+- Screenshot review at 1440 x 1080 and 390 x 844; checks at 320 px and 1024 px showed no horizontal document overflow. A five-clip timeline scrolls inside its own container, not the page. At 1024 px the settings form has two correctly separated columns.
+- Native sound preview also fits the 320 px layout. Mobile form fields use 16 px text. Initial HTML background, native color scheme and PWA colors are dark.
+- Idle editor and importer axe scans: **0 violations, 0 incomplete** after fixing the navigation landmark. These are automated checks, not a claim of full accessibility certification.
+- Existing IndexedDB sound entries remained available after the UI update. A stored WAV plus two synthetic videos completed another real **20.0-second, 720 x 1280 MP4** export in the redesigned production build.
+- All 83 frontend tests pass. Downloader/audio inference logic, database names and merchant services were not changed for this redesign.
+
 ## Persistent sound-library verification
 
 - 16 IndexedDB tests using `fake-indexeddb`: byte-preserving CRUD/reopen, content deduplication preserving renamed metadata, metadata-only listing, concurrent writers/count/byte budgets, rollback/quota failures, commit-vs-request success, blocked/unavailable storage and version-change cleanup.

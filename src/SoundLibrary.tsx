@@ -99,7 +99,7 @@ export default function SoundLibrary({disabled,active,selectedId,currentName,onS
   return <section className="sound-library" aria-labelledby="sound-library-title">
     <div className="panel-title"><h2 id="sound-library-title">Твои звуки</h2><span>{sounds.length}/100</span></div>
     <input ref={input} id="sound-library-input" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac" multiple hidden onChange={event=>void upload(Array.from(event.target.files||[]))}/>
-    <button className="sound-add" disabled={locked} onClick={()=>input.current?.click()}><span aria-hidden="true">＋</span><span><strong>Добавить звуки</strong><small>Один раз загрузить — потом выбирать</small></span></button>
+    <button className="sound-add" disabled={locked} onClick={()=>input.current?.click()}><span aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z"/></svg></span><span><strong>Добавить звуки</strong><small>Один раз загрузить — потом выбирать</small></span></button>
     <p className="sound-storage-note">Сохраняются в этом браузере после закрытия сайта. До 500 МБ всего, до 150 МБ на файл.</p>
     {currentName&&<p className="sound-current">В монтаже: <strong>{currentName}</strong></p>}
     {operation&&<div className="sound-operation" role="status"><span>{operation}</span>{abort.current&&<button className="text-button" onClick={()=>abort.current?.abort()}>Остановить</button>}</div>}

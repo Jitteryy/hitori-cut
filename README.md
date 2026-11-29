@@ -15,6 +15,10 @@ The final selection must be 20–30 seconds. Defaults are 1080p, 60 fps, vertica
 
 A JSON project saves settings, filenames and edit decisions, **not the media**. Keep original files. Reopen the JSON and reconnect the same originals, then attach music separately.
 
+## Night studio interface
+
+The editor, Kuaishou importer and sound library share a slate-blue dark interface, self-hosted Manrope Cyrillic/Latin variable type, bold headings and larger controls. Browser/PWA chrome also uses the dark palette. Tablet settings form two groups; phones use a single column with readable inputs. No video processing or stored sound IDs were changed by the redesign. See `DESIGN.md` for palette, typography and font provenance.
+
 ## Reusable sound library
 
 In **Твои звуки**, click **Добавить звуки** and select music, narration or sound-effect files. Files are saved in this browser's IndexedDB, not just kept in memory. If the montage has no soundtrack, the first successfully saved sound is selected. Otherwise uploading only adds to the library without replacing the active soundtrack. Use **Выбрать** to switch tracks for any later video.

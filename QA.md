@@ -61,6 +61,8 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Additional real UI/native test joined two complete synthetic sources (0.5s with audio, then13s silent) at720p/30: actual output13.5s, no minimum20s padding/cut requirement. Changing the preset and undoing returned720p/30 with both complete ranges intact and no cut controls.
 - Reload/recover/relink of that full project automatically restored the saved own sound and full source range before export. At320px, populated editor scroll width remained320px. Frontend **212tests**, backend **54tests**, TypeScript and production build passed. No backend/merchant-service changes.
 
+Published v1.9 production smoke also passed: two local source files (0.5s audio +13s silent), the previously saved own soundtrack, default1080p/60blur, complete13.5s MP4 output. Both source ranges stayed in order; no model/ONNX resources loaded. Pages and portable-release workflows succeeded.
+
 ## Simple quieter original + own soundtrack (v1.8.0)
 
 - Removed neural-cleanup controls and all separation/mask calls from the regular importer. The source track is now linearly attenuated as a whole (default0.2); an optional user track is added at default0.8. No voice-specific or music-specific removal is claimed. Runtime build output excludes retired model/ONNX asset directories; normal postinstall no longer downloads them.

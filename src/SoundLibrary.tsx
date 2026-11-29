@@ -3,6 +3,7 @@ import {deleteSound,listSounds,loadSound,renameSound,saveSound,SOUND_LIBRARY_LIM
 import type {SavedSound} from './sound-library';
 import {readSoundDuration} from './sound-metadata';
 import {clock,sizeLabel} from './project';
+import VoiceRecorder from './VoiceRecorder';
 import './sound-library.css';
 
 type Props={
@@ -16,6 +17,7 @@ const messageOf=(error:unknown)=>error instanceof Error?error.message:String(err
 
 export default function SoundLibrary({disabled,active,selectedId,currentName,onSelect,onRename,onBusyChange,onListen}:Props){
   const [sounds,setSounds]=useState<SavedSound[]>([]),[ready,setReady]=useState(false);
+  const [recordingBusy,setRecordingBusy]=useState(false);
   const [operation,setOperation]=useState<string|null>(null),[message,setMessage]=useState(''),[error,setError]=useState('');
   const [search,setSearch]=useState(''),[renameId,setRenameId]=useState<string|null>(null),[name,setName]=useState('');
   const [deleteId,setDeleteId]=useState<string|null>(null),[persisted,setPersisted]=useState(false);
@@ -23,7 +25,7 @@ export default function SoundLibrary({disabled,active,selectedId,currentName,onS
   const input=useRef<HTMLInputElement>(null),audio=useRef<HTMLAudioElement>(null);
   const previewUrl=useRef<string|null>(null),busy=useRef(false),mounted=useRef(true),generation=useRef(0);
   const abort=useRef<AbortController|null>(null);
-  const locked=disabled||operation!==null||!ready;
+  const locked=disabled||operation!==null||recordingBusy||!ready;
   const canPersist=typeof navigator.storage?.persist==='function';
   const visible=sounds.filter(item=>(item.name+' '+item.fileName).toLocaleLowerCase().includes(search.toLocaleLowerCase().trim()));
   function releaseListening(){audio.current?.pause();audio.current?.removeAttribute('src');audio.current?.load();if(previewUrl.current)URL.revokeObjectURL(previewUrl.current);previewUrl.current=null;}
@@ -91,6 +93,10 @@ export default function SoundLibrary({disabled,active,selectedId,currentName,onS
     try{const file=await loadSound(item.id);url=URL.createObjectURL(file);const link=document.createElement('a');link.href=url;link.download=file.name;link.click();const owned=url;setTimeout(()=>URL.revokeObjectURL(owned),60000);url=undefined;}
     catch(error){if(mounted.current)setError(messageOf(error));}finally{if(url)URL.revokeObjectURL(url);finish();}
   }
+  async function saveRecording(file:File,duration:number){
+    const sound=await saveSound(file,duration);await refresh();
+    if(mounted.current){if(!currentName)onSelect(file,sound);setMessage(currentName?'Озвучка сохранена. Нажми «Выбрать», чтобы использовать её вместо текущего звука.':'Озвучка сохранена и выбрана для монтажа.');}
+  }
   async function protect(){
     if(!canPersist||!start('Запрашиваю хранение…'))return;
     try{const granted=await navigator.storage.persist();if(mounted.current){setPersisted(granted);setMessage(granted?'Браузер разрешил постоянное хранение. Ручная очистка данных сайта всё равно удалит библиотеку.':'Браузер не выдал защиту от автоочистки. Звуки сохранены, но держи исходные файлы отдельно.');}}
@@ -116,6 +122,7 @@ export default function SoundLibrary({disabled,active,selectedId,currentName,onS
       <div className="sound-storage-total">{sounds.length} звук(ов) · {sizeLabel(sounds.reduce((sum,item)=>sum+item.size,0))}</div>
     </>}
     {!sounds.length&&ready&&!error&&<p className="sound-empty">Добавь музыку, свою озвучку или эффект. Они появятся здесь для любого следующего ролика.</p>}
+    <VoiceRecorder disabled={disabled||operation!==null||!ready||!active} onSave={saveRecording} onBusyChange={value=>{busy.current=value;setRecordingBusy(value);if(value){stopListening();document.querySelectorAll<HTMLMediaElement>('video,audio').forEach(media=>media.pause());}onBusyChange(value);}}/>
     <div className="sound-audition" hidden={!preview}><span>{preview?.name}</span><audio ref={audio} src={preview?.url} controls preload="metadata" aria-label="Прослушивание сохранённого звука"/><button className="text-button" onClick={stopListening}>Закрыть прослушивание</button></div>
     <details className="sound-storage-help"><summary>Где хранятся звуки?</summary><p>Только на этом устройстве и в этом браузере. На сервер они не отправляются и между устройствами не синхронизируются. Очистка данных сайта или приватный режим могут удалить библиотеку. Храни исходники отдельно; у каждого звука есть «Скачать оригинал».</p>{persisted?<p className="sound-persisted">Браузер разрешил постоянное хранение.</p>:canPersist&&<button disabled={locked} onClick={()=>void protect()}>Защитить от автоочистки</button>}</details>
   </section>;

@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- 83 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 128 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
@@ -20,6 +20,16 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Played the multi-source montage preview and observed music/video montage-time synchronization across a source transition.
 - Verified the mobile layout at 390 x 844 without horizontal page overflow.
 - Verified service-worker activation and caching of all runtime assets, including the WASM engine; no third-party runtime resource requests were observed.
+
+## Workflow, drafts and microphone verification
+
+- 128 frontend tests pass: history copying/bounds/redo, atomic/corrupt draft storage, presets/strong opening/preflight, safe media relinking, and native microphone PCM/WAV/lifecycle/worklet behavior, plus previous coverage.
+- Production Chromium: output preset undo returned 720p/30 to 1080p/60 and enabled redo. Physical **K** added a visible manual mark.
+- **Собрать черновик MP4** completed analysis + real encoding in one pass: **20.0 seconds, 720 x 1280 MP4** from two synthetic recordings and a library WAV.
+- Reload → restore draft → reconnect original videos recovered five timeline clips, a manual mark, 720p settings and the selected library soundtrack.
+- Real AudioContext/AudioWorklet browser smoke used an explicitly substituted synthetic 440 Hz microphone stream, **not the physical microphone**. Stop produced a valid 34.992-second WAV; stream tracks were ended. Saving added the recording to IndexedDB. Hardware permission/device quality are not claimed verified by this synthetic test.
+- Microphone tests also cover late permission cancellation, worklet load cancellation, physical track loss, PCM memory/time ceilings, downmixing and silent monitor output.
+- Stored media is not uploaded or embedded in project/draft JSON. All test recordings stay outside the repository.
 
 ## Night studio redesign verification
 

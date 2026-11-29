@@ -15,6 +15,27 @@ The final selection must be 20–30 seconds. Defaults are 1080p, 60 fps, vertica
 
 A JSON project saves settings, filenames and edit decisions, **not the media**. Keep original files. Reopen the JSON and reconnect the same originals, then attach music separately.
 
+## Faster montage workflow
+
+- **Собрать черновик MP4** analyzes the loaded recordings, creates a 20–30-second plan and exports it in one pass. It is still heuristic: review the output before publishing. Cancel remains available during analysis/encoding.
+- Output presets: Shorts/TikTok (vertical 1080p/60, full frame over blur), YouTube (landscape 1080p/60, contain), and quick export (vertical 720p/30). They preserve soundtrack offsets, mix, BPM and selected duration.
+- The opening clip favors a manual mark, otherwise the best measured activity score. **Сильный момент в начало** reorders an existing selection without changing its footage/timing; it does not recognize kills.
+- Undo/redo retains up to 40 editing snapshots (up to 39 undo steps) for cuts and settings. Source/sound changes reset that history, because media Files are not stored there.
+- Keyboard: **K** marks the current source moment (also works with a Russian keyboard layout), **Space** plays/pauses an unfocused source preview, arrows seek five seconds, **Ctrl/Cmd+Z** undoes and **Ctrl/Cmd+Shift+Z** redoes. Form inputs retain native keyboard editing. Manual marks are visible, seekable and removable.
+- Advisory preflight flags short soundtracks, fallback-only selection, framing/upscale risks and invalid selections before export. The encoder still performs authoritative validation.
+
+## Recoverable local drafts
+
+Editing decisions and the selected library sound ID autosave locally after edits and on page hide. After reload, choose **Восстановить**, then reconnect the original videos. A unique name/size/duration match also supports files whose modification timestamp changed. Ambiguous matches are never guessed. Saved library audio can reconnect automatically.
+
+Drafts contain settings, marks and cut decisions, **not video bytes**. They are browser/origin-local, not a server backup. Old or corrupt drafts are not silently overwritten; discard is explicit. Manual project JSON downloads remain available.
+
+## Record your own narration
+
+In **Твои звуки → Своя озвучка**, explicitly click **Записать с микрофона**. Permission is requested only then. A native AudioWorklet records up to 60 seconds of mono PCM, shows time/level, and releases microphone tracks on stop/cancel/errors. Review the WAV and choose **Сохранить в библиотеку**; it then behaves like any saved sound. Canceling a pending permission request prevents late capture.
+
+There is no speech API, audio upload or paid inference. HTTPS/localhost, microphone permission and AudioWorklet support are required. One library sound (music **or** narration) is active at a time, alongside the gameplay audio; this is not simultaneous multi-track narration/music mixing.
+
 ## Night studio interface
 
 The editor, Kuaishou importer and sound library share a slate-blue dark interface, self-hosted Manrope Cyrillic/Latin variable type, bold headings and larger controls. Browser/PWA chrome also uses the dark palette. Tablet settings form two groups; phones use a single column with readable inputs. No video processing or stored sound IDs were changed by the redesign. See `DESIGN.md` for palette, typography and font provenance.

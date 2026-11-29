@@ -3,7 +3,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'hitori-cut-offline.zip'
-FILES = ['README.md','QA.md','DESIGN.md','THIRD_PARTY_NOTICES.md','LICENSE','public/icon.svg','public/manifest.webmanifest','serve-local.py','serve-local.mjs','start-windows.cmd','package.json','package-lock.json','index.html','tsconfig.json','vite.config.ts']
+FILES = ['README.md','QA.md','DESIGN.md','THIRD_PARTY_NOTICES.md','LICENSE','public/icon.svg','public/manifest.webmanifest','public/voice-capture.worklet.js','serve-local.py','serve-local.mjs','start-windows.cmd','package.json','package-lock.json','index.html','tsconfig.json','vite.config.ts']
 DIRS = ['dist','src','scripts','tests','backend','deploy-media','public/licenses','public/fonts']
 with ZipFile(OUT,'w',ZIP_DEFLATED,compresslevel=6) as archive:
     for name in FILES:

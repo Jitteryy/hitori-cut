@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createEditHistory, type EditSnapshot } from '../src/edit-history';
+import { DEFAULT_SETTINGS } from '../src/project';
+
+const snapshot = (start = 0): EditSnapshot => ({
+  segments: [{ id: 'clip', sourceId: 'source', start, duration: 5, score: 1, reason: 'manual' }],
+  settings: { ...DEFAULT_SETTINGS },
+});
+
+test('initial state and undo/redo boundaries are safe', () => {
+  const history = createEditHistory(snapshot());
+  assert.deepEqual(history.current(), snapshot());
+  assert.equal(history.canUndo(), false);
+  assert.equal(history.canRedo(), false);
+  assert.equal(history.undo(), null);
+  assert.equal(history.redo(), null);
+  assert.equal(history.push(snapshot(1)), true);
+  assert.equal(history.push(snapshot(2)), true);
+  assert.equal(history.canUndo(), true);
+  assert.deepEqual(history.undo(), snapshot(1));
+  assert.equal(history.canRedo(), true);
+  assert.deepEqual(history.undo(), snapshot());
+  assert.equal(history.undo(), null);
+  assert.deepEqual(history.redo(), snapshot(1));
+  assert.deepEqual(history.redo(), snapshot(2));
+  assert.equal(history.redo(), null);
+  assert.equal(history.canRedo(), false);
+});
+
+test('identical pushes are no-ops regardless of object key order and preserve redo', () => {
+  const history = createEditHistory(snapshot());
+  history.push(snapshot(1));
+  history.undo();
+  const same = snapshot();
+  same.settings = Object.fromEntries(Object.entries(same.settings).reverse()) as EditSnapshot['settings'];
+  assert.equal(history.push(same), false);
+  assert.equal(history.canUndo(), false);
+  assert.equal(history.canRedo(), true);
+  assert.deepEqual(history.redo(), snapshot(1));
+});
+
+test('a new edit after undo drops only the redo branch', () => {
+  const history = createEditHistory(snapshot());
+  history.push(snapshot(1));
+  history.push(snapshot(2));
+  history.undo();
+  assert.equal(history.push(snapshot(3)), true);
+  assert.equal(history.canRedo(), false);
+  assert.equal(history.redo(), null);
+  assert.deepEqual(history.undo(), snapshot(1));
+  assert.deepEqual(history.undo(), snapshot());
+});
+
+test('all input and output boundaries deep-copy decisions', () => {
+  const initial = snapshot();
+  const history = createEditHistory(initial);
+  initial.segments[0].start = 99;
+  initial.settings.cropX = 0;
+  assert.deepEqual(history.current(), snapshot());
+  const next = snapshot(1);
+  history.push(next);
+  next.segments[0].start = 99;
+  next.settings.musicVolume = 0;
+  const current = history.current();
+  current.segments[0].duration = 99;
+  current.settings.musicStart = 99;
+  assert.deepEqual(history.current(), snapshot(1));
+  const undone = history.undo()!;
+  undone.segments.splice(0);
+  undone.settings.fps = 30;
+  assert.deepEqual(history.current(), snapshot());
+  const redone = history.redo()!;
+  redone.segments[0].score = 99;
+  redone.settings.gameVolume = 0;
+  assert.deepEqual(history.current(), snapshot(1));
+});
+
+test('default history holds at most 40 snapshots', () => {
+  const history = createEditHistory(snapshot());
+  for (let start = 1; start <= 80; start++) history.push(snapshot(start));
+  let undos = 0;
+  while (history.canUndo()) { history.undo(); undos++; }
+  assert.equal(undos, 39);
+  assert.equal(history.current().segments[0].start, 41);
+  let redos = 0;
+  while (history.canRedo()) { history.redo(); redos++; }
+  assert.equal(redos, 39);
+  assert.equal(history.current().segments[0].start, 80);
+});
+
+test('custom limits, including one snapshot, are respected', () => {
+  const history = createEditHistory(snapshot(), 2);
+  history.push(snapshot(1));
+  history.push(snapshot(2));
+  assert.deepEqual(history.undo(), snapshot(1));
+  assert.equal(history.undo(), null);
+  const single = createEditHistory(snapshot(), 1);
+  assert.equal(single.push(snapshot(1)), true);
+  assert.deepEqual(single.current(), snapshot(1));
+  assert.equal(single.canUndo(), false);
+  assert.equal(single.undo(), null);
+  assert.equal(single.redo(), null);
+  for (const limit of [0, -1, 1.5, NaN, Infinity]) {
+    assert.throws(() => createEditHistory(snapshot(), limit), /положительным целым/);
+  }
+});
+
+test('reset clones a new baseline and clears both branches', () => {
+  const history = createEditHistory(snapshot());
+  history.push(snapshot(1));
+  history.push(snapshot(2));
+  history.undo();
+  const baseline = snapshot(3);
+  history.reset(baseline);
+  baseline.segments[0].start = 99;
+  baseline.settings.musicVolume = 0;
+  assert.deepEqual(history.current(), snapshot(3));
+  assert.equal(history.canUndo(), false);
+  assert.equal(history.canRedo(), false);
+});
+
+test('history stores only segment/settings fields, never accidental media properties', () => {
+  const input = Object.assign(snapshot(), { file: { bytes: 'private' }, url: 'blob:private' });
+  Object.assign(input.segments[0], { file: { bytes: 'private' }, url: 'blob:private' });
+  Object.assign(input.settings, { source: { file: 'private' } });
+  const history = createEditHistory(input);
+  assert.deepEqual(history.current(), snapshot());
+  assert.equal(history.push(input), false);
+});
+
+test('settings and segment order are undoable changes', () => {
+  const history = createEditHistory(snapshot());
+  const settingsEdit = snapshot();
+  settingsEdit.settings.fit = 'crop';
+  assert.equal(history.push(settingsEdit), true);
+  const reordered = snapshot();
+  reordered.segments.push({ ...reordered.segments[0], id: 'second', start: 5 });
+  history.push(reordered);
+  const reversed = { ...reordered, segments: [...reordered.segments].reverse() };
+  assert.equal(history.push(reversed), true);
+  assert.deepEqual(history.undo(), reordered);
+  assert.deepEqual(history.undo(), settingsEdit);
+});

@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- 62 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 83 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
@@ -20,6 +20,16 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Played the multi-source montage preview and observed music/video montage-time synchronization across a source transition.
 - Verified the mobile layout at 390 x 844 without horizontal page overflow.
 - Verified service-worker activation and caching of all runtime assets, including the WASM engine; no third-party runtime resource requests were observed.
+
+## Persistent sound-library verification
+
+- 16 IndexedDB tests using `fake-indexeddb`: byte-preserving CRUD/reopen, content deduplication preserving renamed metadata, metadata-only listing, concurrent writers/count/byte budgets, rollback/quota failures, commit-vs-request success, blocked/unavailable storage and version-change cleanup.
+- Five browser-audio metadata tests: supported duration, input/time/size validation, decoder failure, cancellation, timeout, and temporary media/URL cleanup.
+- Real production browser: batch-imported two synthetic WAVs, previewed a track, renamed it, reloaded and found both files with the saved name, then selected a stored File for the normal editor. After a full browser close/restart, remaining saved tracks were still present.
+- Real export using a library-loaded soundtrack and two synthetic recordings completed as **20.0 seconds, 720 x 1280 MP4**.
+- Re-uploading identical bytes kept the two-item library count. Deleting a selected item removed it from the library but retained its active montage copy.
+- Library-only axe scan: **0 violations, 0 incomplete checks**. At 390 x 844, no horizontal document overflow.
+- This verifies local browser storage, not server backup, cross-device synchronization or immunity to clearing browser/site data.
 
 ## Kuaishou / audio cleanup verification
 

@@ -41,6 +41,8 @@ Model files are redistributed unchanged; no training or fine-tuning is claimed. 
 
 ## Development-only tools
 
+- fake-indexeddb 6.2.8: Apache-2.0; IndexedDB unit-test implementation only, not shipped in the browser runtime. https://github.com/dumbmatter/fakeIndexedDB
+
 Vite, TypeScript, tsx, esbuild and type declarations are development dependencies. Their licenses and exact dependency graph are available in their npm distributions and `package-lock.json`; they are not runtime server services.
 
 No downloaded gameplay, stock footage, songs, paid fonts or third-party logos are shipped with the editor. Test media is synthetic and excluded from the source repository and offline package.

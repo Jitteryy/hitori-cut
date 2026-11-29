@@ -1,6 +1,6 @@
 # HITORI CUT
 
-A personal, browser-based editor for short gameplay montages, with a public Kuaishou-link importer and real on-device soundtrack separation. Russian UI. No account, paid inference API, AI subscription, added watermark, or export counter. Public-link downloads use a separate bounded service; audio processing and editing stay on the user's device.
+A personal, browser-based editor for short gameplay montages, with a reusable local sound library, public Kuaishou-link importer and real on-device soundtrack separation. Russian UI. No account, paid inference API, AI subscription, added watermark, or export counter. Public-link downloads use a separate bounded service; audio processing and editing stay on the user's device.
 
 **Website:** https://jitteryy.github.io/hitori-cut/
 
@@ -14,6 +14,17 @@ A personal, browser-based editor for short gameplay montages, with a public Kuai
 The final selection must be 20–30 seconds. Defaults are 1080p, 60 fps, vertical 9:16, full sharp frame over a blurred background, clean cuts, continuous music and quieter gameplay audio. 720p/30 fps is a lighter option. Landscape export and center-cropping are also available.
 
 A JSON project saves settings, filenames and edit decisions, **not the media**. Keep original files. Reopen the JSON and reconnect the same originals, then attach music separately.
+
+## Reusable sound library
+
+In **Твои звуки**, click **Добавить звуки** and select music, narration or sound-effect files. Files are saved in this browser's IndexedDB, not just kept in memory. If the montage has no soundtrack, the first successfully saved sound is selected. Otherwise uploading only adds to the library without replacing the active soundtrack. Use **Выбрать** to switch tracks for any later video.
+
+- Upload up to 20 files per batch. Limits: 100 distinct sounds, 150 MiB/file, 500 MiB total, up to one hour per sound. Browser/device quotas may be smaller and are reported without claiming success.
+- Search, preview, rename, delete or download an original under **Ещё**. Re-uploading identical bytes does not duplicate storage or undo a rename.
+- One library sound is active per montage, using the existing start-offset and volume controls. This is not a multi-layer sound-effects timeline.
+- Files/names survive normal reloads and closing the browser. **They are local to this browser profile and origin**: another browser/device or the portable localhost copy has a separate library. Nothing is uploaded or synchronized to the server.
+- Manual site-data cleanup, private browsing, storage pressure or browser settings can remove local data. Keep originals separately. **Где хранятся звуки? → Защитить от автоочистки** requests persistent storage if supported; the browser may decline, and manual cleanup still deletes it.
+- Project JSON stores the selected sound's name/settings, not library bytes. Removing a library item does not remove an already attached copy from the current montage.
 
 ## Kuaishou links and effects-only audio
 

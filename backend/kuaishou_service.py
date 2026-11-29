@@ -37,7 +37,8 @@ USER_AGENT = ('Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) '
 ORIGINS = frozenset(['https://jitteryy.github.io'] + [
     f'http://{host}:{port}' for host in ('127.0.0.1', 'localhost')
     for port in (8789, 5178, 5180)])
-SHARE_HOSTS = frozenset(('www.kuaishou.com', 'v.kuaishou.com', 'm.gifshow.com'))
+SHARE_HOSTS = frozenset(('www.kuaishou.com', 'v.kuaishou.com', 'm.gifshow.com',
+                         'v.m.chenzhongtech.com'))
 # A suffix match always includes a dot boundary. Never accept arbitrary CDN hosts.
 MEDIA_SUFFIXES = ('kwai.net', 'yximgs.com', 'kwaicdn.com', 'gifshow.com', 'kuaishou.com')
 REDIRECT_CODES = (301, 302, 303, 307, 308)
@@ -120,6 +121,7 @@ def validate_url(url: str, media=False):
             'www.kuaishou.com': r'/(?:short-video|f)/[A-Za-z0-9_-]+/?',
             'v.kuaishou.com': r'/[A-Za-z0-9_-]+/?',
             'm.gifshow.com': r'/fw/photo/[A-Za-z0-9_-]+/?',
+            'v.m.chenzhongtech.com': r'/fw/photo/[A-Za-z0-9_-]+/?',
         }
         if not re.fullmatch(patterns[host], parts.path):
             raise ImportFailure('Нужна публичная ссылка на одно видео Kuaishou.')
@@ -134,8 +136,8 @@ def parse_share_text(text):
         raise ImportFailure('Вставьте ровно одну публичную ссылку Kuaishou.')
     url = urls[0].rstrip('.,;!?)\u3002\uff0c\uff1b\uff01\uff09\u3011\u300b')
     parts = validate_url(url)
-    # m.gifshow is a redirect target, not a supported pasted share URL.
-    if parts.hostname == 'm.gifshow.com':
+    # Delegated mobile hosts are redirect targets, not arbitrary pasted URLs.
+    if parts.hostname in ('m.gifshow.com', 'v.m.chenzhongtech.com'):
         raise ImportFailure('Используйте исходную ссылку kuaishou.com.')
     return url
 

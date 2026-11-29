@@ -52,7 +52,11 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 
 ## Kuaishou / audio cleanup verification
 
-- Backend's 35 mocked tests passed locally and on the actual Ubuntu Python 3.10 host, including public-IP/redirect/TLS pinning, deadline watchdog, bounded file readers, HTTP/CORS, rate/cache/expiry and cleanup behavior. Primary-photo scoping excludes recommendations/advertisements and rejects ambiguous photo identities.
+- A reported short-link failure was reproduced: Kuaishou redirects some normal shares to `v.m.chenzhongtech.com/fw/photo/<id>`, which the prior exact allowlist omitted. Added only that exact delegated host/photo path, with regression coverage for pinned/revalidated redirects, forbidden sibling/path variants and private DNS rejection; media CDN policy remains unchanged.
+- The reported short link then completed a real production-site download through the VPS: **768 x 576, 22.033 seconds**, approximately 4 MB. The same source also completed real MRX processing/remux in the browser: **768 x 576, 22.13 seconds** with the effects-result badge and a decodable MP4. This is the best publicly offered rendition for that source, not an invented HD upscale. No source footage or signed URLs are committed.
+- All-failed batches no longer show a successful «Готово: 0 из 1» result or a full progress bar.
+
+- Backend's 38 mocked tests passed locally and on the actual Ubuntu Python 3.10 host, including public-IP/redirect/TLS pinning, deadline watchdog, bounded file readers, HTTP/CORS, rate/cache/expiry and cleanup behavior. Primary-photo scoping excludes recommendations/advertisements and rejects ambiguous photo identities.
 - A real public Kuaishou gameplay share was imported through the deployed HTTPS service into the production browser build, with no login cookies or CAPTCHA bypass.
 - The actual self-hosted MRX ONNX model processed the soundtrack in five blocks. The resulting effects-only MP4 decoded in the browser as **1280 x 720, 75.19 seconds**, approximately 24 MB. The model did not run on the VPS. Video was remuxed with stream-copy, not resized or re-encoded.
 - Original/processed comparison controls and download links were present. Switching between editor/import tabs retained the result; **Добавить в монтаж** attached the processed File to the normal editor.

@@ -29,7 +29,7 @@ export default function KuaishouPanel({onUseInEditor,onBusyChange}:Props){
   useEffect(()=>()=>{controller.current?.abort();cancelAudioCleanup();items.current.forEach(item=>{URL.revokeObjectURL(item.url);URL.revokeObjectURL(item.originalUrl);});},[]);
   function remove(id:string){setResults(current=>{const item=current.find(item=>item.id===id);if(item){URL.revokeObjectURL(item.url);URL.revokeObjectURL(item.originalUrl);}return current.filter(item=>item.id!==id);});}
   async function run(){
-    if(busy)return;setError('');let links:string[];
+    if(busy)return;setError('');setStatus('');setProgress(0);let links:string[];
     try{links=extractKuaishouLinks(text);}catch(error){setError(error instanceof Error?error.message:String(error));return;}
     setBusy(true);setProgress(0);const abort=new AbortController();controller.current=abort;
     let finished=0,retained=results.reduce((sum,item)=>sum+item.file.size+item.original.size,0);const errors:string[]=[];
@@ -55,7 +55,8 @@ export default function KuaishouPanel({onUseInEditor,onBusyChange}:Props){
         }catch(error){if(abort.signal.aborted)break;errors.push(`Ссылка ${index+1}: ${error instanceof Error?error.message:String(error)}`);}
       }
       if(abort.signal.aborted)setStatus(`Остановлено. Готовых файлов: ${finished}.`);
-      else{setProgress(1);setStatus(`Готово: ${finished} из ${links.length}. Результаты ниже.`);}
+      else if(finished){setProgress(1);setStatus(`Готово: ${finished} из ${links.length}. Результаты ниже.`);}
+      else{setProgress(0);setStatus('Видео не получено. Причина указана ниже — после исправления можно повторить загрузку.');}
       if(errors.length)setError(errors.join(' '));
     }finally{setBusy(false);controller.current=null;}
   }

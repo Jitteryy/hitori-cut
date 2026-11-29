@@ -48,7 +48,12 @@ unrelated to upstream titles. Errors expose no upstream URLs or response bodies.
 Accepted pasted links: HTTPS `www.kuaishou.com/short-video/<id>`,
 `www.kuaishou.com/f/<id>`, and `v.kuaishou.com/<id>`. Share text must contain exactly
 one HTTP(S) URL, and it must be a supported Kuaishou link. Redirects to
-`https://m.gifshow.com/fw/photo/<id>` are supported. Input fragments, explicit ports
+`https://m.gifshow.com/fw/photo/<id>` and
+`https://v.m.chenzhongtech.com/fw/photo/<id>` are supported. The latter is a mobile
+share target offered by ordinary short-link redirects; only this exact host and
+photo path are allowed, not its parent domain, sibling hosts or arbitrary paths.
+These delegated hosts remain redirect-only, not pasted input or media CDN hosts.
+Input fragments, explicit ports
 (including 443), credentials, local URLs, and non-HTTPS upstreams are rejected.
 
 The extractor reads public JSON/SSR and OG video metadata without executing JS.

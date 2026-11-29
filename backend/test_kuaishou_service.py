@@ -91,6 +91,57 @@ class SafetyTests(unittest.TestCase):
         with self.assertRaises(s.ImportFailure):
             s.validate_url('https://www.kuaishou.com/login')
 
+    def test_delegated_mobile_share_host_is_narrow_and_redirect_only(self):
+        target = 'https://v.m.chenzhongtech.com/fw/photo/example123?shareToken=public-token'
+        self.assertEqual(s.validate_url(target).hostname, 'v.m.chenzhongtech.com')
+        with self.assertRaises(s.ImportFailure):
+            s.parse_share_text(target)
+        for url in ('https://v.m.chenzhongtech.com/login',
+                    'https://v.m.chenzhongtech.com/fw/photo/',
+                    'https://v.m.chenzhongtech.com.evil.test/fw/photo/example123',
+                    'https://other.chenzhongtech.com/fw/photo/example123',
+                    'https://v.m.chenzhongtech.com:443/fw/photo/example123',
+                    'http://v.m.chenzhongtech.com/fw/photo/example123'):
+            with self.subTest(url=url), self.assertRaises(s.ImportFailure):
+                s.validate_url(url)
+        # Adding a share-page target must not authorize it as an arbitrary media CDN.
+        with self.assertRaises(s.ImportFailure):
+            s.validate_url('https://v.m.chenzhongtech.com/video.mp4', media=True)
+
+    def test_short_share_to_delegated_mobile_page_revalidates_and_pins(self):
+        n = s.Network()
+        first, second = Mock(), Mock()
+        first.getresponse.return_value = Response(status=302, headers={
+            'Location': 'https://v.m.chenzhongtech.com/fw/photo/example123?shareToken=public-token'})
+        second.getresponse.return_value = Response(PAGE.encode(), headers={'Content-Type': 'text/html'})
+        try:
+            with patch.object(s, 'public_addresses', return_value=['8.8.8.8']) as dns, \
+                    patch.object(s, 'PinnedHTTPSConnection', side_effect=[first, second]) as connect:
+                page = n.page('https://v.kuaishou.com/share-token', time.monotonic() + 10)
+                self.assertEqual([call.args[0] for call in dns.call_args_list],
+                                 ['v.kuaishou.com', 'v.m.chenzhongtech.com'])
+                self.assertEqual([call.args[:2] for call in connect.call_args_list],
+                                 [('v.kuaishou.com', '8.8.8.8'), ('v.m.chenzhongtech.com', '8.8.8.8')])
+                self.assertEqual(s.parse_page(page)[1][0]['height'], 720)
+                self.assertNotIn('Cookie', second.request.call_args.kwargs['headers'])
+        finally:
+            n.close()
+
+    def test_mobile_share_redirect_cannot_reach_private_addresses(self):
+        n = s.Network()
+        connection = Mock()
+        connection.getresponse.return_value = Response(status=302, headers={
+            'Location': 'https://v.m.chenzhongtech.com/fw/photo/example123'})
+        try:
+            with patch.object(s, 'public_addresses', side_effect=[['8.8.8.8'], s.ImportFailure('private')]) as dns, \
+                    patch.object(s, 'PinnedHTTPSConnection', return_value=connection) as connect:
+                with self.assertRaises(s.ImportFailure):
+                    n.open('https://v.kuaishou.com/share-token', False, time.monotonic() + 10)
+                self.assertEqual(dns.call_count, 2)
+                self.assertEqual(connect.call_count, 1)
+        finally:
+            n.close()
+
     def test_private_and_mixed_dns_rejected(self):
         for address in ('127.0.0.1', '10.2.3.4', '192.168.1.2', '169.254.169.254', '0.0.0.0',
                         '100.64.0.1', '224.0.0.1', '192.0.0.8', '192.88.99.1', '::1', 'fc00::1', 'fe80::1', '::ffff:8.8.8.8',

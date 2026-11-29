@@ -1,14 +1,14 @@
 {
   "name": "hitori-cut",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5178",
-    "build": "tsc --noEmit && vite build && node scripts/build-offline.mjs",
+    "build": "tsc --noEmit && vite build && node scripts/prune-retired-audio.mjs && node scripts/build-offline.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 5178",
     "test": "tsx --test tests/*.test.ts",
-    "postinstall": "node scripts/vendor-ffmpeg.mjs && node scripts/vendor-audio.mjs && node scripts/vendor-native.mjs"
+    "postinstall": "node scripts/vendor-ffmpeg.mjs && node scripts/vendor-native.mjs"
   },
   "dependencies": {
     "@audio/neural-separate": "0.7.1",

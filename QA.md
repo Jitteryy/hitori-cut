@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- 171 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 184 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
@@ -49,6 +49,16 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Re-uploading identical bytes kept the two-item library count. Deleting a selected item removed it from the library but retained its active montage copy.
 - Library-only axe scan: **0 violations, 0 incomplete checks**. At 390 x 844, no horizontal document overflow.
 - This verifies local browser storage, not server backup, cross-device synchronization or immunity to clearing browser/site data.
+
+## Simple quieter original + own soundtrack (v1.8.0)
+
+- Removed neural-cleanup controls and all separation/mask calls from the regular importer. The source track is now linearly attenuated as a whole (default0.2); an optional user track is added at default0.8. No voice-specific or music-specific removal is claimed. Runtime build output excludes retired model/ONNX asset directories; normal postinstall no longer downloads them.
+- Added **Добавить свой звук** directly beside the links, reusing the existing persistent IndexedDB library. Multiple files can be stored; one chosen file overlays the clip. Start offset is explicit, a short file ends in silence and never loops. Both library instances have unique element IDs and refresh on activation; saved sounds are shared with the montage page.
+- Float astats measures the sum before integer clipping. A common downward safety gain and decoded-AAC peak check prevent over-full-scale output without a dynamic limiter/compressor, gate, spectral processing or artificial FX. Source mono/stereo stays intact; mono is duplicated only to combine with stereo, never silently downmixed.
+- Real **full105-second** original plus matching HD tests passed: quiet-only native+HD processing **22.55s**; own stereo8s track, offset1s, native+HD **24.90s**. Output HD sizes160,116,115 and160,123,785 bytes. Native FFmpeg verified the original HD and both outputs have identical video-packet SHA256 `37bef4c0744f4992d0f231cc3781e2f4b685dcd24d9b69ab14022282225c63d0`.
+- Independently decoded actual source/quiet output: measured linear coefficient **0.19955**, correlation **0.999927** (AAC re-encoding is not mathematically lossless). Own-track output after10s has the same original coefficient0.19955, proving the short track was not looped. Maximum decoded peaks were below0.261 in these actual tests.
+- Real UI smoke used a synthetic downloaded clip only for network setup; actual FFmpeg float mixing, own-file upload/persistent save and native1080 encode ran. Output showed **Добавлен свой звук**, original20%/own80%; one import POST, no ONNX/model resources and only FFmpeg workers. Duplicate DOM IDs:0. Shared-library visibility and embedded-track handoff were verified: the montage's separately selected music is cleared, so the own track is not doubled. Already-adjusted clip volume is passed at100% to avoid a second default attenuation.
+- Added regressions for source/sound bounds, original-only/mute/stereo mixing, float peaks, AAC safety, trimming/padding/no-loop, unsupported multichannel inputs and removal of a prior own overlay from silent footage. **184 frontend tests/build pass; backend behavior and merchant services are unchanged.**
 
 ## Gentle original-phase audio (v1.7.0)
 

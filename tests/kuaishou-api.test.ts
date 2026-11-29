@@ -36,6 +36,87 @@ test('a stalled initial fetch is stopped by the overall deadline',async context=
     context.mock.timers.tick(180001);await rejection;
   }finally{globalThis.fetch=original;context.mock.timers.reset();}
 });
+function transferFixture(){
+  const data=new Uint8Array(24);new DataView(data.buffer).setUint32(0,24,false);data.set(new TextEncoder().encode('ftypisom'),4);
+  const job={id:'d'.repeat(48),state:'ready',progress:1,message:'ready',fileName:'clip.mp4',bytes:data.length};
+  return {data,job};
+}
+test('retries an interrupted file on the same job without resubmitting upstream',async()=>{
+  const original=globalThis.fetch,{data,job}=transferFixture();let posts=0,files=0,deletes=0;const statuses:string[]=[];
+  globalThis.fetch=async(input,init)=>{
+    if(init?.method==='DELETE'){deletes++;return new Response(null,{status:204});}
+    if(init?.method==='POST'){posts++;return Response.json(job);}
+    assert.ok(String(input).endsWith('/'+job.id+'/file'));files++;
+    if(files===1)return new Response(new ReadableStream({pull(controller){controller.error(new TypeError('connection reset'));}}),{headers:{'Content-Length':'24'}});
+    return new Response(data,{headers:{'Content-Length':'24'}});
+  };
+  try{
+    const result=await importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,status=>statuses.push(status.message),{videoValidation:'encoder'});
+    assert.equal(result.file.size,24);assert.equal(posts,1);assert.equal(files,2);assert.equal(deletes,1);
+    assert.ok(statuses.some(message=>message.includes('Повторяю')));
+  }finally{globalThis.fetch=original;}
+});
+test('retries a cleanly ended but truncated body, never returning partial bytes',async()=>{
+  const original=globalThis.fetch,{data,job}=transferFixture();let files=0;
+  globalThis.fetch=async(_input,init)=>{
+    if(init?.method==='DELETE')return new Response(null,{status:204});
+    if(init?.method==='POST')return Response.json(job);
+    files++;return new Response(files===1?data.slice(0,12):data,{headers:{'Content-Length':'24'}});
+  };
+  try{const result=await importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'encoder'});assert.equal(result.file.size,24);assert.equal(files,2);}
+  finally{globalThis.fetch=original;}
+});
+test('stops after two file attempts and reports transfer failure, not bad internet',async()=>{
+  const original=globalThis.fetch,{job}=transferFixture();let files=0,posts=0;
+  globalThis.fetch=async(_input,init)=>{
+    if(init?.method==='DELETE')return new Response(null,{status:204});
+    if(init?.method==='POST'){posts++;return Response.json(job);}
+    files++;throw new TypeError('connection reset');
+  };
+  try{await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'encoder'}),/Сервер получил ролик, но передача файла оборвалась/);assert.equal(posts,1);assert.equal(files,2);}
+  finally{globalThis.fetch=original;}
+});
+test('caller cancellation during reconnect prevents the second file request',async()=>{
+  const original=globalThis.fetch,{job}=transferFixture(),controller=new AbortController();let files=0;
+  globalThis.fetch=async(_input,init)=>{
+    if(init?.method==='DELETE')return new Response(null,{status:204});
+    if(init?.method==='POST')return Response.json(job);
+    files++;throw new TypeError('connection reset');
+  };
+  try{
+    await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',controller.signal,state=>{if(state.message.includes('Повторяю'))controller.abort();},{videoValidation:'encoder'}),{name:'AbortError'});
+    assert.equal(files,1);
+  }finally{globalThis.fetch=original;}
+});
+test('file transfer receives its own bounded deadline after server resolution',async context=>{
+  context.mock.timers.enable({apis:['setTimeout']});
+  const original=globalThis.fetch,{job}=transferFixture();let fileSignal:AbortSignal|undefined;
+  let started!:()=>void;const fileStarted=new Promise<void>(resolve=>{started=resolve;});
+  globalThis.fetch=async(_input,init)=>{
+    if(init?.method==='DELETE')return new Response(null,{status:204});
+    if(init?.method==='POST')return Response.json(job);
+    fileSignal=init?.signal??undefined;started();
+    return new Promise((_resolve,reject)=>fileSignal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));
+  };
+  try{
+    const promise=importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'encoder'});
+    await fileStarted;context.mock.timers.tick(180001);assert.equal(fileSignal?.aborted,false);
+    const rejection=assert.rejects(promise,/восьми минут/);context.mock.timers.tick(300000);await rejection;
+  }finally{globalThis.fetch=original;context.mock.timers.reset();}
+});
+test('does not retry an invalid MP4 or a caller cancellation',async()=>{
+  const original=globalThis.fetch,{job}=transferFixture();let files=0;
+  globalThis.fetch=async(_input,init)=>{
+    if(init?.method==='DELETE')return new Response(null,{status:204});
+    if(init?.method==='POST')return Response.json(job);
+    files++;return new Response(new Uint8Array(24),{headers:{'Content-Length':'24'}});
+  };
+  try{
+    await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'encoder'}),/Вместо MP4/);assert.equal(files,1);
+    const controller=new AbortController();controller.abort();
+    await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',controller.signal,()=>{},{videoValidation:'encoder'}),{name:'AbortError'});assert.equal(files,1);
+  }finally{globalThis.fetch=original;}
+});
 test('job response validates opaque ids and display-only fields',()=>{
   const job=parseImportJob({id:'a'.repeat(32),state:'ready',progress:7,message:'ok',fileName:'clip.mp4',bytes:32,watermark:'guaranteed-clean'});
   assert.equal(job.progress,1);assert.equal(job.watermark,'unverified-source');assert.equal(job.fileName,'clip.mp4');

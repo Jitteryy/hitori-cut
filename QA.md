@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- 137 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 143 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
@@ -49,6 +49,15 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Re-uploading identical bytes kept the two-item library count. Deleting a selected item removed it from the library but retained its active montage copy.
 - Library-only axe scan: **0 violations, 0 incomplete checks**. At 390 x 844, no horizontal document overflow.
 - This verifies local browser storage, not server backup, cross-device synchronization or immunity to clearing browser/site data.
+
+## Interrupted video delivery (v1.5.2)
+
+- Customer failures reached ready-file delivery: the proxy reported incomplete upstream responses on HTTP/3 file requests. The proxy's response-header duration is not proof of how long the complete transfer ran. The exact original transport root cause was not independently reproduced.
+- As a reliability mitigation, the dedicated proxy now offers TCP HTTP/1.1 and HTTP/2 only, sends `Alt-Svc: clear`, and keeps all Host/CORS/upstream protections. The Caddy config was validated before isolated deployment; no merchant service was restarted.
+- Upstream acquisition remains bounded to 120 seconds. Ready-file delivery now has a separate absolute 480-second ceiling, below the unchanged 600-second cache TTL. The browser uses separate 180-second resolution and 480-second transfer budgets.
+- A single reconnect retries only the same ready file, within the existing two-start/one-active-reader restriction; it does not submit another upstream import. Broken readers are canceled/released and partial data is discarded. Invalid MP4s and caller cancellations are not retried.
+- Added deterministic regressions for mid-body interruption/reconnect, clean truncation/reconnect, exhausted retries, cancellation during reconnect, stage-specific deadlines, slow delivery past the upstream deadline, and safe stream diagnostics. **143 frontend tests and 53 backend tests** cover the updated code; the 53 backend tests also passed on production Python 3.10.
+- Failures now distinguish server contact, interrupted file delivery and video verification instead of always blaming the customer's internet. Safe backend stream diagnostics contain only fixed event/type and numeric byte/time fields.
 
 ## Public long-video shares (v1.5.1)
 

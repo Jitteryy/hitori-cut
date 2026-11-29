@@ -83,7 +83,13 @@ unavailable/changed/restricted page fails safely. MP4 MIME and the opening ISO B
 - HTML: 6 MiB; structured JSON parse budget: 2 MiB; at most 1,024 stream
   candidates and 100,000 traversed metadata nodes. MP4: 250 MiB; total
   cache/reservations: 600 MiB.
-- Import wall deadline: 120 seconds including redirects, resolution and download.
+- Import wall deadline: 120 seconds including redirects, resolution and upstream download.
+  Delivery of the ready file to a slower client has a separate absolute 480-second
+  deadline (still below its 600-second TTL), with the existing bounded read starts
+  and one-active-reader policy unchanged. The browser retries one interrupted
+  transfer using that same ready token. Partial files are never returned as success.
+  Stream diagnostics contain only fixed event/type and numeric byte/time fields,
+  never request IDs, URLs, headers, titles, addresses or traceback content.
   Every active upstream transport has an absolute-deadline watchdog that calls
   `socket.shutdown()` even while TLS handshake, response-header parsing or chunk
   framing is blocked inside a library call. Tiny continuous reads cannot extend

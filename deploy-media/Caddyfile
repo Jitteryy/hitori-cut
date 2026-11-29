@@ -2,6 +2,8 @@
     admin off
     auto_https disable_redirects
     servers {
+        # Prefer reliable TCP for large cross-origin media downloads.
+        protocols h1 h2
         timeouts {
             read_body 8s
             read_header 8s
@@ -15,6 +17,7 @@ media.157.228.191.202.sslip.io {
         X-Content-Type-Options nosniff
         Referrer-Policy no-referrer
         Cache-Control no-store
+        Alt-Svc clear
         Strict-Transport-Security "max-age=31536000"
         -Server
     }

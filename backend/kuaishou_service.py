@@ -31,6 +31,8 @@ MEDIA_LIMIT = 250 * 1024 * 1024
 CACHE_LIMIT = 600 * 1024 * 1024
 TTL = 600
 WALL_TIME = 120
+# Slow client downloads have a separate absolute bound, shorter than the ready-file TTL.
+FILE_TRANSFER_TIME = 480
 REDIRECT_LIMIT = 5
 USER_AGENT = ('Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) '
               'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1')
@@ -936,7 +938,8 @@ class Server(ThreadingHTTPServer):
             self.slots.release()
 
     def handle_error(self, request, client_address):
-        pass  # No IPs, URLs, titles, customer data or request tracebacks in logs.
+        # Fixed event only: no IPs, URLs, titles, request headers or tracebacks.
+        print('{"event":"media_request_failed"}', flush=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1055,6 +1058,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {'error': 'Файл не готов, уже скачивается, истёк или лимит скачиваний исчерпан.'})
                 return
             file, job = opened
+            started = time.monotonic()
+            sent = 0
             try:
                 self.send_response(200)
                 self.send_header('Content-Type', 'video/mp4')
@@ -1069,13 +1074,20 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_header('Access-Control-Allow-Origin', origin)
                     self.send_header('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length')
                 self.end_headers()
-                deadline = time.monotonic() + WALL_TIME
+                deadline = time.monotonic() + FILE_TRANSFER_TIME
                 while True:
                     self.connection.settimeout(remaining(deadline))
                     block = file.read(64 * 1024)
                     if not block:
                         break
                     self.wfile.write(block)
+                    sent += len(block)
+                if sent != job['bytes']:
+                    raise ImportFailure('Неполная передача файла.')
+            except (OSError, ValueError, ImportFailure) as exc:
+                print(json.dumps({'event': 'media_transfer_incomplete', 'kind': type(exc).__name__,
+                                  'bytes_sent': sent, 'expected_bytes': job['bytes'],
+                                  'seconds': round(time.monotonic() - started, 2)}), flush=True)
             finally:
                 self.server.store.release_file(job_id, file)
             return

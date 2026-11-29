@@ -789,6 +789,59 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(cached_files(self.store), [])
 
 
+class TransferTests(unittest.TestCase):
+    def handler(self, file, size):
+        handler = s.Handler.__new__(s.Handler)
+        handler.path = '/v1/jobs/' + 'a' * 48 + '/file'
+        handler.headers = {}
+        handler._guard = Mock(return_value=True)
+        handler.server = Mock()
+        handler.server.store.open_file.return_value = (file, {'bytes': size, 'fileName': 'test.mp4'})
+        handler.connection = Mock()
+        handler.wfile = io.BytesIO()
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        return handler
+
+    def test_client_transfer_has_separate_absolute_budget_below_ttl(self):
+        file = io.BytesIO(MP4)
+        handler = self.handler(file, len(MP4))
+        try:
+            with patch.object(s.time, 'monotonic', side_effect=[0, 0, 130, 131]):
+                handler.do_GET()
+            self.assertEqual(handler.wfile.getvalue(), MP4)
+            handler.server.store.release_file.assert_called_once_with('a' * 48, file)
+            self.assertLess(s.FILE_TRANSFER_TIME, s.TTL)
+            self.assertEqual(s.WALL_TIME, 120)
+        finally:
+            file.close()
+
+    def test_truncation_logs_only_safe_numeric_diagnostics_and_releases_reader(self):
+        file = io.BytesIO(MP4)
+        handler = self.handler(file, len(MP4) + 10)
+        try:
+            with patch('builtins.print') as output:
+                handler.do_GET()
+            event = json.loads(output.call_args.args[0])
+            self.assertEqual(set(event), {'event', 'kind', 'bytes_sent', 'expected_bytes', 'seconds'})
+            self.assertEqual(event['event'], 'media_transfer_incomplete')
+            self.assertEqual(event['bytes_sent'], len(MP4))
+            self.assertEqual(event['expected_bytes'], len(MP4) + 10)
+            handler.server.store.release_file.assert_called_once_with('a' * 48, file)
+        finally:
+            file.close()
+
+    def test_deleted_reader_is_released_without_a_request_traceback(self):
+        file = io.BytesIO(MP4)
+        file.close()
+        handler = self.handler(file, len(MP4))
+        with patch('builtins.print') as output:
+            handler.do_GET()
+        self.assertEqual(json.loads(output.call_args.args[0])['kind'], 'ValueError')
+        handler.server.store.release_file.assert_called_once_with('a' * 48, file)
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

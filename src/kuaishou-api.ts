@@ -41,35 +41,66 @@ async function responseError(response:Response):Promise<Error>{
   return new Error(response.status===429?'Сработало ограничение нагрузки. Попробуй позже.':`Обработчик недоступен (${response.status}). Попробуй позже.`);
 }
 function delay(ms:number,signal:AbortSignal):Promise<void>{return new Promise((resolve,reject)=>{if(signal.aborted){reject(new DOMException('Отменено','AbortError'));return;}const abort=()=>{clearTimeout(timer);reject(new DOMException('Отменено','AbortError'));};const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);signal.addEventListener('abort',abort,{once:true});});}
+class IncompleteDownload extends Error {}
+async function downloadJobFile(job:ImportJob,signal:AbortSignal,onProgress:(job:ImportJob)=>void):Promise<Blob>{
+  for(let attempt=0;attempt<2;attempt++){
+    try{
+      const response=await fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(job.id)+'/file',{signal,credentials:'omit',cache:'no-store'});
+      if(!response.ok)throw await responseError(response);
+      const announced=Number(response.headers.get('content-length'))||job.bytes||0;
+      if(announced>MAX_IMPORT_BYTES){await response.body?.cancel();throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');}
+      const reader=response.body?.getReader();let blob:Blob;
+      if(reader){
+        const chunks:Uint8Array<ArrayBuffer>[]=[];let bytes=0,complete=false;
+        try{
+          while(true){
+            const {value,done}=await reader.read();if(done){complete=true;break;}
+            bytes+=value.byteLength;
+            if(bytes>MAX_IMPORT_BYTES)throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');
+            chunks.push(value as Uint8Array<ArrayBuffer>);
+            onProgress({...job,progress:announced>0 ? .55+.45*Math.min(1,bytes/announced) : .55,message:`Переношу видео на устройство: ${Math.round(bytes/1024**2)} МБ`});
+          }
+          blob=new Blob(chunks,{type:'video/mp4'});
+        }finally{
+          if(!complete)await reader.cancel().catch(()=>{});
+          reader.releaseLock();
+        }
+      }else blob=await response.blob();
+      if(announced>0&&blob.size!==announced)throw new IncompleteDownload('Видео передано не полностью.');
+      await validateVideoBlob(blob,announced);
+      return blob;
+    }catch(error){
+      if(signal.aborted||attempt===1||!(error instanceof TypeError||error instanceof IncompleteDownload))throw error;
+      onProgress({...job,progress:.55,message:'Передача видео прервалась. Повторяю получение готового файла…'});
+      await delay(1000,signal);
+    }
+  }
+  throw new Error('Не удалось получить файл видео.');
+}
 export async function importFromKuaishou(url:string,signal:AbortSignal,onProgress:(job:ImportJob)=>void,options:{videoValidation?:'browser'|'encoder'}={}):Promise<{file:File;job:ImportJob;metadata?:{duration:number;width:number;height:number}}>{
   if(signal.aborted)throw new DOMException('Отменено','AbortError');
   const controller=new AbortController();let expired=false;
   const cancel=()=>controller.abort();signal.addEventListener('abort',cancel,{once:true});
-  const timer=setTimeout(()=>{expired=true;controller.abort();},180000);
+  let phase:'resolve'|'file'|'verify'='resolve';
+  const timeout=()=>{expired=true;controller.abort();};
+  let timer=setTimeout(timeout,180000);
   const requestSignal=controller.signal;
+  const reportServer=(state:ImportJob)=>onProgress({...state,progress:state.progress*.55});
   let job:ImportJob|null=null;
   try{
     const created=await fetch(IMPORT_API+'/v1/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),signal:requestSignal,credentials:'omit'});
     if(!created.ok)throw await responseError(created);
-    job=parseImportJob(await created.json());onProgress(job);
+    job=parseImportJob(await created.json());reportServer(job);
     while(job.state!=='ready'&&job.state!=='error'){
       await delay(1200,requestSignal);
       const response=await fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(job.id),{signal:requestSignal,credentials:'omit',cache:'no-store'});
       if(!response.ok)throw await responseError(response);
-      job=parseImportJob(await response.json());onProgress(job);
+      job=parseImportJob(await response.json());reportServer(job);
     }
     if(job.state==='error')throw new Error(job.error||job.message||'Не удалось получить видео.');
-    const response=await fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(job.id)+'/file',{signal:requestSignal,credentials:'omit',cache:'no-store'});
-    if(!response.ok)throw await responseError(response);
-    const announced=Number(response.headers.get('content-length'))||job.bytes||0;
-    if(announced>MAX_IMPORT_BYTES)throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');
-    const reader=response.body?.getReader();let blob:Blob;
-    if(reader){
-      const chunks:Uint8Array<ArrayBuffer>[]=[];let bytes=0;
-      while(true){const {value,done}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>MAX_IMPORT_BYTES){await reader.cancel();throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');}chunks.push(value as Uint8Array<ArrayBuffer>);onProgress({...job,progress:announced?Math.min(1,bytes/announced):0,message:`Переношу видео на устройство: ${Math.round(bytes/1024**2)} МБ`});}
-      blob=new Blob(chunks,{type:'video/mp4'});
-    }else blob=await response.blob();
-    await validateVideoBlob(blob,announced);
+    phase='file';clearTimeout(timer);timer=setTimeout(timeout,480000);
+    const blob=await downloadJobFile(job,requestSignal,onProgress);
+    phase='verify';
     const name=(job.fileName||'kuaishou-video.mp4').replace(/[^a-zA-Z0-9_.-]/g,'_').slice(0,120);
     const file=new File([blob],name,{type:'video/mp4'});
     // HEVC/AV1 originals may be valid but not playable by this browser. In HD mode
@@ -78,8 +109,8 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
     return {file,job,metadata};
   }catch(error){
     if(signal.aborted)throw new DOMException('Отменено','AbortError');
-    if(expired)throw new Error('Загрузка заняла больше трёх минут. Попробуй повторить позже.');
-    if(error instanceof TypeError)throw new Error('Нет соединения с обработчиком ссылок. Проверь интернет; сам монтажёр продолжает работать локально.');
+    if(expired)throw new Error(phase==='resolve'?'Получение ролика сервером заняло больше трёх минут. Попробуй повторить позже.':'Передача видео заняла больше восьми минут и остановлена. Неполный файл не сохранён.');
+    if(error instanceof TypeError||error instanceof IncompleteDownload)throw new Error(phase==='file'?'Сервер получил ролик, но передача файла оборвалась даже после повторного подключения. Неполный файл не сохранён.':phase==='verify'?'Файл получен, но браузер не смог проверить видео. Попробуй режим 1080p / 60 fps.':'Не удалось связаться с сервером импорта. Попробуй повторить запрос; монтажёр работает локально.');
     throw error;
   }finally{
     clearTimeout(timer);signal.removeEventListener('abort',cancel);controller.abort();

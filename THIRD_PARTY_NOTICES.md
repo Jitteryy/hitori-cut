@@ -42,6 +42,7 @@ Manrope, Copyright 2018 The Manrope Project Authors (https://github.com/googlefo
 
 ## On-device soundtrack separation
 
+- The original-phase gentle audio mixer directly uses `fourier-transform` 2.8.0 (MIT); its full notice is included in `public/licenses/audio-dsp-MIT.txt`.
 - `@audio/neural-separate` 0.7.1, `@audio/neural-runtime`, `@audio/resample-sinc`, and `fourier-transform`: MIT; exact versions are in `package-lock.json` and notices under `public/licenses/audio-*.txt`.
 - Source: https://github.com/audiojs/neural/tree/main/packages/neural-separate and the package's included `NOTICE`/export scripts.
 - MRX cinematic dialogue/music/effects weights: MIT, pinned `audiojs/mrx` revision `dedc823a0bea2ed085d19e8b7f32589d35169ee8`; SHA-256 `d876c92d224f5d8cd2207d528b23369da895a6de71fb24132416fcb16f9f8424`. Original model: MERL cocktail-fork separation. Full license and model card: `audio-mrx-MIT.txt`, `audio-mrx-MODEL-CARD.md`.

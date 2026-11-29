@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- 150 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 171 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
@@ -49,6 +49,17 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Re-uploading identical bytes kept the two-item library count. Deleting a selected item removed it from the library but retained its active montage copy.
 - Library-only axe scan: **0 violations, 0 incomplete checks**. At 390 x 844, no horizontal document overflow.
 - This verifies local browser storage, not server backup, cross-device synchronization or immunity to clearing browser/site data.
+
+## Gentle original-phase audio (v1.7.0)
+
+- Replaced default effects-only output with a linked, nonnegative spectral attenuation mask applied to the original complex samples. Three MRX estimates are classification evidence; their reconstructed waveforms are not exported as the game sound. Shared stereo masking, unknown residual and fast FX-onset priority retain natural game information; temporal/frequency smoothing avoids abrupt spectral holes. No source component is artificially boosted or replaced by generated shots.
+- Default mix parameters: music0.12, voice0.03, naturalness0.08. These are estimator controls, not promises about the actual remaining voice. Shared time/frequency content deliberately leaks rather than claiming impossible perfect voice removal.
+- Synthetic reference tests measure retained transients, unclassified game bursts, stationary background attenuation, stereo polarity/quadrature phase, identity settings, no artificial loudness boost, finite bounds and complete overlap-add edges. These tests do not certify subjective PUBG audio quality.
+- Actual **full105.19s /40,462,871-byte** gameplay source completed three-stem MRX and natural mixing: native result **42,482,418 bytes**. Its full 1728x1080/60 HD conversion completed in **73.48s**, output **159,642,991 bytes**. Native FFmpeg fully decoded the output successfully: H.264 High, stereo AAC-LC191kb/s,105.20s.
+- Real full-length cached-stem remix updated both native and HD audio with no inference/video re-encoding, completing in about26s (a separate first trial about33s). Native FFmpeg verified identical video-packet SHA256 before/after audio replacement: `37bef4c0744f4992d0f231cc3781e2f4b685dcd24d9b69ab14022282225c63d0`.
+- Cache review found over-full-scale model/original samples which PCM16 would clip. Retained stems now use bounded Float32 WAV, preserving cancellation peaks and amplitudes; legacy PCM16 can still be read. All retained Blob bytes count against the existing600MiB result budget. Unit tests explicitly preserve peaks above1.0 and reject malformed/nonfinite cache data.
+- Final browser UI smoke kept cleanup+1080 enabled; only the public-download network was replaced by a synthetic0.5s file. The model, spectral mixer, native encode and remux were real. Four observed worker cache headers were IEEE Float32(format3). Changing the result to **Голос тише** and applying succeeded with one import POST total; native+HD links remained valid and A/B comparison retained its0.2s playback position. The final build's full105s natural mix was tested separately as described above, not misrepresented as this tiny UI fixture.
+- New controls fit320px without horizontal overflow. All171 frontend tests/build checks pass; no server/merchant services or model weights were changed. Listening preference remains the user's A/B choice; a functional decode test is not a claim of perfect audible removal.
 
 ## Native full-length conversion (v1.6.0)
 

@@ -51,7 +51,7 @@ In **Твои звуки**, click **Добавить звуки** and select mus
 - Manual site-data cleanup, private browsing, storage pressure or browser settings can remove local data. Keep originals separately. **Где хранятся звуки? → Защитить от автоочистки** requests persistent storage if supported; the browser may decline, and manual cleanup still deletes it.
 - Project JSON stores the selected sound's name/settings, not library bytes. Removing a library item does not remove an already attached copy from the current montage.
 
-## Kuaishou links and effects-only audio
+## Kuaishou links and gentle game audio
 
 Short shares and direct mobile video links support both Kuaishou `photo` and `long-video` pages. Paste the complete **Share** message, including Chinese/English text; Chinese quote/bracket wrappers around the URL are handled too. Only public single-video pages on the approved hosts are accepted; profile pages, login-only/private videos and access restrictions are not bypassed.
 
@@ -71,7 +71,11 @@ The downloader reads public share-page streams, ranks the available renditions a
 
 **Watermark scope:** a direct platform stream may omit a platform-added watermark. Burned-in creator names/logos/text are **not removed, inpainted or certified absent**. The UI labels this honestly. Do not represent somebody else's footage as your own.
 
-With cleanup enabled, a real MRX model (default) or TIGER model first separates dialogue, music and effects, and only the **estimated effects** stem is used. All speech, including Chinese commentary and in-game speech, is treated as dialogue rather than translated. These models were trained on soundtracks, not specifically on PUBG. Speech/music can leak, and shots/footsteps can be damaged. Compare with the original.
+With cleanup enabled, MRX (default) or TIGER estimates dialogue, music and effects together. The output is **no longer the destructive effects-only stem**. A conservative shared spectral mask attenuates the **original complex audio signal**, retaining its phase/stereo relationship, protecting estimated game transients and keeping unclassified residual sounds. It does not generate replacement shots or restore absent detail. Estimated background defaults: music12%, dialogue3%, naturalness/original floor8%; these are model-mix settings, not measured guarantees for a voice in the real recording.
+
+**Подстроить музыку и голос** changes the balance after inference, without running the model or encoding video again. **Голос тише** increases suppression; **Больше естественности** trades more background leakage for gentler attenuation. Both native editor audio and the existing HD download are updated with video stream-copy. Original/result comparison retains playback position. The four temporary Float32 WAV caches preserve model cancellation peaks without PCM16 clipping, are included in the 600MiB retained-media budget, and disappear when the result/tab is removed. Download the finished MP4 before closing the tab.
+
+All speech, including Chinese commentary and in-game speech, is estimated as dialogue rather than translated. These soundtrack models were not trained specifically for PUBG. Speech/music can overlap game sounds and cannot be perfectly separated; compare before publishing. Functional/measurement checks do not constitute a subjective listening guarantee.
 
 - Models run in a worker using single-thread ONNX Runtime Web/WASM, without COOP/COEP or a GPU requirement.
 - MRX weights: 31.3 MB; TIGER: 7.3 MB; same-origin ONNX runtime: about 15 MB. Model bytes and notices are pinned and SHA-256 checked. No audio is sent to external AI services.

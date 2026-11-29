@@ -12,6 +12,7 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
     })),
     settings: {
       ...(s.keepFullVideo===undefined?{}:{keepFullVideo:s.keepFullVideo}),
+      ...(s.logoOpacity===undefined?{}:{logoOpacity:s.logoOpacity}),
       duration: s.duration, format: s.format, fit: s.fit, cropX: s.cropX,
       resolution: s.resolution, fps: s.fps, musicStart: s.musicStart,
       musicVolume: s.musicVolume, gameVolume: s.gameVolume, bpm: s.bpm,

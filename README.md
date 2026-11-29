@@ -1,6 +1,6 @@
 # HITORI CUT
 
-A personal, browser-based editor for complete gameplay videos, with a reusable local sound library, public Kuaishou-link importer and straightforward local volume/music mixing. Russian UI. No account, paid inference API, AI subscription, added watermark, or export counter. Public-link downloads use a separate bounded service; audio processing and editing stay on the user's device.
+A personal, browser-based editor for complete gameplay videos, with a reusable local sound library, public Kuaishou-link importer and straightforward local volume/music mixing. Russian UI. No account, paid inference API, AI subscription, forced platform watermark, or export counter. An optional user-supplied transparent hsoftt logo can be embedded. Public-link downloads use a separate bounded service; audio processing and editing stay on the user's device.
 
 **Website:** https://jitteryy.github.io/hitori-cut/
 
@@ -24,6 +24,14 @@ A JSON project saves settings, filenames and edit decisions, **not the media**. 
 - Undo/redo retains up to40 settings snapshots. The whole-video flag survives history copies, JSON, autosave and reconnect. Opening a legacy cut project preserves its sound/output settings but explicitly uses complete source recordings instead of its old cuts; the original JSON file is untouched.
 - Keyboard: **Space** plays/pauses, arrows seek five seconds, **Ctrl/Cmd+Z** undoes settings and **Ctrl/Cmd+Shift+Z** redoes. Form inputs retain native editing. No kill-marking shortcut runs in whole-video mode.
 - Preflight checks complete source coverage/order, file availability, duration bounds, short soundtracks and framing/upscale risks. The encoder validates again before loading/encoding.
+
+## Your transparent hsoftt logo
+
+The supplied artwork already had an alpha channel; only nearly invisible outer padding was cropped and it was resized locally to1024×305. Its dark outline is preserved, not erased with a crude black-color key. The realRGBA PNG is bundled with the website/offline copy.
+
+**Логотип hsoftt** is enabled by default at55% visibility. The same proportional rectangle is used in preview, nativeCanvas encoding and the FFmpeg fallback: bottom-right with safe edge margins,30% of portrait width /20% of landscape width. Use **Заметность логотипа** or disable it. Settings survive projects, recovery and undo. It remains throughout the entire video without trimming or changing audio. Native encoding draws it once per newly drawn source frame, so repeated frames do not accumulate opacity; the software fallback loops the transparent PNG for the complete requested duration.
+
+The logo is embedded in the editor's finished MP4, not just a CSS preview decoration. Original Kuaishou downloads remain originals; use **Добавить в монтаж** then save the whole video to apply the logo. This is not removal of any source's burned-in creator marks.
 
 ## Recoverable local drafts
 

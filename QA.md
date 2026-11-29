@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- 212 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 217 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
@@ -49,6 +49,14 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Re-uploading identical bytes kept the two-item library count. Deleting a selected item removed it from the library but retained its active montage copy.
 - Library-only axe scan: **0 violations, 0 incomplete checks**. At 390 x 844, no horizontal document overflow.
 - This verifies local browser storage, not server backup, cross-device synchronization or immunity to clearing browser/site data.
+
+## Transparent hsoftt branding (v1.10.0)
+
+- Original supplied `hsoftt.png` is actually a transparentRGBA PNG (not a JPEG despite the image viewer transport); no destructive black keying was applied. Prepared local asset1024×305,~266KiB, real alpha. Only nearly invisible outer padding was cropped/resized; original Downloads file was not changed.
+- Shared geometry/opacity helper drives CSS preview, nativeCanvas and FFmpeg image overlay. Default55% visibility, bottom-right safe margins,30% portrait width /20% landscape width. Checkbox and visibility slider persist through history, JSON, autosave and old-project recovery. Original Kuaishou download/quality path is not branded unless passed into the editor.
+- Production-build UI ran the actual105.1s gameplay + retained ownWAV at1080×1920/60blur with the logo: **133.66s**, **157,860,978bytes**, **6306frames**, video105.099s (existing1ms mux tolerance). Complete file independently decoded. Middle frame visually checked: transparent, no rectangular black background, actual encoded bottom-right artwork, not CSS-only. Audio and full timeline remain.
+- Real FFmpeg/WASM software fallback was forced by disabling nativeVideoEncoder capability only inside an isolated QA browser.0.5s source→landscape1280×720/30 with transparentPNG overlay succeeded; actual encoded frame visually checked. This is a real software run, not native or filter-string-only evidence.
+-217frontend tests/TypeScript/build passed. Added PNG/RGBA/size/dimension checks, all output orientations, Canvasalpha/state preservation, full-duration software overlay and silence-input numbering, no double-overlay on native remux, off/missing-logo failures and project/history persistence. Asset is packaged/cached locally; no external image service.
 
 ## Whole-video export instead of automatic cuts (v1.9.0)
 

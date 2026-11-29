@@ -19,6 +19,8 @@ export type Segment = { id: string; sourceId: string; start: number; duration: n
 export type EditSettings = {
   /** Preserve every source from beginning to end. Missing flag keeps legacy projects compatible. */
   keepFullVideo?: boolean;
+  /** Zero disables the supplied transparent hsoftt corner branding. */
+  logoOpacity?: number;
   duration: number;
   format: OutputFormat;
   fit: FitMode;

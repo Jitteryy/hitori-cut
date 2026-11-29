@@ -1,6 +1,7 @@
 import type { FFmpeg, LogEvent, ProgressEvent } from '@ffmpeg/ffmpeg';
 import { validateFullVideo } from './full-video';
 import { nativeEncodeVideo, nativeFrameCount } from './native-video-quality';
+import {brandGeometry,loadBrandBytes,logoOpacity} from './branding';
 import type {
   EditSettings, ExportRequest, ExportResult, ProgressCallback, Segment, VideoSource,
 } from './contracts';
@@ -32,6 +33,7 @@ export type RenderPlan = { width: number; height: number; duration: number; clip
 export function validateExportRequest(request: ExportRequest): RenderPlan {
   const { settings, sources, segments, music } = request;
   const dimensions = getOutputDimensions(settings);
+  logoOpacity(settings.logoOpacity);
   if (settings.fps !== 30 && settings.fps !== 60) throw new Error('Output FPS must be 30 or 60.');
   if (!['blur', 'contain', 'crop'].includes(settings.fit)) throw new Error('Invalid fit mode.');
   const full = settings.keepFullVideo === true;
@@ -121,7 +123,7 @@ export function fullVideoBitrate(duration: number): number {
 
 export type ClipCommandOptions = {
   inputPath: string; outputPath: string; segment: Segment;
-  settings: EditSettings; frames: number; hasAudio: boolean; videoBitrate?: number;
+  settings: EditSettings; frames: number; hasAudio: boolean; videoBitrate?: number; logoPath?:string;
 };
 
 export function buildClipCommand(options: ClipCommandOptions): string[] {
@@ -129,10 +131,19 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
   const duration = number(frames / settings.fps);
   const args = ['-ss', number(segment.start), '-t', number(segment.duration), '-threads', '1', '-i', inputPath];
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
+  const opacity=logoOpacity(settings.logoOpacity);
+  if(opacity>0&&!options.logoPath)throw new Error('Не найден логотип для сохранения видео.');
+  if(opacity>0)args.push('-loop','1','-framerate',String(settings.fps),'-i',options.logoPath!);
   const full = settings.keepFullVideo === true;
   const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]aresample=48000,` +
     `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${duration}[a]`;
-  args.push('-filter_complex_threads', '1', '-filter_complex', `${buildVideoFilter(settings, frames)};${audio}`,
+  let video=buildVideoFilter(settings,frames);
+  if(opacity>0){
+    const {width,height}=getOutputDimensions(settings),box=brandGeometry(width,height);
+    const index=hasAudio?1:2;
+    video=video.replace(/\[v\]$/,'[basevideo]')+`;[${index}:v:0]format=rgba,scale=${box.width}:${box.height}:flags=lanczos,colorchannelmixer=aa=${number(opacity)}[brand];[basevideo][brand]overlay=${box.x}:${box.y}:shortest=1:format=auto,format=yuv420p,setsar=1[v]`;
+  }
+  args.push('-filter_complex_threads', '1', '-filter_complex', `${video};${audio}`,
     '-map', '[v]', '-map', '[a]', '-t', duration,
     '-c:v', 'libx264', '-preset', settings.keepFullVideo === true ? 'superfast' : 'veryfast',
     ...(settings.keepFullVideo === true
@@ -477,6 +488,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           native = await nativeEncodeVideo(clip.source.file, {
             width: plan.width, height: plan.height, duration: clip.segment.duration, fps: request.settings.fps,
             framing: { fit: request.settings.fit, cropX: request.settings.cropX }, videoBitrate,
+            logoOpacity:request.settings.logoOpacity,
             signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
           });
           checkJob(job);
@@ -485,8 +497,12 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           await releaseInput();
           input = await mountInput(native);
         }
+        const logoPath=`${root}/hsoftt.png`;
+        if(!native&&logoOpacity(request.settings.logoOpacity)>0&&!files.has(logoPath)){
+          const bytes=await loadBrandBytes(job.controller.signal);checkJob(job);files.add(logoPath);await ff.writeFile(logoPath,bytes);
+        }
         const options = { inputPath: input, outputPath: output, segment: clip.segment,
-          settings: request.settings, frames: clip.frames, hasAudio, videoBitrate };
+          settings: request.settings, frames: clip.frames, hasAudio, videoBitrate,logoPath };
         const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
           job, clip.duration, fraction => onClipProgress(native ? 0.9 + fraction * 0.1 : fraction));
         await releaseInput();

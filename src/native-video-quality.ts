@@ -1,4 +1,5 @@
 import type { Input, Output, VideoSample, VideoEncodingAdditionalOptions } from 'mediabunny';
+import {drawBrandLogo,loadBrandBytes,logoOpacity} from './branding';
 
 export type NativeFraming = { fit: 'blur' | 'contain' | 'crop'; cropX: number };
 export type NativeVideoOptions = {
@@ -6,6 +7,7 @@ export type NativeVideoOptions = {
   /** Explicit renderer framing enables standard 720/1080 output and 30fps. Omission preserves the strict original converter. */
   framing?: NativeFraming;
   videoBitrate?: number;
+  logoOpacity?: number;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
 };
@@ -168,13 +170,15 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
   if (options.signal?.aborted) throw abortError();
   validateNativeGeometry(options.width, options.height, options.framing);
   const fps = options.fps;
+  const opacity=logoOpacity(options.logoOpacity);
   const frameCount = nativeFrameCount(options.duration, fps);
   if (!options.framing && fps !== FPS) throw new Error('Нативный конвертер поддерживает только 60 fps.');
   if (options.videoBitrate !== undefined && (!Number.isSafeInteger(options.videoBitrate)
     || options.videoBitrate < 1_000_000 || options.videoBitrate > 12_000_000)) throw new Error('Некорректный видеобитрейт.');
   if (!file?.size || file.size > INPUT_LIMIT) throw new Error('Выберите непустой видеофайл размером не более 250 МиБ.');
   if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined' || typeof VideoFrame === 'undefined'
-    || (typeof OffscreenCanvas === 'undefined' && typeof document === 'undefined')) return null;
+    || (typeof OffscreenCanvas === 'undefined' && typeof document === 'undefined')
+    || (opacity>0&&typeof createImageBitmap==='undefined')) return null;
 
   const controller = new AbortController();
   let input: Input | undefined;
@@ -183,6 +187,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
   let current: VideoSample | undefined;
   let upcoming: VideoSample | undefined;
   let canvas: OffscreenCanvas | HTMLCanvasElement | undefined;
+  let logo:ImageBitmap|undefined;
   const parts = new NativeVideoParts();
   const check = () => { if (controller.signal.aborted) throw controller.signal.reason; };
   const stop = (reason: unknown) => { if (!controller.signal.aborted) controller.abort(reason); };
@@ -266,6 +271,12 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     if (!context) return null;
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'high';
+    if(opacity>0){
+      const bytes=await wait(loadBrandBytes(controller.signal));
+      logo=await wait(createImageBitmap(new Blob([bytes],{type:'image/png'})).then(bitmap=>{
+        if(controller.signal.aborted){bitmap.close();throw controller.signal.reason;}return bitmap;
+      }));
+    }
     const target = new mb.StreamTarget(new WritableStream({
       write(chunk: { position: number; data: Uint8Array<ArrayBuffer> }) { check(); parts.write(chunk.position, chunk.data); },
     }), { chunked: true, chunkSize: 1024 * 1024 });
@@ -328,6 +339,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
       }
       if (drawn !== current) {
         drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing);
+        if(logo)drawBrandLogo(context,logo,options.width,options.height,opacity);
         drawn = current;
       }
       const sample = new mb.VideoSample(canvas, timing);
@@ -360,7 +372,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     controller.signal.removeEventListener('abort', release);
     // Dispose before iterator.return(): a blocked decoder pump must be woken before waiting for its generator.
     input?.dispose();
-    current?.close(); upcoming?.close();
+    current?.close(); upcoming?.close();logo?.close();
     if (iterator) void iterator.return().catch(() => {});
     if (output && output.state !== 'finalized') void output.cancel().catch(() => {});
     if (canvas) { canvas.width = 1; canvas.height = 1; }

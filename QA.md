@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- 136 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 137 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
@@ -49,6 +49,15 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Re-uploading identical bytes kept the two-item library count. Deleting a selected item removed it from the library but retained its active montage copy.
 - Library-only axe scan: **0 violations, 0 incomplete checks**. At 390 x 844, no horizontal document overflow.
 - This verifies local browser storage, not server backup, cross-device synchronization or immunity to clearing browser/site data.
+
+## Public long-video shares (v1.5.1)
+
+- Reproduced a legitimate short share redirecting to `/fw/long-video/<id>` on the already trusted exact mobile host. The old photo-only path policy rejected it before media discovery.
+- Supported both public mobile video families (`photo`, `long-video`) on the two approved exact mobile hosts, for redirects and pasted mobile links. No media-domain suffix was added; public-IP checks, TLS pinning, redirect revalidation, bounded primary selection and resource limits remain unchanged.
+- Added complete-message and Chinese-wrapper handling to frontend/backend URL extraction. Regression coverage includes legitimate mobile paths, invalid nested/live/login paths, pinned long-video redirects and private-DNS rejection.
+- **50 backend tests passed locally and on production Python 3.10; 137 frontend tests pass.** Restarted only the isolated importer, with health checks; both merchant services stayed active.
+- Actual production website smoke used the complete reported share message, not just its URL: downloaded **40,462,871 bytes**, browser metadata **1152x720**, about **105 seconds**, readyState 4. A real browser FFmpeg WORKERFS/null probe confirmed H.264 High **60fps**, square pixels/DAR 8:5 and stereo HE-AAC. The four public variants included 60fps and approximately 30fps; the 60fps variant was selected.
+- This regression smoke checked public download and decodability with cleanup disabled/original-size delivery. It does not claim a completed full 105-second MRX/1080p conversion.
 
 ## Kuaishou 1080p / 60 fps delivery
 

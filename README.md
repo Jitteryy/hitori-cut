@@ -53,6 +53,8 @@ In **Твои звуки**, click **Добавить звуки** and select mus
 
 ## Kuaishou links and effects-only audio
 
+Short shares and direct mobile video links support both Kuaishou `photo` and `long-video` pages. Paste the complete **Share** message, including Chinese/English text; Chinese quote/bracket wrappers around the URL are handled too. Only public single-video pages on the approved hosts are accepted; profile pages, login-only/private videos and access restrictions are not bypassed.
+
 **Download format:** the default is now **1080p / 60 fps**. This is a real H.264/AAC MP4 conversion on the device, not just a renamed quality label. Full source duration (up to 301 seconds), full frame/HUD and proportions are retained: 4:3 becomes 1440x1080, 16:9 becomes 1920x1080, portrait 9:16 becomes 1080x1920. Choose **Оригинальный размер** to keep the platform stream without picture re-encoding.
 
 **Source quality versus output format:** the downloader ranks the public primary video's H264/HEVC renditions by explicit metadata; native FPS is used only when provided. Output 1080p/60 does not recover details missing from a 576p source or invent motion missing from 30 fps. Upscaling/frame repetition is disclosed in each result. Native Full HD/60 requires a genuinely suitable original.

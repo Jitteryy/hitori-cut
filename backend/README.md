@@ -46,13 +46,14 @@ Every job has `watermark: "unverified-source"`. A ready result uses a filename
 unrelated to upstream titles. Errors expose no upstream URLs or response bodies.
 
 Accepted pasted links: HTTPS `www.kuaishou.com/short-video/<id>`,
-`www.kuaishou.com/f/<id>`, and `v.kuaishou.com/<id>`. Share text must contain exactly
-one HTTP(S) URL, and it must be a supported Kuaishou link. Redirects to
-`https://m.gifshow.com/fw/photo/<id>` and
-`https://v.m.chenzhongtech.com/fw/photo/<id>` are supported. The latter is a mobile
-share target offered by ordinary short-link redirects; only this exact host and
-photo path are allowed, not its parent domain, sibling hosts or arbitrary paths.
-These delegated hosts remain redirect-only, not pasted input or media CDN hosts.
+`www.kuaishou.com/f/<id>`, `v.kuaishou.com/<id>`, and the exact mobile hosts
+`m.gifshow.com` / `v.m.chenzhongtech.com` with `/fw/photo/<id>` or
+`/fw/long-video/<id>`. The same narrow public-video paths are supported for
+redirects and direct pasted mobile links. Share text must contain exactly one
+HTTP(S) URL; ordinary Chinese quotation/bracket wrappers are delimiters, not
+part of the URL. Parent domains, sibling hosts and arbitrary mobile paths are
+not accepted. No new media domain was added; `v.m.chenzhongtech.com` remains
+ineligible as a media CDN.
 Input fragments, explicit ports
 (including 443), credentials, local URLs, and non-HTTPS upstreams are rejected.
 

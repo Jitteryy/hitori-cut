@@ -63,10 +63,12 @@ class FakeNetwork:
 
 class SafetyTests(unittest.TestCase):
     def test_supported_share_text(self):
-        for url in (URL, 'https://www.kuaishou.com/f/token', 'https://v.kuaishou.com/abc_123/'):
+        for url in (URL, 'https://www.kuaishou.com/f/token', 'https://v.kuaishou.com/abc_123/',
+                    'https://m.gifshow.com/fw/photo/token',
+                    'https://v.m.chenzhongtech.com/fw/long-video/token?shareToken=public-token'):
             self.assertEqual(s.parse_share_text('分享文字 ' + url + '。'), url)
         for value in (URL + ' ' + URL, URL + ' https://example.org/a', '', 3, URL + '#frag',
-                      'https://m.gifshow.com/fw/photo/id'):
+                      'https://m.gifshow.com/login'):
             with self.subTest(value=value), self.assertRaises(s.ImportFailure):
                 s.parse_share_text(value)
 
@@ -91,11 +93,10 @@ class SafetyTests(unittest.TestCase):
         with self.assertRaises(s.ImportFailure):
             s.validate_url('https://www.kuaishou.com/login')
 
-    def test_delegated_mobile_share_host_is_narrow_and_redirect_only(self):
+    def test_delegated_mobile_share_host_accepts_only_public_video_paths(self):
         target = 'https://v.m.chenzhongtech.com/fw/photo/example123?shareToken=public-token'
         self.assertEqual(s.validate_url(target).hostname, 'v.m.chenzhongtech.com')
-        with self.assertRaises(s.ImportFailure):
-            s.parse_share_text(target)
+        self.assertEqual(s.parse_share_text(target), target)
         for url in ('https://v.m.chenzhongtech.com/login',
                     'https://v.m.chenzhongtech.com/fw/photo/',
                     'https://v.m.chenzhongtech.com.evil.test/fw/photo/example123',
@@ -138,6 +139,53 @@ class SafetyTests(unittest.TestCase):
                 with self.assertRaises(s.ImportFailure):
                     n.open('https://v.kuaishou.com/share-token', False, time.monotonic() + 10)
                 self.assertEqual(dns.call_count, 2)
+                self.assertEqual(connect.call_count, 1)
+        finally:
+            n.close()
+
+    def test_long_video_paths_and_wrapped_share_messages(self):
+        for host in ('v.m.chenzhongtech.com', 'm.gifshow.com'):
+            target = f'https://{host}/fw/long-video/public-video?shareToken=public-token'
+            self.assertEqual(s.parse_share_text('分享【' + target + '】 视频描述'), target)
+            self.assertEqual(s.validate_url(target).path, '/fw/long-video/public-video')
+            if host == 'v.m.chenzhongtech.com':
+                with self.assertRaises(s.ImportFailure):
+                    s.validate_url(target, media=True)
+            for path in ('/fw/long-video/', '/fw/long-video/id/extra', '/fw/live/id', '/login'):
+                with self.subTest(host=host, path=path), self.assertRaises(s.ImportFailure):
+                    s.validate_url('https://' + host + path)
+        self.assertEqual(s.parse_share_text('https://v.kuaishou.com/LongClip 中文描述 "游戏" This work has been played in Kwai and open 【Kwai】to view!'),
+                         'https://v.kuaishou.com/LongClip')
+
+    def test_long_video_redirect_revalidates_pins_and_extracts_primary(self):
+        n = s.Network()
+        first, second = Mock(), Mock()
+        first.getresponse.return_value = Response(status=302, headers={
+            'Location': 'https://v.m.chenzhongtech.com/fw/long-video/public-video?shareToken=public-token'})
+        second.getresponse.return_value = Response(PAGE.encode(), headers={'Content-Type': 'text/html'})
+        try:
+            with patch.object(s, 'public_addresses', return_value=['8.8.8.8']) as dns, \
+                    patch.object(s, 'PinnedHTTPSConnection', side_effect=[first, second]) as connect:
+                page = n.page('https://v.kuaishou.com/LongClip', time.monotonic() + 10)
+                self.assertEqual([call.args[0] for call in dns.call_args_list],
+                                 ['v.kuaishou.com', 'v.m.chenzhongtech.com'])
+                self.assertEqual(connect.call_args_list[1].args[:2], ('v.m.chenzhongtech.com', '8.8.8.8'))
+                self.assertEqual(second.request.call_args.args[1], '/fw/long-video/public-video?shareToken=public-token')
+                self.assertEqual(s.parse_page(page)[1][0]['height'], 720)
+                self.assertNotIn('Cookie', second.request.call_args.kwargs['headers'])
+        finally:
+            n.close()
+
+    def test_long_video_redirect_rejects_private_dns(self):
+        n = s.Network()
+        connection = Mock()
+        connection.getresponse.return_value = Response(status=302, headers={
+            'Location': 'https://v.m.chenzhongtech.com/fw/long-video/public-video'})
+        try:
+            with patch.object(s, 'public_addresses', side_effect=[['8.8.8.8'], s.ImportFailure('private')]), \
+                    patch.object(s, 'PinnedHTTPSConnection', return_value=connection) as connect:
+                with self.assertRaises(s.ImportFailure):
+                    n.open('https://v.kuaishou.com/LongClip', False, time.monotonic() + 10)
                 self.assertEqual(connect.call_count, 1)
         finally:
             n.close()

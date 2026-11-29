@@ -5,6 +5,16 @@ import {extractKuaishouLinks,parseImportJob,validateVideoBlob,importFromKuaishou
 test('extracts genuine public share links from prose, strips punctuation and deduplicates',()=>{
   assert.deepEqual(extractKuaishouLinks('快手：https://v.kuaishou.com/AbCd。 https://v.kuaishou.com/AbCd\nhttps://www.kuaishou.com/short-video/3xyz?x=1.'),['https://v.kuaishou.com/AbCd','https://www.kuaishou.com/short-video/3xyz?x=1']);
 });
+test('accepts complete mobile long-video share messages and Chinese wrappers',()=>{
+  assert.deepEqual(extractKuaishouLinks('https://v.kuaishou.com/LongClip 中文描述 "游戏" This work has been played in Kwai and open 【Kwai】to view!'),['https://v.kuaishou.com/LongClip']);
+  for(const host of ['v.m.chenzhongtech.com','m.gifshow.com']){
+    const url=`https://${host}/fw/long-video/public-video?shareToken=public-token`;
+    assert.deepEqual(extractKuaishouLinks(`分享【${url}】`),[url]);
+  }
+  for(const [left,right] of [['【','】'],['《','》'],['“','”'],['「','」'],['『','』'],['‘','’']]){
+    assert.deepEqual(extractKuaishouLinks(`${left}https://v.kuaishou.com/LongClip${right}`),['https://v.kuaishou.com/LongClip']);
+  }
+});
 test('rejects private, deceptive, credentialed and non-HTTPS hosts',()=>{
   for(const link of ['http://v.kuaishou.com/a','https://kuaishou.com.evil.example/a','https://127.0.0.1/a','file:///tmp/test','https://user:pass@kuaishou.com/a','https://v.kuaishou.com:8443/a','https://www.kuaishou.com/'])assert.throws(()=>extractKuaishouLinks(link));
 });

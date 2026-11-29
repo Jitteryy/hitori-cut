@@ -120,8 +120,8 @@ def validate_url(url: str, media=False):
         patterns = {
             'www.kuaishou.com': r'/(?:short-video|f)/[A-Za-z0-9_-]+/?',
             'v.kuaishou.com': r'/[A-Za-z0-9_-]+/?',
-            'm.gifshow.com': r'/fw/photo/[A-Za-z0-9_-]+/?',
-            'v.m.chenzhongtech.com': r'/fw/photo/[A-Za-z0-9_-]+/?',
+            'm.gifshow.com': r'/fw/(?:photo|long-video)/[A-Za-z0-9_-]+/?',
+            'v.m.chenzhongtech.com': r'/fw/(?:photo|long-video)/[A-Za-z0-9_-]+/?',
         }
         if not re.fullmatch(patterns[host], parts.path):
             raise ImportFailure('Нужна публичная ссылка на одно видео Kuaishou.')
@@ -131,14 +131,12 @@ def validate_url(url: str, media=False):
 def parse_share_text(text):
     if not isinstance(text, str) or len(text) > 4096:
         raise ImportFailure('Вставьте одну ссылку Kuaishou (до 4096 символов).')
-    urls = re.findall(r'https?://[^\s<>"\u201c\u201d]+', text)
+    urls = re.findall(r'https?://[^\s<>"\'\u201c\u201d\u2018\u2019\u3010\u3011\u300a\u300b\u300c\u300d\u300e\u300f]+', text)
     if len(urls) != 1:
         raise ImportFailure('Вставьте ровно одну публичную ссылку Kuaishou.')
     url = urls[0].rstrip('.,;!?)\u3002\uff0c\uff1b\uff01\uff09\u3011\u300b')
-    parts = validate_url(url)
-    # Delegated mobile hosts are redirect targets, not arbitrary pasted URLs.
-    if parts.hostname in ('m.gifshow.com', 'v.m.chenzhongtech.com'):
-        raise ImportFailure('Используйте исходную ссылку kuaishou.com.')
+    # The same narrow public-video policy applies to pasted mobile URLs and redirects.
+    validate_url(url)
     return url
 
 

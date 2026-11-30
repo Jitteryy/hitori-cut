@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 import threading
 import webbrowser
+import sys
 
 ROOT = Path(__file__).resolve().parent / 'dist'
 PREFIX = '/hitori-cut/'
@@ -47,7 +48,8 @@ if __name__ == '__main__':
     server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
     url = f'http://127.0.0.1:{PORT}{PREFIX}'
     print('HITORI CUT:', url, '\nKeep this window open. Ctrl+C to stop.')
-    threading.Timer(.6, lambda: webbrowser.open(url)).start()
+    if '--no-open' not in sys.argv:
+        threading.Timer(.6, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

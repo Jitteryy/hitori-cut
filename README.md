@@ -156,6 +156,8 @@ npm run dev
 
 npm run build
 python serve-local.py
+# Optional headless local launch: python serve-local.py --no-open
+# Node fallback: node serve-local.mjs --no-open
 ```
 
 `postinstall` vendors pinned single-thread FFmpeg and native-video dependency license texts. React, FFmpeg, the transparent logo and fonts are bundled locally. Standard builds neither download nor ship the retired separation models/ONNX runtime, and no external inference API is used. Link import uses the configured separate media endpoint; it never uploads locally selected recordings or audio.
@@ -166,7 +168,7 @@ Optional desktop-only format/memory stress check (about 1 GiB observed Node RSS 
 node --import tsx scripts/check-sound-backup.mjs 500
 ```
 
-The development-only `scripts/render-matrix.browser.js` runs actual native/software render combinations after a documented local fixture is supplied. It is not loaded by the app or deployed as an automatic user test.
+The development-only `scripts/render-matrix.browser.js` runs actual native/software render combinations after a documented local fixture is supplied. `scripts/soak-render.browser.js` adds bounded longevity/cancellation checks (default 95 minutes, metadata-only results). Neither is loaded by the app or deployed as an automatic user test.
 
 Create a portable built archive:
 

@@ -80,6 +80,14 @@ Production Pages accepted the reported `Kc22Nlv2` public share message with defa
 
 The deployed run passed the actual MP4 packet-count/geometry/duration guards. A separate independent desktop download of this public Blob could not be captured: the task browser reported its known download-cancel issue and Chrome blocked a QA-only loopback receiver fetch. Do not equate that artifact-transfer limitation with an app/video-processing failure or claim an independent full native decode of this specific production Blob. The independently decoded local full-length delivery above remains separate evidence.
 
+### Sustained longevity check and offline delivery
+
+The opt-in `scripts/soak-render.browser.js` ran for **95m 38s** against the local Vite origin, not a public import service. **1,756 real export attempts**: **1,598 successes, 158 intentionally requested cancellations, 0 unexpected failures**. Successful cases included 1,198 native and 400 software exports, all 720/1080 and 30/60 choices; **18 complete 105.1s runs** and **122 complete silent 13s runs** (plus 12 intentional silent-case cancellations). Each returned full-video file passed the renderer's actual packet-count/geometry/duration guards. Outputs were discarded instead of accumulating files. Sampled JS heap ranged 5.9–176.6 MiB and ended at 10.6 MiB; this is **not direct WASM/native/GPU RSS measurement**. Detailed metadata is outside Git at `Temp/hitori-cut-qa/soak-render-report.json`.
+
+Downloaded the actual **v1.11.1 portable release ZIP**, extracted it, and used its unchanged Python static Handler (only the optional desktop-browser opener was bypassed for QA). With all HTTPS requests blocked in the isolated task browser, restored the 5.25MB sound backup and exported both complete local fixtures plus a library-loaded own WAV: **13.5s, 720p/30, hsoftt loaded at1024px**, no external resource requests. This verifies the portable artifact/runtime, not just a local development build. The Node launcher was also checked with `--no-open`: PNG and font assets return their correct MIME types and `nosniff` remains enabled.
+
+The v1.11.2 packaging polish updates stale PWA/search metadata that still described 20–30s cuts, adds optional headless launch without opening a desktop browser, and explicitly serves PNG/fonts in the Node fallback. Encoding/data behavior is unchanged.
+
 ## Transparent hsoftt branding (v1.10.0)
 
 - Original supplied `hsoftt.png` is actually a transparentRGBA PNG (not a JPEG despite the image viewer transport); no destructive black keying was applied. Prepared local asset1024×305,~266KiB, real alpha. Only nearly invisible outer padding was cropped/resized; original Downloads file was not changed.

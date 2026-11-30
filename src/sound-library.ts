@@ -142,7 +142,7 @@ export function createSoundLibrary(options: SoundLibraryOptions = {}) {
     });
   }
 
-  async function saveSound(file: File, duration: number): Promise<SavedSound> {
+  async function saveSound(file: File, duration: number, initialName?: string): Promise<SavedSound> {
     if (!Number.isFinite(duration) || duration <= 0 || duration > SOUND_LIBRARY_LIMITS.duration) {
       throw new Error('Длительность трека должна быть больше 0 и не превышать 3600 секунд.');
     }
@@ -155,7 +155,9 @@ export function createSoundLibrary(options: SoundLibraryOptions = {}) {
       throw new Error('Имя файла должно содержать от 1 до 255 символов без управляющих знаков.');
     }
     if (typeof file.type !== 'string' || file.type.length > 255) throw new Error('Некорректный тип файла.');
-    const name = validName(file.name.trim().slice(0, SOUND_LIBRARY_LIMITS.nameLength));
+    // Backup restore may supply a saved display name, but only for a newly added record.
+    // The duplicate branch below always returns existing metadata unchanged.
+    const name = validName(initialName===undefined?file.name.trim().slice(0, SOUND_LIBRARY_LIMITS.nameLength):initialName);
     let hash: string;
     try {
       // The buffer is scoped to this await and is never retained in the library or database.

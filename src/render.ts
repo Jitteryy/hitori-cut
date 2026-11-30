@@ -566,6 +566,11 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           if (encoder === ff) { encoder = null; ff.terminate(); }
         }
       }
+      // A full export may grow/fragment the WASM heap substantially even after
+      // deleting MEMFS files. Release it at the job boundary; the finished Blob
+      // owns its transferred bytes and remains valid. Do not accumulate heaps
+      // across repeated exports or native/software capability switches.
+      if(request.settings.keepFullVideo===true&&encoder===ff){encoder=null;ff.terminate();}
     }
   });
 }

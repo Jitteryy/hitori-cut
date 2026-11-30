@@ -36,6 +36,13 @@ function sizedFile(size: number, unique: string): File {
   return value;
 }
 
+test('restored display names apply only to new audio and never overwrite a duplicate',async()=>{
+  const {library}=fixture();const audio=file('unique backup bytes','original.wav','audio/wav');
+  const first=await library.saveSound(audio,8,'Saved custom title');assert.equal(first.name,'Saved custom title');assert.equal(first.fileName,'original.wav');
+  const duplicate=await library.saveSound(audio,8,'Different restored title');assert.equal(duplicate.name,'Saved custom title');assert.equal(duplicate.id,first.id);
+  await assert.rejects(library.saveSound(file('other bytes'),8,'bad\nname'));assert.equal((await library.listSounds()).length,1);await library.close();
+});
+
 test('CRUD preserves Blob bytes and original metadata across connection reloads', async () => {
   const { library, indexedDB, databaseName } = fixture();
   const original = file('\u0000sound\u00ff', 'original.wav', 'audio/wav');

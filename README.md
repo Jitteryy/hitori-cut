@@ -6,12 +6,12 @@ A personal, browser-based editor for complete gameplay videos, with a reusable l
 
 ## Use
 
-1. Add1–10 original recordings, up to five minutes **in total** and1.5GiB per file.
+1. Add 1–10 original recordings, up to five minutes **in total** and 1.5 GiB per file.
 2. Choose your own sound, volume, picture format and quality.
-3. Click **Сохранить видео целиком**. Every recording is kept from start to finish, in upload order. No action selection, random cuts, reordered opening or20–30-second shortening runs.
+3. Click **Сохранить видео целиком**. Every recording is kept from start to finish, in upload order. No action selection, random cuts, reordered opening or 20–30-second shortening runs.
 4. Download the MP4 and check it before publishing it yourself.
 
-Defaults remain1080p,60fps, vertical9:16 with the entire sharp frame over a blurred background, continuous optional music and quieter gameplay audio.720p/30fps is a lighter option. Landscape and explicit picture-cropping options remain available; temporal duration is never silently shortened. If total duration exceeds301seconds or a resource ceiling cannot be met, export is blocked with an error, not returned as a truncated success.
+Defaults remain 1080p, 60 fps, vertical 9:16 with the entire sharp frame over a blurred background, continuous optional music and quieter gameplay audio (new projects: original 20%, own sound 80%). 720p/30 fps is a lighter option. Landscape and explicit picture-cropping options remain available; temporal duration is never silently shortened. If total duration exceeds 301 seconds or a resource ceiling cannot be met, export is blocked with an error, not returned as a truncated success.
 
 A JSON project saves settings, filenames and edit decisions, **not the media**. Keep original files. Reopen the JSON and reconnect the same originals, then attach music separately.
 
@@ -22,8 +22,16 @@ A JSON project saves settings, filenames and edit decisions, **not the media**. 
 - Full export first tries native WebCodecs encoding with the chosen contain/blur/crop framing; the ordinary Kuaishou quality converter retains its strict original-aspect contract. Native intermediates are remuxed without another video encode. Unsupported native capability uses a bounded software fallback; operational errors are not silently hidden.
 - Full-video rendering has a250MiB combined intermediate/output cap, duration-derived bitrate bounds, 30-minute per-command software timeouts and explicit final duration verification. It preserves the final partial video frame by rounding **up**, not trimming to a short target. Low-frame-rate sources still repeat frames for60fps; no new motion/detail is invented.
 - Undo/redo retains up to40 settings snapshots. The whole-video flag survives history copies, JSON, autosave and reconnect. Opening a legacy cut project preserves its sound/output settings but explicitly uses complete source recordings instead of its old cuts; the original JSON file is untouched.
-- Keyboard: **Space** plays/pauses, arrows seek five seconds, **Ctrl/Cmd+Z** undoes settings and **Ctrl/Cmd+Shift+Z** redoes. Form inputs retain native editing. No kill-marking shortcut runs in whole-video mode.
+- Keyboard: **Space** plays/pauses, arrows seek five seconds, **Ctrl/Cmd+Z** undoes settings, **Ctrl/Cmd+Shift+Z** redoes, **Ctrl/Cmd+S** saves the project, **Ctrl/Cmd+O** adds video, and **Ctrl/Cmd+Enter** exports MP4. Form inputs retain native editing. No kill-marking shortcut runs in whole-video mode.
 - Preflight checks complete source coverage/order, file availability, duration bounds, short soundtracks and framing/upscale risks. The encoder validates again before loading/encoding.
+
+## A simpler working desk
+
+The editor uses a compact three-step guide, a real source/output geometry summary and a save action beside the preview instead of a floating toolbar covering other controls. Fullscreen-width layouts keep the monitor central; phones have comfortable controls and bounded sound lists. Original waveform, game sounds, own music and the hsoftt choice stay separate from source-file storage.
+
+Long operations show actual percentage, elapsed time and cancellation — no fabricated completion estimate. Errors distinguish memory/capability/output verification and retain expandable technical details. An accidentally removed source can be returned in place with **Вернуть**. The paused blur preview refreshes after the first decoded frame and seeking; it no longer stays an empty slate until playback starts. Volume, logo visibility and crop position can be adjusted live without stopping playback. **Во весь экран** expands the complete presentation (including blur/logo), not just the raw video; export exits that mode so progress/cancel controls remain reachable. Global file drops do not navigate away and lose the editor.
+
+New downloads keep the source's filename plus quality/optionalhsoftt suffix instead of always producing indistinguishable `hitori-cut.mp4` copies. Full-export WASM workers are released at each completed job to prevent heap accumulation across repeated edits/native-software switches.
 
 ## Your transparent hsoftt logo
 
@@ -38,6 +46,14 @@ The logo is embedded in the editor's finished MP4, not just a CSS preview decora
 Editing decisions and the selected library sound ID autosave locally after edits and on page hide. After reload, choose **Восстановить**, then reconnect the original videos. A unique name/size/duration match also supports files whose modification timestamp changed. Ambiguous matches are never guessed. Saved library audio can reconnect automatically.
 
 Drafts contain settings, marks and cut decisions, **not video bytes**. They are browser/origin-local, not a server backup. Old or corrupt drafts are not silently overwritten; discard is explicit. Manual project JSON downloads remain available.
+
+## Portable backups of your sound library
+
+**Мои копии → Подготовить копию звуков** creates a `.hitori-sounds` file containing original audio bytes, display names, original filenames and bounded metadata. It is a real content backup, unlike projectJSON or the application's portable ZIP. Download the prepared copy and keep it independently of browser storage. The file is **not encrypted**; keep private recordings private.
+
+**Восстановить из копии** verifies the complete format, exact size bounds and everySHA256 before adding anything; supported audio metadata is checked too. It adds missing sounds without clearing the library, changing already-saved names, or replacing the currently selected music. A corrupt/truncated copy is rejected; duplicate bytes are skipped. Capacity is preflighted (100tracks/500MiB). A late browser-quota/concurrency failure or cancellation during commits may leave explicitly reported already-added tracks, never delete existing data. Restored display names apply only to new records in the same IndexedDB transaction that deduplicates them.
+
+The binary format uses a bounded UTF-8 manifest plus originalBlob parts, without base64 or a full-library ArrayBuffer. SHA hashing is sequential and limited to one≤150MiB file at a time. No sound is uploaded to any server. Archive extensions/paths never cause filesystem extraction. Application ZIPs/releases still exclude personal recordings/backups.
 
 ## Record your own narration
 
@@ -54,7 +70,7 @@ The editor, Kuaishou importer and sound library share a slate-blue dark interfac
 In **Твои звуки**, click **Добавить звуки** and select music, narration or sound-effect files. Files are saved in this browser's IndexedDB, not just kept in memory. If the montage has no soundtrack, the first successfully saved sound is selected. Otherwise uploading only adds to the library without replacing the active soundtrack. Use **Выбрать** to switch tracks for any later video.
 
 - Upload up to 20 files per batch. Limits: 100 distinct sounds, 150 MiB/file, 500 MiB total, up to one hour per sound. Browser/device quotas may be smaller and are reported without claiming success.
-- Search, preview, rename, delete or download an original under **Ещё**. Re-uploading identical bytes does not duplicate storage or undo a rename.
+- Search by title/original filename; sort by recent/name/duration. Preview has an explicit player and stop state. Rename, download an original or safely confirm deletion under **Ещё**. Re-uploading identical bytes does not duplicate storage or undo a rename.
 - One library sound is active per montage, using the existing start-offset and volume controls. This is not a multi-layer sound-effects timeline.
 - Files/names survive normal reloads and closing the browser. **They are local to this browser profile and origin**: another browser/device or the portable localhost copy has a separate library. Nothing is uploaded or synchronized to the server.
 - Manual site-data cleanup, private browsing, storage pressure or browser settings can remove local data. Keep originals separately. **Где хранятся звуки? → Защитить от автоочистки** requests persistent storage if supported; the browser may decline, and manual cleanup still deletes it.
@@ -142,7 +158,15 @@ npm run build
 python serve-local.py
 ```
 
-`postinstall` vendors pinned single-thread FFmpeg, audio models, ONNX runtime assets and license texts. Model/runtime assets are served from the same origin; no external inference API is used. React, FFmpeg and the audio models are bundled, not fetched from a third-party model host at runtime. Link import uses the configured separate media endpoint; it never uploads your locally selected recordings or audio to a model service.
+`postinstall` vendors pinned single-thread FFmpeg and native-video dependency license texts. React, FFmpeg, the transparent logo and fonts are bundled locally. Standard builds neither download nor ship the retired separation models/ONNX runtime, and no external inference API is used. Link import uses the configured separate media endpoint; it never uploads locally selected recordings or audio.
+
+Optional desktop-only format/memory stress check (about 1 GiB observed Node RSS for the 500 MiB case):
+
+```sh
+node --import tsx scripts/check-sound-backup.mjs 500
+```
+
+The development-only `scripts/render-matrix.browser.js` runs actual native/software render combinations after a documented local fixture is supplied. It is not loaded by the app or deployed as an automatic user test.
 
 Create a portable built archive:
 
@@ -159,6 +183,6 @@ There is no need to commit generated WASM or `dist`. The workflow obtains pinned
 
 ## Privacy and safety
 
-Locally selected media stays in object URLs and worker memory. There is no analytics beacon, advertising tracker, user database, or video-upload endpoint. For Kuaishou import, the link is sent to the dedicated downloader, which fetches a public stream into a private temporary cache and transfers it to the browser. Model separation never uploads audio. Hosting still processes ordinary request technical data. Cancelling encoding terminates the worker; later work starts a fresh one. Inputs and outputs are not persisted by the app. Download projects/results yourself before closing the page.
+Locally selected media stays in object URLs and worker memory. There is no analytics beacon, advertising tracker, user database, or video-upload endpoint. For Kuaishou import, the link is sent to the dedicated downloader, which fetches a public stream into a private temporary cache and transfers it to the browser. Standard processing uses no model separation. Hosting still processes ordinary request technical data. Cancelling encoding terminates the worker; later work starts a fresh one. Video inputs/results are not persisted by the app. Saved sound-library files and project-decision drafts are intentionally stored locally in this browser; sound backups are explicit downloads. Download projects/results yourself before closing the page.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the GPL-licensed FFmpeg engine, wrapper and React licenses, corresponding source locations and rebuild information.

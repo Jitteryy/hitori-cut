@@ -1,6 +1,6 @@
 import type { FFmpeg, LogEvent, ProgressEvent } from '@ffmpeg/ffmpeg';
 import { validateFullVideo } from './full-video';
-import { nativeEncodeVideo, nativeFrameCount } from './native-video-quality';
+import { nativeEncodeVideo, nativeFrameCount,NATIVE_RENDER_INPUT_LIMIT } from './native-video-quality';
 import {brandGeometry,loadBrandBytes,logoOpacity} from './branding';
 import type {
   EditSettings, ExportRequest, ExportResult, ProgressCallback, Segment, VideoSource,
@@ -57,6 +57,7 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
   for (const source of sources) {
     if (!source.id || byId.has(source.id)) throw new Error('Source IDs must be nonempty and unique.');
     validateFile(source.file, 'Recording');
+    if(full&&source.file.size>NATIVE_RENDER_INPUT_LIMIT)throw new Error('Для полной записи нужен исходник не более 1,5 ГиБ. Видео не обрезано.');
     // A one-second metadata/container tolerance matches the import UI.
     bounded(source.duration, 0.001, 301, 'Recording duration (seconds)');
     bounded(source.width, 1, 16384, 'Source width');
@@ -482,7 +483,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         const onClipProgress = (fraction: number) => report(0.05 + 0.78 *
           (completed + clip.duration * fraction) / plan.duration, message);
         let native: File | null = null;
-        if (full && clip.source.file.size <= 250 * 1024 * 1024) {
+        if (full && clip.source.file.size <= NATIVE_RENDER_INPUT_LIMIT) {
           // Null alone permits software fallback. Codec/data/timeout failures must
           // remain visible rather than silently restarting an expensive encode.
           native = await nativeEncodeVideo(clip.source.file, {

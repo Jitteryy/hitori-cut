@@ -13,6 +13,8 @@ export type NativeVideoOptions = {
 };
 export const NATIVE_OUTPUT_LIMIT = 242 * 1024 * 1024;
 const INPUT_LIMIT = 250 * 1024 * 1024;
+/** Editor-local Blob inputs are sliced, not copied wholesale; downloader limits stay unchanged. */
+export const NATIVE_RENDER_INPUT_LIMIT = 1.5 * 1024 ** 3;
 const MAX_SECONDS = 301;
 const MAX_WALL_MS = 8 * 60 * 1000;
 const STALL_MS = 45_000;
@@ -175,7 +177,8 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
   if (!options.framing && fps !== FPS) throw new Error('Нативный конвертер поддерживает только 60 fps.');
   if (options.videoBitrate !== undefined && (!Number.isSafeInteger(options.videoBitrate)
     || options.videoBitrate < 1_000_000 || options.videoBitrate > 12_000_000)) throw new Error('Некорректный видеобитрейт.');
-  if (!file?.size || file.size > INPUT_LIMIT) throw new Error('Выберите непустой видеофайл размером не более 250 МиБ.');
+  const inputLimit=options.framing?NATIVE_RENDER_INPUT_LIMIT:INPUT_LIMIT;
+  if(!file?.size||file.size>inputLimit)throw new Error(options.framing?'Выберите непустой видеофайл размером не более 1,5 ГиБ.':'Выберите непустой видеофайл размером не более 250 МиБ.');
   if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined' || typeof VideoFrame === 'undefined'
     || (typeof OffscreenCanvas === 'undefined' && typeof document === 'undefined')
     || (opacity>0&&typeof createImageBitmap==='undefined')) return null;

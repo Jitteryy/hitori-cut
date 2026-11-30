@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- 243 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 245 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
@@ -66,7 +66,19 @@ Only synthetic test footage and a synthetic audio tone were used. No customer re
 - Fullscreen preview includes the actual presentation/logo and preserves its output aspect ratio; starting export viaCtrl+Enter exits fullscreen so progress/cancel stay reachable. Real browser case passed. Live gain/logo adjustment was verified while playback continued (game gain 0.4/logo 0.45, no pause); a slowed preview had both media rates 0.5 and ~58ms sync difference. Whole-source preview now reaches the actual ended event rather than the old25ms clip cutoff. New projects use original20% / own80%; saved explicit gains are unchanged. The tall preview was made non-sticky after a 600px-high viewport exposed unreachable bottom controls. On phones the monitor precedes the audio shelf and quick output presets collapse.
 - A local render-error boundary prevents a blank page and offers reload/recovery without clearing storage. Tests cover normal pass-through, escaped diagnostics and recovery copy.
 - Additional browser-only500MiB backup format+hash+audio-metadata check passed:4valid125MiB PCM WAVs, archive524,288,763bytes, four durations2730.66575s,5.07s. No IndexedDB writes were performed in this stress check; the real UI restore evidence remains the5.25MB roundtrip above.
-- 243 frontend tests, 54 backend tests, TypeScript and production build pass. Backend remains unchanged; merchant services are untouched.
+- 245 frontend tests, 54 backend tests, TypeScript and production build pass. Backend remains unchanged; merchant services are untouched.
+
+### Local large-input acceleration (v1.11.1)
+
+The editor's existing 1.5 GiB input allowance now reaches the sliced native path instead of being unnecessarily diverted into software encoding above 250 MiB. Only explicit editor framing enables that limit; the ordinary public-link quality converter and backend keep their 250 MiB cap. Full output/intermediate/duration bounds and the 64 MiB copy fallback are unchanged.
+
+A real browser MP4 with a valid appended `free` box measured **314,633,590 bytes**. Its original whole-file `arrayBuffer()` was made to throw as a QA guard. A complete 720p/30/blur/logo export succeeded in **2.45s**, using **one native encoder and zero whole-input copies**, actual 0.5s output. This is a large-file-access fixture, not 300 MiB of unique gameplay content or proof of all codecs at 1.5 GiB. Boundary unit tests retain the strict 250 MiB non-editor contract.
+
+### Unmocked deployed full workflow (v1.11.0)
+
+Production Pages accepted the reported `Kc22Nlv2` public share message with default original audio 20% and 1080p/60. No stages/network responses were mocked: **one import POST, one file GET, one DELETE**, full source 1152×720/60 → 1728×1080/60 result, **147.84s**. Opening its retained native-size processed file in the editor kept original clip gain at100% to avoid double attenuation and enabled55%hsoftt. Full vertical1080p/60 editor export completed in **123.15s**, actual105.20s, correct ready/download link and quality-based filename, no second import request. It did not use NN separation or a test soundtrack.
+
+The deployed run passed the actual MP4 packet-count/geometry/duration guards. A separate independent desktop download of this public Blob could not be captured: the task browser reported its known download-cancel issue and Chrome blocked a QA-only loopback receiver fetch. Do not equate that artifact-transfer limitation with an app/video-processing failure or claim an independent full native decode of this specific production Blob. The independently decoded local full-length delivery above remains separate evidence.
 
 ## Transparent hsoftt branding (v1.10.0)
 

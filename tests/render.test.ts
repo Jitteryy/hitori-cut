@@ -213,6 +213,14 @@ test('source count, ID, duration, dimensions and file metadata are bounded', () 
   assert.doesNotThrow(() => validateExportRequest(request({ sources: [source({ duration: 301 })] })));
 });
 
+test('whole-video local input is bounded at 1.5GiB before mounting or reading',()=>{
+  let reads=0;const file={name:'large.mp4',size:1.5*1024**3,arrayBuffer(){reads++;throw new Error('no whole-file copy');}} as unknown as globalThis.File;
+  const input=source({file}),options=settings({keepFullVideo:true});
+  const make=(value:VideoSource)=>request({sources:[value],segments:[segment({start:0,duration:120})],settings:options});
+  assert.doesNotThrow(()=>validateExportRequest(make(input)));
+  assert.throws(()=>validateExportRequest(make(source({file:{...file,size:file.size+1} as globalThis.File}))),/1,5/);assert.equal(reads,0);
+});
+
 test('large source metadata does not trigger reading the file', () => {
   let read = false;
   const file = { size: 2 * 1024 ** 3, name: 'large.mp4', arrayBuffer() { read = true; throw new Error('must not read'); } };

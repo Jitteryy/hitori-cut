@@ -2,10 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   nativeEncodeVideo, nativeFrameCount, nativeFrameTiming, nativeVideoBitrate,
-  validateNativeGeometry, NativeVideoParts, NATIVE_OUTPUT_LIMIT, nativeDrawRect, drawNativeFrame,
+  validateNativeGeometry, NativeVideoParts, NATIVE_OUTPUT_LIMIT, nativeDrawRect, drawNativeFrame,NATIVE_RENDER_INPUT_LIMIT,
 } from '../src/native-video-quality.ts';
 
 const options = { width: 1728, height: 1080, duration: 105, fps: 60 as const };
+
+test('local editor keeps its 1.5GiB sliced-input allowance without widening public-converter limits',async()=>{
+  const file=new File(['small fixture'],'large.mp4');Object.defineProperty(file,'size',{value:NATIVE_RENDER_INPUT_LIMIT});
+  assert.equal(await nativeEncodeVideo(file,{...options,width:1080,height:1920,framing:{fit:'blur',cropX:.5}}),null);
+  await assert.rejects(nativeEncodeVideo(file,options),/250/);
+  const oversized=new File(['fixture'],'over.mp4');Object.defineProperty(oversized,'size',{value:NATIVE_RENDER_INPUT_LIMIT+1});
+  await assert.rejects(nativeEncodeVideo(oversized,{...options,width:1080,height:1920,framing:{fit:'blur',cropX:.5}}),/1,5/);
+});
 
 test('explicit framing alone enables 720/1080 vertical/landscape geometry and 30/60fps', async () => {
   const framing = { fit: 'blur' as const, cropX: 0.5 };

@@ -88,6 +88,8 @@ Downloaded the actual **v1.11.1 portable release ZIP**, extracted it, and used i
 
 The v1.11.2 packaging polish updates stale PWA/search metadata that still described 20–30s cuts, adds optional headless launch without opening a desktop browser, and explicitly serves PNG/fonts in the Node fallback. Encoding/data behavior is unchanged.
 
+Final production v1.11.2 website-cache check also passed: installed the explicit offline copy, set the task browser network offline, reloaded the public website from its service worker, uploaded a local 0.5s fixture and completed real 1080p/60 whole-video export with the 1024px hsoftt artwork. `navigator.onLine` was false, the MP4 played at 0.5s and no processing error occurred. Offline was reset afterward. New public-link acquisition still requires internet; cache retention is not a guarantee against browser/site-data cleanup.
+
 ## Transparent hsoftt branding (v1.10.0)
 
 - Original supplied `hsoftt.png` is actually a transparentRGBA PNG (not a JPEG despite the image viewer transport); no destructive black keying was applied. Prepared local asset1024×305,~266KiB, real alpha. Only nearly invisible outer padding was cropped/resized; original Downloads file was not changed.

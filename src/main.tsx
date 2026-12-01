@@ -10,6 +10,7 @@ import KuaishouPanel from './KuaishouPanel';
 import SoundLibrary from './SoundLibrary';
 import type {SavedSound} from './sound-library';
 import {createEditHistory} from './edit-history';
+import {previewPosition} from './preview-position';
 import {readDraft,writeDraft,removeDraft} from './draft';
 import type {EditorDraft} from './draft';
 import {PRESETS,applyPreset,strongOpening,inspectMontage} from './montage-tools';
@@ -82,8 +83,10 @@ function App(){
   const [job,setJob]=useState<'upload'|'analyze'|'export'|null>(null);
   const [progress,setProgress]=useState<TaskProgress>({progress:0,message:''});
   const [result,setResult]=useState<Result|null>(null);
-  const [previewing,setPreviewing]=useState(false);
-  const [previewIndex,setPreviewIndex]=useState(0);
+  const [transport,setTransport]=useState({serial:0,playing:false});
+  const previewing=transport.playing;
+  const [outputPosition,setOutputPosition]=useState(0);
+  const positionRef=useRef(0),playingRef=useRef(false),mediaTask=useRef<AbortController|null>(null);
   const [offline,setOffline]=useState(false);
   const [offlineLoading,setOfflineLoading]=useState(false);
   const [offlineMessage,setOfflineMessage]=useState('');
@@ -102,7 +105,6 @@ function App(){
   const videoRef=useRef<HTMLVideoElement>(null),audioRef=useRef<HTMLAudioElement>(null),canvasRef=useRef<HTMLCanvasElement>(null);
   const [sourceUrls]=useState(()=>createSourceUrlPool());
   const mounted=useRef(true),settingsRef=useRef(settings);settingsRef.current=settings;
-  const scrubTarget=useRef<{id:string;time:number}|null>(null);
   const variant=useRef(0),previewFrame=useRef(0),playSequence=useRef(0);
   const busy=job!==null||importBusy||libraryBusy||archiveBusy;
   function changeTab(next:StudioTab){if(busy)return;stopPreview();document.querySelector<HTMLVideoElement>('#montage-output video')?.pause();setTab(next);history.replaceState(null,'',location.pathname+location.search+(next==='import'?'#kuaishou':next==='videos'?'#videos':''));}
@@ -123,35 +125,48 @@ function App(){
   if(missing.length)checks.push({id:'missing-project-sources',kind:'error',message:'Подключи все исходники проекта: '+missing.map(item=>item.name).join(', ')});
   const issues=checks.filter(check=>check.kind!=='info');
   const activeSegment=segments.find(item=>item.id===selectedSegment);
-  const activeSource=sources.find(item=>item.id===(previewing?timeline[previewIndex]?.sourceId:selectedId));
-  let cursor=0,playhead=0;
-  for(const [index,clip] of timeline.entries()){
-    if(previewing?index===previewIndex:clip.sourceId===activeSource?.id){playhead=cursor+clamp(time-clip.start,0,clip.duration);if(previewing||time<=clip.start+clip.duration)break;}
-    cursor+=clip.duration;
-  }
+  const previewClock=clamp(outputPosition,0,outputTotal),playhead=Math.min(previewClock,total);
+  const locationOnTrack=previewPosition(timeline,previewClock,settings.fps);
+  const previewIndex=locationOnTrack?.index??0,holdingFrame=locationOnTrack?.hold??false;
+  const transportSource=timeline[previewIndex]?.sourceId;
+  const activeSource=sources.find(item=>item.id===((full||previewing)&&transportSource&&!pending?transportSource:selectedId));
   const valid=!pending&&!checks.some(check=>check.kind==='error')&&(full?!(edited?validateEditedVideo:validateFullVideo)(sources,timeline):segments.length>0&&total>=20-1e-6&&total<=30+1e-6&&segments.every(segment=>segment.duration>=1/settings.fps)&&!validateSegments(sources,segments,30));
   function projectText(){return pending?JSON.stringify({...pending,settings,segments:full&&!edited?fullVideoSegments(pending.sources):pending.segments,musicName:music?.name||pending.musicName}):serializeProject(sources,timeline,settings,music?.name||null);}
   const invalidate=()=>{setResult(current=>{if(current)sourceUrls.revoke(current.url);return null;});};
-  const stopPreview=()=>{playSequence.current++;cancelAnimationFrame(previewFrame.current);videoRef.current?.pause();audioRef.current?.pause();setPreviewing(false);};
+  function publishPosition(position:number){positionRef.current=position;setOutputPosition(position);}
+  function commandPreview(position:number,playing:boolean){
+    const serial=++playSequence.current;
+    mediaTask.current?.abort();cancelAnimationFrame(previewFrame.current);
+    videoRef.current?.pause();audioRef.current?.pause();playingRef.current=playing;
+    publishPosition(position);setTransport({serial,playing});
+  }
+  const stopPreview=()=>commandPreview(clamp(positionRef.current,0,outputTotal),false);
   function seekTimeline(position:number,clips=timeline){
-    if(busy||pending||!clips.length)return;
-    let left=clamp(position,0,clips.reduce((sum,s)=>sum+s.duration,0)),clip=clips[0];
-    for(const item of clips){clip=item;if(left<item.duration||item===clips[clips.length-1])break;left-=item.duration;}
-    const target={id:clip.sourceId,time:clip.start+Math.max(0,Math.min(left,clip.duration-.001))};
-    stopPreview();setSelectedId(target.id);setSelectedSegment(null);setTime(target.time);scrubTarget.current=target;
-    const video=videoRef.current;if(video?.readyState&&video.getAttribute('src')===sources.find(s=>s.id===target.id)?.url)video.currentTime=target.time;
+    if(busy||pending||!clips.length||!Number.isFinite(position))return;
+    const picture=clips.reduce((sum,clip)=>sum+clip.duration,0);
+    const at=clamp(position,0,full?Math.max(picture,musicDuration):picture);
+    commandPreview(at,false);setSelectedId(clips[previewPosition(clips,at,settings.fps)!.index].sourceId);setSelectedSegment(null);
+  }
+  function selectSourceForPreview(id:string){
+    if(busy)return;
+    const index=timeline.findIndex(clip=>clip.sourceId===id);
+    if(full&&!pending){if(index<0){setNotice('Все фрагменты этого исходника вырезаны.');return;}seekTimeline(timeline.slice(0,index).reduce((sum,clip)=>sum+clip.duration,0));}
+    else {stopPreview();setSelectedId(id);setSelectedSegment(null);}
   }
   function removeRange(start:number,end:number){
     if(busy||pending||!full)return;
     try{const next=cutVideoRange(timeline,start,end);
-      stopPreview();invalidate();setError('');setSegments(next);setSettings(current=>({...current,videoCuts:true}));
-      seekTimeline(start,next);setNotice('Фрагмент вырезан. Музыкальная дорожка не изменилась.');
+      invalidate();setError('');setSegments(next);setSettings(current=>({...current,videoCuts:true}));
+      const pictureEnd=next.reduce((sum,clip)=>sum+clip.duration,0);
+      const at=Math.min(start,pictureEnd),continues=!previewPosition(next,at,settings.fps)!.hold;
+      commandPreview(at,continues);setSelectedSegment(null);
+      setNotice(continues?'Фрагмент вырезан. Смотрим монтаж со склейки. Музыка не изменилась.':'Конец вырезан. На экране последний оставшийся кадр.');
     }catch(error){setError(messageOf(error));}
   }
   function useConnectedFootage(){
     if(!pending||busy||!sources.length)return;
     // The current draft will switch to the connected files. Keep the original edit decisions as a portable project first.
-    saveProject();stopPreview();invalidate();historyReset.current=true;scrubTarget.current=null;
+    saveProject();commandPreview(0,false);invalidate();historyReset.current=true;
     const savedIds=new Set(pending.sources.map(s=>s.id));
     const kept=sources.flatMap(s=>savedIds.has(s.id)?pending.segments.filter(c=>c.sourceId===s.id):fullVideoSegments([s]));
     const useCuts=edited&&kept.length>0&&!validateEditedVideo(sources,kept,3010);
@@ -190,8 +205,8 @@ function App(){
       if((event.ctrlKey||event.metaKey)&&(event.code==='KeyZ'||event.code==='KeyY')){event.preventDefault();travelHistory(event.code==='KeyY'||event.shiftKey?'redo':'undo');return;}
       if(event.ctrlKey||event.metaKey)return;
       if(event.code==='KeyK'&&!full){event.preventDefault();markMoment();}
-      else if(event.code==='Space'){if(target?.closest('button,summary,video,audio'))return;const video=videoRef.current;if(!video)return;event.preventDefault();if(previewing)stopPreview();else if(edited||holdMusic)void playMontage();else if(video.paused)void video.play().catch(()=>setNotice('Нажми кнопку воспроизведения на видео.'));else video.pause();}
-      else if(event.code==='ArrowLeft'||event.code==='ArrowRight'){if(target?.closest('button,summary,video,audio'))return;const video=videoRef.current;if(!video||!Number.isFinite(video.duration))return;event.preventDefault();video.currentTime=clamp(video.currentTime+(event.code==='ArrowRight'?5:-5),0,video.duration);}
+      else if(event.code==='Space'){if(target?.closest('button,summary,video,audio'))return;const video=videoRef.current;if(!video)return;event.preventDefault();if(full||previewing)void playMontage();else if(video.paused)void video.play().catch(()=>setNotice('Нажми кнопку воспроизведения на видео.'));else video.pause();}
+      else if(event.code==='ArrowLeft'||event.code==='ArrowRight'){if(target?.closest('button,summary,video,audio'))return;const video=videoRef.current;if(!video||!Number.isFinite(video.duration))return;event.preventDefault();const delta=event.code==='ArrowRight'?5:-5;if(full)seekTimeline(clamp(previewClock+delta,0,outputTotal));else video.currentTime=clamp(video.currentTime+delta,0,video.duration);}
     };window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
   });
   useEffect(()=>{
@@ -321,54 +336,84 @@ function App(){
     try{await encodeMontage(sources,timeline,renderSettings,controller);}catch(error){if(controller.signal.aborted)setNotice('Экспорт остановлен. Можно попробовать быстрый пресет 720p / 30 fps.');else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;}
   }
   function cancel(){abortRef.current?.abort();if(job==='export')cancelEncoder();setProgress(current=>({...current,message:'Останавливаю…'}));}
-  async function playMontage(){
-    if(busy||!timeline.length)return;
-    if(previewing){stopPreview();return;}
-    setError('');scrubTarget.current=null;
-    if(audioRef.current&&music){audioRef.current.pause();audioRef.current.src=music.url;audioRef.current.volume=settings.musicVolume;audioRef.current.loop=false;}
-    setPreviewIndex(0);setPreviewing(true);
+  function playMontage(){
+    if(busy||pending||!timeline.length)return;
+    if(playingRef.current){stopPreview();return;}
+    setError('');setSelectedSegment(null);
+    commandPreview(positionRef.current>=outputTotal?0:positionRef.current,true);
   }
   useEffect(()=>{
-    if(!previewing||!timeline[previewIndex])return;
-    const token=++playSequence.current,controller=new AbortController();
-    const video=videoRef.current,audio=audioRef.current;if(!video)return;
-    const segment=timeline[previewIndex],source=sources.find(source=>source.id===segment.sourceId);if(!source)return;
-    const offset=timeline.slice(0,previewIndex).reduce((sum,item)=>sum+item.duration,0);
+    // One cancellable media transaction per command or splice. A delayed seek/play
+    // must never revive a preview that has since been paused, scrubbed or cut.
+    if(transport.serial!==playSequence.current||pending||tab!=='edit')return;
+    const at=clamp(positionRef.current,0,outputTotal);
+    if(at!==positionRef.current)publishPosition(at);
+    const point=previewPosition(timeline,at,settings.fps);
+    const video=videoRef.current,audio=audioRef.current;
+    if(!video||!point||(!full&&!previewing))return;
+    const segment=timeline[point.index],controller=new AbortController();mediaTask.current=controller;
+    const {signal}=controller,live=()=>!signal.aborted&&transport.serial===playSequence.current;
+    setSelectedId(segment.sourceId);
+    const finish=()=>{if(live())commandPreview(outputTotal,false);};
+    const advance=()=>{if(live())commandPreview(point.end,point.end<outputTotal);};
     let audioBlocked=false,audioStarting=false;
-    audio?.pause();
-    const syncAudio=()=>{
-      if(!audio||!music||audioBlocked)return;
-      if(audio.playbackRate!==video.playbackRate)audio.playbackRate=video.playbackRate;
-      const desired=settings.musicStart+offset+Math.max(0,video.currentTime-segment.start);
+    const syncMusic=(position:number,force:boolean)=>{
+      if(!music||!audio||audioBlocked)return;
+      const desired=settings.musicStart+position;
       if(desired>=music.duration||video.paused||video.seeking||video.readyState<3){audio.pause();return;}
-      if(Math.abs(audio.currentTime-desired)>.12)audio.currentTime=desired;
-      if(audio.paused&&!audioStarting){audioStarting=true;audio.play().catch(()=>{audioBlocked=true;setNotice('Браузер не включил музыку в предпросмотре. Экспорт всё равно использует её.');}).finally(()=>audioStarting=false);}
+      if(force||Math.abs(audio.currentTime-desired)>.12)audio.currentTime=desired;
+      if(audio.paused&&!audioStarting){audioStarting=true;void audio.play().catch(()=>{if(live()){audioBlocked=true;setNotice('Браузер не включил музыку в предпросмотре. Экспорт всё равно использует её.');}}).finally(()=>audioStarting=false);}
     };
-    const advance=()=>{if(token!==playSequence.current)return;video.pause();if(previewIndex+1<timeline.length){audio?.pause();setPreviewIndex(index=>index+1);return;}
-      if(holdMusic&&audio&&music&&!audioBlocked){
-        video.currentTime=Math.max(segment.start,segment.start+segment.duration-1/settings.fps);
-        audio.currentTime=Math.min(music.duration,settings.musicStart+total);
-        audio.addEventListener('ended',stopPreview,{once:true,signal:controller.signal});
-        void audio.play().catch(()=>{if(token===playSequence.current)stopPreview();});
-      }else stopPreview();
+    let lastPaint=0,spliceTimer:ReturnType<typeof setTimeout>|undefined;
+    const sample=(position:number)=>{
+      positionRef.current=position;
+      const now=performance.now();if(now-lastPaint>=65){setOutputPosition(position);lastPaint=now;}
     };
-    const run=async()=>{
+    const tick=()=>{
+      if(!live())return;
+      if(point.hold){if(!audio||audio.ended){finish();return;}sample(clamp(audio.currentTime-settings.musicStart,total,outputTotal));}
+      else {
+        const local=Math.max(0,video.currentTime-segment.start);
+        const remaining=segment.duration-local;
+        // The compositor can display a decoded frame ahead of currentTime/rAF.
+        // Brake before a trimmed endpoint, hold the retained picture through
+        // the rest of its interval, then switch. Never seek to the deleted frame.
+        const trimmedEnd=segment.start+segment.duration<video.duration-.001;
+        if(trimmedEnd&&remaining<=Math.max(2/settings.fps,.06)){
+          video.pause();sample(Math.min(point.end,point.offset+local));
+          spliceTimer=setTimeout(advance,Math.max(0,remaining*1000));return;
+        }
+        if(video.ended||remaining<=.001){advance();return;}
+        sample(point.offset+local);syncMusic(point.offset+local,false);
+      }
+      previewFrame.current=requestAnimationFrame(tick);
+    };
+    async function run(){
       try{
-        await waitForMedia(video,'loadedmetadata',()=>video.readyState>=1,controller.signal);
-        await waitForMedia(video,'seeked',()=>!video.seeking&&Math.abs(video.currentTime-segment.start)<.05,controller.signal,()=>{video.currentTime=segment.start;});
-        if(token!==playSequence.current)return;
-        video.volume=settingsRef.current.gameVolume;
-        await video.play();
-        if(token!==playSequence.current)return;
-        syncAudio();
-        const tick=()=>{if(token!==playSequence.current)return;if(video.ended||((edited||!full)&&video.currentTime>=segment.start+segment.duration-.005)){advance();return;}syncAudio();previewFrame.current=requestAnimationFrame(tick);};
-        previewFrame.current=requestAnimationFrame(tick);
-      }catch{if(!controller.signal.aborted&&token===playSequence.current){setError('Предпросмотр не запустился. Попробуй ещё раз или проверь отдельный фрагмент.');stopPreview();}}
-    };
+        await waitForMedia(video!,'loadedmetadata',()=>video!.readyState>=1,signal);
+        if(!live())return;
+        if(video!.seeking||Math.abs(video!.currentTime-point!.sourceTime)>.0001){
+          await waitForMedia(video!,'seeked',()=>!video!.seeking,signal,()=>{video!.currentTime=point!.sourceTime;});
+        }
+        if(!live()||!previewing)return;
+        if(audio&&music){if(audio.getAttribute('src')!==music.url)audio.src=music.url;audio.volume=settingsRef.current.musicVolume;audio.loop=false;}
+        if(point!.hold){
+          if(!holdMusic||!audio||!music){finish();return;}
+          audio.currentTime=settings.musicStart+at;
+          audio.addEventListener('ended',finish,{signal});await audio.play();
+        }else{
+          video!.volume=settingsRef.current.gameVolume;
+          video!.addEventListener('ended',advance,{signal});
+          await video!.play();if(!live())return;syncMusic(at,true);
+        }
+        if(live())tick();
+      }catch{if(live()){setError('Предпросмотр не запустился. Попробуй ещё раз или проверь исходник.');if(previewing)stopPreview();}}
+    }
+    if(previewing)document.addEventListener('visibilitychange',()=>{if(document.hidden&&live())stopPreview();},{signal});
     void run();
-    return()=>{controller.abort();playSequence.current++;cancelAnimationFrame(previewFrame.current);audio?.pause();};
-  },[previewing,previewIndex]);
-  useEffect(()=>{if(previewing)return;const video=videoRef.current;if(video&&activeSegment&&activeSegment.sourceId===selectedId){const seek=()=>{video.currentTime=activeSegment.start;};if(video.readyState>=1)seek();else{video.addEventListener('loadedmetadata',seek,{once:true});return()=>video.removeEventListener('loadedmetadata',seek);}}},[selectedId,selectedSegment,activeSegment?.start,activeSegment?.sourceId,previewing]);
+    return()=>{controller.abort();clearTimeout(spliceTimer);cancelAnimationFrame(previewFrame.current);video.pause();audio?.pause();};
+  },[transport,timeline,activeSource?.url,pending,tab,previewIndex,holdingFrame,outputTotal,total,music?.url,settings.musicStart,settings.fps,full]);
+  useEffect(()=>{if(previewing||full)return;const video=videoRef.current;if(video&&activeSegment&&activeSegment.sourceId===selectedId){const seek=()=>{video.currentTime=activeSegment.start;};if(video.readyState>=1)seek();else{video.addEventListener('loadedmetadata',seek,{once:true});return()=>video.removeEventListener('loadedmetadata',seek);}}},[selectedId,selectedSegment,activeSegment?.start,activeSegment?.sourceId,previewing]);
   useEffect(()=>{if(videoRef.current)videoRef.current.volume=settings.gameVolume;if(audioRef.current)audioRef.current.volume=settings.musicVolume;},[settings.gameVolume,settings.musicVolume,activeSource?.id]);
   function drawBackdrop(){
     const video=videoRef.current,canvas=canvasRef.current;if(settings.fit!=='blur'||!video||!canvas||!video.videoWidth||video.readyState<2)return;
@@ -388,7 +433,7 @@ function App(){
   async function installOffline(){if(!('serviceWorker' in navigator)){setError('Офлайн-режим недоступен в этом браузере. Скачай исходники и запускай локально.');return;}setOfflineLoading(true);setOfflineMessage('Сохраняю приложение и локальный видеодвижок…');try{const reg=await navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js',{scope:import.meta.env.BASE_URL});await reg.update();await Promise.race([new Promise<void>((resolve,reject)=>{if(reg.active&&!reg.installing&&!reg.waiting){resolve();return;}const worker=reg.installing||reg.waiting;if(!worker){reject(new Error('Установка офлайн-версии не началась.'));return;}worker.addEventListener('statechange',()=>{if(worker.state==='activated')resolve();else if(worker.state==='redundant')reject(new Error('Офлайн-версия не сохранилась. Проверь свободное место и интернет.'));});}),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('Загрузка офлайн-версии заняла слишком долго. Попробуй ещё раз при стабильном интернете.')),180000))]);setOffline(true);setOfflineMessage('Приложение сохранено в этом браузере. Браузер может очистить кэш — держи и копию исходников.');if(navigator.storage?.persist)void navigator.storage.persist();}catch(error){setError(messageOf(error));setOfflineMessage('');}finally{setOfflineLoading(false);}}
   function saveProject(){const blob=new Blob([projectText()],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='hitori-cut-project.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice('Проект сохранён. JSON содержит настройки и таймкоды, не сами видео и звуки. Библиотека звуков остаётся в этом браузере; сохрани исходники отдельно.');}
   function connectProject(project:Project){
-    setRemovedSource(null);
+    commandPreview(0,false);setRemovedSource(null);
     const legacy=!project.settings.keepFullVideo;
     if(legacy||!project.settings.videoCuts)project={...project,settings:{...project.settings,keepFullVideo:true,videoCuts:false},segments:fullVideoSegments(project.sources)};
     historyReset.current=true;
@@ -453,14 +498,14 @@ function App(){
           <div className="panel-title"><h2>Твои записи</h2><span>{sources.length} / 10</span></div>
           <input ref={fileInput} id="video-input" type="file" accept="video/*,.mkv" multiple hidden onChange={event=>void addFiles(event.target.files)}/>
           <button className={'dropzone'+(dragging?' dragging':'')} disabled={busy} onClick={()=>fileInput.current?.click()} onDragOver={event=>{event.preventDefault();setDragging(true);}} onDragLeave={()=>setDragging(false)} onDrop={event=>{event.preventDefault();setDragging(false);void addFiles(event.dataTransfer.files);}}><span className="upload-glyph"><Icon name="upload" size={26}/></span><strong>{sources.length?'Добавить записи':'Загрузить геймплей'}</strong><span>или нажми, чтобы выбрать файлы</span><small>До 10 видео · до 5 минут суммарно<br/>MP4 / MOV / WebM · до 1,5 ГБ на файл</small></button>
-          <div className="source-list">{sources.map((source,index)=><div className={'source-row'+(source.id===selectedId?' selected':'')} key={source.id}><button className="source-open" disabled={busy} onClick={()=>{stopPreview();setSelectedId(source.id);setSelectedSegment(null);}}><span className="source-thumb" style={source.thumbnail?{backgroundImage:`url(${source.thumbnail})`}:undefined}>{!source.thumbnail&&<Icon name="video"/>}<i>{String(index+1).padStart(2,'0')}</i></span><span className="source-copy"><strong title={source.name}>{source.name}</strong><small>{clock(source.duration)} · {sizeLabel(source.file.size)}</small><em>{full?'Исходная запись':source.candidates.some(item=>item.reason==='manual')?'Есть твои отметки':source.analyzed?'Проанализировано':'Ожидает подбора'}</em></span></button><button className="source-remove icon-button" disabled={busy} onClick={()=>removeSource(source.id)} aria-label={'Убрать '+source.name}><Icon name="close" size={14}/></button></div>)}</div>
+          <div className="source-list">{sources.map((source,index)=><div className={'source-row'+(source.id===selectedId?' selected':'')} key={source.id}><button className="source-open" disabled={busy} onClick={()=>{if(full&&!pending){selectSourceForPreview(source.id);return;}stopPreview();setSelectedId(source.id);setSelectedSegment(null);}}><span className="source-thumb" style={source.thumbnail?{backgroundImage:`url(${source.thumbnail})`}:undefined}>{!source.thumbnail&&<Icon name="video"/>}<i>{String(index+1).padStart(2,'0')}</i></span><span className="source-copy"><strong title={source.name}>{source.name}</strong><small>{clock(source.duration)} · {sizeLabel(source.file.size)}</small><em>{full?'Исходная запись':source.candidates.some(item=>item.reason==='manual')?'Есть твои отметки':source.analyzed?'Проанализировано':'Ожидает подбора'}</em></span></button><button className="source-remove icon-button" disabled={busy} onClick={()=>removeSource(source.id)} aria-label={'Убрать '+source.name}><Icon name="close" size={14}/></button></div>)}</div>
           {!sources.length&&<p className="bin-hint">Добавь оригинальные записи с устройства. Ссылки на ролики — во вкладке Kuaishou.</p>}
           {removedSource&&!sources.some(source=>source.id===removedSource.source.id)&&<div className="removed-source-note" role="status"><span>Убрано: <strong>{removedSource.source.name}</strong></span><button className="quiet" disabled={busy||sources.length>=10} onClick={restoreRemovedSource}>Вернуть</button></div>}
         </aside>
         <aside className="media-bin audio-shelf" aria-label="Свои звуки и музыка">
           <SoundLibrary addLabel="Добавить свой звук" selectionLabel="В ролике" disabled={busy} active={tab==='edit'} selectedId={selectedSoundId} currentName={music?.name||null} onSelect={useSavedSound} onRename={sound=>{if(selectedSoundId===sound.id)setMusic(current=>current?{...current,name:sound.name}:current);}} onBusyChange={value=>{if(value)stopPreview();setLibraryBusy(value);}} onListen={stopPreview}/>{music&&<div className="music-controls"><div className="waveform" role="img" aria-label={music.analysis?'Волновая форма музыки':'Музыка добавлена'}>{music.analysis?.waveform.length?music.analysis.waveform.map((value,index)=><i key={index} style={{height:Math.max(2,Math.min(1,value)*32)}}/>):<span>Твой звук · без автоматической нарезки</span>}</div><div className="compact-fields"><label>Начало твоего звука, с<input type="number" min="0" max={Math.max(0,music.duration-.1)} step=".1" value={settings.musicStart} disabled={busy} onChange={event=>updateSettings({musicStart:clamp(Number(event.target.value)||0,0,Math.max(0,music.duration-.1))})}/></label><button className="text-button" disabled={busy} onClick={()=>{stopPreview();sourceUrls.revoke(music.url);setMusic(null);setSelectedSoundId(null);historyReset.current=true;updateSettings({bpm:null,musicStart:0});}}>Убрать звук</button></div>{music.duration-settings.musicStart<total&&<p className="micro-note">Музыки не хватит до конца: оставшаяся часть будет без неё. Выбери трек длиннее или сдвинь начало.</p>}</div>}
         </aside>
-        <section className="preview-panel" aria-labelledby="preview-title"><div className="panel-title"><h2 id="preview-title">{previewing?(full?'Смотрим монтаж':'Смотрим подборку'):'Предпросмотр'}</h2><span>{settings.format==='vertical'?'9:16':'16:9'}</span></div><div className={'preview-stage '+(settings.format==='landscape'?'landscape':'')}><button type="button" className="preview-fullscreen-exit quiet" onClick={()=>void document.exitFullscreen().catch(()=>{})}>Выйти из полного экрана · Esc</button><div className={'video-screen '+settings.fit+' '+settings.format}>{activeSource?<><canvas ref={canvasRef} width={settings.format==='landscape'?640:360} height={settings.format==='landscape'?360:640} className="blur-backdrop" hidden={settings.fit!=='blur'} aria-hidden="true"/><video ref={videoRef} src={activeSource.url} playsInline controls={!previewing} controlsList="nofullscreen" preload="metadata" style={{objectFit:settings.fit==='crop'?'cover':'contain',objectPosition:`${settings.cropX*100}% center`}} onTimeUpdate={event=>setTime(event.currentTarget.currentTime)} onLoadedData={event=>{const target=scrubTarget.current;if(!previewing&&target?.id===activeSource.id)event.currentTarget.currentTime=target.time;drawBackdrop();}} onSeeked={drawBackdrop} onError={()=>setError('Браузер не смог открыть эту запись. Попробуй MP4 с H.264.')} /><BrandPreview settings={settings}/></>:<div className="empty-preview"><div className="preview-cross"><Icon name="play" size={34}/></div><strong>Здесь будет твоё видео</strong><span>Сначала добавь хотя бы одну запись</span><div className="empty-frame" aria-hidden="true"><i/><i/><i/><i/></div></div>}</div></div>{cutDock}<div className="preview-caption"><span>{activeSource?activeSource.name:'Никаких стоков. Только твой геймплей.'}</span>{activeSource&&<span>{clock(time,true)} / {clock(activeSource.duration)}</span>}</div>{activeSource&&<div className="export-options-summary" role="group" aria-label="Параметры видео"><span>Исходник {activeSource.width}×{activeSource.height}</span><span>MP4 · {outputShape.width}×{outputShape.height} · {settings.fps} fps</span>{(settings.logoOpacity||0)>0&&<span>hsoftt · {Math.round(settings.logoOpacity!*100)}%</span>}</div>}<ExportDock total={outputTotal} count={sources.length} busy={busy} valid={valid} hasResult={!!result} onExport={()=>void doExport()}/><div className="preview-buttons">{!full&&<button className="quiet" onClick={markMoment} disabled={busy||!activeSource||previewing}><Icon name="flag" size={16}/>Здесь килл</button>}<button className="quiet" onClick={()=>void playMontage()} disabled={busy||!timeline.length}><Icon name={previewing?'close':'play'} size={15}/>{previewing?'Остановить':full?(music?'Смотреть с моим звуком':'Посмотреть видео'):'Посмотреть склейку'}</button><PreviewFullscreen disabled={busy||!activeSource} target={()=>videoRef.current?.closest<HTMLElement>('.preview-stage')||null}/></div><p className="micro-note">{full?'Плеер показывает исходник. Кнопка просмотра запускает весь монтаж со склейками и музыкой.':activeSource?'Перемотай к киллу и нажми «Здесь килл», если автоподбор ошибся. Отметка попадёт в следующий подбор.':'Автоподбор ищет пики звука и движение. Это не ИИ-распознавание киллов.'}</p>{!full&&activeSource&&activeSource.candidates.some(item=>item.reason==='manual')&&<div className="manual-marks" role="group" aria-label="Твои отметки на записи">{activeSource.candidates.filter(item=>item.reason==='manual').sort((a,b)=>a.time-b.time).map(item=><span key={item.time}><button disabled={busy||previewing} onClick={()=>{const video=videoRef.current;if(video)video.currentTime=item.time;}}>{clock(item.time,true)}</button><button disabled={busy||previewing} aria-label={'Удалить отметку '+clock(item.time,true)} onClick={()=>{setSources(current=>current.map(source=>source.id===activeSource.id?{...source,candidates:source.candidates.filter(candidate=>candidate!==item)}:source));invalidate();}}>×</button></span>)}</div>}<audio ref={audioRef} hidden/><p className="sr-only" aria-live="polite">{previewing?(full?'Воспроизводится монтаж':'Воспроизводится монтажная подборка'):''}</p></section>
+        <section className="preview-panel" aria-labelledby="preview-title"><div className="panel-title"><h2 id="preview-title">{previewing?(full?'Смотрим монтаж':'Смотрим подборку'):'Предпросмотр'}</h2><span>{settings.format==='vertical'?'9:16':'16:9'}</span></div><div className={'preview-stage '+(settings.format==='landscape'?'landscape':'')}><button type="button" className="preview-fullscreen-exit quiet" onClick={()=>void document.exitFullscreen().catch(()=>{})}>Выйти из полного экрана · Esc</button><div className={'video-screen '+settings.fit+' '+settings.format}>{activeSource?<><canvas ref={canvasRef} width={settings.format==='landscape'?640:360} height={settings.format==='landscape'?360:640} className="blur-backdrop" hidden={settings.fit!=='blur'} aria-hidden="true"/><video ref={videoRef} src={activeSource.url} playsInline controls={!full&&!previewing} disablePictureInPicture={full} controlsList="nofullscreen" preload="metadata" style={{objectFit:settings.fit==='crop'?'cover':'contain',objectPosition:`${settings.cropX*100}% center`}} onTimeUpdate={event=>setTime(event.currentTarget.currentTime)} onLoadedData={drawBackdrop} onSeeked={drawBackdrop} onError={()=>setError('Браузер не смог открыть эту запись. Попробуй MP4 с H.264.')} /><BrandPreview settings={settings}/>{full&&timeline.length>0&&!pending&&<button type="button" className="monitor-hit" aria-label={previewing?'Поставить монтаж на паузу':'Воспроизвести монтаж'} disabled={busy} onClick={()=>void playMontage()}/>}</>:<div className="empty-preview"><div className="preview-cross"><Icon name="play" size={34}/></div><strong>Здесь будет твоё видео</strong><span>Сначала добавь хотя бы одну запись</span><div className="empty-frame" aria-hidden="true"><i/><i/><i/><i/></div></div>}</div></div>{full&&!pending&&timeline.length>0&&<div className="montage-transport" role="group" aria-label="Управление монтажом"><button type="button" className="transport-toggle" disabled={busy} aria-label={previewing?'Пауза':'Смотреть монтаж'} onClick={()=>void playMontage()}><span aria-hidden="true">{previewing?'Ⅱ':'▶'}</span>{previewing?'Пауза':'Смотреть'}</button><input aria-label="Перемотка монтажа" type="range" min="0" max={outputTotal} step="any" value={clamp(previewClock,0,outputTotal)} disabled={busy} onChange={e=>seekTimeline(Number(e.target.value))}/><span className="transport-time">{clock(previewClock,true)} / {clock(outputTotal,true)}</span></div>}{holdMusic&&previewClock>=total&&previewClock<outputTotal&&<p className="micro-note" role="status">Видео закончилось — музыка доигрывает поверх последнего кадра.</p>}{cutDock}<div className="preview-caption"><span>{activeSource?activeSource.name:'Никаких стоков. Только твой геймплей.'}</span>{activeSource&&!full&&<span>{clock(time,true)} / {clock(activeSource.duration)}</span>}</div>{activeSource&&<div className="export-options-summary" role="group" aria-label="Параметры видео"><span>Исходник {activeSource.width}×{activeSource.height}</span><span>MP4 · {outputShape.width}×{outputShape.height} · {settings.fps} fps</span>{(settings.logoOpacity||0)>0&&<span>hsoftt · {Math.round(settings.logoOpacity!*100)}%</span>}</div>}<ExportDock total={outputTotal} count={sources.length} busy={busy} valid={valid} hasResult={!!result} onExport={()=>void doExport()}/><div className="preview-buttons">{!full&&<button className="quiet" onClick={markMoment} disabled={busy||!activeSource||previewing}><Icon name="flag" size={16}/>Здесь килл</button>}{!full&&<button className="quiet" onClick={()=>void playMontage()} disabled={busy||!timeline.length}><Icon name={previewing?'close':'play'} size={15}/>{previewing?'Остановить':'Посмотреть склейку'}</button>}<PreviewFullscreen disabled={busy||!activeSource} target={()=>videoRef.current?.closest<HTMLElement>('.preview-stage')||null}/></div><p className="micro-note">{full?'Клик по кадру или пробел — пуск и пауза. Плеер показывает монтаж со склейками и музыкой.':activeSource?'Перемотай к киллу и нажми «Здесь килл», если автоподбор ошибся. Отметка попадёт в следующий подбор.':'Автоподбор ищет пики звука и движение. Это не ИИ-распознавание киллов.'}</p>{!full&&activeSource&&activeSource.candidates.some(item=>item.reason==='manual')&&<div className="manual-marks" role="group" aria-label="Твои отметки на записи">{activeSource.candidates.filter(item=>item.reason==='manual').sort((a,b)=>a.time-b.time).map(item=><span key={item.time}><button disabled={busy||previewing} onClick={()=>{const video=videoRef.current;if(video)video.currentTime=item.time;}}>{clock(item.time,true)}</button><button disabled={busy||previewing} aria-label={'Удалить отметку '+clock(item.time,true)} onClick={()=>{setSources(current=>current.map(source=>source.id===activeSource.id?{...source,candidates:source.candidates.filter(candidate=>candidate!==item)}:source));invalidate();}}>×</button></span>)}</div>}<audio ref={audioRef} hidden/><p className="sr-only" aria-live="polite">{previewing?(full?'Воспроизводится монтаж':'Воспроизводится монтажная подборка'):''}</p></section>
         <aside className="settings-panel" aria-label="Настройки видео"><div className="panel-title"><h2>Настройки</h2><Icon name="cut" size={20}/></div><fieldset disabled={busy}><legend className="sr-only">Параметры ролика</legend><div className="settings-fields"><div className="settings-framing"><div className="field-label">Длина ролика</div>{full?<p className="full-length-label"><strong>{edited?'После вырезания':'Видео целиком'}</strong><span>{sources.length?clock(outputTotal,true):'Как в исходнике'}</span></p>:<div className="duration-options">{[20,25,30].map(value=><button type="button" className={settings.duration===value?'chosen':''} aria-pressed={settings.duration===value} key={value} onClick={()=>updateSettings({duration:value})}>{value} сек</button>)}</div>}<label className="field-label" htmlFor="format">Формат</label><select id="format" value={settings.format} onChange={event=>updateSettings({format:event.target.value as EditSettings['format']})}><option value="vertical">9:16 · TikTok и Shorts</option><option value="landscape">16:9 · обычное видео</option></select><label className="field-label" htmlFor="fit">Что делать с кадром</label><select id="fit" value={settings.fit} onChange={event=>updateSettings({fit:event.target.value as EditSettings['fit']})}><option value="blur">Весь кадр + размытый фон</option><option value="crop">Заполнить экран, обрезать края</option><option value="contain">Весь кадр + чёрные поля</option></select>{settings.fit==='crop'?<label className="slider-label">Центр кадрирования <span>{Math.round(settings.cropX*100)}%</span><input type="range" min="0" max="1" step=".01" value={settings.cropX} onChange={event=>updateSettings({cropX:Number(event.target.value)})}/></label>:<p className="micro-note">Весь геймплей и HUD остаются в кадре.</p>}</div><div className="settings-audio"><div className="setting-row"><label>Разрешение<select aria-label="Разрешение экспорта" value={settings.resolution} onChange={event=>updateSettings({resolution:Number(event.target.value) as 720|1080})}><option value="1080">1080p</option><option value="720">720p · быстрее</option></select></label><label>Плавность<select aria-label="Кадров в секунду" value={settings.fps} onChange={event=>updateSettings({fps:Number(event.target.value) as 30|60})}><option value="60">60 fps</option><option value="30">30 fps · быстрее</option></select></label></div><div className="cut-style"><Icon name="cut" size={17}/><span><strong>{full?'Ручной монтаж':'Чистые склейки'}</strong><small>{full?'Вырезай только то, что выделил сам':'Без «фух-фух» и водяных знаков'}</small></span></div><BrandControls settings={settings} onChange={updateSettings}/><label className="slider-label">Музыка <span>{Math.round(settings.musicVolume*100)}%</span><input type="range" min="0" max="1" step=".05" value={settings.musicVolume} onChange={event=>updateSettings({musicVolume:Number(event.target.value)})}/></label><label className="slider-label">Звук игры <span>{Math.round(settings.gameVolume*100)}%</span><input type="range" min="0" max="1" step=".05" value={settings.gameVolume} onChange={event=>updateSettings({gameVolume:Number(event.target.value)})}/></label>{!full&&<><label className="bpm-field">Темп, BPM <input aria-label="Темп музыки в BPM, необязательно" type="number" min="40" max="240" placeholder="Авто" value={settings.bpm??''} onChange={event=>updateSettings({bpm:event.target.value?clamp(Number(event.target.value)||40,40,240):null})}/></label><p className="micro-note">BPM определяется приблизительно. При необходимости задай темп вручную.</p></>}</div></div></fieldset>{!full&&<button className="primary auto-button" onClick={()=>void autoPlan()} disabled={busy||!sources.length}><Icon name="spark" size={19}/>{segments.length?'Подобрать заново':'Подобрать моменты'}</button>}<span className="local-label">Без API-ключей и подписок</span></aside>
       </div>
       {!full&&<section className="timeline-panel" aria-labelledby="timeline-title"><div className="history-tools"><button disabled={busy||!editHistory.canUndo()} title="Ctrl+Z" onClick={()=>travelHistory('undo')}>↶ Отменить</button><button disabled={busy||!editHistory.canRedo()} title="Ctrl+Shift+Z" onClick={()=>travelHistory('redo')}>↷ Вернуть</button><span>История склеек и настроек</span>{segments.length>1&&<button disabled={busy} onClick={()=>{stopPreview();invalidate();setSegments(current=>strongOpening(current));}}>Сильный момент в начало</button>}</div><div className="timeline-header"><div><h2 id="timeline-title">Твоя нарезка</h2><span>{segments.length?segments.length+' фрагментов · '+total.toFixed(1)+' сек':'Здесь появятся отобранные моменты'}</span></div>{segments.length>0&&<button className="text-button" disabled={busy} onClick={()=>{stopPreview();setSegments([]);invalidate();}}>Очистить подборку</button>}</div><div className="ruler" aria-hidden="true">{[0,5,10,15,20,25,30].map(value=><span key={value}>{clock(value)}</span>)}</div>{segments.length?<div className="timeline-clips">{segments.map((segment,index)=>{const source=sources.find(source=>source.id===segment.sourceId);return <div className={'clip-card '+(selectedSegment===segment.id?'active':'')} key={segment.id} style={{'--clip-color':['#677cac','#427f83','#81649b','#96816a'][index%4]} as React.CSSProperties}><button className="clip-select" disabled={busy} onClick={()=>selectSegment(segment)}><span className="clip-image" style={source?.thumbnail?{backgroundImage:`url(${source.thumbnail})`}:undefined}><b>{index+1}</b><span>{segment.duration.toFixed(1)} с</span></span><strong title={source?.name}>{source?.name||'Исходник не подключён'}</strong><small>{reasonNames[segment.reason]}</small></button><div className="clip-trim"><label>С<input type="number" aria-label={'Начало фрагмента '+(index+1)} min="0" max={Math.max(0,(source?.duration||0)-segment.duration)} step=".1" value={Number(segment.start.toFixed(2))} disabled={busy} onChange={event=>editSegment(segment.id,{start:Number(event.target.value)||0})}/></label><label>Длина<input type="number" aria-label={'Длительность фрагмента '+(index+1)} min=".3" max={Math.min(30,source?.duration||30)} step=".1" value={Number(segment.duration.toFixed(2))} disabled={busy} onChange={event=>editSegment(segment.id,{duration:Number(event.target.value)||.3})}/></label></div><div className="clip-actions"><button aria-label={'Передвинуть фрагмент '+(index+1)+' левее'} disabled={busy||index===0} onClick={()=>moveSegment(index,-1)}>←</button><button className="replace" disabled={busy} onClick={()=>replaceSegment(segment)}>Заменить</button><button aria-label={'Передвинуть фрагмент '+(index+1)+' правее'} disabled={busy||index===segments.length-1} onClick={()=>moveSegment(index,1)}>→</button><button aria-label={'Удалить фрагмент '+(index+1)} disabled={busy} onClick={()=>{stopPreview();setSegments(items=>items.filter(item=>item.id!==segment.id));invalidate();}}>×</button></div></div>;})}</div>:<div className="empty-timeline"><Icon name="cut" size={22}/><p>Добавь записи, музыку и нажми <strong>«Подобрать моменты»</strong>.<br/><span>Сайт предложит фрагменты. Плохие можно заменить одним нажатием.</span></p></div>}{segments.length>0&&<details className={'preflight'+(issues.some(item=>item.kind==='error')?' has-error':'')}><summary>Проверка перед экспортом · {issues.length?issues.length+' замечаний':'критичных замечаний нет'}</summary><ul>{checks.map(check=><li key={check.id} className={check.kind}>{check.message}</li>)}</ul></details>}{music&&<div className="music-track"><Icon name="music" size={14}/><span>{music.name}</span><small>с {clock(settings.musicStart)} · непрерывный звук</small></div>}<div className="export-bar"><div><strong>{result?'Твой MP4 готов':segments.length?`${total.toFixed(1)} секунды твоей игры`:'Готовый файл — MP4'}</strong><p>{segments.length&&!valid?'Для экспорта нужна подборка длиной от 20 до 30 секунд, без неверных диапазонов.':'H.264 + AAC · один файл для TikTok и Shorts · твой логотип по настройке'}</p></div><button className="export-button" onClick={()=>void doExport()} disabled={busy||!valid}><Icon name="download" size={20}/>{job==='export'?'Собираю…':'Собрать MP4'}</button></div></section>}

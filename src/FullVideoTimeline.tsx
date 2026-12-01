@@ -18,7 +18,7 @@ const pct=(n:number,total:number)=>`${100*clamp(n/total,0,1)}%`;
 const fmt=(n:number)=>clock(n,true);
 
 function CutEditor({sources,segments,total,busy,blockedReason,onCut,onSeek,previewPosition}:Props){
-  const strips=useFilmstrip(sources);
+  const strips=useFilmstrip(sources,segments,total);
   const [a,setA]=useState<number|null>(null), [b,setB]=useState<number|null>(null);
   const [local,setLocal]=useState(0), [guided,guide]=useState(false);
   const rail=useRef<HTMLDivElement>(null), drag=useRef<Drag|null>(null);
@@ -77,15 +77,9 @@ function CutEditor({sources,segments,total,busy,blockedReason,onCut,onSeek,previ
         <div className="cut-ruler" data-drag="seek"><span>0:00</span><span>{fmt(total/2)}</span><span>{fmt(total)}</span></div>
         <div className="cut-rail">{segments.map(s=>{
           const source=sources.find(v=>v.id===s.sourceId);
-          const frames=strips[s.sourceId]||[];
-          const tiles=Math.ceil(6*s.duration/total);
+          const frames=strips[s.id]||[];
           return <div className="cut-piece" key={s.id} style={{width:pct(s.duration,total)}}>
-            <div className="cut-tiles" aria-hidden="true">{Array.from({length:clamp(tiles,1,6)},(_,i)=>{
-              const t=s.start+(i+0.5)*s.duration/tiles;
-              const index=clamp(Math.floor(t/(source?.duration||total)*frames.length),0,Math.max(0,frames.length-1));
-              const frame=frames[index]||source?.thumbnail;
-              return frame?<img key={i} src={frame} alt="" draggable={false}/>:null;
-            })}</div><span>{source?.name||'Видео'}</span></div>;
+            <div className="cut-tiles" aria-hidden="true">{frames.map((frame,i)=><img key={i} src={frame} alt="" draggable={false}/>)}</div><span>{source?.name||'Видео'}</span></div>;
         })}</div>
         {range&&<div className="cut-selection" data-drag="move" style={{left:pct(a,total),width:pct(b-a,total)}}><i data-drag="start"/><i data-drag="end"/></div>}
         <div className="cut-playhead" style={{left:pct(head,total)}} data-drag="seek"/>

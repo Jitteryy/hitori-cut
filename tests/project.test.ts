@@ -21,6 +21,17 @@ test('edited full projects round-trip repeated source subranges up to the new li
     const copy=JSON.parse(text);mutate(copy);assert.throws(()=>parseProject(JSON.stringify(copy)));
   }
 });
+test('explicit retained music is serialized as decisions only; invalid lists are rejected',()=>{
+  const ranges=[{start:1,duration:2},{start:4,duration:1}];
+  const settings={...DEFAULT_SETTINGS,musicRanges:ranges.map(r=>({...r,url:'blob:private'}))};
+  const text=serializeProject([source],[segment],settings,'music.mp3');
+  assert.ok(!text.includes('blob:private'));
+  assert.deepEqual(parseProject(text).settings.musicRanges,ranges);
+  for(const invalid of [null,[],{},[null],[{start:1,duration:'2'}],ranges.slice().reverse(),Array.from({length:101},(_,i)=>({start:i,duration:1}))]){
+    const p=sample();p.settings.musicRanges=invalid;assert.throws(()=>parseProject(JSON.stringify(p)));
+  }
+  assert.equal(parseProject(JSON.stringify(sample())).settings.musicRanges,undefined);
+});
 test('empty project allowed',()=>{const result=parseProject(serializeProject([],[],FULL_DEFAULT_SETTINGS,null));assert.deepEqual(result.segments,[]);});
 test('new projects preserve the entire recording and selected sound settings',()=>{
   assert.equal(FULL_DEFAULT_SETTINGS.keepFullVideo,true);

@@ -8,7 +8,7 @@ A personal, browser-based editor for complete gameplay videos, with a reusable l
 
 1. Add 1–10 original recordings, up to five minutes **in total** and 1.5 GiB per file.
 2. Choose your own sound, volume, picture format and quality.
-3. Optionally drag across the video track (or enter start/end seconds) and click **Вырезать выделенное** to remove just that interval. Cuts can span recordings. The separate music track stays continuous; after a cut, if music is longer than the remaining footage, the last frame holds until it ends. Without cuts recordings stay whole. Click **Сохранить MP4**.
+3. Optionally drag across the video track (or enter start/end seconds) and click **Вырезать из видео** to remove just that picture interval and its gameplay sound. Cuts can span recordings. To edit the attached audio instead, select **Музыка / озвучка**, mark the interval on that lane and click **Вырезать из звука**. Neither track's cuts change the other. The separate music track stays continuous across picture cuts; after a cut, if music is longer than the remaining footage, the last frame holds until it ends. Without cuts recordings stay whole. Click **Сохранить MP4**.
 4. Download the MP4 and check it before publishing it yourself.
 
 Defaults remain 1080p, 60 fps, vertical 9:16 with the entire sharp frame over a blurred background, continuous optional music and quieter gameplay audio (new projects: original 20%, own sound 80%). 720p/30 fps is a lighter option. Landscape and explicit picture-cropping options remain available; temporal duration is never silently shortened. If total duration exceeds 301 seconds or a resource ceiling cannot be met, export is blocked with an error, not returned as a truncated success.

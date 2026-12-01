@@ -13,19 +13,16 @@ import {saveVideo} from './video-archive';
 import './kuaishou.css';
 import './quality-controls.css';
 
-type OwnSound={file:File;id:string;name:string;duration:number};
+import {editorHandoff,retainedBytes,type AppliedSound,type SeparateTrack} from './kuaishou-handoff';
 type Downloaded={
   id:string;name:string;file:File;editFile:File;original:File;url:string;originalUrl:string;editUrl:string;
-  audioApplied:boolean;embeddedSound:boolean;soundName:string|null;audioSettings:SimpleAudioSettings;audioDraft:SimpleAudioSettings;
+  audioApplied:boolean;appliedSound:AppliedSound|null;embeddedSound:boolean;soundName:string|null;audioSettings:SimpleAudioSettings;audioDraft:SimpleAudioSettings;
   warning:string;quality:string;sourceQuality:string;qualityNote:string;delivery:'source'|'1080p60'|'failed';duration?:number;
 };
-type Props={active?:boolean;onUseInEditor:(files:File[],quality?:QualityFormat,embeddedSound?:boolean,audioAdjusted?:boolean)=>Promise<void>;onBusyChange:(busy:boolean)=>void};
+type Props={active?:boolean;onUseInEditor:(files:File[],quality?:QualityFormat,embeddedSound?:boolean,audioAdjusted?:boolean,separate?:SeparateTrack)=>Promise<void>;onBusyChange:(busy:boolean)=>void};
 const MAX_RETAINED_BYTES=600*1024**2;
 const messageOf=(error:unknown)=>error instanceof Error?error.message:String(error);
 function revokeResult(item:Downloaded){new Set([item.url,item.originalUrl,item.editUrl]).forEach(url=>URL.revokeObjectURL(url));}
-function retainedBytes(items:Pick<Downloaded,'file'|'original'|'editFile'>[],sound?:File):number{
-  return [...new Set<Blob>([...items.flatMap(item=>[item.file,item.original,item.editFile]),...(sound?[sound]:[])])].reduce((sum,blob)=>sum+blob.size,0);
-}
 function qualityFields(output:Awaited<ReturnType<typeof convertVideoQuality>>){
   if(!Number.isFinite(output.fps)||Math.abs(output.fps-60)>.01||Math.min(output.width,output.height)!==1080)throw new Error('Готовый файл не прошёл проверку 1080p / 60 fps.');
   const fps=output.sourceFps===null?'частота не определена':`${Number(output.sourceFps.toFixed(2))} fps`;
@@ -48,7 +45,7 @@ function audioNote(settings:SimpleAudioSettings,soundName:string|null){
 }
 export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:Props){
   const [text,setText]=useState(''),[qualityFormat,setQualityFormat]=useState<QualityFormat>('1080p60');
-  const [audio,setAudio]=useState<SimpleAudioSettings>({...DEFAULT_SIMPLE_AUDIO}),[ownSound,setOwnSound]=useState<OwnSound|null>(null);
+  const [audio,setAudio]=useState<SimpleAudioSettings>({...DEFAULT_SIMPLE_AUDIO}),[ownSound,setOwnSound]=useState<AppliedSound|null>(null);
   const [busy,setBusy]=useState(false),[libraryBusy,setLibraryBusy]=useState(false),[progress,setProgress]=useState(0),[status,setStatus]=useState(''),[error,setError]=useState('');
   const [results,setResults]=useState<Downloaded[]>([]),[originalPreview,setOriginalPreview]=useState<string|null>(null),[soundTarget,setSoundTarget]=useState<string|null>(null);
   const controller=useRef<AbortController|null>(null),items=useRef(results),locked=useRef(false),mounted=useRef(true);
@@ -110,10 +107,10 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
         try{
           const downloaded=await importFromKuaishou(links[index],abort.signal,job=>part(job.progress*.2,job.message),{videoValidation:wantsHD?'encoder':'browser'});check(abort);
           if(retainedBytes(working,sound?.file)+downloaded.file.size*2>MAX_RETAINED_BYTES)throw new Error('Недостаточно памяти. Скачай и убери предыдущие ролики.');
-          let file=downloaded.file,duration=downloaded.metadata?.duration,audioApplied=false,warning='Исходный звук не изменён.';
+          let file=downloaded.file,duration=downloaded.metadata?.duration,audioApplied=false,appliedSettings=settings,warning='Исходный звук не изменён.';
           try{
             const mixed=await mixSimpleAudio(file,{settings,sound:sound?.file,signal:abort.signal,onProgress:step=>part(.2+step.progress*(wantsHD ? .35 : .79),simpleStatus(step.message))});check(abort);
-            file=mixed.file;duration=mixed.duration;audioApplied=true;warning=audioNote(mixed.settings,sound?.name||null);
+            file=mixed.file;duration=mixed.duration;audioApplied=true;appliedSettings=mixed.settings;warning=audioNote(mixed.settings,sound?.name||null);
           }catch(error){check(abort);warning='Громкость не изменена: '+messageOf(error);failures.push(`Ссылка ${index+1}: ${warning}`);}
           let editFile=file;
           const meta=downloaded.metadata;
@@ -127,7 +124,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
           if(retainedBytes([...working,{file,editFile,original:downloaded.file}],sound?.file)>MAX_RETAINED_BYTES)throw new Error('Готовый файл превысил бюджет памяти. Скачай и убери предыдущие ролики.');
           const url=URL.createObjectURL(file),originalUrl=file===downloaded.file?url:URL.createObjectURL(downloaded.file);
           const editUrl=editFile===file?url:editFile===downloaded.file?originalUrl:URL.createObjectURL(editFile);
-          const item:Downloaded={id:crypto.randomUUID(),name:file.name,file,editFile,original:downloaded.file,url,originalUrl,editUrl,audioApplied,embeddedSound:audioApplied&&!!sound,soundName:audioApplied?sound?.name||null:null,audioSettings:settings,audioDraft:{...settings},warning,quality,sourceQuality,qualityNote,delivery,duration};
+          const item:Downloaded={id:crypto.randomUUID(),name:file.name,file,editFile,original:downloaded.file,url,originalUrl,editUrl,audioApplied,appliedSound:audioApplied?sound:null,embeddedSound:audioApplied&&!!sound,soundName:audioApplied?sound?.name||null:null,audioSettings:appliedSettings,audioDraft:{...appliedSettings},warning,quality,sourceQuality,qualityNote,delivery,duration};
           working.push(item);setResults(current=>[item,...current]);finished++;if(delivery==='1080p60')hdReady++;part(1,'Файл готов.');
         }catch(error){if(abort.signal.aborted)break;failures.push(`Ссылка ${index+1}: ${messageOf(error)}`);}
       }
@@ -157,13 +154,28 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
       const output=await mixSimpleAudio(item.original,{settings:{...item.audioDraft},sound:sound?.file,extraFile:item.delivery==='1080p60'?item.file:undefined,signal:abort.signal,onProgress:step=>{if(mounted.current){setProgress(step.progress);setStatus(simpleStatus(step.message));}}});check(abort);
       const file=item.delivery==='1080p60'?output.extraFile:output.file;if(!file)throw new Error('HD-файл не обновлён. Предыдущая версия сохранена.');
       const editFile=item.delivery==='1080p60'&&item.editFile===item.file?file:output.file;
-      const updated={...item,file,editFile,name:file.name,audioApplied:true,embeddedSound:!!sound,soundName:sound?.name||null,audioSettings:output.settings,audioDraft:{...output.settings},warning:audioNote(output.settings,sound?.name||null)};
+      const updated={...item,file,editFile,name:file.name,audioApplied:true,appliedSound:sound,embeddedSound:!!sound,soundName:sound?.name||null,audioSettings:output.settings,audioDraft:{...output.settings},warning:audioNote(output.settings,sound?.name||null)};
       if(retainedBytes(items.current.map(other=>other.id===item.id?updated:other),sound?.file)>MAX_RETAINED_BYTES)throw new Error('Недостаточно памяти. Убери остальные ролики.');
       const url=URL.createObjectURL(file),editUrl=file===editFile?url:URL.createObjectURL(editFile);
       remember(item.id);const keep=new Set([url,editUrl,item.originalUrl]);new Set([item.url,item.editUrl,item.originalUrl]).forEach(old=>{if(!keep.has(old))URL.revokeObjectURL(old);});
       setResults(current=>current.map(other=>other.id===item.id?{...updated,url,editUrl}:other));setOriginalPreview(current=>current===item.id?null:current);setProgress(1);setStatus('Громкость и свой звук применены. Картинка не пережималась.');
     }catch(error){if(mounted.current){setError(abort.signal.aborted?'Изменение звука отменено. Предыдущий файл сохранён.':messageOf(error));setProgress(0);}}
     finally{finish();}
+  }
+  async function openEditor(chosen:Downloaded[]){
+    const abort=begin();if(!abort)return;
+    try{
+      const {files,separate,audioAdjusted}=editorHandoff(chosen);
+      if(separate){
+        setStatus('Проверяю оригиналы для раздельного монтажа…');
+        for(const original of files){
+          try{await getVideoMetadata(original,abort.signal);check(abort);}
+          catch{check(abort);throw new Error(`Браузер не читает оригинал «${original.name}». Для раздельного монтажа скачай оригинал без изменений, преобразуй его в MP4 H.264 с исходным звуком и добавь свою дорожку в редакторе. Готовый файл для скачивания сохранён.`);}
+        }
+      }
+      await onUseInEditor(files,chosen.some(item=>item.delivery==='1080p60')?'1080p60':'original',false,audioAdjusted,separate);
+    }catch(error){if(mounted.current)setError(abort.signal.aborted?'Открытие отменено.':messageOf(error));}
+    finally{if(mounted.current)setStatus('');finish();}
   }
   return <section className="kuaishou-panel" aria-labelledby="kuaishou-title">
     <div className="kuaishou-heading"><div><h1 id="kuaishou-title">Геймплей из Kuaishou.</h1><p>Вставь ссылку, настрой звук и скачай видео целиком. Без нарезки и нейроочистки.</p></div><span className="import-privacy">Обработка видео и звука<br/><strong>на твоём устройстве</strong></span></div>
@@ -187,12 +199,12 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
       <div className="import-submit"><div><button className="primary" onClick={()=>void run()} disabled={blocked||!text.trim()}>{busy?'Обрабатываю…':qualityFormat==='1080p60'?'Подготовить 1080p / 60 fps':'Подготовить видео'}</button>{busy&&<button className="import-stop" onClick={stop}>Остановить обработку</button>}</div><p>После обработки: скачать файл или открыть в редакторе.<br/>Без добавленного логотипа при скачивании здесь.</p></div>
       {(busy||status)&&<div className="import-progress" role="status" aria-live="polite"><progress max="1" value={progress} aria-label="Обработка ссылок"/><p>{status}</p></div>}{error&&<div className="import-error" role="alert"><strong>Что не получилось</strong>{error.includes('\n')?<ul>{error.split('\n').map((line,index)=><li key={index}>{line}</li>)}</ul>:<p>{error}</p>}<span>{results.length>0?'Уже готовые файлы остаются ниже. ':''}Новая обработка начнётся только по кнопке.</span></div>}
     </div>
-    {results.length>0&&<div className="import-results"><div className="import-results-title"><div><h2>Готовые ролики</h2><p>{results.length} в этой вкладке · {sizeLabel(retainedBytes(results,ownSound?.file))} из 600 МБ. Скачай нужное перед закрытием.</p></div><div className="import-results-tools"><button disabled={blocked} onClick={()=>void onUseInEditor([...results].reverse().map(item=>item.editFile),results.some(item=>item.delivery==='1080p60')?'1080p60':'original',results.some(item=>item.embeddedSound),results.every(item=>item.audioApplied))}>Всю партию в редактор</button><button className="text-button" disabled={blocked} onClick={()=>{results.forEach(revokeResult);positions.current.clear();setResults([]);setOriginalPreview(null);setSoundTarget(null);}}>Очистить список</button></div></div>
+    {results.length>0&&<div className="import-results"><div className="import-results-title"><div><h2>Готовые ролики</h2><p>{results.length} в этой вкладке · {sizeLabel(retainedBytes(results,ownSound?.file))} из 600 МБ. Скачай нужное перед закрытием.</p></div><div className="import-results-tools"><button disabled={blocked} onClick={()=>void openEditor([...results].reverse())}>Всю партию в редактор</button><button className="text-button" disabled={blocked} onClick={()=>{results.forEach(revokeResult);positions.current.clear();setResults([]);setOriginalPreview(null);setSoundTarget(null);}}>Очистить список</button></div></div>
       {results.map(item=><article className="import-result" id={'import-result-'+item.id} key={item.id}><div className="import-result-preview"><div className="import-preview-label">{originalPreview===item.id?'Оригинал · без изменений':'Готовый файл'}</div><video ref={node=>{if(node)videoNodes.current.set(item.id,node);else videoNodes.current.delete(item.id);}} src={originalPreview===item.id?item.originalUrl:item.url} controls playsInline preload="metadata" aria-label={originalPreview===item.id?'Просмотр оригинала':'Просмотр готового ролика'} onLoadedMetadata={event=>restore(item.id,event.currentTarget)}/><button className="import-compare" aria-pressed={originalPreview===item.id} disabled={blocked} onClick={()=>compare(item.id)}>{originalPreview===item.id?'Вернуться к результату':'Сравнить с оригиналом'}</button></div><div className="import-result-copy">
         <div className="import-result-badges"><span className={'import-result-badge '+(item.delivery==='1080p60'?'hd':item.delivery==='failed'?'quality-failed':'original')}>{item.delivery==='1080p60'?'1080p / 60 fps':item.delivery==='failed'?'Остался исходный размер':'Исходное разрешение'}</span><span className={'import-result-badge '+(item.audioApplied?'processed':'original')}>{item.audioApplied?item.embeddedSound?'Добавлен свой звук':'Громкость настроена':'Звук не изменён'}</span></div>
         <h3 title={item.name}>{item.name}</h3><div className="import-file-facts"><span>{sizeLabel(item.file.size)}</span>{item.duration!==undefined&&<span>{clock(item.duration)} · целиком</span>}<span>{item.quality}</span></div><p className="quality-source">В источнике: {item.sourceQuality}</p><p className={'quality-disclosure'+(item.delivery==='failed'?' failed':'')}>{item.qualityNote}</p><p className="audio-applied">{item.warning}</p>
         <details className="result-simple-audio"><summary>Изменить звук этого ролика</summary><div className="result-audio-content"><p className="result-audio-selection">{ownSound?<>После применения: <strong>{ownSound.name}</strong></>:'После применения: без добавленной дорожки.'}</p><button className="text-button" disabled={blocked} onClick={()=>openSoundLibrary(item.id)}>{ownSound?'Сменить звук в библиотеке':'Выбрать звук в библиотеке'}</button><SimpleAudioControls value={item.audioDraft} hasSound={!!ownSound} soundDuration={ownSound?.duration} disabled={blocked} onChange={value=>setResults(current=>current.map(other=>other.id===item.id?{...other,audioDraft:value}:other))}/><button className="result-audio-apply" disabled={blocked} onClick={()=>void applyAudio(item)}>Применить только к этому ролику</button><p>До применения скачивается прежняя версия. Картинка и полная длина не меняются; звук каждый раз берётся из оригинала.</p></div></details>
-        <div className="import-result-actions"><a className="export-button" href={item.url} download={item.name}>{item.delivery==='1080p60'?'Скачать 1080p / 60 fps':'Скачать видео'}</a><button disabled={blocked||archivedVersions.current.has(item.file)} onClick={()=>void keepResult(item)}>{archivedVersions.current.has(item.file)?'В «Моих видео»':'В «Мои видео»'}</button><button disabled={blocked} onClick={()=>void onUseInEditor([item.editFile],item.delivery==='1080p60'?'1080p60':'original',item.embeddedSound,item.audioApplied)}>Открыть в редакторе</button></div><div className="import-result-secondary"><a className="text-link" href={item.originalUrl} download={item.original.name}>Скачать оригинал без изменений</a>{item.delivery!=='1080p60'&&<button className="text-button" disabled={blocked} onClick={()=>void upgrade(item)}>{item.delivery==='failed'?'Повторить подготовку 1080p / 60 fps':'Подготовить 1080p / 60 fps'}</button>}{item.editFile!==item.original&&item.editFile!==item.file&&<a className="text-link" href={item.editUrl} download={item.editFile.name}>Скачать со звуком в исходном размере</a>}<button className="text-button import-remove" disabled={blocked} onClick={()=>remove(item.id)}>Убрать из вкладки</button></div><p className="watermark-disclosure">Новый логотип здесь не добавляется. Надписи и водяные знаки источника остаются.</p>
+        <div className="import-result-actions"><a className="export-button" href={item.url} download={item.name}>{item.delivery==='1080p60'?'Скачать 1080p / 60 fps':'Скачать видео'}</a><button disabled={blocked||archivedVersions.current.has(item.file)} onClick={()=>void keepResult(item)}>{archivedVersions.current.has(item.file)?'В «Моих видео»':'В «Мои видео»'}</button><button disabled={blocked} onClick={()=>void openEditor([item])}>Открыть в редакторе</button></div><div className="import-result-secondary"><a className="text-link" href={item.originalUrl} download={item.original.name}>Скачать оригинал без изменений</a>{item.delivery!=='1080p60'&&<button className="text-button" disabled={blocked} onClick={()=>void upgrade(item)}>{item.delivery==='failed'?'Повторить подготовку 1080p / 60 fps':'Подготовить 1080p / 60 fps'}</button>}{item.editFile!==item.original&&item.editFile!==item.file&&<a className="text-link" href={item.editUrl} download={item.editFile.name}>Скачать со звуком в исходном размере</a>}<button className="text-button import-remove" disabled={blocked} onClick={()=>remove(item.id)}>Убрать из вкладки</button></div><p className="watermark-disclosure">Новый логотип здесь не добавляется. Надписи и водяные знаки источника остаются.</p>
       </div></article>)}
     </div>}
     <p className="import-bottom-note">Скачиваются только публичные ролики. Свои звуки сохраняются в этом браузере. Исходная музыка и речь не отделяются: тише становится весь звук записи.</p>

@@ -16,6 +16,7 @@ export type VideoSource = {
 export type MusicAnalysis = { bpm: number | null; confidence: number; beats: number[]; waveform: number[]; duration: number };
 export type MusicSource = { file: File; url: string; name: string; duration: number; analysis: MusicAnalysis | null };
 export type Segment = { id: string; sourceId: string; start: number; duration: number; score: number; reason: Candidate['reason'] };
+export type AudioRange = { start: number; duration: number };
 export type EditSettings = {
   /** Full-length timeline rather than a highlight montage. */
   keepFullVideo?: boolean;
@@ -30,6 +31,8 @@ export type EditSettings = {
   resolution: 720 | 1080;
   fps: 30 | 60;
   musicStart: number;
+  /** Kept spans of selected music in absolute source seconds, in playback order. */
+  musicRanges?: AudioRange[];
   musicVolume: number;
   gameVolume: number;
   bpm: number | null;

@@ -1,6 +1,8 @@
 import type { EditSettings, MusicSource, Segment, VideoSource } from './contracts';
 import { validateSegments } from './planner';
 import {editedOutputIssue} from './edited-timing';
+import {audioLength, audioRanges} from './audio-timeline';
+import {nativeFrameCount} from './native-video-quality';
 import {validateEditedVideo,validateFullVideo} from './full-video';
 
 export type PresetId = 'shorts' | 'youtube' | 'quick';
@@ -79,22 +81,31 @@ export function inspectMontage(sources: VideoSource[], segments: Segment[], musi
     }
   }
 
+  let musicSeconds = 0;
   if (!music) {
-    add('missing-music', 'info', 'Добавьте музыку, если нужен музыкальный монтаж.');
+    if (full && settings.musicRanges !== undefined) add('music-cuts-missing', 'error', 'Подключите аудиофайл, чтобы сохранить вырезки звука.');
+    else add('missing-music', 'info', 'Добавьте музыку, если нужен музыкальный монтаж.');
   } else {
     if (!localFile(music.file)) add('music-file', 'error', 'Выберите локальный аудиофайл заново: файл недоступен или пуст.');
     if (!validDuration(music.duration)) add('music-duration', 'error', 'Перезагрузите музыку: не удалось определить её длительность.');
     if (!Number.isFinite(settings.musicStart) || settings.musicStart < 0) {
       add('music-offset', 'error', 'Укажите начало музыки не раньше нулевой секунды.');
     } else if (validDuration(music.duration)) {
-      if (settings.musicStart >= music.duration) {
+      if ((!full || settings.musicRanges === undefined) && settings.musicStart >= music.duration) {
         add('music-offset', 'error', 'Сдвиньте начало музыки до конца аудиофайла.');
-      } else if (Number.isFinite(total) && total > 0 && music.duration - settings.musicStart + EPSILON < total) {
-        add('music-short', 'warning', 'Музыка закончится раньше монтажа: сдвиньте начало или выберите более длинный трек.');
+      } else {
+        try {
+          musicSeconds = full ? audioLength(audioRanges(music.duration, settings.musicStart, settings.musicRanges)) : music.duration - settings.musicStart;
+          if (musicSeconds + EPSILON < total) add('music-short', 'warning', 'Музыка закончится раньше монтажа: сдвиньте начало или выберите более длинный трек.');
+        } catch { add('music-ranges', 'error', 'Проверьте вырезки звука: границы должны находиться внутри выбранной дорожки.'); }
       }
     }
   }
-  if(edited&&!segmentError){const issue=editedOutputIssue(total,Math.max(0,(music?.duration??0)-settings.musicStart),settings.fps);if(issue)add('edited-output-budget','error',issue);}
+  if (full && !segmentError && (settings.fps === 30 || settings.fps === 60)) {
+    const videoSeconds = edited ? total : segments.reduce((sum, s) => sum + nativeFrameCount(s.duration, settings.fps), 0) / settings.fps;
+    const issue = editedOutputIssue(videoSeconds, musicSeconds, settings.fps);
+    if (issue) add('edited-output-budget', 'error', issue);
+  }
   if(full&&!edited&&!segmentError)add('full-video','info','Все записи целиком, в порядке добавления: начало, середина и конец сохраняются.');
   if (!full&&segments.length && segments.every(segment => segment.reason === 'fallback')) {
     add('fallback-only', 'warning', 'Выбраны только резервные фрагменты. Просмотрите их и добавьте ручные метки нужных моментов.');

@@ -121,6 +121,19 @@ test('full-video preflight accepts short/105s whole sources without fake cut or 
   assert.ok(inspectMontage(inputs,[segment({duration:25})],null,settings({keepFullVideo:true})).some(item=>item.kind==='error'));
 });
 
+test('full preflight budgets only retained sound and rejects unlinked or out-of-file ranges', () => {
+  const options = { keepFullVideo: true, musicStart: 2 };
+  const track = music({ duration: 5000 });
+  const inspect = (patch: Partial<EditSettings>, sound: MusicSource | null = track) =>
+    checks({ duration: 25 }, {}, sound, { ...options, ...patch });
+  assert.ok(inspect({}).some(c => c.id === 'edited-output-budget'));
+  const kept = { musicRanges: [{ start: 4998, duration: 1 }] };
+  assert.ok(inspect(kept).some(c => c.id === 'music-short'));
+  assert.ok(!inspect(kept).some(c => c.kind === 'error'));
+  assert.ok(inspect(kept, null).some(c => c.kind === 'error'));
+  assert.ok(inspect({ musicRanges: [{ start: 4998, duration: 3 }] }).some(c => c.id === 'music-ranges'));
+});
+
 test('preflight accepts 20 and 30 second boundaries and exact remaining music', () => {
   for (const duration of [20, 30]) {
     const result = checks({}, { duration }, music({ duration: duration + 7.25 }), { duration });

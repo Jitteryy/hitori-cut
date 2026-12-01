@@ -1,3 +1,4 @@
+import { cloneAudioRanges } from './audio-timeline';
 import type { EditSettings, Segment } from './contracts';
 
 /** Editing decisions only: source Files, media bytes and object URLs never belong here. */
@@ -16,6 +17,7 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
       ...(s.logoOpacity===undefined?{}:{logoOpacity:s.logoOpacity}),
       duration: s.duration, format: s.format, fit: s.fit, cropX: s.cropX,
       resolution: s.resolution, fps: s.fps, musicStart: s.musicStart,
+      ...(s.musicRanges === undefined ? {} : {musicRanges: cloneAudioRanges(s.musicRanges)}),
       musicVolume: s.musicVolume, gameVolume: s.gameVolume, bpm: s.bpm,
     },
   };

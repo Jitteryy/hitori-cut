@@ -1,6 +1,7 @@
 import type { FFmpeg, LogEvent, ProgressEvent } from '@ffmpeg/ffmpeg';
 import { ceilingFrame, fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
 export { fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
+import { audioLength, audioRanges } from './audio-timeline';
 import { validateEditedVideo, validateFullVideo } from './full-video';
 import { nativeEncodeVideo, nativeFrameCount,NATIVE_RENDER_INPUT_LIMIT } from './native-video-quality';
 import {brandGeometry,loadBrandBytes,logoOpacity} from './branding';
@@ -66,10 +67,11 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
     bounded(source.height, 1, 16384, 'Source height');
     byId.set(source.id, source);
   }
+  if (full && settings.musicRanges !== undefined && !music) throw new Error('Подключите аудиофайл, чтобы сохранить вырезки звука.');
   if (music) {
     validateFile(music.file, 'Music');
     bounded(music.duration, 0.001, Number.MAX_SAFE_INTEGER, 'Music duration');
-    if (settings.musicStart >= music.duration) throw new Error('Music start must be before the end of the music.');
+    if ((!full || settings.musicRanges === undefined) && settings.musicStart >= music.duration) throw new Error('Music start must be before the end of the music.');
   }
   let elapsed = 0;
   let previousFrame = 0;
@@ -94,8 +96,12 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
     return { source, segment, contentFrames: frames, frames, duration: frames / settings.fps };
   });
   if (!full) bounded(elapsed, 20 - EPSILON, 30 + EPSILON, 'Selected duration (seconds)');
-  if (full && settings.videoCuts === true && music) {
-    const musicFrames = ceilingFrame(music.duration - settings.musicStart, settings.fps);
+  if (full && music) {
+    const retained = audioRanges(music.duration, settings.musicStart, settings.musicRanges);
+    // Separately rounded input sample boundaries can sum to slightly more than the
+    // model's duration. Never discard the last sample to hit a video frame boundary.
+    const samples = retained.reduce((n, r) => n + Math.round((r.start + r.duration) * 48000) - Math.round(r.start * 48000), 0);
+    const musicFrames = ceilingFrame(Math.max(audioLength(retained), samples / 48000), settings.fps);
     const holdFrames = Math.max(0, musicFrames - previousFrame);
     // Keep one continuous music input in the final mix. Extend only the last image.
     const last = clips[clips.length - 1];
@@ -203,16 +209,29 @@ export type FinalCommandOptions = {
 export function buildFinalCommand({ listPath, outputPath, musicPath, settings, duration }: FinalCommandOptions): string[] {
   // Defense in depth: manual trim/container tolerances must never allow a
   // requested output longer than the product's hard thirty-second ceiling.
-  if (settings.keepFullVideo === true) bounded(duration, 0.2, settings.videoCuts ? 3600 : 301 + 10 / settings.fps, 'Full output duration');
+  if (settings.keepFullVideo === true) bounded(duration, 0.2, 3600, 'Full output duration');
   const outputDuration = settings.keepFullVideo === true ? duration : Math.min(duration, 30);
   const end = number(outputDuration);
   const args = ['-f', 'concat', '-safe', '1', '-i', listPath];
-  if (musicPath) args.push('-ss', number(settings.musicStart), '-t', end, '-i', musicPath);
-  let audio = `[0:a:0]volume=${number(settings.gameVolume)},${settings.keepFullVideo && settings.videoCuts ? 'apad,' : ''}atrim=duration=${end},asetpts=PTS-STARTPTS[game]`;
+  const ranges = settings.keepFullVideo ? settings.musicRanges : undefined;
   if (musicPath) {
-    audio += `;[1:a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,` +
-      `apad,atrim=duration=${end},volume=${number(settings.musicVolume)},` +
-      `afade=t=in:st=0:d=0.18,afade=t=out:st=${number(Math.max(0, outputDuration - 0.25))}:d=0.25[music];` +
+    // Explicit ranges are absolute; an input seek/limit would shift or lose later excerpts.
+    if (!ranges) args.push('-ss', number(settings.musicStart), '-t', end);
+    args.push('-i', musicPath);
+  }
+  let audio = `[0:a:0]volume=${number(settings.gameVolume)},${settings.keepFullVideo ? 'apad,' : ''}atrim=duration=${end},asetpts=PTS-STARTPTS[game]`;
+  if (musicPath) {
+    audio += ';[1:a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,';
+    if (ranges?.length) {
+      const labels = ranges.map((_, i) => `[r${i}]`);
+      if (ranges.length > 1) audio += `asplit=${ranges.length}${labels.join('')};`;
+      audio += ranges.map((range, i) => (ranges.length > 1 ? labels[i] : '') +
+        `atrim=start_sample=${Math.round(range.start * 48000)}:end_sample=${Math.round((range.start + range.duration) * 48000)},asetpts=N/SR/TB[p${i}];`
+      ).join('');
+      audio += ranges.map((_, i) => `[p${i}]`).join('') + `concat=n=${ranges.length}:v=0:a=1,`;
+    }
+    audio += `apad,atrim=duration=${end},volume=${number(settings.musicVolume)}` +
+      (settings.keepFullVideo ? '' : `,afade=t=in:st=0:d=0.18,afade=t=out:st=${number(Math.max(0, outputDuration - 0.25))}:d=0.25`) + '[music];' +
       '[game][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,' +
       'alimiter=limit=0.95:level=0:latency=1[a]';
   } else {
@@ -483,6 +502,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       for (let i = 0; i < plan.clips.length; i++) {
         checkJob(job);
         const clip = plan.clips[i];
+        const nativeCut = edited || clip.frames > clip.contentFrames;
         let input = await mountInput(clip.source.file);
         let hasAudio = false;
         if (request.settings.gameVolume > 0) {
@@ -503,7 +523,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           native = await nativeEncodeVideo(clip.source.file, {
             width: plan.width, height: plan.height, duration: clip.segment.duration, fps: request.settings.fps,
             framing: { fit: request.settings.fit, cropX: request.settings.cropX }, videoBitrate,
-            cut: edited ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
+            cut: nativeCut ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
             logoOpacity:request.settings.logoOpacity,
             signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
           });
@@ -511,7 +531,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         }
         if (native) {
           await releaseInput();
-          input = await mountInput(native, edited && hasAudio ? clip.source.file : undefined);
+          input = await mountInput(native, nativeCut && hasAudio ? clip.source.file : undefined);
         }
         const logoPath=`${root}/hsoftt.png`;
         if(!native&&logoOpacity(request.settings.logoOpacity)>0&&!files.has(logoPath)){
@@ -519,7 +539,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         }
         const options = { inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
-          originalAudioPath: edited && native && hasAudio ? `${inputDir}/original` : undefined };
+          originalAudioPath: nativeCut && native && hasAudio ? `${inputDir}/original` : undefined };
         const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
           job, clip.duration, fraction => onClipProgress(native ? 0.9 + fraction * 0.1 : fraction));
         await releaseInput();
@@ -555,7 +575,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           const status = await ff.exec(buildAudioProbeCommand(output), 30_000);
           checkJob(job);
           if (status !== 0 || probed === null) throw new Error('Could not verify the full output duration. No partial video will be returned.');
-          validateFullOutputDuration(probed, plan.duration, edited ? [{ duration: plan.duration }] : request.sources, request.settings.fps);
+          validateFullOutputDuration(probed, plan.duration, edited || plan.clips.some(c => c.frames > c.contentFrames) ? [{ duration: plan.duration }] : request.sources, request.settings.fps);
           actualDuration = probed;
         } finally { ff.off('log', log); }
       }

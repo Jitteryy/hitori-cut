@@ -143,6 +143,20 @@ test('redo restores the edited-video mode together with its kept ranges', () => 
   history.push(edited); assert.deepEqual(history.undo(),original); assert.deepEqual(history.redo(),edited);
 });
 
+test('music-only cuts survive undo/redo and cannot be mutated through callers', () => {
+  const history = createEditHistory(snapshot());
+  const changed = snapshot();
+  changed.settings.musicRanges = [{start:2,duration:1},{start:8,duration:2}];
+  assert.ok(history.push(changed));
+  changed.settings.musicRanges[0].duration = 10;
+  assert.equal(history.undo()!.settings.musicRanges, undefined);
+  const redone = history.redo()!;
+  assert.deepEqual(redone.settings.musicRanges, [{start:2,duration:1},{start:8,duration:2}]);
+  redone.settings.musicRanges!.pop();
+  assert.equal(history.current().settings.musicRanges!.length, 2);
+  assert.throws(() => history.push(changed));
+});
+
 test('settings and segment order are undoable changes', () => {
   const history = createEditHistory(snapshot());
   const settingsEdit = snapshot();

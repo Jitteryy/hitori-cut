@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { EditSettings, ExportRequest, Segment, VideoSource } from '../src/contracts';
 import { fullVideoSegments } from '../src/full-video';
@@ -57,6 +59,51 @@ test('edited full mode removes gaps, rounds cumulative boundaries, and holds the
   }
 });
 
+test('whole recordings still hold their final frame for independently retained narration', () => {
+  const sources = [source({ duration: 1 })];
+  const music = { file: source().file, url: '', name: 'voice', duration: 302.75, analysis: null };
+  const make = (patch: Partial<EditSettings>) => request({ sources, segments: fullVideoSegments(sources), music,
+    settings: settings({ keepFullVideo: true, musicStart: 1.5, ...patch }) });
+  assert.equal(validateExportRequest(make({})).duration, Math.ceil(301.25 * 30) / 30);
+  const ranges = [{ start: .5, duration: .75 }, { start: 302, duration: .75 }];
+  const plan = validateExportRequest(make({ musicRanges: ranges }));
+  assert.equal(plan.duration, 1.5);
+  assert.deepEqual([plan.clips[0].contentFrames, plan.clips[0].frames], [30, 45]);
+  assert.throws(() => validateExportRequest(make({ musicRanges: [{ start: 302, duration: 1 }] })));
+  assert.throws(() => validateExportRequest({ ...make({ musicRanges: ranges }), music: null }));
+});
+
+test('shipped FFmpeg core retains exactly the requested PCM across a narration edit, without edge fades', async () => {
+  const require = createRequire(import.meta.url);
+  // The shipped UMD module targets workers. Supply only its worker location;
+  // the actual WASM is loaded locally, not fetched or replaced by a mock.
+  const oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) });
+    const rate = 48000;
+    const source = new Int16Array(4 * rate); // two seconds, stereo
+    for (let i = 0; i < source.length; i++) source[i] = i % 11111 - 5555;
+    ff.FS.writeFile('voice.pcm', new Uint8Array(source.buffer));
+    const spans = [{ start: 123 / rate, duration: 8765 / rate }, { start: 1.25, duration: 7235 / rate }];
+    const args = buildFinalCommand({ listPath: 'unused', outputPath: 'unused', musicPath: 'voice.pcm', duration: 1 / 3,
+      settings: settings({ keepFullVideo: true, musicStart: .25, musicRanges: spans, musicVolume: 1, gameVolume: 0 }) });
+    assert.ok(!args.includes('-ss'));
+    const log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    const ret = ff.exec('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'voice.pcm',
+      '-filter_complex_threads', '1', '-filter_complex', option(args, '-filter_complex'), '-map', '[a]', '-f', 's16le', 'mix.pcm');
+    assert.equal(ret, 0, log.slice(-8).join('\n'));
+    const expected = Buffer.concat(spans.map(r => Buffer.from(source.buffer, 4 * Math.round(r.start * rate), 4 * Math.round(r.duration * rate))));
+    const actual = Buffer.from(ff.FS.readFile('mix.pcm'));
+    assert.equal(actual.length, expected.length);
+    assert.ok(actual.equals(expected), 'All retained PCM samples must match in order');
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+  }
+});
+
 test('unencodable music tail is rejected before mounting instead of being silently truncated', () => {
   const music = { file: source().file, url: '', name: 'track', duration: 3600, analysis: null };
   assert.throws(() => validateExportRequest(request({ music, settings: settings({ keepFullVideo: true, videoCuts: true }) })), /250/);
@@ -111,7 +158,7 @@ test('full final command never applies the legacy 30s clamp and copies encoded v
     settings: settings({ keepFullVideo: true }), duration: 105.2 });
   assert.deepEqual(args.flatMap((arg, i) => arg === '-t' ? [args[i + 1]] : []), ['105.2', '105.2']);
   assert.match(option(args, '-filter_complex')!, /atrim=duration=105.2/);
-  assert.match(option(args, '-filter_complex')!, /afade=t=out:st=104.95/);
+  assert.doesNotMatch(option(args, '-filter_complex')!, /afade/);
   assert.equal(option(args, '-c:v'), 'copy');
 });
 

@@ -15,6 +15,7 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
       ...(s.keepFullVideo===undefined?{}:{keepFullVideo:s.keepFullVideo}),
       ...(s.videoCuts===undefined?{}:{videoCuts:s.videoCuts}),
       ...(s.logoOpacity===undefined?{}:{logoOpacity:s.logoOpacity}),
+      ...(s.voiceSubtitles===undefined?{}:{voiceSubtitles:{soundId:s.voiceSubtitles.soundId,words:s.voiceSubtitles.words.map(w=>({...w}))}}),
       duration: s.duration, format: s.format, fit: s.fit, cropX: s.cropX,
       resolution: s.resolution, fps: s.fps, musicStart: s.musicStart,
       ...(s.musicRanges === undefined ? {} : {musicRanges: cloneAudioRanges(s.musicRanges)}),

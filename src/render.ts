@@ -4,6 +4,7 @@ export { fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
 import { audioLength, audioRanges } from './audio-timeline';
 import { validateEditedVideo, validateFullVideo } from './full-video';
 import { nativeEncodeVideo, nativeFrameCount,NATIVE_RENDER_INPUT_LIMIT } from './native-video-quality';
+import { prepareSubtitleLayer, type SubtitleLayer } from './subtitle-export';
 import {brandGeometry,loadBrandBytes,logoOpacity} from './branding';
 import type {
   EditSettings, ExportRequest, ExportResult, ProgressCallback, Segment, VideoSource,
@@ -137,6 +138,7 @@ export type ClipCommandOptions = {
   inputPath: string; outputPath: string; segment: Segment;
   settings: EditSettings; frames: number; contentFrames?: number; hasAudio: boolean; videoBitrate?: number; logoPath?:string;
   originalAudioPath?: string;
+  subtitleLayer?: SubtitleLayer;
 };
 
 export function buildClipCommand(options: ClipCommandOptions): string[] {
@@ -156,6 +158,12 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
     const {width,height}=getOutputDimensions(settings),box=brandGeometry(width,height);
     const index=hasAudio?1:2;
     video=video.replace(/\[v\]$/,'[basevideo]')+`;[${index}:v:0]format=rgba,scale=${box.width}:${box.height}:flags=lanczos,colorchannelmixer=aa=${number(opacity)}[brand];[basevideo][brand]overlay=${box.x}:${box.y}:shortest=1:format=auto,format=yuv420p,setsar=1[v]`;
+  }
+  if (options.subtitleLayer) {
+    // This manifest is generated internally, never derived from user paths or subtitle text.
+    const index = 1 + Number(!hasAudio) + Number(opacity > 0);
+    args.push('-f', 'concat', '-safe', '0', '-i', options.subtitleLayer.path);
+    video = video.replace(/\[v\]$/, '[beforeSubs]') + `;[beforeSubs][${index}:v:0]overlay=0:${options.subtitleLayer.y}:eof_action=repeat,format=yuv420p,setsar=1[v]`;
   }
   args.push('-filter_complex_threads', '1', '-filter_complex', `${video};${audio}`,
     '-map', '[v]', '-map', '[a]', '-t', duration,
@@ -499,6 +507,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         sum + clip.contentFrames / request.settings.fps, 0)) : undefined;
       let intermediateBytes = 0;
       let completed = 0;
+      let outputFrame = 0;
       for (let i = 0; i < plan.clips.length; i++) {
         checkJob(job);
         const clip = plan.clips[i];
@@ -524,7 +533,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
             width: plan.width, height: plan.height, duration: clip.segment.duration, fps: request.settings.fps,
             framing: { fit: request.settings.fit, cropX: request.settings.cropX }, videoBitrate,
             cut: nativeCut ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
-            logoOpacity:request.settings.logoOpacity,
+            logoOpacity:request.settings.logoOpacity, subtitles: request.subtitles, firstOutputFrame: outputFrame,
             signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
           });
           checkJob(job);
@@ -537,7 +546,14 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         if(!native&&logoOpacity(request.settings.logoOpacity)>0&&!files.has(logoPath)){
           const bytes=await loadBrandBytes(job.controller.signal);checkJob(job);files.add(logoPath);await ff.writeFile(logoPath,bytes);
         }
-        const options = { inputPath: input, outputPath: output, segment: clip.segment,
+        const clipAssets: string[] = [];
+        const subtitleLayer = native ? undefined : await prepareSubtitleLayer(request.subtitles, outputFrame, clip.frames,
+          request.settings.fps, plan.width, plan.height, root, async (path, data) => {
+            checkJob(job);
+            files.add(path); clipAssets.push(path);
+            await ff.writeFile(path, data);
+          }, job.controller.signal);
+        const options = { subtitleLayer, inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
           originalAudioPath: nativeCut && native && hasAudio ? `${inputDir}/original` : undefined };
         const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
@@ -549,6 +565,8 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           intermediateBytes += bytes === null ? (await ff.readFile(output)).length : bytes + 1024;
           if (intermediateBytes > FULL_INTERMEDIATE_LIMIT) throw new Error('Full video intermediates exceed 250 MiB. No partial video will be returned.');
         }
+        for (const path of clipAssets) await remove(path);
+        outputFrame += clip.frames;
         completed += clip.duration;
       }
       let musicPath: string | null = null;

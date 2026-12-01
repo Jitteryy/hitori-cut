@@ -1,4 +1,6 @@
 import type { Input, Output, VideoSample, VideoEncodingAdditionalOptions } from 'mediabunny';
+import { drawSubtitle, type SubtitleWord } from './subtitles';
+import { frameSubtitle } from './subtitle-export';
 import {drawBrandLogo,loadBrandBytes,logoOpacity} from './branding';
 
 export type NativeFraming = { fit: 'blur' | 'contain' | 'crop'; cropX: number };
@@ -10,6 +12,8 @@ export type NativeVideoOptions = {
   cut?: { start: number; sourceDuration: number; contentFrames: number; outputFrames: number };
   videoBitrate?: number;
   logoOpacity?: number;
+  subtitles?: readonly SubtitleWord[];
+  firstOutputFrame?: number;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
 };
@@ -343,6 +347,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     const second = await readSample();
     upcoming = second.done ? undefined : second.value;
     let drawn: VideoSample | undefined;
+    let drawnSubtitle = '';
     const message = `Быстрый локальный H.264: ${options.width}×${options.height}, ${fps} fps, вся запись. Недостающие кадры повторяются.`;
     for (let index = 0; index < frameCount; index++) {
       check();
@@ -353,9 +358,12 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
         const next = await readSample();
         upcoming = next.done ? undefined : next.value;
       }
-      if (drawn !== current) {
+      const text = frameSubtitle(options.subtitles, (options.firstOutputFrame ?? 0) + index, fps);
+      if (drawn !== current || drawnSubtitle !== text) {
         drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing);
         if(logo)drawBrandLogo(context,logo,options.width,options.height,opacity);
+        if (text) drawSubtitle(context, options.width, options.height, text);
+        drawnSubtitle = text;
         drawn = current;
       }
       const sample = new mb.VideoSample(canvas, timing);

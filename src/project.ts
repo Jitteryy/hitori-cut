@@ -1,6 +1,7 @@
 import type { Candidate, EditSettings, Segment, VideoSource } from './contracts';
 import {MAX_VIDEO_PIECES, validateEditedVideo, validateFullVideo} from './full-video';
 import {cloneAudioRanges} from './audio-timeline';
+import {parseVoiceSubtitles} from './subtitles';
 import {DEFAULT_LOGO_OPACITY} from './branding';
 export const DEFAULT_SETTINGS: EditSettings = {keepFullVideo:true,logoOpacity:DEFAULT_LOGO_OPACITY,duration:25,format:'vertical',fit:'blur',cropX:.5,resolution:1080,fps:60,musicStart:0,musicVolume:.8,gameVolume:.2,bpm:null};
 export type SavedSource = {id:string;name:string;size:number;lastModified:number;duration:number;candidates:Candidate[]};
@@ -52,7 +53,8 @@ export function parseProject(text:string):Project {
   if(full){const issue=sources.length?(edited?validateEditedVideo:validateFullVideo)(sources,segments,3010):segments.length?'В проекте нет исходников.':null;if(issue)throw new Error(issue);}
   else if(segments.reduce((sum,item)=>sum+item.duration,0)>30.05)throw new Error('Ролик в проекте длиннее 30 секунд.');
   const retainedMusic = s.musicRanges === undefined ? {} : {musicRanges:cloneAudioRanges(s.musicRanges)};
-  const settings:EditSettings={...retainedMusic,keepFullVideo:full,...(s.videoCuts===undefined?{}:{videoCuts:edited}),logoOpacity:s.logoOpacity===undefined?DEFAULT_LOGO_OPACITY:s.logoOpacity,duration:s.duration,format:s.format as EditSettings['format'],fit:s.fit as EditSettings['fit'],cropX:s.cropX,resolution:s.resolution as 720|1080,fps:s.fps as 30|60,musicStart:s.musicStart,musicVolume:s.musicVolume,gameVolume:s.gameVolume,bpm:s.bpm};
+  const captions=s.voiceSubtitles===undefined?{}:{voiceSubtitles:parseVoiceSubtitles(s.voiceSubtitles)};
+  const settings:EditSettings={...captions,...retainedMusic,keepFullVideo:full,...(s.videoCuts===undefined?{}:{videoCuts:edited}),logoOpacity:s.logoOpacity===undefined?DEFAULT_LOGO_OPACITY:s.logoOpacity,duration:s.duration,format:s.format as EditSettings['format'],fit:s.fit as EditSettings['fit'],cropX:s.cropX,resolution:s.resolution as 720|1080,fps:s.fps as 30|60,musicStart:s.musicStart,musicVolume:s.musicVolume,gameVolume:s.gameVolume,bpm:s.bpm};
   return {version:1,settings,sources,segments,musicName:typeof value.musicName==='string'?value.musicName.slice(0,512):null};
 }
 export function clock(seconds:number,precise=false) {

@@ -10,7 +10,7 @@ import './sound-library.css';
 
 type Props={
   disabled:boolean;active:boolean;selectedId:string|null;currentName:string|null;
-  idPrefix?:string;addLabel?:string;selectionLabel?:string;showRecorder?:boolean;
+  idPrefix?:string;addLabel?:string;selectionLabel?:string;showRecorder?:boolean;selectionTools?:React.ReactNode;
   onSelect:(file:File,sound:SavedSound)=>void;
   onRename:(sound:SavedSound)=>void;
   onBusyChange:(busy:boolean)=>void;
@@ -22,7 +22,7 @@ function Icon({kind}:{kind:'add'|'play'|'stop'|'check'|'search'}){
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{kind==='add'?<path d="M12 5v14M5 12h14"/>:kind==='play'?<path d="m9 5 11 7-11 7z" fill="currentColor" stroke="none"/>:kind==='stop'?<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>:kind==='check'?<path d="m5 12 4 4L19 6"/>:<><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></>}</svg>;
 }
 
-export default function SoundLibrary({disabled,active,selectedId,currentName,onSelect,onRename,onBusyChange,onListen,idPrefix='sound-library',addLabel='Добавить звуки',selectionLabel='В монтаже',showRecorder=true}:Props){
+export default function SoundLibrary({disabled,active,selectedId,currentName,selectionTools,onSelect,onRename,onBusyChange,onListen,idPrefix='sound-library',addLabel='Добавить звуки',selectionLabel='В монтаже',showRecorder=true}:Props){
   const [sounds,setSounds]=useState<SavedSound[]>([]),[ready,setReady]=useState(false);
   const [recordingBusy,setRecordingBusy]=useState(false);
   const [operation,setOperation]=useState<string|null>(null),[message,setMessage]=useState(''),[error,setError]=useState('');
@@ -128,6 +128,7 @@ export default function SoundLibrary({disabled,active,selectedId,currentName,onS
     <button type="button" className="sound-add" disabled={locked} onClick={()=>input.current?.click()}><span className="sound-add-icon"><Icon kind="add"/></span><span><strong>{addLabel}</strong><small>Музыка, эффекты или своя озвучка</small></span></button>
     <p className="sound-storage-note">Только в этом браузере. До 150 МБ на файл и 500 МБ всего. Повторные файлы не дублируются.</p>
     {currentName&&<div className="sound-current"><Icon kind="check"/><div><span>{selectionLabel}</span><strong>{currentName}</strong></div></div>}
+    {currentName&&selectionTools}
     {operation&&<div className="sound-operation" role="status"><span>{operation}</span>{abort.current&&<button type="button" className="text-button" onClick={()=>abort.current?.abort()}>Остановить</button>}</div>}
     {error&&<div className="sound-error" role="alert"><span>{error}</span><button type="button" className="text-button" disabled={locked} onClick={()=>{setError('');void refresh();}}>Обновить библиотеку</button></div>}
     {message&&<p className="sound-message" role="status">{message}</p>}

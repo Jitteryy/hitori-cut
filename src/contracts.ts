@@ -1,3 +1,4 @@
+import type {SubtitleWord, VoiceSubtitles} from './subtitles';
 export type FitMode = 'blur' | 'crop' | 'contain';
 export type OutputFormat = 'vertical' | 'landscape';
 export type Candidate = { time: number; score: number; reason: 'audio' | 'motion' | 'manual' | 'fallback' };
@@ -22,6 +23,8 @@ export type EditSettings = {
   keepFullVideo?: boolean;
   /** Explicit opt-in to ordered cuts in a full-length timeline. */
   videoCuts?: boolean;
+  /** Source-timed transcript bound to the content hash of the selected sound. */
+  voiceSubtitles?: VoiceSubtitles;
   /** Zero disables the supplied transparent hsoftt corner branding. */
   logoOpacity?: number;
   duration: number;
@@ -44,6 +47,8 @@ export type ExportRequest = {
   sources: VideoSource[];
   segments: Segment[];
   music: MusicSource | null;
+  /** Requested burn-in words in output seconds. */
+  subtitles?: SubtitleWord[];
   settings: EditSettings;
   signal?: AbortSignal;
   onProgress?: ProgressCallback;

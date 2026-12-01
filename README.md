@@ -65,6 +65,12 @@ In **Твои звуки → Своя озвучка**, explicitly click **За�
 
 There is no speech API, audio upload or paid inference. HTTPS/localhost, microphone permission and AudioWorklet support are required. One library sound (music **or** narration) is active at a time, alongside the gameplay audio; this is not simultaneous multi-track narration/music mixing.
 
+### Word-by-word subtitles
+
+In the video editor, choose a narration under **Твои звуки**, then click **Субтитры** below the selected sound. The first use loads the bundled Russian speech model (~44 MiB); the audio is never uploaded. Words appear individually on one line near the bottom of the frame, with a light fill and dark outline. Check the preview, use **Исправить слова** for recognition errors and save the MP4 to burn the words into the video. Click **Субтитры** again to hide them.
+
+Words follow the attached narration, not the gameplay sound: changing its start or cutting a portion re-times the captions, including over a held final frame. Project JSON and autosave store the enabled transcript, including corrections, tied to the exact sound content. Reconnect that same sound after restoring a project.
+
 ## Night studio interface
 
 The editor, Kuaishou importer and sound library share a slate-blue dark interface, self-hosted Manrope Cyrillic/Latin variable type, bold headings and larger controls. Browser/PWA chrome also uses the dark palette. Tablet settings form two groups; phones use a single column with readable inputs. No video processing or stored sound IDs were changed by the redesign. See `DESIGN.md` for palette, typography and font provenance.

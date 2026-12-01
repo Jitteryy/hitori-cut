@@ -1,22 +1,38 @@
-"""Prepare the user-supplied transparent artwork; never erase its dark outline.
-Usage: python scripts/prepare-brand-logo.py <source-image>
-Only needed when replacing the artwork, not during normal builds.
+"""Prepare the editor's own transparent hsoftt lettering (never input footage).
+Usage: python scripts/prepare-brand-logo.py wordmark.png
+For the legacy 1024x305 composite only, append: --crop 301 0 1024 305
+Review the result, update BRAND_LOGO_PATH and remove the previous bundled asset.
 """
+import argparse
+from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
-import sys
 from PIL import Image
 
-image = Image.open(sys.argv[1]).convert('RGBA')
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('source', type=Path)
+parser.add_argument('--crop', type=int, nargs=4, metavar=('LEFT', 'TOP', 'RIGHT', 'BOTTOM'))
+args = parser.parse_args()
+with Image.open(args.source) as source:
+    image = source.convert('RGBA')
+if args.crop:
+    image = image.crop(args.crop)
 alpha = image.getchannel('A')
-# Discard near-invisible stray pixels when measuring the transparent outer margin.
-bounds = alpha.point(lambda value: 255 if value >= 16 else 0).getbbox()
+if alpha.getextrema()[0] == 255:
+    raise ValueError('Expected transparent wordmark artwork.')
+bounds = alpha.point(lambda value: 255 if value >= 8 else 0).getbbox()
 if not bounds:
     raise ValueError('The artwork is transparent.')
+# Keep antialiased edges and dark outlines, with clear space on all sides.
 left, top, right, bottom = bounds
-padding = 12
-image = image.crop((max(0, left-padding), max(0, top-padding), min(image.width, right+padding), min(image.height, bottom+padding)))
-image.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
-target = Path(__file__).resolve().parents[1] / 'public' / 'branding' / 'hsoftt.png'
+image = image.crop((left-2, top-2, right+2, bottom+2))
+image.thumbnail((720, 220), Image.Resampling.LANCZOS)
+canvas = Image.new('RGBA', (744, 244))
+canvas.paste(image, ((744-image.width)//2, (244-image.height)//2))
+buffer = BytesIO()
+canvas.save(buffer, format='PNG', optimize=True)
+data = buffer.getvalue()
+target = Path(__file__).resolve().parents[1] / 'public' / 'branding' / f'hsoftt-{sha256(data).hexdigest()[:12]}.png'
 target.parent.mkdir(parents=True, exist_ok=True)
-image.save(target, optimize=True)
-print(f'{target}: {image.width}x{image.height}, transparent RGBA PNG')
+target.write_bytes(data)
+print(f'{target}: {canvas.width}x{canvas.height}, transparent RGBA PNG')

@@ -25,6 +25,8 @@ export type EditSettings = {
   videoCuts?: boolean;
   /** Source-timed transcript bound to the content hash of the selected sound. */
   voiceSubtitles?: VoiceSubtitles;
+  /** Apply the Douyin → TikTok finishing pass to the final MP4, not the edit timeline. */
+  douyinExport?: boolean;
   /** Zero disables the supplied transparent hsoftt corner branding. */
   logoOpacity?: number;
   duration: number;

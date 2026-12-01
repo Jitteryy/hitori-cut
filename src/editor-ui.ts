@@ -4,10 +4,10 @@ export function isLivePreviewPatch(patch:Partial<EditSettings>):boolean{
   const keys=Object.keys(patch);return keys.length>0&&keys.every(key=>['gameVolume','musicVolume','logoOpacity','cropX'].includes(key));
 }
 
-export function exportFileName(names:readonly string[],settings:Pick<EditSettings,'resolution'|'fps'|'logoOpacity'>):string{
+export function exportFileName(names:readonly string[],settings:Pick<EditSettings,'resolution'|'fps'|'logoOpacity'|'douyinExport'>):string{
   const raw=names[0]?.replace(/\.[^.]+$/,'')||'video';
   const clean=Array.from(raw.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/[. ]+$/g,'').trim()).slice(0,90).join('')||'video';
-  return `${clean}${names.length>1?'-plus-'+(names.length-1):''}-${settings.resolution}p${settings.fps}${(settings.logoOpacity||0)>0?'-hsoftt':''}.mp4`;
+  return `${clean}${names.length>1?'-plus-'+(names.length-1):''}-${settings.resolution}p${settings.fps}${settings.douyinExport?'-tiktok-hsoftt':(settings.logoOpacity||0)>0?'-hsoftt':''}.mp4`;
 }
 
 export function elapsedLabel(milliseconds:number):string{

@@ -39,11 +39,17 @@ New downloads keep the source's filename plus quality/optionalhsoftt suffix inst
 
 ## Your transparent hsoftt logo
 
-The supplied artwork already had an alpha channel; only nearly invisible outer padding was cropped and it was resized locally to1024×305. Its dark outline is preserved, not erased with a crude black-color key. The realRGBA PNG is bundled with the website/offline copy.
+The bundled transparent watermark contains only the outlined `hsoftt` lettering, without a Telegram icon, profile link or download call to action. This changes the editor's overlay, not graphics already burned into a source video.
 
-**Логотип hsoftt** is enabled by default at55% visibility. The same proportional rectangle is used in preview, nativeCanvas encoding and the FFmpeg fallback: bottom-right with safe edge margins,30% of portrait width /20% of landscape width. Use **Заметность логотипа** or disable it. Settings survive projects, recovery and undo. It remains throughout the entire video without trimming or changing audio. Native encoding draws it once per newly drawn source frame, so repeated frames do not accumulate opacity; the software fallback loops the transparent PNG for the complete requested duration.
+**Логотип hsoftt** is enabled by default at 45% visibility. The same proportional rectangle is used in preview, nativeCanvas encoding and the FFmpeg fallback: bottom-right with safe edge margins,22% of portrait width /14.5% of landscape width. Use **Заметность логотипа** or disable it. Settings survive projects, recovery and undo. It remains throughout the entire video without trimming or changing audio. Native encoding draws it once per newly drawn source frame, so repeated frames do not accumulate opacity; the software fallback loops the transparent PNG for the complete requested duration.
 
 The logo is embedded in the editor's finished MP4, not just a CSS preview decoration. Original Kuaishou downloads remain originals; use **Добавить в монтаж** then save the whole video to apply the logo. This is not removal of any source's burned-in creator marks.
+
+## Douyin → TikTok export
+
+In **Настройки**, enable **Douyin → TikTok**, choose 30 or 60 fps and use **Сохранить MP4**. This is an optional final pass over the complete edit, not an importer or a speed change to the editing timeline. It uses a 1.04× center zoom, +3% contrast, +4% saturation, subtle temporal grain, and a single 0.3-second fade from black. Both picture and final audio mix play 2.5% faster. The wordmark is fixed at 45% in this profile; switching it off restores the regular branding preference. Preview/timeline timing remains in edit seconds; the finished MP4 shows the actual effects. The additional software encode can take longer than an ordinary export.
+
+The output is freshly encoded H.264/AAC rather than a video stream copy. The profile drops copied global/stream metadata, chapters and other input streams. Structural MP4 information (dimensions, timing, codec identifiers) is still required. These changes do not guarantee any particular perceptual hash, platform decision or removal of marks already present in the source image.
 
 ## Recoverable local drafts
 

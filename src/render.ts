@@ -1,6 +1,7 @@
 import type { FFmpeg, LogEvent, ProgressEvent } from '@ffmpeg/ffmpeg';
 import { ceilingFrame, fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
 export { fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
+import { DOUYIN_SPEED, withDouyinBrand } from './douyin-profile';
 import { audioLength, audioRanges } from './audio-timeline';
 import { validateEditedVideo, validateFullVideo } from './full-video';
 import { nativeEncodeVideo, nativeFrameCount,NATIVE_RENDER_INPUT_LIMIT } from './native-video-quality';
@@ -214,6 +215,14 @@ export type FinalCommandOptions = {
   settings: EditSettings; duration: number;
 };
 
+// All cut, overlay, music and hold decisions use the edit timeline. Only the
+// completed composition changes clocks. Round up once, to the next CFR frame.
+export function finalTiming(duration: number, settings: Pick<EditSettings, 'douyinExport' | 'fps'>) {
+  const frames = Math.round(duration * settings.fps);
+  const finalFrames = settings.douyinExport ? Math.ceil(frames / DOUYIN_SPEED - 1e-9) : frames;
+  return { frames: finalFrames, duration: finalFrames / settings.fps };
+}
+
 export function buildFinalCommand({ listPath, outputPath, musicPath, settings, duration }: FinalCommandOptions): string[] {
   // Defense in depth: manual trim/container tolerances must never allow a
   // requested output longer than the product's hard thirty-second ceiling.
@@ -244,6 +253,29 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, settings, d
       'alimiter=limit=0.95:level=0:latency=1[a]';
   } else {
     audio += ';[game]anull[a]';
+  }
+  if (settings.douyinExport) {
+    const { width, height } = getOutputDimensions(settings);
+    const final = finalTiming(outputDuration, settings);
+    const cap = Math.min(12_000_000, Math.floor(0.85 * FULL_INTERMEDIATE_LIMIT * 8 / final.duration - 192_000));
+    // Pad one input frame before CFR resampling so the final fractional frame
+    // is present even at demux EOF. The trim is on the *output* frame clock.
+    const video = `[0:v:0]crop=trunc(iw/1.04/2)*2:trunc(ih/1.04/2)*2,` +
+      `scale=${width}:${height}:flags=bicubic,setsar=1,eq=contrast=1.03:saturation=1.04,noise=alls=2:allf=t,` +
+      `tpad=stop_mode=clone:stop=1,settb=AVTB,setpts=(PTS-STARTPTS)/${DOUYIN_SPEED},` +
+      `fps=${settings.fps}:start_time=0:round=up,trim=end_frame=${final.frames},fade=t=in:st=0:d=0.3[v]`;
+    // Silence past the edit end lets atempo flush its analysis window without
+    // cutting off a final transient. Bound both the filter and the mux output.
+    const mix = `${audio};[a]apad=pad_dur=0.1,atempo=${DOUYIN_SPEED},apad,atrim=duration=${number(outputDuration / DOUYIN_SPEED)}[sped]`;
+    args.push('-filter_complex_threads', '1', '-filter_complex', `${video};${mix}`, '-map', '[v]', '-map', '[sped]',
+      '-c:v', 'libx264', '-preset', 'superfast', '-threads:v', '1', '-crf', '19', '-maxrate', String(cap), '-bufsize', String(2 * cap),
+      '-pix_fmt', 'yuv420p', '-r', String(settings.fps), '-fps_mode', 'cfr', '-bsf:v', 'filter_units=remove_types=6',
+      '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-t', number(final.duration),
+      '-movflags', '+faststart', '-use_editlist', '1', '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1',
+      '-fflags', '+bitexact', '-flags:v', '+bitexact', '-flags:a', '+bitexact', // Empty metadata values are deleted by FFmpeg, which then writes a new
+      // Lavc compressor name. A blank field suppresses that automatic fallback.
+      '-metadata:s:v', 'encoder= ', '-metadata:s:a', 'encoder= ', outputPath);
+    return args;
   }
   args.push('-filter_complex_threads', '1', '-filter_complex', audio, '-map', '0:v:0', '-map', '[a]',
     '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
@@ -355,7 +387,7 @@ export async function warmEncoder(onProgress?: ProgressCallback, signal?: AbortS
 }
 
 async function execChecked(ff: FFmpeg, args: string[], job: Job, duration: number,
-  onProgress: (fraction: number) => void): Promise<number | null> {
+  onProgress: (fraction: number) => void, timeoutMs = 8 * 60 * 1000): Promise<number | null> {
   checkJob(job);
   const logs: string[] = [];
   let size: number | null = null;
@@ -370,9 +402,9 @@ async function execChecked(ff: FFmpeg, args: string[], job: Job, duration: numbe
   ff.on('log', log);
   ff.on('progress', progress);
   try {
-    const status = await ff.exec(args, 8 * 60 * 1000);
+    const status = await ff.exec(args, timeoutMs);
     checkJob(job);
-    if (status !== 0) throw new Error(`Video encoder failed (exit ${status}, possibly the eight-minute deadline). ${logs.slice(-6).join('\n')}`);
+    if (status !== 0) throw new Error(`Video encoder failed (exit ${status}, possibly the encoding deadline). ${logs.slice(-6).join('\n')}`);
     return size;
   } finally {
     ff.off('log', log);
@@ -381,21 +413,24 @@ async function execChecked(ff: FFmpeg, args: string[], job: Job, duration: numbe
 }
 
 export function validateFullVideoTrackMetadata(duration: number, width: number, height: number,
-  packetCount: number, plan: RenderPlan): void {
+  packetCount: number, plan: RenderPlan, profile?: Pick<EditSettings, 'douyinExport' | 'fps'>): void {
   const original = plan.clips.reduce((sum, clip) => sum + clip.segment.duration, 0);
-  const expectedPackets = plan.clips.reduce((sum, clip) => sum + clip.frames, 0);
+  const expected = profile?.douyinExport ? finalTiming(plan.duration, profile) : {
+    frames: plan.clips.reduce((sum, clip) => sum + clip.frames, 0), duration: plan.duration,
+  };
+  const expectedPackets = expected.frames;
   // Matroska's millisecond timebase can shift the last packet boundary by 1ms.
   // Permit that mux-only rounding, but never a missing frame: count every final MP4 packet.
   const muxTolerance = 0.002 + 1e-9;
-  if (!Number.isFinite(duration) || Math.abs(duration - plan.duration) > muxTolerance
-    || duration < original - muxTolerance || packetCount !== expectedPackets
+  if (!Number.isFinite(duration) || Math.abs(duration - expected.duration) > muxTolerance
+    || duration < original / (profile?.douyinExport ? DOUYIN_SPEED : 1) - muxTolerance || packetCount !== expectedPackets
     || width !== plan.width || height !== plan.height) {
     throw new Error(`Full output video track verification failed (${duration}s, ${width}×${height}, ${packetCount}/${expectedPackets} frames); no partial result will be returned.`);
   }
 }
 
 /** Inspect the actual video track, not just the audio/container duration or requested plan. */
-async function verifyFullVideoTrack(blob: Blob, plan: RenderPlan, job: Job): Promise<void> {
+async function verifyFullVideoTrack(blob: Blob, plan: RenderPlan, job: Job, settings: EditSettings): Promise<void> {
   const { Input, BlobSource, MP4 } = await import('mediabunny');
   const input = new Input({ formats: [MP4], source: new BlobSource(blob, { maxCacheSize: 4 * 1024 * 1024 }) });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -410,7 +445,7 @@ async function verifyFullVideoTrack(blob: Blob, plan: RenderPlan, job: Job): Pro
         const duration = await input.computeDuration([video]);
         const width = await video.getDisplayWidth(), height = await video.getDisplayHeight();
         const stats = await video.computePacketStats(); // Metadata-only scan: no decoding or full-file byte copy.
-        validateFullVideoTrackMetadata(duration, width, height, stats.packetCount, plan);
+        validateFullVideoTrackMetadata(duration, width, height, stats.packetCount, plan, settings);
         checkJob(job);
       })(),
       new Promise<never>((_, reject) => { timer = setTimeout(() => {
@@ -425,6 +460,7 @@ async function verifyFullVideoTrack(blob: Blob, plan: RenderPlan, job: Job): Pro
 }
 
 export async function exportVideo(request: ExportRequest): Promise<ExportResult> {
+  request = { ...request, settings: withDouyinBrand(request.settings) };
   const plan = validateExportRequest(request);
   return exclusive(request.signal, async (job) => {
     const report = progressReporter(request.onProgress);
@@ -580,11 +616,16 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       const output = `${root}/hitori-cut.mp4`;
       files.add(output);
       report(0.84, 'Mixing music and packaging MP4…');
+      const finalDuration = finalTiming(plan.duration, request.settings).duration;
+      // Full-profile packaging decodes + re-encodes every frame in single-thread WASM.
+      // Scale the deadline with pixels, frames and duration, capped at one hour.
+      const timeout = request.settings.douyinExport ? Math.max(480_000, Math.min(3_600_000,
+        120_000 + finalDuration * request.settings.fps * plan.width * plan.height / 4_000)) : undefined;
       await execChecked(ff, buildFinalCommand({ listPath: list, outputPath: output, musicPath,
-        settings: request.settings, duration: plan.duration }), job, plan.duration,
-      (fraction) => report(0.84 + fraction * 0.15, 'Mixing music and packaging MP4…'));
+        settings: request.settings, duration: plan.duration }), job, finalDuration,
+      (fraction) => report(0.84 + fraction * 0.15, 'Mixing music and packaging MP4…'), timeout);
       checkJob(job);
-      let actualDuration = plan.duration;
+      let actualDuration = finalDuration;
       if (full) {
         let probed: number | null = null;
         const log = ({ message }: LogEvent) => { probed = parseProbeDuration(message) ?? probed; };
@@ -593,7 +634,8 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           const status = await ff.exec(buildAudioProbeCommand(output), 30_000);
           checkJob(job);
           if (status !== 0 || probed === null) throw new Error('Could not verify the full output duration. No partial video will be returned.');
-          validateFullOutputDuration(probed, plan.duration, edited || plan.clips.some(c => c.frames > c.contentFrames) ? [{ duration: plan.duration }] : request.sources, request.settings.fps);
+          validateFullOutputDuration(probed, finalDuration, request.settings.douyinExport || edited || plan.clips.some(c => c.frames > c.contentFrames)
+            ? [{ duration: finalDuration }] : request.sources, request.settings.fps);
           actualDuration = probed;
         } finally { ff.off('log', log); }
       }
@@ -605,7 +647,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       if (!(data instanceof Uint8Array) || data.byteLength === 0) throw new Error('The encoder produced an empty MP4.');
       if (full && data.byteLength > FULL_INTERMEDIATE_LIMIT) throw new Error('Full output exceeds 250 MiB. No partial video will be returned.');
       const blob = new Blob([data as Uint8Array<ArrayBuffer>], { type: 'video/mp4' });
-      if (full) await verifyFullVideoTrack(blob, plan, job);
+      if (full) await verifyFullVideoTrack(blob, plan, job, request.settings);
       report(1, 'MP4 ready');
       return { blob, fileName: 'hitori-cut.mp4', width: plan.width, height: plan.height, duration: actualDuration };
     } finally {

@@ -49,7 +49,7 @@ The current task is preparation, not automatic highlight editing. The title and 
 - Save is beside the monitor and at the final source-sequence check. An experimental fixed save dock was removed after it obstructed the source-restore button in an actual interaction test. No floating action bar covers the user's controls. The tall preview panel stays in normal flow rather than sticking beyond a short desktop viewport and making its bottom controls unreachable.
 - Source/output facts are genuine geometry and selected settings, with no invented source FPS/detail. Progress shows measured elapsed time and the encoder's fraction, not a guaranteed ETA.
 - Sound shelves have explicit selected/playing states, bounded scrolling and safe destructive actions. A mobile library does not expand into an unbounded list of 100 sounds.
-- The hsoftt artwork uses its genuine alpha channel at 55% visibility. The same proportional lower-right rectangle is shared by preview, native rendering and software rendering; the image is not a CSS-only promise.
+- The hsoftt wordmark uses its genuine alpha channel at 45% visibility by default, with no Telegram icon or call to action. The same proportional lower-right rectangle is shared by preview, native rendering and software rendering; the image is not a CSS-only promise.
 - "My copies" is a practical data-safety surface: local original audio bytes and names can be saved/restored, while project JSON and the offline app are honestly distinguished from media backups.
 - Maintain visible focus, reduced motion, comfortable touch targets and 320px operation. Local user media can lack captions; do not mistake automated interface checks for complete media accessibility certification.
 

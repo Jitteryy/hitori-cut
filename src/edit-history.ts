@@ -14,6 +14,7 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
     settings: {
       ...(s.keepFullVideo===undefined?{}:{keepFullVideo:s.keepFullVideo}),
       ...(s.videoCuts===undefined?{}:{videoCuts:s.videoCuts}),
+      ...(s.douyinExport===undefined?{}:{douyinExport:s.douyinExport}),
       ...(s.logoOpacity===undefined?{}:{logoOpacity:s.logoOpacity}),
       ...(s.voiceSubtitles===undefined?{}:{voiceSubtitles:{...s.voiceSubtitles,words:s.voiceSubtitles.words.map(w=>({...w}))}}),
       duration: s.duration, format: s.format, fit: s.fit, cropX: s.cropX,

@@ -40,9 +40,13 @@ The upstream Dockerfile/build scripts describe the FFmpeg, x264 and other linked
 
 Manrope, Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope), SIL Open Font License 1.1. Unmodified Google Fonts v23 variable Cyrillic/Latin WOFF2 subsets are bundled under `public/fonts/`; full license: `public/licenses/manrope-OFL.txt`. Source URLs and design decisions are recorded in `DESIGN.md`. Fonts are served locally, not from a runtime CDN.
 
+## Russian voice transcription
+
+GigaAM v3 Russian CTC, INT8 ONNX export by `istupakov` (MIT): exact sources, hashes and model/license notices are in `public/models/PROVENANCE.md`. ONNX Runtime Web 1.31.1 runs locally with its WASM backend; see `public/licenses/audio-onnxruntime-MIT.txt` and `public/licenses/audio-onnxruntime-ThirdPartyNotices.txt`.
+
 ## Retired soundtrack-separation experiments (source only)
 
-The regular importer no longer loads these modules or runs inference. Standard v1.8+ builds exclude the generated model weights and ONNX runtime. The legacy source/vendor script is retained for reference; the information below applies if those optional assets are rebuilt or redistributed.
+The regular importer no longer loads these modules or runs inference. Standard builds exclude the generated separation weights and legacy separation runtime assets. The legacy source/vendor script is retained for reference; the information below applies if those optional assets are rebuilt or redistributed.
 
 - The original-phase gentle audio mixer directly uses `fourier-transform` 2.8.0 (MIT); its full notice is included in `public/licenses/audio-dsp-MIT.txt`.
 - `@audio/neural-separate` 0.7.1, `@audio/neural-runtime`, `@audio/resample-sinc`, and `fourier-transform`: MIT; exact versions are in `package-lock.json` and notices under `public/licenses/audio-*.txt`.

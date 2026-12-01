@@ -67,7 +67,7 @@ There is no speech API, audio upload or paid inference. HTTPS/localhost, microph
 
 ### Word-by-word subtitles
 
-In the video editor, choose a narration under **Твои звуки**, then click **Субтитры** below the selected sound. The first use loads the bundled Russian speech model (~44 MiB); the audio is never uploaded. Words appear individually on one line near the bottom of the frame, with a light fill and dark outline. Check the preview, use **Исправить слова** for recognition errors and save the MP4 to burn the words into the video. Click **Субтитры** again to hide them.
+In the video editor, choose a narration under **Твои звуки**, then click **Субтитры** below the selected sound. The first use loads GigaAM v3 CTC (Russian, 225 MB of INT8 weights). Inference runs on the device; the audio is never uploaded. To replace an old transcript, select **Распознать заново**. This bypasses the transcript cache and preserves existing words and edits if recognition fails or is cancelled. Words appear individually on one line near the bottom of the frame, with a light fill and dark outline. Check the preview, use **Исправить слова** for recognition errors and save the MP4 to burn the words into the video. Click **Субтитры** again to hide them.
 
 Words follow the attached narration, not the gameplay sound: changing its start or cutting a portion re-times the captions, including over a held final frame. Project JSON and autosave store the enabled transcript, including corrections, tied to the exact sound content. Reconnect that same sound after restoring a project.
 

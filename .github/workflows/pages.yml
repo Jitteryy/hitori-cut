@@ -22,6 +22,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: python3 -m unittest discover -s backend -p 'test_*.py'
+      - name: Cache pinned Russian ASR weights
+        uses: actions/cache@v4
+        with:
+          path: public/models/gigaam-*/
+          key: gigaam-${{ hashFiles('src/gigaam-assets.json') }}
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

@@ -3,6 +3,8 @@ dist/
 public/ffmpeg/
 public/audio-models/
 public/onnx/
+public/models/gigaam-*/
+public/models/ort-*/
 backend/data/
 __pycache__/
 *.pyc

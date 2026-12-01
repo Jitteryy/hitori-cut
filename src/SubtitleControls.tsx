@@ -12,9 +12,9 @@ export const SubtitlePreview=memo(function SubtitlePreview({text,width,height}:{
   return <canvas ref={canvas} width={width} height={height} className="voice-subtitle-preview" aria-hidden="true"/>;
 });
 
-export function SubtitleControls({track,disabled,progress,problem,onToggle,onCancel,onCorrect}:{
+export function SubtitleControls({track,disabled,progress,problem,onToggle,onRegenerate,onCancel,onCorrect}:{
   track?:VoiceSubtitles;disabled:boolean;progress:string;problem:string;
-  onToggle:()=>void;onCancel:()=>void;onCorrect:(index:number,text:string)=>void;
+  onToggle:()=>void;onRegenerate:()=>void;onCancel:()=>void;onCorrect:(index:number,text:string)=>void;
 }){
   const [editing,setEditing]=useState(false),[index,setIndex]=useState(0),[value,setValue]=useState('');
   const words=track?.words;
@@ -22,8 +22,9 @@ export function SubtitleControls({track,disabled,progress,problem,onToggle,onCan
   const valid=value.trim()!==''&&!/[\s\x00-\x1f]/u.test(value.trim())&&value.trim()!==words?.[index]?.text;
   return <section className="voice-subtitle-tool" aria-label="Субтитры озвучки">
     <div className="voice-subtitle-bar"><button type="button" className="voice-subtitle-switch" aria-pressed={!!track} disabled={disabled} onClick={()=>{setEditing(false);onToggle();}}><span aria-hidden="true">CC</span>Субтитры{track&&<b aria-hidden="true">✓</b>}</button>
+    {track&&<button type="button" className="text-button" disabled={disabled} onClick={()=>{setEditing(false);onRegenerate();}}>Распознать заново</button>}
     {track&&<button type="button" className="text-button" disabled={disabled} aria-expanded={editing} onClick={()=>{select(0);setEditing(!editing);}}>Исправить слова</button>}</div>
-    {progress?<div role="status">{progress} <button type="button" className="text-button" onClick={onCancel}>Отменить</button></div>:problem?<p role="alert">{problem}</p>:<p>{track?'Включены в просмотр и MP4.':'По одному слову внизу кадра. При первом запуске загрузится русская модель (44 МБ).'}</p>}
+    {progress?<div role="status">{progress} <button type="button" className="text-button" onClick={onCancel}>Отменить</button></div>:problem?<p role="alert">{problem}</p>:<p>{track?(track.model?'Включены в просмотр и MP4.':'Это слова от старой модели. Нажми «Распознать заново», чтобы заменить их.'):'При первом распознавании загрузится модель русской речи (225 МБ). Озвучка останется на устройстве.'}</p>}
     {editing&&words&&<form onSubmit={e=>{e.preventDefault();if(valid&&!disabled)onCorrect(index,value.trim());}}>
       <label>Слово в озвучке<select disabled={disabled} value={index} onChange={e=>select(Number(e.target.value))}>{words.map((w,i)=><option key={i} value={i}>{clock(w.start,true)} · {w.text}</option>)}</select></label>
       <label>Исправление<input disabled={disabled} value={value} maxLength={96} onChange={e=>setValue(e.target.value)}/></label>

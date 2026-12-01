@@ -2,15 +2,16 @@ import type {AudioRange} from './contracts';
 
 /** Source seconds until mapped through the selected audio's retained ranges. */
 export type SubtitleWord = {start:number; end:number; text:string};
-export type VoiceSubtitles = {soundId:string; words:SubtitleWord[]};
+export const CURRENT_SUBTITLE_MODEL = 'gigaam-v3-ctc-int8' as const;
+export type VoiceSubtitles = {soundId:string; words:SubtitleWord[]; model?:typeof CURRENT_SUBTITLE_MODEL};
 
 export function parseVoiceSubtitles(value:unknown):VoiceSubtitles {
   const fail=():never=>{throw new Error('Некорректные слова или таймкоды субтитров.');};
   if(!value||typeof value!=='object')return fail();
-  const {soundId,words}=value as Partial<VoiceSubtitles>;
+  const {soundId,words,model}=value as Partial<VoiceSubtitles>;
   if(typeof soundId!=='string'||!/^sound-[a-f0-9]{64}$/.test(soundId)||!Array.isArray(words)||!words.length||words.length>6000)return fail();
   let previousEnd=0;
-  return {soundId,words:words.map(w=>{
+  return {soundId,...(model===CURRENT_SUBTITLE_MODEL?{model}:{}),words:words.map(w=>{
     if(!w||!Number.isFinite(w.start)||!Number.isFinite(w.end)||w.start<previousEnd||w.end<=w.start||w.end>3601||typeof w.text!=='string'||!w.text.trim()||w.text.length>96||/[\s\x00-\x1f]/u.test(w.text))return fail();
     previousEnd=w.end;return {start:w.start,end:w.end,text:w.text};
   })};

@@ -124,8 +124,6 @@ function App(){
   const sourceFingerprint=sources.map(source=>source.id).join('|');
   const missing=pending?.sources.filter(item=>!sources.some(source=>source.id===item.id))||[];
   const checks=inspectMontage(sources,timeline,music,renderSettings);
-  if(musicEdit.issue)checks.push({id:'music-cuts-invalid',kind:'error',message:musicEdit.issue});
-  if(!music&&settings.musicRanges)checks.push({id:'music-cuts-missing',kind:'error',message:'Подключи озвучку проекта, чтобы сохранить её вырезки.'});
   if(missing.length)checks.push({id:'missing-project-sources',kind:'error',message:'Подключи все исходники проекта: '+missing.map(item=>item.name).join(', ')});
   const issues=checks.filter(check=>check.kind!=='info');
   const activeSegment=segments.find(item=>item.id===selectedSegment);

@@ -43,7 +43,7 @@ The bundled transparent watermark contains only the outlined `hsoftt` lettering,
 
 **Логотип hsoftt** is enabled by default at 45% visibility. The same proportional rectangle is used in preview, nativeCanvas encoding and the FFmpeg fallback: bottom-right with safe edge margins,22% of portrait width /14.5% of landscape width. Use **Заметность логотипа** or disable it. Settings survive projects, recovery and undo. It remains throughout the entire video without trimming or changing audio. Native encoding draws it once per newly drawn source frame, so repeated frames do not accumulate opacity; the software fallback loops the transparent PNG for the complete requested duration.
 
-The logo is embedded in the editor's finished MP4, not just a CSS preview decoration. Original Kuaishou downloads remain originals; use **Добавить в монтаж** then save the whole video to apply the logo. This is not removal of any source's burned-in creator marks.
+The logo is embedded in the editor's finished MP4, not just a CSS preview decoration. The Kuaishou tab can also render the TikTok profile directly. The separate original download stays untouched. This is not removal of any source's burned-in creator marks.
 
 ## Douyin → TikTok export
 
@@ -96,7 +96,7 @@ In **Твои звуки**, click **Добавить звуки** and select mus
 
 Short shares and direct mobile video links support both Kuaishou `photo` and `long-video` pages. Paste the complete **Share** message, including Chinese/English text; Chinese quote/bracket wrappers around the URL are handled too. Only public single-video pages on the approved hosts are accepted; profile pages, login-only/private videos and access restrictions are not bypassed.
 
-**Download format:** the default is now **1080p / 60 fps**. This is a real H.264/AAC MP4 conversion on the device, not just a renamed quality label. Full source duration (up to 301 seconds), full frame/HUD and proportions are retained: 4:3 becomes 1440x1080, 16:9 becomes 1920x1080, portrait 9:16 becomes 1080x1920. Choose **Оригинальный размер** to keep the platform stream without picture re-encoding.
+**Download format:** TikTok is preselected. Paste a public link, optionally select a saved voice and prepare the clip. Each link gets a separate 1080×1920/60 MP4 with the chosen mix and the editor's TikTok finishing profile, without opening the editor. This profile slightly shortens playback (+2.5% speed). The preview and primary download refer to the finished file. An original download remains available separately. Select **1080p / 60 fps** instead to preserve the full frame, original proportions and timing, or **Как в источнике** for no picture re-encode.
 
 **Source quality versus output format:** the downloader ranks the public primary video's H264/HEVC renditions by explicit metadata; native FPS is used only when provided. Output 1080p/60 does not recover details missing from a 576p source or invent motion missing from 30 fps. Upscaling/frame repetition is disclosed in each result. Native Full HD/60 requires a genuinely suitable original.
 
@@ -106,7 +106,7 @@ Both native and software output must pass the same actual dimensions, SAR, nomin
 
 The processed native-size file is retained for the editor to avoid double video re-encoding. The handoff selects 1080p/60 export settings; a compatible H.264 fallback is used if the original codec cannot play in the browser. When the native cleaned file differs from the HD download, its additional download link supplies the media needed for project restoration. A failed conversion is explicitly marked as not 1080p/60; the source remains distinguishable and can be retried.
 
-Open **Kuaishou**, paste up to ten public links/share messages, add your optional sound and click **Подготовить видео** or **Подготовить 1080p /60fps**. Direct link: https://jitteryy.github.io/hitori-cut/#kuaishou
+Open **Kuaishou**, paste up to ten public links/share messages, select your optional sound and click the prepare button for the selected format. Direct link: https://jitteryy.github.io/hitori-cut/#kuaishou
 
 The downloader reads public share-page streams, ranks the available renditions and copies the selected MP4. No resolution is invented or upscaled. It does not use login cookies, bypass CAPTCHA, paywalls, DRM or private access. Some links will fail if Kuaishou changes its page format or restricts public access.
 

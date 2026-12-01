@@ -1,6 +1,7 @@
 import type { EditSettings, MusicSource, Segment, VideoSource } from './contracts';
 import { validateSegments } from './planner';
-import {validateFullVideo} from './full-video';
+import {editedOutputIssue} from './edited-timing';
+import {validateEditedVideo,validateFullVideo} from './full-video';
 
 export type PresetId = 'shorts' | 'youtube' | 'quick';
 export type OutputPreset = { id: PresetId; name: string; description: string; patch: Partial<EditSettings> };
@@ -60,7 +61,8 @@ export function inspectMontage(sources: VideoSource[], segments: Segment[], musi
   if (sources.some(source => !localFile(source.file))) add('video-files', 'error', 'Выберите локальные видеофайлы заново: часть файлов недоступна или пуста.');
 
   const full=settings.keepFullVideo===true;
-  const segmentError = full?validateFullVideo(sources,segments):validateSegments(sources, segments);
+  const edited=full&&settings.videoCuts===true;
+  const segmentError = full?(edited?validateEditedVideo:validateFullVideo)(sources,segments):validateSegments(sources, segments);
   if (segmentError) add('segments', 'error', full?(/[А-Яа-яЁё]/.test(segmentError)?segmentError:'Нужны полные записи от начала до конца, в порядке добавления. Суммарно не более 5 минут.'):SEGMENT_MESSAGES[segmentError] ?? 'Проверьте фрагменты или соберите монтаж заново.');
   if (!full&&(!Number.isFinite(settings.duration) || settings.duration < 20 || settings.duration > 30)) {
     add('target-duration', 'error', 'Выберите длительность от 20 до 30 секунд.');
@@ -92,7 +94,8 @@ export function inspectMontage(sources: VideoSource[], segments: Segment[], musi
       }
     }
   }
-  if(full&&!segmentError)add('full-video','info','Все записи целиком, в порядке добавления: начало, середина и конец сохраняются.');
+  if(edited&&!segmentError){const issue=editedOutputIssue(total,Math.max(0,(music?.duration??0)-settings.musicStart),settings.fps);if(issue)add('edited-output-budget','error',issue);}
+  if(full&&!edited&&!segmentError)add('full-video','info','Все записи целиком, в порядке добавления: начало, середина и конец сохраняются.');
   if (!full&&segments.length && segments.every(segment => segment.reason === 'fallback')) {
     add('fallback-only', 'warning', 'Выбраны только резервные фрагменты. Просмотрите их и добавьте ручные метки нужных моментов.');
   }

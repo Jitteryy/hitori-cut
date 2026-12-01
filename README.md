@@ -8,7 +8,7 @@ A personal, browser-based editor for complete gameplay videos, with a reusable l
 
 1. Add 1–10 original recordings, up to five minutes **in total** and 1.5 GiB per file.
 2. Choose your own sound, volume, picture format and quality.
-3. Click **Сохранить видео целиком**. Every recording is kept from start to finish, in upload order. No action selection, random cuts, reordered opening or 20–30-second shortening runs.
+3. Optionally drag across the video track (or enter start/end seconds) and click **Вырезать выделенное** to remove just that interval. Cuts can span recordings. The separate music track stays continuous; after a cut, if music is longer than the remaining footage, the last frame holds until it ends. Without cuts recordings stay whole. Click **Сохранить MP4**.
 4. Download the MP4 and check it before publishing it yourself.
 
 Defaults remain 1080p, 60 fps, vertical 9:16 with the entire sharp frame over a blurred background, continuous optional music and quieter gameplay audio (new projects: original 20%, own sound 80%). 720p/30 fps is a lighter option. Landscape and explicit picture-cropping options remain available; temporal duration is never silently shortened. If total duration exceeds 301 seconds or a resource ceiling cannot be met, export is blocked with an error, not returned as a truncated success.
@@ -17,7 +17,7 @@ A JSON project saves settings, filenames and edit decisions, **not the media**. 
 
 ## Complete-video workflow
 
-- The timeline shows one complete, read-only range per recording:00:00 through its original end. Trim/replace/reorder/action-selection and20/25/30-second controls are not shown in the normal editor. Multiple videos follow their original input order.
+- The timeline starts with one full range per recording. Manual range deletion closes the gap without changing music offsets; undo/redo, autosave and project JSON retain the kept ranges. Original files are untouched.
 - Output presets remain Shorts/TikTok (vertical1080p/60, full sharp frame over blur), YouTube (landscape1080p/60, contain), and quick export (vertical720p/30). They preserve sound choices and the complete duration.
 - Full export first tries native WebCodecs encoding with the chosen contain/blur/crop framing, including local MP4 inputs up to the editor's 1.5 GiB limit through bounded Blob slices; the ordinary Kuaishou quality converter retains its strict original-aspect contract. Native intermediates are remuxed without another video encode. Unsupported native capability uses a bounded software fallback; operational errors are not silently hidden.
 - Full-video rendering has a250MiB combined intermediate/output cap, duration-derived bitrate bounds, 30-minute per-command software timeouts and explicit final duration verification. It preserves the final partial video frame by rounding **up**, not trimming to a short target. Low-frame-rate sources still repeat frames for60fps; no new motion/detail is invented.

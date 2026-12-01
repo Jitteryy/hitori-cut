@@ -1,11 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fullVideoSegments, validateFullVideo } from '../src/full-video.ts';
+import { cutVideoRange, fullVideoSegments, validateEditedVideo, validateFullVideo } from '../src/full-video.ts';
 import type { Segment, VideoSource } from '../src/contracts.ts';
 
 function source(id: string, duration = 105): VideoSource {
   return { id, duration, file: {} as File, url: '', name: id, width: 1920, height: 1080, candidates: [], analyzed: false, audioAvailable: null };
 }
+
+test('cut across an existing split and an entire source in output time', () => {
+  const sources = [source('a', 10), source('b', 5), source('c', 8)];
+  const original = fullVideoSegments(sources);
+  const split = cutVideoRange(original, 2, 4);
+  const result = cutVideoRange(split, 6, 15);
+  assert.deepEqual(result.map(s => [s.sourceId,s.start,s.duration]), [['a',0,2],['a',4,4],['c',2,6]]);
+  assert.equal(validateEditedVideo(sources,result), null);
+  assert.deepEqual(original, fullVideoSegments(sources));
+});
+
+test('edited validation enforces source order, unique IDs, disjoint source bounds and budget', () => {
+  const sources = [source('a',200), source('b',200)];
+  const clips = fullVideoSegments(sources), [a,b] = clips;
+  assert.ok(validateEditedVideo(sources,clips));
+  assert.equal(validateEditedVideo(sources,[a,{...b,duration:101}]),null);
+  assert.equal(validateEditedVideo(sources,[b]),null);
+  const first = {...a,duration:2}, second = {...a,id:'next',start:2,duration:.2};
+  assert.equal(validateEditedVideo(sources,[first,second]),null);
+  for(const seq of [[],[b,first],[first,{...second,start:2-1e-12}],[{...first,start:199}],[first,{...second,id:first.id}],[{...first,duration:.2-1e-12}],[{...first,start:NaN}]]) assert.ok(validateEditedVideo(sources,seq));
+});
+
+test('cut guards whole timeline, invalid boundaries, too-small remainders and piece count', () => {
+  const clips = fullVideoSegments([source('a',1)]);
+  for(const [start,end] of [[0,1],[-1,.5],[.5,1.1],[NaN,.5],[.5,Infinity],[.4,.4],[.6,.1],[.19,.5],[.2,.81]]) assert.throws(()=>cutVideoRange(clips,start,end));
+  assert.equal(cutVideoRange(clips,0,.8)[0].duration,.2);
+  assert.equal(cutVideoRange(clips,.2,1)[0].duration,.2);
+  const hundred = Array.from({length:100},(_,i)=>({...clips[0],id:`cut-${i+1}`,start:i,duration:1}));
+  assert.equal(validateEditedVideo([source('a',100)],hundred),null);
+  assert.throws(()=>cutVideoRange(hundred,.25,.75));
+  assert.equal(cutVideoRange(hundred.slice(0,99),.25,.75)[1].id,'cut-100');
+});
 
 function rejectsSources(sources: VideoSource[]): void {
   assert.equal(typeof validateFullVideo(sources, []), 'string');

@@ -136,6 +136,13 @@ test('whole-video mode survives undo/redo instead of silently reverting to cuts'
   assert.equal(history.current().settings.keepFullVideo,true);
 });
 
+test('redo restores the edited-video mode together with its kept ranges', () => {
+  const original=snapshot(); original.settings.keepFullVideo=true;
+  const history=createEditHistory(original); const edited=snapshot(1);
+  edited.settings.keepFullVideo=true; edited.settings.videoCuts=true;
+  history.push(edited); assert.deepEqual(history.undo(),original); assert.deepEqual(history.redo(),edited);
+});
+
 test('settings and segment order are undoable changes', () => {
   const history = createEditHistory(snapshot());
   const settingsEdit = snapshot();

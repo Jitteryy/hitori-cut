@@ -4,7 +4,7 @@ import {clock} from './project';
 import {elapsedLabel,progressLabel} from './editor-ui';
 
 export function EditorGuide({hasVideo,hasSound,hasLogo,ready,hideOnMobile=false}:{hasVideo:boolean;hasSound:boolean;hasLogo:boolean;ready:boolean;hideOnMobile?:boolean}){
-  return <ol className={'editor-guide'+(hasVideo||hideOnMobile?' has-video':'')} aria-label="Как подготовить видео"><li className={hasVideo?'done':''}><span>1</span><div><strong>Добавь видео</strong><small>{hasVideo?'Запись подключена целиком':'Файл с компьютера или ссылка Kuaishou'}</small></div></li><li className={hasSound||hasLogo?'done':''}><span>2</span><div><strong>Настрой под себя</strong><small>{hasSound?'Твой звук выбран':hasLogo?'Логотип hsoftt уже включён':'Громкость, свой звук и логотип'}</small></div></li><li className={ready?'ready':''}><span>3</span><div><strong>Сохрани MP4</strong><small>Без нарезки, от начала до конца</small></div></li></ol>;
+  return <ol className={'editor-guide'+(hasVideo||hideOnMobile?' has-video':'')} aria-label="Как подготовить видео"><li className={hasVideo?'done':''}><span>1</span><div><strong>Добавь видео</strong><small>{hasVideo?'Запись подключена целиком':'Файл с компьютера или ссылка Kuaishou'}</small></div></li><li className={hasSound||hasLogo?'done':''}><span>2</span><div><strong>Настрой под себя</strong><small>{hasSound?'Твой звук выбран':hasLogo?'Логотип hsoftt уже включён':'Громкость, свой звук и логотип'}</small></div></li><li className={ready?'ready':''}><span>3</span><div><strong>Сохрани MP4</strong><small>По твоему таймлайну</small></div></li></ol>;
 }
 
 export function TaskProgressPanel({kind,progress,onCancel}:{kind:'upload'|'analyze'|'export';progress:TaskProgress;onCancel:()=>void}){
@@ -16,5 +16,5 @@ export function TaskProgressPanel({kind,progress,onCancel}:{kind:'upload'|'analy
 
 export function ExportDock({total,count,busy,valid,hasResult,onExport}:{total:number;count:number;busy:boolean;valid:boolean;hasResult:boolean;onExport:()=>void}){
   if(!count||hasResult)return null;
-  return <aside className="editor-export-dock" aria-label="Сохранить видео"><div><strong>{clock(total,true)} · вся запись</strong><small>{valid?'Звук и логотип — по твоим настройкам':'Проверь замечания перед сохранением'}</small></div><button className="export-button" disabled={busy||!valid} onClick={onExport}>{busy?'Обработка…':'Сохранить MP4'}</button></aside>;
+  return <aside className="editor-export-dock" aria-label="Сохранить видео"><div><strong>{clock(total,true)} · готовый ролик</strong><small>{valid?'Звук и логотип — по твоим настройкам':'Проверь замечания перед сохранением'}</small></div><button className="export-button" disabled={busy||!valid} onClick={onExport}>{busy?'Обработка…':'Сохранить MP4'}</button></aside>;
 }

@@ -11,6 +11,16 @@ test('project stores decisions, not media bytes or object URLs',()=>{const text=
 test('source ids stable across selection and distinct metadata',()=>{assert.equal(sourceKey(file),sourceKey(file));assert.notEqual(sourceKey(file),sourceKey({name:'x.mp4',size:4,lastModified:123}));});
 test('invalid project inputs rejected',()=>{for(const value of ['{}','null','[]','<script>','x'.repeat(1024*1024+1)])assert.throws(()=>parseProject(value));});
 test('unsupported versions and dangerous ranges rejected',()=>{for(const mutate of [(x:any)=>x.version=2,(x:any)=>x.settings.duration=60,(x:any)=>x.settings.musicVolume=100,(x:any)=>x.settings.format=['vertical'],(x:any)=>x.settings.fps='60',(x:any)=>x.settings.resolution='1080',(x:any)=>x.sources.push(x.sources[0]),(x:any)=>x.segments[0].sourceId='missing',(x:any)=>x.segments[0].start=50,(x:any)=>x.segments[0].duration=31,(x:any)=>x.sources[0].candidates[0].time=1000,(x:any)=>x.sources[0].candidates[0].reason=['manual']]){const value=sample();mutate(value);assert.throws(()=>parseProject(JSON.stringify(value)));}});
+test('edited full projects round-trip repeated source subranges up to the new limit',()=>{
+  const settings={...FULL_DEFAULT_SETTINGS,videoCuts:true};
+  const clips=Array.from({length:100},(_,i)=>({...segment,id:String(i),start:i*.5,duration:.25}));
+  const text=serializeProject([source],clips,settings,null);
+  const project=parseProject(text);
+  assert.deepEqual(project.segments,clips);assert.deepEqual(project.settings,settings);
+  for(const mutate of [(p:any)=>delete p.settings.videoCuts,(p:any)=>p.settings.videoCuts='yes',(p:any)=>p.settings.keepFullVideo=false,(p:any)=>p.segments.reverse(),(p:any)=>p.segments.push({...p.segments[99],start:50,id:'extra'})]){
+    const copy=JSON.parse(text);mutate(copy);assert.throws(()=>parseProject(JSON.stringify(copy)));
+  }
+});
 test('empty project allowed',()=>{const result=parseProject(serializeProject([],[],FULL_DEFAULT_SETTINGS,null));assert.deepEqual(result.segments,[]);});
 test('new projects preserve the entire recording and selected sound settings',()=>{
   assert.equal(FULL_DEFAULT_SETTINGS.keepFullVideo,true);

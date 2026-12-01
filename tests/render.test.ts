@@ -43,6 +43,40 @@ test('full 105.19s preserves start, middle and tail with ceiling-per-clip frames
   }
 });
 
+test('edited full mode removes gaps, rounds cumulative boundaries, and holds the last frame for the whole selected song even when muted', () => {
+  const pieces = Array.from({ length: 24 }, (_, i) => segment({ id: String(i), start: i, duration: .211 }));
+  for (const fps of [30, 60] as const) for (const musicVolume of [0, .8]) {
+    const music = { file: source().file, url: '', name: 'track', duration: 312.155, analysis: null };
+    const plan = validateExportRequest(request({ segments: pieces, music, settings: settings({ keepFullVideo: true,
+      videoCuts: true, fps, musicStart: 3, musicVolume }) }));
+    assert.deepEqual(plan.clips.map(c => c.segment.start), pieces.map(s => s.start));
+    assert.equal(plan.clips.reduce((n, c) => n + c.contentFrames, 0), Math.ceil(24 * .211 * fps));
+    assert.equal(plan.duration, Math.ceil((music.duration - 3) * fps) / fps);
+    assert.ok(plan.clips.slice(0, -1).every(c => c.frames === c.contentFrames));
+    assert.ok(plan.clips.at(-1)!.frames > plan.clips.at(-1)!.contentFrames);
+  }
+});
+
+test('unencodable music tail is rejected before mounting instead of being silently truncated', () => {
+  const music = { file: source().file, url: '', name: 'track', duration: 3600, analysis: null };
+  assert.throws(() => validateExportRequest(request({ music, settings: settings({ keepFullVideo: true, videoCuts: true }) })), /250/);
+});
+
+test('both encoders stop gameplay at the source range; native seeks the original audio, not the rendered video', () => {
+  const opts = { inputPath: 'rendered', outputPath: 'out', segment: segment({ start: 48.2, duration: .53 }),
+    settings: settings({ keepFullVideo: true, videoCuts: true }), frames: 150, contentFrames: 16, hasAudio: true };
+  const native = buildNativeClipCommand({ ...opts, originalAudioPath: 'original' });
+  assert.deepEqual(native.slice(0, 10), ['-threads', '1', '-i', 'rendered', '-ss', '48.2', '-t', '0.53', '-i', 'original']);
+  assert.match(option(native, '-filter_complex')!, /\[1:a:0\].*apad,atrim=duration=0.53333333/);
+  const software = buildClipCommand(opts);
+  assert.equal(option(software, '-ss'), '48.2');
+  assert.match(option(software, '-filter_complex')!, /trim=end_frame=16,tpad=stop_mode=clone:stop_duration=5,trim=end_frame=150/);
+  assert.match(option(software, '-filter_complex')!, /apad,atrim=duration=0.53333333/);
+  const final = buildFinalCommand({ listPath: 'cuts', outputPath: 'out', musicPath: 'song', settings: opts.settings, duration: 5 });
+  assert.match(option(final, '-filter_complex')!, /\[0:a:0\]volume=0.2,apad,atrim=duration=5/);
+  assert.equal(final.filter(x => x === 'song').length, 1);
+});
+
 test('full mode rejects missing, repeated, reordered, trimmed and over-budget footage', () => {
   const sources = [source({ id: 'a', duration: 60 }), source({ id: 'b', duration: 45.19 })];
   const segments = fullVideoSegments(sources);

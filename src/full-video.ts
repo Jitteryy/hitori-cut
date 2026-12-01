@@ -16,12 +16,14 @@ export function fullVideoSegments(sources: readonly Pick<VideoSource, 'id' | 'du
   return segments;
 }
 
-/** Validate full-video structure exactly; generic rendering validates clip metadata. */
-export function validateFullVideo(sources: readonly Pick<VideoSource, 'id' | 'duration'>[], segments: readonly Segment[], maxSeconds = 301): string | null {
-  if (!Number.isFinite(maxSeconds) || maxSeconds < 0.2 || maxSeconds > 3010) return 'Некорректный предел общей длительности.';
+type SourceInfo = Pick<VideoSource, 'id' | 'duration'>;
+export const MAX_VIDEO_PIECES = 100;
+const MIN_PIECE = 0.2;
+
+function validateSources(sources: readonly SourceInfo[], maxSeconds: number): string | null {
+  if (!Number.isFinite(maxSeconds) || maxSeconds < MIN_PIECE || maxSeconds > 3010) return 'Некорректный предел общей длительности.';
   if (sources.length < 1 || sources.length > 10) return 'Выберите от 1 до 10 исходных видео.';
   const sourceIds = new Set<string>();
-  let total = 0;
   for (const source of sources) {
     if (typeof source.id !== 'string' || !source.id.trim() || sourceIds.has(source.id)) {
       return 'Идентификаторы исходных видео должны быть непустыми и уникальными.';
@@ -30,8 +32,15 @@ export function validateFullVideo(sources: readonly Pick<VideoSource, 'id' | 'du
     if (!Number.isFinite(source.duration) || source.duration < 0.2 || source.duration > 301) {
       return 'Длительность каждого видео должна быть от 0,2 до 301 секунды.';
     }
-    total += source.duration;
   }
+  return null;
+}
+
+/** Validate full-video structure exactly; generic rendering validates clip metadata. */
+export function validateFullVideo(sources: readonly SourceInfo[], segments: readonly Segment[], maxSeconds = 301): string | null {
+  const issue = validateSources(sources, maxSeconds);
+  if (issue) return issue;
+  const total = sources.reduce((sum, source) => sum + source.duration, 0);
   if (total > maxSeconds) return `Общая длительность видео превышает ${maxSeconds} секунду. Удалите лишние видео — обрезка не выполняется.`;
   if (segments.length !== sources.length) return 'Полное видео требует ровно один фрагмент на каждый исходник.';
   const segmentIds = new Set<string>();
@@ -48,4 +57,77 @@ export function validateFullVideo(sources: readonly Pick<VideoSource, 'id' | 'du
     }
   }
   return null;
+}
+
+/** Validate retained footage, not removed duration, against the export budget. */
+export function validateEditedVideo(sources: readonly SourceInfo[], segments: readonly Segment[], maxSeconds = 301): string | null {
+  const issue = validateSources(sources, maxSeconds);
+  if (issue) return issue;
+  if (!segments.length || segments.length > MAX_VIDEO_PIECES) return `Оставьте от 1 до ${MAX_VIDEO_PIECES} фрагментов.`;
+  const ids = new Set<string>();
+  let lastSource = -1, lastEnd = 0, total = 0;
+  for (const segment of segments) {
+    const index = sources.findIndex(source => source.id === segment.sourceId);
+    if (index < 0 || index < lastSource || (index === lastSource && segment.start < lastEnd)) {
+      return 'Фрагменты должны идти в исходном порядке без пересечений.';
+    }
+    if (typeof segment.id !== 'string' || !segment.id.trim() || ids.has(segment.id)) return 'Идентификаторы фрагментов должны быть непустыми и уникальными.';
+    ids.add(segment.id);
+    const end = segment.start + segment.duration;
+    if (!Number.isFinite(segment.start) || segment.start < 0 || !Number.isFinite(segment.duration) || segment.duration < MIN_PIECE || end > sources[index].duration) {
+      return 'Фрагмент должен находиться в пределах исходника и длиться не менее 0,2 секунды.';
+    }
+    lastSource = index;
+    lastEnd = end;
+    total += segment.duration;
+  }
+  return total > maxSeconds ? `Длительность монтажа превышает ${maxSeconds} секунд.` : null;
+}
+
+/** Delete [start,end) in cumulative output time. Keep source-relative offsets. */
+export function cutVideoRange(segments: readonly Segment[], start: number, end: number): Segment[] {
+  if (!segments.length || segments.length > MAX_VIDEO_PIECES) throw new Error('Некорректное количество фрагментов.');
+  // Only segment metadata is available here. Reconstruct the tightest possible source bounds.
+  const bounds = new Map<string, number>();
+  for (const s of segments) bounds.set(s.sourceId, Math.max(bounds.get(s.sourceId) ?? 0, s.start + s.duration));
+  const sources = Array.from(bounds, ([id, duration]) => ({id, duration}));
+  const issue = validateEditedVideo(sources, segments, 3010);
+  if (issue) throw new Error(issue);
+  const total = segments.reduce((sum, s) => sum + s.duration, 0);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= end || end > total) throw new Error('Выберите интервал внутри монтажа.');
+  if (start === 0 && end === total) throw new Error('Нельзя вырезать всё видео.');
+  const ids = new Set(segments.map(s => s.id));
+  let splitIndex = 1;
+  function nextId() {
+    let id: string;
+    do { id = `cut-${splitIndex++}`; } while (ids.has(id));
+    return id;
+  }
+  const result: Segment[] = [];
+  let cursor = 0;
+  for (const s of segments) {
+    const stop = cursor + s.duration;
+    if (end <= cursor || start >= stop) result.push({...s});
+    else {
+      const left = start > cursor, right = end < stop;
+      const sourceEnd = s.start + s.duration;
+      // Map inner boundaries to source time, and reject cuts lost to floating-point rounding.
+      const leftEnd = left ? s.start + (start - cursor) : s.start;
+      const rightStart = right ? s.start + (end - cursor) : sourceEnd;
+      if (rightStart <= leftEnd) throw new Error('Выбранный интервал слишком мал.');
+      if (left) result.push({...s, duration: pieceDuration(s.start, leftEnd)});
+      if (right) result.push({...s, id: left ? nextId() : s.id, start: rightStart, duration: pieceDuration(rightStart, sourceEnd)});
+    }
+    cursor = stop;
+  }
+  const resultIssue = validateEditedVideo(sources, result, 3010);
+  if (resultIssue) throw new Error(resultIssue);
+  return result;
+}
+
+function pieceDuration(start: number, end: number): number {
+  // Decimal boundaries such as .8..1 can subtract to just under .2.
+  const duration = Math.max(MIN_PIECE, end - start);
+  if (start + duration !== end) throw new Error('После вырезки оставьте фрагменты не короче 0,2 секунды с допустимыми границами.');
+  return duration;
 }

@@ -6,6 +6,8 @@ export type NativeVideoOptions = {
   width: number; height: number; duration: number; fps: 30 | 60;
   /** Explicit renderer framing enables standard 720/1080 output and 30fps. Omission preserves the strict original converter. */
   framing?: NativeFraming;
+  /** Editor cut: render only these source frames, then hold the last one. Gameplay audio is decoded from the original by FFmpeg. */
+  cut?: { start: number; sourceDuration: number; contentFrames: number; outputFrames: number };
   videoBitrate?: number;
   logoOpacity?: number;
   signal?: AbortSignal;
@@ -173,7 +175,16 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
   validateNativeGeometry(options.width, options.height, options.framing);
   const fps = options.fps;
   const opacity=logoOpacity(options.logoOpacity);
-  const frameCount = nativeFrameCount(options.duration, fps);
+  const ceiling = nativeFrameCount(options.duration, fps);
+  const cut = options.cut;
+  const contentFrames = cut?.contentFrames ?? ceiling;
+  const frameCount = cut?.outputFrames ?? contentFrames;
+  if (cut && (!options.framing || !Number.isFinite(cut.start) || cut.start < 0 || !Number.isFinite(cut.sourceDuration)
+    || cut.sourceDuration > MAX_SECONDS || cut.start + options.duration > cut.sourceDuration + 0.001
+    || !Number.isSafeInteger(contentFrames) || contentFrames < Math.max(1, ceiling - 1) || contentFrames > ceiling
+    || !Number.isSafeInteger(frameCount) || frameCount < contentFrames || frameCount > 3600 * fps)) {
+    throw new Error('Некорректные границы видеофрагмента.');
+  }
   if (!options.framing && fps !== FPS) throw new Error('Нативный конвертер поддерживает только 60 fps.');
   if (options.videoBitrate !== undefined && (!Number.isSafeInteger(options.videoBitrate)
     || options.videoBitrate < 1_000_000 || options.videoBitrate > 12_000_000)) throw new Error('Некорректный видеобитрейт.');
@@ -236,12 +247,13 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     const video = await wait(input.getPrimaryVideoTrack());
     if (!video) throw new Error('В файле нет видеопотока.');
     if (!await wait(video.canDecode())) return null;
-    const audio = await wait(input.getPrimaryAudioTrack());
+    const sourceAudio = await wait(input.getPrimaryAudioTrack());
+    const audio = cut ? null : sourceAudio;
     if (audio && await wait(audio.getCodec()) !== 'aac') return null;
     const audioConfig = audio ? await wait(audio.getDecoderConfig()) : null;
     if (audio && !audioConfig) return null;
-    const actualDuration = await wait(input.computeDuration(audio ? [video, audio] : [video]));
-    if (!Number.isFinite(actualDuration) || actualDuration > MAX_SECONDS || Math.abs(actualDuration - options.duration) > 0.25) {
+    const actualDuration = await wait(input.computeDuration(sourceAudio ? [video, sourceAudio] : [video]));
+    if (!Number.isFinite(actualDuration) || actualDuration > MAX_SECONDS || Math.abs(actualDuration - (cut?.sourceDuration ?? options.duration)) > 0.25) {
       throw new Error('Длительность исходника изменилась или превышает 301 секунду.');
     }
     const displayWidth = await wait(video.getDisplayWidth());
@@ -319,7 +331,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
         audioNext = await wait(audioIterator!.next());
       }
     };
-    iterator = new mb.VideoSampleSink(video).samples(); // Mediabunny bounds the decoder queue to four samples.
+    iterator = new mb.VideoSampleSink(video).samples(cut?.start); // Mediabunny bounds the decoder queue to four samples.
     const readSample = () => wait(iterator!.next().then(result => {
       // A frame handed out concurrently with abort no longer belongs to the decoder's cleanup queue.
       if (controller.signal.aborted && !result.done) result.value.close();
@@ -334,8 +346,9 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     const message = `Быстрый локальный H.264: ${options.width}×${options.height}, ${fps} fps, вся запись. Недостающие кадры повторяются.`;
     for (let index = 0; index < frameCount; index++) {
       check();
-      const timing = nativeFrameTiming(index, fps);
-      while (upcoming && upcoming.timestamp <= timing.timestamp + 1e-7) {
+      const timing = { timestamp: index / fps, duration: 1 / fps };
+      const sourceTime = (cut?.start ?? 0) + Math.min(index, contentFrames - 1) / fps;
+      while (upcoming && upcoming.timestamp <= sourceTime + 1e-7) {
         current.close(); current = upcoming; upcoming = undefined;
         const next = await readSample();
         upcoming = next.done ? undefined : next.value;

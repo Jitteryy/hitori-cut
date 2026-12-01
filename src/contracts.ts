@@ -17,8 +17,10 @@ export type MusicAnalysis = { bpm: number | null; confidence: number; beats: num
 export type MusicSource = { file: File; url: string; name: string; duration: number; analysis: MusicAnalysis | null };
 export type Segment = { id: string; sourceId: string; start: number; duration: number; score: number; reason: Candidate['reason'] };
 export type EditSettings = {
-  /** Preserve every source from beginning to end. Missing flag keeps legacy projects compatible. */
+  /** Full-length timeline rather than a highlight montage. */
   keepFullVideo?: boolean;
+  /** Explicit opt-in to ordered cuts in a full-length timeline. */
+  videoCuts?: boolean;
   /** Zero disables the supplied transparent hsoftt corner branding. */
   logoOpacity?: number;
   duration: number;

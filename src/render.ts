@@ -1,5 +1,7 @@
 import type { FFmpeg, LogEvent, ProgressEvent } from '@ffmpeg/ffmpeg';
-import { validateFullVideo } from './full-video';
+import { ceilingFrame, fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
+export { fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
+import { validateEditedVideo, validateFullVideo } from './full-video';
 import { nativeEncodeVideo, nativeFrameCount,NATIVE_RENDER_INPUT_LIMIT } from './native-video-quality';
 import {brandGeometry,loadBrandBytes,logoOpacity} from './branding';
 import type {
@@ -26,7 +28,7 @@ export function getOutputDimensions(settings: Pick<EditSettings, 'format' | 'res
   return settings.format === 'vertical' ? { width: short, height: long } : { width: long, height: short };
 }
 
-export type PlannedClip = { source: VideoSource; segment: Segment; frames: number; duration: number };
+export type PlannedClip = { source: VideoSource; segment: Segment; contentFrames: number; frames: number; duration: number };
 export type RenderPlan = { width: number; height: number; duration: number; clips: PlannedClip[] };
 
 /** Validate everything before loading WASM, mounting files, or starting any work. */
@@ -38,7 +40,7 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
   if (!['blur', 'contain', 'crop'].includes(settings.fit)) throw new Error('Invalid fit mode.');
   const full = settings.keepFullVideo === true;
   if (full) {
-    const error = validateFullVideo(sources, segments);
+    const error = (settings.videoCuts === true ? validateEditedVideo : validateFullVideo)(sources, segments);
     if (error) throw new Error(error);
   } else bounded(settings.duration, 20, 30, 'Target duration');
   bounded(settings.cropX, 0, 1, 'Crop position');
@@ -47,7 +49,7 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
   bounded(settings.gameVolume, 0, 1, 'Gameplay volume');
   if (settings.bpm !== null) bounded(settings.bpm, 1, 400, 'BPM');
   if (sources.length < 1 || sources.length > 10) throw new Error('Choose 1–10 source recordings.');
-  if (segments.length < 1 || segments.length > (full ? 10 : 120)) throw new Error(full ? 'Choose 1–10 full recordings.' : 'Choose 1–120 cuts.');
+  if (segments.length < 1 || segments.length > (full && settings.videoCuts !== true ? 10 : 120)) throw new Error(full ? 'Choose 1–10 full recordings.' : 'Choose 1–120 cuts.');
   const byId = new Map<string, VideoSource>();
   const validateFile = (file: File, label: string) => {
     if (!file || !Number.isSafeInteger(file.size) || file.size <= 0 || typeof file.arrayBuffer !== 'function') {
@@ -78,28 +80,40 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
     const source = byId.get(segment.sourceId);
     if (!source) throw new Error(`Unknown recording for cut ${segment.id}.`);
     bounded(segment.start, 0, source.duration, 'Cut start');
-    bounded(segment.duration, full ? 0.2 : 1 / settings.fps, full ? 301 : 30, 'Cut duration');
+    bounded(segment.duration, full ? 0.2 - 1e-9 : 1 / settings.fps, full ? 301 : 30, 'Cut duration');
     bounded(segment.score, 0, Number.MAX_SAFE_INTEGER, 'Cut score');
     if (!['audio', 'motion', 'manual', 'fallback'].includes(segment.reason)) throw new Error('Invalid cut reason.');
     if (segment.start + segment.duration > source.duration + EPSILON) throw new Error('A cut extends beyond its recording.');
     elapsed += segment.duration;
     // Round cumulative boundaries, not each duration independently: many cuts
     // must not accumulate seconds of drift relative to music/the requested end.
-    const endFrame = full ? previousFrame + nativeFrameCount(segment.duration, settings.fps) : Math.round(elapsed * settings.fps);
+    const endFrame = !full ? Math.round(elapsed * settings.fps) : settings.videoCuts
+      ? ceilingFrame(elapsed, settings.fps) : previousFrame + nativeFrameCount(segment.duration, settings.fps);
     const frames = endFrame - previousFrame;
     previousFrame = endFrame;
-    return { source, segment, frames, duration: frames / settings.fps };
+    return { source, segment, contentFrames: frames, frames, duration: frames / settings.fps };
   });
   if (!full) bounded(elapsed, 20 - EPSILON, 30 + EPSILON, 'Selected duration (seconds)');
+  if (full && settings.videoCuts === true && music) {
+    const musicFrames = ceilingFrame(music.duration - settings.musicStart, settings.fps);
+    const holdFrames = Math.max(0, musicFrames - previousFrame);
+    // Keep one continuous music input in the final mix. Extend only the last image.
+    const last = clips[clips.length - 1];
+    last.frames += holdFrames;
+    last.duration = last.frames / settings.fps;
+    fullVideoBitrate((previousFrame + holdFrames) / settings.fps, previousFrame / settings.fps);
+    previousFrame += holdFrames;
+  }
   return { ...dimensions, duration: full ? previousFrame / settings.fps : Math.min(30, previousFrame / settings.fps), clips };
 }
 
 /** Entire sharp image stays visible in blur/contain; only crop discards pixels. */
-export function buildVideoFilter(settings: EditSettings, frames: number): string {
+export function buildVideoFilter(settings: EditSettings, frames: number, contentFrames = frames): string {
   const { width: w, height: h } = getOutputDimensions(settings);
   const duration = number(frames / settings.fps);
   const head = `[0:v:0]setpts=PTS-STARTPTS,scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,` +
-    `fps=fps=${settings.fps}:start_time=0,tpad=stop_mode=clone:stop_duration=${duration},` +
+    `fps=fps=${settings.fps}:start_time=0,` +
+    (contentFrames < frames ? `trim=end_frame=${contentFrames},` : '') + `tpad=stop_mode=clone:stop_duration=${duration},` +
     `trim=end_frame=${frames},setpts=N/(${settings.fps}*TB)`;
   const contain = `scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos`;
   const cover = `scale=${w}:${h}:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos`;
@@ -113,18 +127,10 @@ export function buildVideoFilter(settings: EditSettings, frames: number): string
   return `${head},${contain},pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p,setsar=1[v]`;
 }
 
-// Bound all retained video intermediates together, leaving space for stereo PCM,
-// MP4/Matroska tables, rate-control overshoot and the final packaging pass.
-export const FULL_INTERMEDIATE_LIMIT = 250 * 1024 * 1024;
-export function fullVideoBitrate(duration: number): number {
-  bounded(duration, 0.2, 302, 'Full encoded duration');
-  const reserve = duration * 48_000 * 2 * 4 + 12 * 1024 * 1024;
-  return Math.min(12_000_000, Math.floor((FULL_INTERMEDIATE_LIMIT - reserve) * 8 / duration / 1.15));
-}
-
 export type ClipCommandOptions = {
   inputPath: string; outputPath: string; segment: Segment;
-  settings: EditSettings; frames: number; hasAudio: boolean; videoBitrate?: number; logoPath?:string;
+  settings: EditSettings; frames: number; contentFrames?: number; hasAudio: boolean; videoBitrate?: number; logoPath?:string;
+  originalAudioPath?: string;
 };
 
 export function buildClipCommand(options: ClipCommandOptions): string[] {
@@ -136,9 +142,10 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
   if(opacity>0&&!options.logoPath)throw new Error('Не найден логотип для сохранения видео.');
   if(opacity>0)args.push('-loop','1','-framerate',String(settings.fps),'-i',options.logoPath!);
   const full = settings.keepFullVideo === true;
+  const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
   const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]aresample=48000,` +
-    `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${duration}[a]`;
-  let video=buildVideoFilter(settings,frames);
+    `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}[a]`;
+  let video=buildVideoFilter(settings,frames,options.contentFrames);
   if(opacity>0){
     const {width,height}=getOutputDimensions(settings),box=brandGeometry(width,height);
     const index=hasAudio?1:2;
@@ -165,10 +172,12 @@ export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoB
   const full = settings.keepFullVideo === true;
   const duration = number(frames / settings.fps);
   const args = ['-threads', '1', '-i', inputPath];
+  if (hasAudio && options.originalAudioPath) args.push('-ss', number(options.segment.start), '-t', number(options.segment.duration), '-i', options.originalAudioPath);
+  const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push('-filter_complex_threads', '1', '-filter_complex',
-    `[${hasAudio ? '0:a:0' : '1:a:0'}]aresample=48000,aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,` +
-    `asetpts=PTS-STARTPTS,apad,atrim=duration=${duration}[a]`,
+    `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]aresample=48000,aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,` +
+    `asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}[a]`,
     '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2',
     '-t', duration, '-map_metadata', '-1', outputPath);
   return args;
@@ -194,12 +203,12 @@ export type FinalCommandOptions = {
 export function buildFinalCommand({ listPath, outputPath, musicPath, settings, duration }: FinalCommandOptions): string[] {
   // Defense in depth: manual trim/container tolerances must never allow a
   // requested output longer than the product's hard thirty-second ceiling.
-  if (settings.keepFullVideo === true) bounded(duration, 0.2, 301 + 10 / settings.fps, 'Full output duration');
+  if (settings.keepFullVideo === true) bounded(duration, 0.2, settings.videoCuts ? 3600 : 301 + 10 / settings.fps, 'Full output duration');
   const outputDuration = settings.keepFullVideo === true ? duration : Math.min(duration, 30);
   const end = number(outputDuration);
   const args = ['-f', 'concat', '-safe', '1', '-i', listPath];
   if (musicPath) args.push('-ss', number(settings.musicStart), '-t', end, '-i', musicPath);
-  let audio = `[0:a:0]volume=${number(settings.gameVolume)},atrim=duration=${end},asetpts=PTS-STARTPTS[game]`;
+  let audio = `[0:a:0]volume=${number(settings.gameVolume)},${settings.keepFullVideo && settings.videoCuts ? 'apad,' : ''}atrim=duration=${end},asetpts=PTS-STARTPTS[game]`;
   if (musicPath) {
     audio += `;[1:a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,` +
       `apad,atrim=duration=${end},volume=${number(settings.musicVolume)},` +
@@ -405,16 +414,16 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
     const releaseInput = async () => {
       checkJob(job);
       if (mounted) { await ff.unmount(inputDir); mounted = false; }
-      if (files.has(`${inputDir}/input`)) await remove(`${inputDir}/input`);
+      for (const path of [`${inputDir}/input`, `${inputDir}/original`]) if (files.has(path)) await remove(path);
     };
-    const mountInput = async (file: File): Promise<string> => {
+    const mountInput = async (file: File, original?: File): Promise<string> => {
       checkJob(job);
       if (workerFS !== false) {
         try {
           // Named Blob entry supports even hostile/duplicate original filenames;
           // File is still structured-cloned lazily, never arrayBuffer()'d here.
           mounted = await ff.mount('WORKERFS' as Parameters<FFmpeg['mount']>[0], {
-            blobs: [{ name: 'input', data: file }],
+            blobs: [{ name: 'input', data: file }, ...(original ? [{ name: 'original', data: original }] : [])],
           }, inputDir);
           workerFS = mounted;
         } catch {
@@ -425,13 +434,16 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       checkJob(job);
       const path = `${inputDir}/input`;
       if (!mounted) {
-        if (file.size > MAX_FALLBACK_BYTES) {
+        if (file.size + (original?.size ?? 0) > MAX_FALLBACK_BYTES) {
           throw new Error('WORKERFS is unavailable in this browser/encoder. The memory-copy fallback is limited to 64 MiB per file. Use a desktop browser with WORKERFS support, or make a smaller local recording first.');
         }
-        const data = new Uint8Array(await file.arrayBuffer());
-        checkJob(job);
-        files.add(path);
-        await ff.writeFile(path, data);
+        for (const [name, blob] of [['input', file], ['original', original]] as const) {
+          if (!blob) continue;
+          const data = new Uint8Array(await blob.arrayBuffer());
+          checkJob(job);
+          files.add(`${inputDir}/${name}`);
+          await ff.writeFile(`${inputDir}/${name}`, data);
+        }
       }
       return path;
     };
@@ -463,7 +475,9 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       await ff.createDir(inputDir); inputCreated = true;
       const audioBySource = new Map<string, boolean>();
       const full = request.settings.keepFullVideo === true;
-      const videoBitrate = full ? fullVideoBitrate(plan.duration) : undefined;
+      const edited = full && request.settings.videoCuts === true;
+      const videoBitrate = full ? fullVideoBitrate(plan.duration, plan.clips.reduce((sum, clip) =>
+        sum + clip.contentFrames / request.settings.fps, 0)) : undefined;
       let intermediateBytes = 0;
       let completed = 0;
       for (let i = 0; i < plan.clips.length; i++) {
@@ -477,7 +491,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         }
         const output = `${root}/clip-${i}.mkv`;
         files.add(output);
-        const message = full ? `Обрабатываю запись целиком ${i + 1}/${plan.clips.length}…`
+        const message = edited ? `Обрабатываю фрагмент ${i + 1}/${plan.clips.length}…` : full ? `Обрабатываю запись целиком ${i + 1}/${plan.clips.length}…`
           : `Rendering cut ${i + 1}/${plan.clips.length}…`;
         report(0.05 + 0.78 * completed / plan.duration, message);
         const onClipProgress = (fraction: number) => report(0.05 + 0.78 *
@@ -489,6 +503,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           native = await nativeEncodeVideo(clip.source.file, {
             width: plan.width, height: plan.height, duration: clip.segment.duration, fps: request.settings.fps,
             framing: { fit: request.settings.fit, cropX: request.settings.cropX }, videoBitrate,
+            cut: edited ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
             logoOpacity:request.settings.logoOpacity,
             signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
           });
@@ -496,14 +511,15 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         }
         if (native) {
           await releaseInput();
-          input = await mountInput(native);
+          input = await mountInput(native, edited && hasAudio ? clip.source.file : undefined);
         }
         const logoPath=`${root}/hsoftt.png`;
         if(!native&&logoOpacity(request.settings.logoOpacity)>0&&!files.has(logoPath)){
           const bytes=await loadBrandBytes(job.controller.signal);checkJob(job);files.add(logoPath);await ff.writeFile(logoPath,bytes);
         }
         const options = { inputPath: input, outputPath: output, segment: clip.segment,
-          settings: request.settings, frames: clip.frames, hasAudio, videoBitrate,logoPath };
+          settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
+          originalAudioPath: edited && native && hasAudio ? `${inputDir}/original` : undefined };
         const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
           job, clip.duration, fraction => onClipProgress(native ? 0.9 + fraction * 0.1 : fraction));
         await releaseInput();
@@ -539,7 +555,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           const status = await ff.exec(buildAudioProbeCommand(output), 30_000);
           checkJob(job);
           if (status !== 0 || probed === null) throw new Error('Could not verify the full output duration. No partial video will be returned.');
-          validateFullOutputDuration(probed, plan.duration, request.sources, request.settings.fps);
+          validateFullOutputDuration(probed, plan.duration, edited ? [{ duration: plan.duration }] : request.sources, request.settings.fps);
           actualDuration = probed;
         } finally { ff.off('log', log); }
       }

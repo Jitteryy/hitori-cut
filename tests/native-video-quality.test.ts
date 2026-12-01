@@ -15,6 +15,18 @@ test('local editor keeps its 1.5GiB sliced-input allowance without widening publ
   await assert.rejects(nativeEncodeVideo(oversized,{...options,width:1080,height:1920,framing:{fit:'blur',cropX:.5}}),/1,5/);
 });
 
+test('editor cut offsets and final-frame hold are bounded before querying native capabilities', async () => {
+  const file = new File(['fixture'], 'clip.mp4');
+  const opts = { ...options, width: 1280, height: 720, duration: .211, fps: 30 as const, framing: { fit: 'contain' as const, cropX: .5 } };
+  const cut = { start: 3.5, sourceDuration: 10, contentFrames: 6, outputFrames: 10000 };
+  assert.equal(await nativeEncodeVideo(file, { ...opts, cut }), null);
+  for (const patch of [{ start: -1 }, { start: NaN }, { start: 10 }, { sourceDuration: Infinity },
+    { contentFrames: 5 }, { contentFrames: 8 }, { outputFrames: 5 }, { outputFrames: Infinity }]) {
+    await assert.rejects(nativeEncodeVideo(file, { ...opts, cut: { ...cut, ...patch } }), /границы/);
+  }
+  await assert.rejects(nativeEncodeVideo(file, { ...options, cut }), /границы/);
+});
+
 test('explicit framing alone enables 720/1080 vertical/landscape geometry and 30/60fps', async () => {
   const framing = { fit: 'blur' as const, cropX: 0.5 };
   for (const [width, height] of [[720, 1280], [1280, 720], [1080, 1920], [1920, 1080]]) {

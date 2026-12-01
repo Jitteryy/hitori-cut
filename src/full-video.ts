@@ -19,6 +19,8 @@ export function fullVideoSegments(sources: readonly Pick<VideoSource, 'id' | 'du
 type SourceInfo = Pick<VideoSource, 'id' | 'duration'>;
 export const MAX_VIDEO_PIECES = 100;
 const MIN_PIECE = 0.2;
+// Only absorb double-precision roundoff, never a meaningful part of a frame.
+const slack = (time: number) => 8 * Number.EPSILON * Math.max(1, Math.abs(time));
 
 function validateSources(sources: readonly SourceInfo[], maxSeconds: number): string | null {
   if (!Number.isFinite(maxSeconds) || maxSeconds < MIN_PIECE || maxSeconds > 3010) return 'Некорректный предел общей длительности.';
@@ -68,20 +70,20 @@ export function validateEditedVideo(sources: readonly SourceInfo[], segments: re
   let lastSource = -1, lastEnd = 0, total = 0;
   for (const segment of segments) {
     const index = sources.findIndex(source => source.id === segment.sourceId);
-    if (index < 0 || index < lastSource || (index === lastSource && segment.start < lastEnd)) {
+    if (index < 0 || index < lastSource || (index === lastSource && segment.start < lastEnd - slack(lastEnd))) {
       return 'Фрагменты должны идти в исходном порядке без пересечений.';
     }
     if (typeof segment.id !== 'string' || !segment.id.trim() || ids.has(segment.id)) return 'Идентификаторы фрагментов должны быть непустыми и уникальными.';
     ids.add(segment.id);
     const end = segment.start + segment.duration;
-    if (!Number.isFinite(segment.start) || segment.start < 0 || !Number.isFinite(segment.duration) || segment.duration < MIN_PIECE || end > sources[index].duration) {
+    if (!Number.isFinite(segment.start) || segment.start < 0 || !Number.isFinite(segment.duration) || segment.duration < MIN_PIECE - slack(end) || end > sources[index].duration + slack(end)) {
       return 'Фрагмент должен находиться в пределах исходника и длиться не менее 0,2 секунды.';
     }
     lastSource = index;
     lastEnd = end;
     total += segment.duration;
   }
-  return total > maxSeconds ? `Длительность монтажа превышает ${maxSeconds} секунд.` : null;
+  return total > maxSeconds + slack(total) ? `Длительность монтажа превышает ${maxSeconds} секунд.` : null;
 }
 
 /** Delete [start,end) in cumulative output time. Keep source-relative offsets. */
@@ -90,7 +92,7 @@ export function cutVideoRange(segments: readonly Segment[], start: number, end: 
   // Only segment metadata is available here. Reconstruct the tightest possible source bounds.
   const bounds = new Map<string, number>();
   for (const s of segments) bounds.set(s.sourceId, Math.max(bounds.get(s.sourceId) ?? 0, s.start + s.duration));
-  const sources = Array.from(bounds, ([id, duration]) => ({id, duration}));
+  const sources = Array.from(bounds, ([id, duration]) => ({id, duration: duration <= 301 + slack(301) ? Math.min(301,Math.max(MIN_PIECE,duration)) : duration}));
   const issue = validateEditedVideo(sources, segments, 3010);
   if (issue) throw new Error(issue);
   const total = segments.reduce((sum, s) => sum + s.duration, 0);
@@ -107,9 +109,9 @@ export function cutVideoRange(segments: readonly Segment[], start: number, end: 
   let cursor = 0;
   for (const s of segments) {
     const stop = cursor + s.duration;
-    if (end <= cursor || start >= stop) result.push({...s});
+    if (end <= cursor + slack(cursor) || start >= stop - slack(stop)) result.push({...s});
     else {
-      const left = start > cursor, right = end < stop;
+      const left = start > cursor + slack(cursor), right = end < stop - slack(stop);
       const sourceEnd = s.start + s.duration;
       // Map inner boundaries to source time, and reject cuts lost to floating-point rounding.
       const leftEnd = left ? s.start + (start - cursor) : s.start;
@@ -128,6 +130,6 @@ export function cutVideoRange(segments: readonly Segment[], start: number, end: 
 function pieceDuration(start: number, end: number): number {
   // Decimal boundaries such as .8..1 can subtract to just under .2.
   const duration = Math.max(MIN_PIECE, end - start);
-  if (start + duration !== end) throw new Error('После вырезки оставьте фрагменты не короче 0,2 секунды с допустимыми границами.');
+  if (Math.abs(start + duration - end) > slack(end)) throw new Error('После вырезки оставьте фрагменты не короче 0,2 секунды с допустимыми границами.');
   return duration;
 }

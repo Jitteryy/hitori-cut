@@ -28,6 +28,14 @@ test('edited validation enforces source order, unique IDs, disjoint source bound
   for(const seq of [[],[b,first],[first,{...second,start:2-1e-12}],[{...first,start:199}],[first,{...second,id:first.id}],[{...first,duration:.2-1e-12}],[{...first,start:NaN}]]) assert.ok(validateEditedVideo(sources,seq));
 });
 
+test('decimal selection at a source seam does not leave a microscopic fragment', () => {
+  const sources=[source('a',.4),source('b',.8),source('c',1)];
+  const kept=cutVideoRange(fullVideoSegments(sources),1.2,1.5);
+  assert.equal(validateEditedVideo(sources,kept),null);
+  assert.deepEqual(kept.map(s=>s.sourceId),['a','b','c']);
+  assert.ok(Math.abs(kept[2].start-.3)<1e-12);
+});
+
 test('cut guards whole timeline, invalid boundaries, too-small remainders and piece count', () => {
   const clips = fullVideoSegments([source('a',1)]);
   for(const [start,end] of [[0,1],[-1,.5],[.5,1.1],[NaN,.5],[.5,Infinity],[.4,.4],[.6,.1],[.19,.5],[.2,.81]]) assert.throws(()=>cutVideoRange(clips,start,end));

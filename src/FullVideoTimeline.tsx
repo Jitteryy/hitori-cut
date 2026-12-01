@@ -1,74 +1,115 @@
-import {useRef, useState, type PointerEvent} from 'react';
+import {useRef, useState, type PointerEvent, type KeyboardEvent} from 'react';
 import type {Segment, VideoSource} from './contracts';
 import type {MontageCheck} from './montage-tools';
 import {clock} from './project';
+import {useFilmstrip} from './use-filmstrip';
 import './full-video.css';
 
-type Props={sources:VideoSource[];segments:Segment[];total:number;checks:MontageCheck[];busy:boolean;valid:boolean;onExport:()=>void;canUndo:boolean;canRedo:boolean;onUndo:()=>void;onRedo:()=>void;onCut:(start:number,end:number)=>void;musicDuration:number;musicName?:string;edited?:boolean;onSeek?:(position:number)=>void;previewPosition?:number};
-type EditorProps=Pick<Props,'sources'|'segments'|'total'|'busy'|'onCut'|'onSeek'|'previewPosition'>;
-const percent=(n:number,total:number)=>`${Math.max(0,Math.min(100,n/total*100))}%`;
+type Props = {
+  sources:(VideoSource & {thumbnail?:string})[]; segments:Segment[]; total:number;
+  checks:MontageCheck[]; busy:boolean; blockedReason?:string; valid?:boolean; onExport?:()=>void;
+  canUndo:boolean; canRedo:boolean; onUndo:()=>void; onRedo:()=>void;
+  onCut:(start:number,end:number)=>void; musicDuration:number; musicName?:string;
+  edited?:boolean; onSeek?:(position:number)=>void; previewPosition?:number;
+};
+type Drag = {id:number; mode:'seek'|'draw'|'move'|'start'|'end'; at:number; x:number; a:number; b:number; moved:boolean};
+const clamp=(n:number,min:number,max:number)=>Math.min(max,Math.max(min,n));
+const pct=(n:number,total:number)=>`${100*clamp(n/total,0,1)}%`;
+const fmt=(n:number)=>clock(n,true);
 
-function CutEditor({sources,segments,total,busy,onCut,onSeek,previewPosition}:EditorProps){
-  const [from,setFrom]=useState('0');
-  const [to,setTo]=useState('');
-  const drag=useRef<{id:number;anchor:number}|null>(null);
-  const start=Number(from), end=Number(to);
-  const complete=from!==''&&to!=='';
-  const inRange=complete&&start>=0&&start<end&&end<=total;
-  const all=inRange&&start===0&&end===total;
-  const allowed=inRange&&!all&&!busy;
-  function point(e:PointerEvent<HTMLDivElement>){
-    const r=e.currentTarget.getBoundingClientRect();
-    const x=Math.max(0, Math.min(1,(e.clientX-r.left)/r.width));
-    return x===1?total:Math.min(total,Math.round(x*total*100)/100);
+function CutEditor({sources,segments,total,busy,blockedReason,onCut,onSeek,previewPosition}:Props){
+  const strips=useFilmstrip(sources);
+  const [a,setA]=useState<number|null>(null), [b,setB]=useState<number|null>(null);
+  const [local,setLocal]=useState(0), [guided,guide]=useState(false);
+  const rail=useRef<HTMLDivElement>(null), drag=useRef<Drag|null>(null);
+  const locked=busy||!!blockedReason;
+  const head=clamp(Number.isFinite(previewPosition)?previewPosition!:local,0,total);
+  const outside=(a!==null&&(a<0||a>total))||(b!==null&&(b<0||b>total));
+  const range=a!==null&&b!==null&&a<b&&!outside;
+  function input(value:string,side:'a'|'b'){
+    const t=value===''?null:Number(value);
+    (side==='a'?setA:setB)(t);
+    if(t!==null&&Number.isFinite(t)&&t>=0&&t<=total)seek(t);
   }
-  function update(e:PointerEvent<HTMLDivElement>){
-    if(busy||drag.current?.id!==e.pointerId)return;
-    const position=point(e),anchor=drag.current.anchor;
-    setFrom(String(Math.min(position,anchor)));setTo(String(Math.max(position,anchor)));onSeek?.(position);
+  const whole=a===0&&b===total;
+  const seek=(t:number)=>{setLocal(t);onSeek?.(t);};
+  function point(e:PointerEvent<HTMLDivElement>){
+    const {left,width}=e.currentTarget.getBoundingClientRect();
+    return clamp((e.clientX-left)/width,0,1)*total;
   }
   function begin(e:PointerEvent<HTMLDivElement>){
-    if(busy||e.button!==0||drag.current)return;
-    const edge=(e.target as HTMLElement).dataset.edge;
-    drag.current={id:e.pointerId,anchor:edge==='start'?end:edge==='end'?start:point(e)};
-    e.currentTarget.setPointerCapture(e.pointerId);update(e);
+    if(locked||e.button!==0||drag.current)return;
+    const mode=(e.target as HTMLElement).closest<HTMLElement>('[data-drag]')?.dataset.drag as Drag['mode']|undefined;
+    const at=point(e);
+    drag.current={id:e.pointerId,mode:mode||'draw',at,x:e.clientX,a:a??at,b:b??at,moved:false};
+    e.currentTarget.setPointerCapture(e.pointerId);e.currentTarget.focus({preventScroll:true});
+    seek(mode==='start'?a??at:mode==='end'?b??at:at);
   }
-  function input(value:string,side:'start'|'end'){
-    (side==='start'?setFrom:setTo)(value);
-    if(value!==''&&Number(value)>=0&&Number(value)<=total)onSeek?.(Number(value));
+  function update(e:PointerEvent<HTMLDivElement>){
+    const d=drag.current;
+    if(locked||!d||d.id!==e.pointerId)return;
+    const t=point(e);
+    if(!d.moved&&Math.abs(e.clientX-d.x)<3)return;
+    d.moved=true;
+    switch(d.mode){
+      case 'draw':setA(Math.min(d.at,t));setB(Math.max(d.at,t));break;
+      case 'move':{const delta=clamp(t-d.at,-d.a,total-d.b);setA(clamp(d.a+delta,0,total));setB(clamp(d.b+delta,0,total));break;}
+      case 'start':setA(Math.min(t,d.b));setB(Math.max(t,d.b));break;
+      case 'end':setA(Math.min(t,d.a));setB(Math.max(t,d.a));break;
+    }
+    seek(t);
   }
-  const name=(s:Segment)=>sources.find(v=>v.id===s.sourceId)?.name||'Видео';
-  return <div className="cut-editor">
-    <p id="cut-help">Протяни по дорожке, чтобы выделить лишнее, или введи границы в секундах.</p>
-    <div className="cut-ruler" aria-hidden="true"><span>00:00</span><span>{clock(total/2,true)}</span><span>{clock(total,true)}</span></div>
-    <div className="cut-rail" aria-label="Видеодорожка" role="group" aria-describedby="cut-help" onPointerDown={begin} onPointerMove={update} onPointerUp={e=>{update(e);if(drag.current?.id===e.pointerId)drag.current=null;}} onLostPointerCapture={e=>{if(drag.current?.id===e.pointerId)drag.current=null;}}>
-      {segments.map(s=><div className="cut-piece" key={s.id} style={{width:percent(s.duration,total)}} title={`${name(s)} · ${clock(s.start,true)}–${clock(s.start+s.duration,true)}`}><span>{name(s)}</span></div>)}
-      {inRange&&<div className="cut-selection" style={{left:percent(start,total),width:percent(end-start,total)}}><i data-edge="start"/><i data-edge="end"/></div>}
-      {previewPosition!==undefined&&Number.isFinite(previewPosition)&&<span className="cut-playhead" style={{left:percent(previewPosition,total)}}/>}
+  function keyboard(e:KeyboardEvent<HTMLDivElement>){
+    if(locked)return;
+    const step=e.shiftKey?1:0.1;
+    const t={Home:0,End:total,ArrowLeft:head-step,ArrowRight:head+step}[e.key];
+    if(t!==undefined){e.preventDefault();seek(clamp(t,0,total));}
+  }
+  const hint=blockedReason||(busy?'Идёт обработка видео.':outside?`Укажи границы от 0 до ${total.toFixed(2)} с.`:whole?'Оставь хотя бы часть видео: сдвинь одну из границ.':range?`Будет вырезано ${fmt(b-a)}. Звук музыки не изменится.`:a!==null&&b!==null?'Поставь конец позже начала или выдели интервал заново.':a!==null?'Перемести указатель в конец интервала и нажми «Конец здесь».':b!==null?'Перемести указатель в начало интервала и нажми «Начало здесь».':guided?'Нажми на кадр, затем «Начало здесь». Выбери другой кадр и нажми «Конец здесь».':'Протяни по кадрам, чтобы выделить интервал. Нажми, чтобы перейти к кадру.');
+  function cut(){
+    if(!locked&&range&&!whole){onCut(a,b);return;}
+    guide(true);rail.current?.focus({preventScroll:true});
+  }
+  return <>
+    <div className="cut-editor">
+      <div className="cut-time"><strong>{fmt(head)}</strong><span> / {fmt(total)}</span></div>
+      <div ref={rail} className="cut-track" tabIndex={locked?-1:0} role="slider" aria-label="Позиция на видеодорожке" aria-disabled={locked} aria-valuemin={0} aria-valuemax={total} aria-valuenow={head} aria-valuetext={fmt(head)} aria-describedby="cut-help" onKeyDown={keyboard} onPointerDown={begin} onPointerMove={update} onPointerUp={e=>{if(drag.current?.id===e.pointerId){update(e);drag.current=null;}}} onLostPointerCapture={()=>{drag.current=null;}}>
+        <div className="cut-ruler" data-drag="seek"><span>0:00</span><span>{fmt(total/2)}</span><span>{fmt(total)}</span></div>
+        <div className="cut-rail">{segments.map(s=>{
+          const source=sources.find(v=>v.id===s.sourceId);
+          const frames=strips[s.sourceId]||[];
+          const tiles=Math.ceil(6*s.duration/total);
+          return <div className="cut-piece" key={s.id} style={{width:pct(s.duration,total)}}>
+            <div className="cut-tiles" aria-hidden="true">{Array.from({length:clamp(tiles,1,6)},(_,i)=>{
+              const t=s.start+(i+0.5)*s.duration/tiles;
+              const index=clamp(Math.floor(t/(source?.duration||total)*frames.length),0,Math.max(0,frames.length-1));
+              const frame=frames[index]||source?.thumbnail;
+              return frame?<img key={i} src={frame} alt="" draggable={false}/>:null;
+            })}</div><span>{source?.name||'Видео'}</span></div>;
+        })}</div>
+        {range&&<div className="cut-selection" data-drag="move" style={{left:pct(a,total),width:pct(b-a,total)}}><i data-drag="start"/><i data-drag="end"/></div>}
+        <div className="cut-playhead" style={{left:pct(head,total)}} data-drag="seek"/>
+      </div>
     </div>
     <div className="cut-controls">
-      <label>Начало, с<input type="number" min="0" max={total} step="any" disabled={busy} value={from} onChange={e=>input(e.target.value,'start')}/></label>
-      <label>Конец, с<input type="number" min="0" max={total} step="any" disabled={busy} value={to} placeholder="—" onChange={e=>input(e.target.value,'end')}/></label>
-      <button className="cut-remove" disabled={!allowed} onClick={()=>{if(allowed)onCut(start,end);}}>Вырезать выделенное</button>
+      <div className="cut-marks"><button disabled={locked} onClick={()=>setA(head)}>Начало здесь <small>{a===null?'—':fmt(a)}</small></button><button disabled={locked} onClick={()=>setB(head)}>Конец здесь <small>{b===null?'—':fmt(b)}</small></button></div>
+      <button className="cut-remove" disabled={locked} onClick={cut}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 13 13M8 16 21 3"/></svg>Вырезать выделенное</button>
     </div>
-    <p className="cut-feedback">{all?'Оставь хотя бы часть видео.':inRange?`Будет вырезано ${clock(end-start,true)}. Звуковая дорожка не изменится.`:complete&&start!==end?`Начало должно быть раньше конца, границы — от 0 до ${Number(total.toFixed(3))} с.`:'Границы отсчитываются от начала собранного видео.'}</p>
-    <details className="cut-pieces"><summary>Фрагменты в сборке: {segments.length}</summary><ol>{segments.map(s=><li key={s.id}><strong>{name(s)}</strong><span>{clock(s.start,true)} – {clock(s.start+s.duration,true)}</span></li>)}</ol></details>
-  </div>;
+    <p id="cut-help" className="cut-feedback" role="status">{hint}</p>
+    <details className="cut-exact"><summary>Точно по времени</summary><div>
+      <label>Начало, с<input type="number" min={0} max={total} step="any" disabled={locked} value={a??''} placeholder="—" onChange={e=>input(e.target.value,'a')}/></label>
+      <label>Конец, с<input type="number" min={0} max={total} step="any" disabled={locked} value={b??''} placeholder="—" onChange={e=>input(e.target.value,'b')}/></label>
+    </div></details>
+  </>;
 }
 
 export default function FullVideoTimeline(props:Props){
-  const {sources,total,segments,checks,busy,valid,onExport,canUndo,canRedo,onUndo,onRedo,musicDuration,musicName,edited}=props;
-  const errors=checks.filter(check=>check.kind==='error');
-  const output=total>0?Math.max(total,musicDuration||0):total;
-  const tail=output-total;
-  return <section className="timeline-panel full-video-panel" aria-labelledby="full-video-title">
-    <div className="history-tools"><button disabled={busy||!canUndo} onClick={onUndo} title="Ctrl+Z">↶ Отменить</button><button disabled={busy||!canRedo} onClick={onRedo} title="Ctrl+Shift+Z">↷ Вернуть</button><span>История изменений</span></div>
-    <div className="timeline-header"><div><h2 id="full-video-title">{edited?'Монтаж видео':'Видео целиком'}</h2><span>Записи идут в порядке добавления</span></div><strong className="full-video-duration" title="Длительность изображения">{clock(total,true)}</strong></div>
-    {segments.length&&total>0?<><CutEditor key={JSON.stringify(segments.map(s=>[s.sourceId,s.start,s.duration]))} {...props}/>
-      {musicDuration>0&&<div className="cut-audio"><strong>{musicName||'Звуковая дорожка'}</strong><span>{clock(musicDuration,true)} с выбранного старта</span></div>}
-      {tail>0&&<p className="cut-hold">Последний кадр останется на экране ещё {clock(tail,true)}, до конца звука.</p>}
-    </>:<div className="empty-timeline"><p>Добавь видео, чтобы собрать дорожку.<br/><span>Запись можно сохранить целиком или вырезать лишнее.</span></p></div>}
-    {sources.length>0&&<details className={'preflight'+(errors.length?' has-error':'')}><summary>Проверка перед сохранением · {errors.length?errors.length+' ошибок':'можно сохранить'}</summary><ul>{checks.map(check=><li className={check.kind} key={check.id}>{check.message}</li>)}</ul></details>}
-    <div className="export-bar"><div><strong>{sources.length?clock(output,true)+' · готовое видео':'Готовый файл — MP4'}</strong><p>{errors[0]?.message||'Исходные файлы останутся без изменений.'}</p></div><button className="export-button" disabled={busy||!valid} onClick={onExport}>{busy?'Обработка…':edited?'Сохранить видео':'Сохранить видео целиком'}</button></div>
+  const {segments,total,checks,busy,blockedReason,canUndo,canRedo,onUndo,onRedo,musicDuration,musicName,sources}=props;
+  const errors=checks.filter(c=>c.kind==='error');
+  return <section className="full-video-panel cut-dock" aria-labelledby="full-video-title">
+    <header className="cut-header"><h2 id="full-video-title">Видеодорожка</h2><div><button disabled={busy||!!blockedReason||!canUndo} onClick={onUndo} title="Отменить (Ctrl+Z)" aria-label="Отменить">↶</button><button disabled={busy||!!blockedReason||!canRedo} onClick={onRedo} title="Вернуть (Ctrl+Shift+Z)" aria-label="Вернуть">↷</button></div></header>
+    {segments.length>0&&total>0?<CutEditor key={JSON.stringify(segments.map(s=>[s.id,s.sourceId,s.start,s.duration]))} {...props}/>:<p className="cut-empty">Добавь видео, чтобы выделить и вырезать лишние кадры.</p>}
+    {musicDuration>0&&total>0&&<div className="cut-audio"><span>♫ {musicName||'Музыка'}</span><span>{fmt(musicDuration)}</span>{musicDuration>total&&<small>Последний кадр останется на экране ещё {fmt(musicDuration-total)}, до конца музыки.</small>}</div>}
+    {sources.length>0&&errors.length>0&&<details className="cut-errors"><summary>Что исправить перед сохранением ({errors.length})</summary><ul>{errors.map(c=><li key={c.id}>{c.message}</li>)}</ul></details>}
   </section>;
 }

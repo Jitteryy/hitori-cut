@@ -1,6 +1,7 @@
 import type { FFmpeg, LogEvent, ProgressEvent } from '@ffmpeg/ffmpeg';
 import { ceilingFrame, fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
 export { fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
+import {detectOpeningTrim} from './opening-trim';
 import { DOUYIN_SPEED, withDouyinBrand } from './douyin-profile';
 import { audioLength, audioRanges } from './audio-timeline';
 import { validateEditedVideo, validateFullVideo } from './full-video';
@@ -461,7 +462,7 @@ async function verifyFullVideoTrack(blob: Blob, plan: RenderPlan, job: Job, sett
 
 export async function exportVideo(request: ExportRequest): Promise<ExportResult> {
   request = { ...request, settings: withDouyinBrand(request.settings) };
-  const plan = validateExportRequest(request);
+  let plan = validateExportRequest(request);
   return exclusive(request.signal, async (job) => {
     const report = progressReporter(request.onProgress);
     report(0, 'Loading local encoder…');
@@ -537,6 +538,23 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       await ff.createDir(root); rootCreated = true;
       await ff.createDir(inputDir); inputCreated = true;
       const audioBySource = new Map<string, boolean>();
+      let preparedInput:string|undefined,trimmedOpening=0;
+      if(request.trimBlankOpening && request.settings.douyinExport && request.settings.keepFullVideo && !request.settings.videoCuts &&
+          !request.music && !request.subtitles?.length && plan.clips.length===1 && plan.duration>1.3){
+        const {source,segment}=plan.clips[0];
+        report(.02,'Проверяю, начинается ли ролик с пустой паузы…');
+        preparedInput=await mountInput(source.file);
+        const hasAudio=await probeAudio(preparedInput);audioBySource.set(source.id,hasAudio);
+        trimmedOpening=await detectOpeningTrim(ff,preparedInput,hasAudio,source.duration,request.settings.fps,job.controller.signal);
+        checkJob(job);
+        if(trimmedOpening>0){
+          // Cut picture and the already mixed audio together in source time. Both
+          // native and WASM rendering now see the same ordinary edited segment.
+          request={...request,segments:[{...segment,start:trimmedOpening,duration:segment.duration-trimmedOpening}],
+            settings:{...request.settings,videoCuts:true}};
+          plan=validateExportRequest(request);
+        }
+      }
       const full = request.settings.keepFullVideo === true;
       const edited = full && request.settings.videoCuts === true;
       const videoBitrate = full ? fullVideoBitrate(plan.duration, plan.clips.reduce((sum, clip) =>
@@ -548,7 +566,8 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         checkJob(job);
         const clip = plan.clips[i];
         const nativeCut = edited || clip.frames > clip.contentFrames;
-        let input = await mountInput(clip.source.file);
+        let input = preparedInput ?? await mountInput(clip.source.file);
+        preparedInput=undefined;
         let hasAudio = false;
         if (request.settings.gameVolume > 0) {
           if (!audioBySource.has(clip.source.id)) audioBySource.set(clip.source.id, await probeAudio(input));
@@ -649,7 +668,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       const blob = new Blob([data as Uint8Array<ArrayBuffer>], { type: 'video/mp4' });
       if (full) await verifyFullVideoTrack(blob, plan, job, request.settings);
       report(1, 'MP4 ready');
-      return { blob, fileName: 'hitori-cut.mp4', width: plan.width, height: plan.height, duration: actualDuration };
+      return { blob, fileName: 'hitori-cut.mp4', width: plan.width, height: plan.height, duration: actualDuration, ...(trimmedOpening>0?{trimmedOpening}:{}) };
     } finally {
       // Terminated workers already lost their entire FS. Do not send cleanup
       // messages to them, and never leave a retained source mount on success.

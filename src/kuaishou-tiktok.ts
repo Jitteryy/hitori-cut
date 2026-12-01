@@ -13,7 +13,7 @@ export function importTikTokRequest(file:File,geometry:Geometry,signal:AbortSign
   const source:VideoSource={id:'import',file,name:file.name,url:'',...geometry,candidates:[],analyzed:false,audioAvailable:null};
   const settings:EditSettings={...DEFAULT_SETTINGS,keepFullVideo:true,format:'vertical',fit:'blur',resolution:1080,fps:60,
     douyinExport:true,gameVolume:1,musicVolume:0};
-  return {sources:[source],segments:fullVideoSegments([source]),music:null,settings,signal,onProgress};
+  return {sources:[source],segments:fullVideoSegments([source]),music:null,settings,trimBlankOpening:true,signal,onProgress};
 }
 
 // Kuaishou can supply a valid HEVC MP4 even on browsers without an HEVC decoder.
@@ -41,5 +41,5 @@ export async function prepareTikTokDownload(file:File,signal:AbortSignal,onProgr
   const name=exportFileName([file.name],request.settings);
   return {file:new File([output.blob],name,{type:'video/mp4'}),name,editFile:file,duration:output.duration,
     delivery:'tiktok' as const,quality:`${output.width}×${output.height} · ${request.settings.fps} fps`,sourceQuality:`${meta.width}×${meta.height}`,
-    qualityNote:'Вертикальный MP4 · скорость +2,5% · водяной знак hsoftt. Исходник доступен отдельно.'};
+    qualityNote:(output.trimmedOpening?`Пропущена пустая пауза в начале: ${output.trimmedOpening.toLocaleString('ru-RU',{maximumFractionDigits:2})} с. `:'')+'Вертикальный MP4 · скорость +2,5% · водяной знак hsoftt. Исходник доступен отдельно.'};
 }

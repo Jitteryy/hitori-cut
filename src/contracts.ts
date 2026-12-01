@@ -49,10 +49,12 @@ export type ExportRequest = {
   sources: VideoSource[];
   segments: Segment[];
   music: MusicSource | null;
+  /** Only used by direct TikTok import, on a single already-mixed source. */
+  trimBlankOpening?: boolean;
   /** Requested burn-in words in output seconds. */
   subtitles?: SubtitleWord[];
   settings: EditSettings;
   signal?: AbortSignal;
   onProgress?: ProgressCallback;
 };
-export type ExportResult = { blob: Blob; fileName: string; width: number; height: number; duration: number };
+export type ExportResult = { blob: Blob; fileName: string; width: number; height: number; duration: number; trimmedOpening?: number };

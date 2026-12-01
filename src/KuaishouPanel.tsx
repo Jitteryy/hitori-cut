@@ -9,6 +9,7 @@ import {convertVideoQuality,cancelVideoQuality} from './video-quality';
 import type {QualityFormat} from './video-quality';
 import {clock,sizeLabel} from './project';
 import {getVideoMetadata} from './analyze';
+import {saveVideo} from './video-archive';
 import './kuaishou.css';
 import './quality-controls.css';
 
@@ -60,6 +61,15 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
   function compare(id:string){remember(id);setOriginalPreview(originalPreview===id?null:id);}
   function remove(id:string){videoNodes.current.delete(id);positions.current.delete(id);setSoundTarget(current=>current===id?null:current);setResults(current=>{const item=current.find(item=>item.id===id);if(item)revokeResult(item);return current.filter(item=>item.id!==id);});}
   function pauseVideos(){videoNodes.current.forEach(v=>v.pause());}
+  const archivedVersions=useRef(new WeakSet<File>());
+  async function keepResult(item:Downloaded){
+    if(blocked||locked.current||archivedVersions.current.has(item.file))return;
+    locked.current=true;setLibraryBusy(true);setError('');
+    try{const duration=item.duration??(await getVideoMetadata(item.file)).duration;
+      await saveVideo(item.file,item.name,duration);archivedVersions.current.add(item.file);setStatus('Ролик добавлен в «Мои видео».');
+    }catch(e){setError('Не удалось сохранить в «Мои видео»: '+messageOf(e));}
+    finally{locked.current=false;setLibraryBusy(false);}
+  }
   function selectSound(file:File,sound:SavedSound){
     if(retainedBytes(items.current,file)>MAX_RETAINED_BYTES){setError('Для этого звука не хватает памяти вкладки. Скачай и убери готовые ролики.');return;}
     pauseVideos();setOwnSound({file,id:sound.id,name:sound.name,duration:sound.duration});setAudio(value=>({...value,addedStart:0}));
@@ -182,7 +192,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
         <div className="import-result-badges"><span className={'import-result-badge '+(item.delivery==='1080p60'?'hd':item.delivery==='failed'?'quality-failed':'original')}>{item.delivery==='1080p60'?'1080p / 60 fps':item.delivery==='failed'?'Остался исходный размер':'Исходное разрешение'}</span><span className={'import-result-badge '+(item.audioApplied?'processed':'original')}>{item.audioApplied?item.embeddedSound?'Добавлен свой звук':'Громкость настроена':'Звук не изменён'}</span></div>
         <h3 title={item.name}>{item.name}</h3><div className="import-file-facts"><span>{sizeLabel(item.file.size)}</span>{item.duration!==undefined&&<span>{clock(item.duration)} · целиком</span>}<span>{item.quality}</span></div><p className="quality-source">В источнике: {item.sourceQuality}</p><p className={'quality-disclosure'+(item.delivery==='failed'?' failed':'')}>{item.qualityNote}</p><p className="audio-applied">{item.warning}</p>
         <details className="result-simple-audio"><summary>Изменить звук этого ролика</summary><div className="result-audio-content"><p className="result-audio-selection">{ownSound?<>После применения: <strong>{ownSound.name}</strong></>:'После применения: без добавленной дорожки.'}</p><button className="text-button" disabled={blocked} onClick={()=>openSoundLibrary(item.id)}>{ownSound?'Сменить звук в библиотеке':'Выбрать звук в библиотеке'}</button><SimpleAudioControls value={item.audioDraft} hasSound={!!ownSound} soundDuration={ownSound?.duration} disabled={blocked} onChange={value=>setResults(current=>current.map(other=>other.id===item.id?{...other,audioDraft:value}:other))}/><button className="result-audio-apply" disabled={blocked} onClick={()=>void applyAudio(item)}>Применить только к этому ролику</button><p>До применения скачивается прежняя версия. Картинка и полная длина не меняются; звук каждый раз берётся из оригинала.</p></div></details>
-        <div className="import-result-actions"><a className="export-button" href={item.url} download={item.name}>{item.delivery==='1080p60'?'Скачать 1080p / 60 fps':'Скачать видео'}</a><button disabled={blocked} onClick={()=>void onUseInEditor([item.editFile],item.delivery==='1080p60'?'1080p60':'original',item.embeddedSound,item.audioApplied)}>Открыть в редакторе</button></div><div className="import-result-secondary"><a className="text-link" href={item.originalUrl} download={item.original.name}>Скачать оригинал без изменений</a>{item.delivery!=='1080p60'&&<button className="text-button" disabled={blocked} onClick={()=>void upgrade(item)}>{item.delivery==='failed'?'Повторить подготовку 1080p / 60 fps':'Подготовить 1080p / 60 fps'}</button>}{item.editFile!==item.original&&item.editFile!==item.file&&<a className="text-link" href={item.editUrl} download={item.editFile.name}>Скачать со звуком в исходном размере</a>}<button className="text-button import-remove" disabled={blocked} onClick={()=>remove(item.id)}>Убрать из вкладки</button></div><p className="watermark-disclosure">Новый логотип здесь не добавляется. Надписи и водяные знаки источника остаются.</p>
+        <div className="import-result-actions"><a className="export-button" href={item.url} download={item.name}>{item.delivery==='1080p60'?'Скачать 1080p / 60 fps':'Скачать видео'}</a><button disabled={blocked||archivedVersions.current.has(item.file)} onClick={()=>void keepResult(item)}>{archivedVersions.current.has(item.file)?'В «Моих видео»':'В «Мои видео»'}</button><button disabled={blocked} onClick={()=>void onUseInEditor([item.editFile],item.delivery==='1080p60'?'1080p60':'original',item.embeddedSound,item.audioApplied)}>Открыть в редакторе</button></div><div className="import-result-secondary"><a className="text-link" href={item.originalUrl} download={item.original.name}>Скачать оригинал без изменений</a>{item.delivery!=='1080p60'&&<button className="text-button" disabled={blocked} onClick={()=>void upgrade(item)}>{item.delivery==='failed'?'Повторить подготовку 1080p / 60 fps':'Подготовить 1080p / 60 fps'}</button>}{item.editFile!==item.original&&item.editFile!==item.file&&<a className="text-link" href={item.editUrl} download={item.editFile.name}>Скачать со звуком в исходном размере</a>}<button className="text-button import-remove" disabled={blocked} onClick={()=>remove(item.id)}>Убрать из вкладки</button></div><p className="watermark-disclosure">Новый логотип здесь не добавляется. Надписи и водяные знаки источника остаются.</p>
       </div></article>)}
     </div>}
     <p className="import-bottom-note">Скачиваются только публичные ролики. Свои звуки сохраняются в этом браузере. Исходная музыка и речь не отделяются: тише становится весь звук записи.</p>

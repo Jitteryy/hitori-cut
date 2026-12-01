@@ -15,6 +15,10 @@ Defaults remain 1080p, 60 fps, vertical 9:16 with the entire sharp frame over a 
 
 A JSON project saves settings, filenames and edit decisions, **not the media**. Keep original files. Reopen the JSON and reconnect the same originals, then attach music separately.
 
+## My videos
+
+Open [Мои видео](https://jitteryy.github.io/hitori-cut/#videos) to play, download or remove finished videos saved in this browser. New editor exports are copied there automatically. In Kuaishou results, use **В «Мои видео»** to keep a particular version. If local storage is full or unavailable the editor still offers the finished MP4 for download. Earlier downloads are not scanned automatically: choose the files from Downloads to add them. Clearing site data deletes these local copies, so keep important MP4 files on disk.
+
 ## Complete-video workflow
 
 - The timeline starts with one full range per recording. Manual range deletion closes the gap without changing music offsets; undo/redo, autosave and project JSON retain the kept ranges. Original files are untouched.

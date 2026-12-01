@@ -10,7 +10,7 @@ type Props = {
   sources:(VideoSource & {thumbnail?:string})[]; segments:Segment[]; total:number;
   checks:MontageCheck[]; busy:boolean; blockedReason?:string; valid?:boolean; onExport?:()=>void;
   canUndo:boolean; canRedo:boolean; onUndo:()=>void; onRedo:()=>void;
-  onCut:(start:number,end:number)=>void; musicDuration:number; musicName?:string;
+  onCut:(start:number,end:number)=>void; musicDuration:number; musicName?:string; onDetachMusic?:()=>void; onRestoreMusic?:()=>void;
   musicRanges?:{start:number;duration:number}[]; onCutMusic?:(start:number,end:number)=>void;
   edited?:boolean; onSeek?:(position:number)=>void; previewPosition?:number;
 };
@@ -20,7 +20,7 @@ const pct=(n:number,total:number)=>`${100*clamp(n/total,0,1)}%`;
 const fmt=(n:number)=>clock(n,true);
 const names={video:'Видео',music:'Музыка / озвучка'};
 
-function CutEditor({sources,segments,total,busy,blockedReason,onCut,onSeek,previewPosition,musicDuration,musicRanges,musicName,onCutMusic,target,setTarget}:Props & {target:Track;setTarget:(t:Track)=>void}){
+function CutEditor({sources,segments,total,busy,blockedReason,onCut,onSeek,previewPosition,musicDuration,musicRanges,musicName,onCutMusic,onDetachMusic,onRestoreMusic,target,setTarget}:Props & {target:Track;setTarget:(t:Track)=>void}){
   const strips=useFilmstrip(sources,segments,total);
   const audio=musicRanges??(musicDuration>0?[{start:0,duration:musicDuration}]:[]);
   const lengths={video:total,music:audio.reduce((n,r)=>n+r.duration,0)};
@@ -86,7 +86,9 @@ function CutEditor({sources,segments,total,busy,blockedReason,onCut,onSeek,previ
   function lane(track:Track,content:ReactNode){
     const active=target===track;
     return <div className={`cut-lane cut-${track}-lane`} data-active={active}>
-      <button className="cut-lane-name" disabled={locked} aria-pressed={active} onClick={()=>activate(track)}>{names[track]} <small>{fmt(lengths[track])}</small></button>
+      <div className="cut-lane-heading"><button className="cut-lane-name" disabled={locked} aria-pressed={active} onClick={()=>activate(track)}>{names[track]} <small>{fmt(lengths[track])}</small></button>
+        {track==='music'&&onDetachMusic&&<button type="button" className="cut-detach" disabled={locked} onClick={onDetachMusic} title="Убрать весь добавленный звук из ролика, не удаляя файл из библиотеки"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>Удалить звук</button>}
+        {track==='music'&&onRestoreMusic&&<button type="button" className="cut-detach" disabled={locked} onClick={onRestoreMusic}>↶ Вернуть звук</button>}</div>
       <div ref={el=>{rails.current[track]=el;}} className="cut-track" tabIndex={locked?-1:0} role="slider" aria-label={`Позиция: ${names[track]}`} aria-disabled={locked} aria-valuemin={0} aria-valuemax={output} aria-valuenow={head} aria-valuetext={fmt(head)} aria-describedby="cut-help" onKeyDown={e=>keyboard(e,track)} onFocus={()=>{if(!locked)activate(track);}} onPointerDown={e=>begin(e,track)} onPointerMove={update} onPointerUp={e=>{if(drag.current?.id===e.pointerId){update(e);drag.current=null;}}} onLostPointerCapture={()=>{drag.current=null;}}>
         <div className="cut-rail">{content}</div>
         {active&&range&&<div className="cut-selection" data-drag="move" style={{left:pct(a,output),width:pct(b-a,output)}}><i data-drag="start"/><i data-drag="end"/></div>}

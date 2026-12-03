@@ -1,0 +1,13 @@
+@font-face{font-family:Manrope;src:url('/fonts/manrope-latin.woff2') format('woff2');font-weight:400 800;font-display:swap}
+@font-face{font-family:Manrope;src:url('/fonts/manrope-cyrillic.woff2') format('woff2');font-weight:400 800;font-display:swap;unicode-range:U+0400-052F}
+:root{color-scheme:dark;background:#101722;color:#edf2fb;font:500 1rem/1.6 Manrope,system-ui,sans-serif}
+body{margin:0;padding:clamp(2rem,12vh,7rem) 1.25rem}
+main{max-width:34rem;margin:auto}
+header{color:#a8b6cd;font-weight:800;padding-bottom:1rem;border-bottom:2px solid #29364a}
+h1{font-size:clamp(2rem,6vw,3rem);letter-spacing:-.04em;line-height:1.12;margin:2rem 0 1rem}
+p{margin:0 0 1.5rem}
+button{background:#c0caff;color:#101722;border:0;border-radius:.65rem;padding:.8rem 1.4rem;font:inherit;font-weight:800;cursor:pointer}
+button:disabled{background:#29364a;color:#a8b6cd;cursor:default}
+#status{color:#c4d1e5;margin:1rem 0;min-height:1.6em}
+footer{margin-top:2rem}a{color:#c0caff;text-underline-offset:.25em}
+:focus-visible{outline:3px solid #edf2fb;outline-offset:4px}

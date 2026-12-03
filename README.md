@@ -59,6 +59,8 @@ Drafts contain settings, marks and cut decisions, **not video bytes**. They are 
 
 ## Portable backups of your sound library
 
+To add a private pack to the **live editor in your default browser**, run `python scripts/import-local-sounds.py "path/to/library.hitori-sounds"`. It opens Hitori Cut and offers that one file from `127.0.0.1` for up to ten minutes or until import succeeds. The music is not included in the site, sent to GitHub, or added to other browsers. If the browser asks about local network access, it is connecting to this helper on your own computer.
+
 **Мои копии → Подготовить копию звуков** creates a `.hitori-sounds` file containing original audio bytes, display names, original filenames and bounded metadata. It is a real content backup, unlike projectJSON or the application's portable ZIP. Download the prepared copy and keep it independently of browser storage. The file is **not encrypted**; keep private recordings private.
 
 **Восстановить из копии** verifies the complete format, exact size bounds and everySHA256 before adding anything; supported audio metadata is checked too. It adds missing sounds without clearing the library, changing already-saved names, or replacing the currently selected music. A corrupt/truncated copy is rejected; duplicate bytes are skipped. Capacity is preflighted (100tracks/500MiB). A late browser-quota/concurrency failure or cancellation during commits may leave explicitly reported already-added tracks, never delete existing data. Restored display names apply only to new records in the same IndexedDB transaction that deduplicates them.

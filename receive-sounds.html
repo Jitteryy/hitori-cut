@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; media-src blob:; connect-src http://127.0.0.1:18789; base-uri 'none'; form-action 'none'">
+  <title>Импорт звуков · Hitori Cut</title>
+  <link rel="stylesheet" href="./src/receive-sounds.css">
+</head>
+<body>
+  <main>
+    <header>Hitori Cut</header>
+    <h1>Импорт звуков</h1>
+    <p>Добавь набор с этого компьютера в свою аудиотеку. Звуки не отправляются на сервер. Старые записи и их названия сохранятся, а повторы будут пропущены.</p>
+    <button id="receive" type="button" disabled>Импортировать набор</button>
+    <p id="status" role="status" aria-live="polite"></p>
+    <footer><a href="./#kuaishou">Открыть редактор Kuaishou</a></footer>
+  </main>
+  <script type="module" src="./src/receive-sounds.ts"></script>
+</body>
+</html>

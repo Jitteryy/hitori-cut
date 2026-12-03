@@ -18,7 +18,11 @@ export type MusicAnalysis = { bpm: number | null; confidence: number; beats: num
 export type MusicSource = { file: File; url: string; name: string; duration: number; analysis: MusicAnalysis | null };
 export type Segment = { id: string; sourceId: string; start: number; duration: number; score: number; reason: Candidate['reason'] };
 export type AudioRange = { start: number; duration: number };
+export type SoundLayer = { soundId: string; name: string; start: number; volume: number };
+export type ExportSoundLayer = Omit<SoundLayer, 'name'> & { file: File };
 export type EditSettings = {
+  /** Additional overlapping audio, positioned in seconds on the composed edit timeline. */
+  soundLayers?: SoundLayer[];
   /** Full-length timeline rather than a highlight montage. */
   keepFullVideo?: boolean;
   /** Explicit opt-in to ordered cuts in a full-length timeline. */
@@ -49,6 +53,7 @@ export type ExportRequest = {
   sources: VideoSource[];
   segments: Segment[];
   music: MusicSource | null;
+  soundLayers?: ExportSoundLayer[];
   /** Only used by direct TikTok import, on a single already-mixed source. */
   trimBlankOpening?: boolean;
   /** Requested burn-in words in output seconds. */

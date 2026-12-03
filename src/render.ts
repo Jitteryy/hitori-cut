@@ -61,6 +61,21 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
       throw new Error(`${label} must be a nonempty local file.`);
     }
   };
+  const resolved = request.soundLayers ?? [];
+  if (!Array.isArray(resolved) || resolved.length > 3) throw new Error('Choose at most three additional audio tracks.');
+  if (settings.soundLayers !== undefined && (!Array.isArray(settings.soundLayers) || settings.soundLayers.length !== resolved.length)) {
+    throw new Error('Reconnect all additional audio tracks before exporting.');
+  }
+  for (const [i, layer] of resolved.entries()) {
+    const saved = settings.soundLayers?.[i];
+    if (!layer || typeof layer.soundId !== 'string' || !layer.soundId.trim() ||
+        (settings.soundLayers && (!saved || saved.soundId !== layer.soundId || saved.start !== layer.start || saved.volume !== layer.volume))) {
+      throw new Error('Reconnect the requested additional audio track before exporting.');
+    }
+    validateFile(layer.file, 'Additional audio track');
+    bounded(layer.start, 0, 300, 'Additional audio start');
+    bounded(layer.volume, 0, 1, 'Additional audio volume');
+  }
   for (const source of sources) {
     if (!source.id || byId.has(source.id)) throw new Error('Source IDs must be nonempty and unique.');
     validateFile(source.file, 'Recording');
@@ -214,6 +229,7 @@ export function buildConcatManifest(clipCount: number, durations?: readonly numb
 
 export type FinalCommandOptions = {
   listPath: string; outputPath: string; musicPath: string | null;
+  soundLayers?: { path: string; start: number; volume: number }[];
   settings: EditSettings; duration: number;
 };
 
@@ -225,7 +241,7 @@ export function finalTiming(duration: number, settings: Pick<EditSettings, 'douy
   return { frames: finalFrames, duration: finalFrames / settings.fps };
 }
 
-export function buildFinalCommand({ listPath, outputPath, musicPath, settings, duration }: FinalCommandOptions): string[] {
+export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers = [], settings, duration }: FinalCommandOptions): string[] {
   // Defense in depth: manual trim/container tolerances must never allow a
   // requested output longer than the product's hard thirty-second ceiling.
   if (settings.keepFullVideo === true) bounded(duration, 0.2, 3600, 'Full output duration');
@@ -238,6 +254,7 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, settings, d
     if (!ranges) args.push('-ss', number(settings.musicStart), '-t', end);
     args.push('-i', musicPath);
   }
+  const mixInputs = ['[game]'];
   let audio = `[0:a:0]volume=${number(settings.gameVolume)},${settings.keepFullVideo ? 'apad,' : ''}atrim=duration=${end},asetpts=PTS-STARTPTS[game]`;
   if (musicPath) {
     audio += ';[1:a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,';
@@ -250,8 +267,23 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, settings, d
       audio += ranges.map((_, i) => `[p${i}]`).join('') + `concat=n=${ranges.length}:v=0:a=1,`;
     }
     audio += `apad,atrim=duration=${end},volume=${number(settings.musicVolume)}` +
-      (settings.keepFullVideo ? '' : `,afade=t=in:st=0:d=0.18,afade=t=out:st=${number(Math.max(0, outputDuration - 0.25))}:d=0.25`) + '[music];' +
-      '[game][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,' +
+      (settings.keepFullVideo ? '' : `,afade=t=in:st=0:d=0.18,afade=t=out:st=${number(Math.max(0, outputDuration - 0.25))}:d=0.25`) + '[music]';
+    mixInputs.push('[music]');
+  }
+  const activeLayers = soundLayers.filter(layer => layer.start < outputDuration && layer.volume > 0);
+  for (const [i, layer] of activeLayers.entries()) {
+    const delay = Math.round(layer.start * 48000);
+    const length = Math.round(outputDuration * 48000) - delay;
+    args.push('-t', end, '-i', layer.path);
+    audio += `;[${1 + Number(!!musicPath) + i}:a:0]aresample=48000,aformat=sample_fmts=flt:channel_layouts=stereo,` +
+      `atrim=end_sample=${length},asetpts=N/SR/TB,volume=${number(layer.volume)}[tone${i}]`;
+    // Stream silence instead of buffering up to five minutes of samples in adelay.
+    if (delay) audio += `;anullsrc=r=48000:cl=stereo,atrim=end_sample=${delay},aformat=sample_fmts=flt[gap${i}];` +
+      `[gap${i}][tone${i}]concat=n=2:v=0:a=1[layer${i}]`;
+    mixInputs.push(delay ? `[layer${i}]` : `[tone${i}]`);
+  }
+  if (mixInputs.length > 1) {
+    audio += `;${mixInputs.join('')}amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0:normalize=0,` +
       'alimiter=limit=0.95:level=0:latency=1[a]';
   } else {
     audio += ';[game]anull[a]';
@@ -503,16 +535,16 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
     const releaseInput = async () => {
       checkJob(job);
       if (mounted) { await ff.unmount(inputDir); mounted = false; }
-      for (const path of [`${inputDir}/input`, `${inputDir}/original`]) if (files.has(path)) await remove(path);
+      for (const path of files) if (path.startsWith(`${inputDir}/`)) await remove(path);
     };
-    const mountInput = async (file: File, original?: File): Promise<string> => {
+    const mountFiles = async (blobs: {name: string; data: File}[]): Promise<void> => {
       checkJob(job);
       if (workerFS !== false) {
         try {
           // Named Blob entry supports even hostile/duplicate original filenames;
           // File is still structured-cloned lazily, never arrayBuffer()'d here.
           mounted = await ff.mount('WORKERFS' as Parameters<FFmpeg['mount']>[0], {
-            blobs: [{ name: 'input', data: file }, ...(original ? [{ name: 'original', data: original }] : [])],
+            blobs,
           }, inputDir);
           workerFS = mounted;
         } catch {
@@ -521,20 +553,21 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         }
       }
       checkJob(job);
-      const path = `${inputDir}/input`;
       if (!mounted) {
-        if (file.size + (original?.size ?? 0) > MAX_FALLBACK_BYTES) {
-          throw new Error('WORKERFS is unavailable in this browser/encoder. The memory-copy fallback is limited to 64 MiB per file. Use a desktop browser with WORKERFS support, or make a smaller local recording first.');
+        if (blobs.reduce((sum, blob) => sum + blob.data.size, 0) > MAX_FALLBACK_BYTES) {
+          throw new Error('WORKERFS is unavailable in this browser/encoder. The memory-copy fallback is limited to 64 MiB total per mount. Use a desktop browser with WORKERFS support, or make a smaller local recording first.');
         }
-        for (const [name, blob] of [['input', file], ['original', original]] as const) {
-          if (!blob) continue;
+        for (const {name, data: blob} of blobs) {
           const data = new Uint8Array(await blob.arrayBuffer());
           checkJob(job);
           files.add(`${inputDir}/${name}`);
           await ff.writeFile(`${inputDir}/${name}`, data);
         }
       }
-      return path;
+    };
+    const mountInput = async (file: File, original?: File): Promise<string> => {
+      await mountFiles([{name:'input',data:file}, ...(original ? [{name:'original',data:original}] : [])]);
+      return `${inputDir}/input`;
     };
     const probeAudio = async (path: string): Promise<boolean> => {
       checkJob(job);
@@ -565,7 +598,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       const audioBySource = new Map<string, boolean>();
       let preparedInput:string|undefined,trimmedOpening=0;
       if(request.trimBlankOpening && request.settings.douyinExport && request.settings.keepFullVideo && !request.settings.videoCuts &&
-          !request.music && !request.subtitles?.length && plan.clips.length===1 && plan.duration>1.3){
+          !request.music && !request.soundLayers?.length && !request.subtitles?.length && plan.clips.length===1 && plan.duration>1.3){
         const {source,segment}=plan.clips[0];
         report(.02,'Проверяю, начинается ли ролик с пустой паузы…');
         preparedInput=await mountInput(source.file);
@@ -647,7 +680,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         const options = { subtitleLayer, inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
           originalAudioPath: nativeCut && native && hasAudio ? `${inputDir}/original` : undefined };
-        if(!native && profile && full && request.trimBlankOpening && plan.clips.length===1 && !request.music && !request.subtitles?.length){
+        if(!native && profile && full && request.trimBlankOpening && plan.clips.length===1 && !request.music && !request.soundLayers?.length && !request.subtitles?.length){
           const {buildImportSinglePassCommand}=await import('./import-single-pass');
           files.add(outputPath);
           await runProfile(buildImportSinglePassCommand({...options,outputPath},plan.duration),.05);
@@ -670,16 +703,20 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       }
       const output=outputPath, finalDuration=final.duration;
       if (!direct) {
-        let musicPath: string | null = null;
-        if (request.music && request.settings.musicVolume > 0) {
-          musicPath = await mountInput(request.music.file);
-          if (!await probeAudio(musicPath)) throw new Error('The chosen music file has no audio track.');
-        }
+        const music = request.settings.musicVolume > 0 ? request.music : null;
+        const musicPath = music ? `${inputDir}/input` : null;
+        const layers = request.soundLayers ?? [];
+        const blobs = [...(music ? [{name:'input', data:music.file}] : []),
+          ...layers.map((layer, i) => ({name:`layer-${i}`, data:layer.file}))];
+        if (blobs.length) await mountFiles(blobs);
+        if (musicPath && !await probeAudio(musicPath)) throw new Error('The chosen music file has no audio track.');
+        const soundLayers = layers.map(({start, volume}, i) => ({path:`${inputDir}/layer-${i}`, start, volume}));
+        for (const layer of soundLayers) if (!await probeAudio(layer.path)) throw new Error('An additional track has no audio.');
         const list = `${root}/cuts.txt`;
         files.add(list);
         await ff.writeFile(list, buildConcatManifest(plan.clips.length, plan.clips.map(clip => clip.duration)));
         files.add(output);
-        const cmd=buildFinalCommand({listPath:list,outputPath:output,musicPath,settings:request.settings,duration:plan.duration});
+        const cmd=buildFinalCommand({listPath:list,outputPath:output,musicPath,soundLayers,settings:request.settings,duration:plan.duration});
         if(profile) await runProfile(cmd,.35);
         else {
           report(0.84, 'Mixing music and packaging MP4…');

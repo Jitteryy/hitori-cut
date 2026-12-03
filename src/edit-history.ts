@@ -1,3 +1,4 @@
+import { cloneSoundLayers } from './project';
 import { cloneAudioRanges } from './audio-timeline';
 import type { EditSettings, Segment } from './contracts';
 
@@ -17,6 +18,7 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
       ...(s.douyinExport===undefined?{}:{douyinExport:s.douyinExport}),
       ...(s.logoOpacity===undefined?{}:{logoOpacity:s.logoOpacity}),
       ...(s.voiceSubtitles===undefined?{}:{voiceSubtitles:{...s.voiceSubtitles,words:s.voiceSubtitles.words.map(w=>({...w}))}}),
+      ...(s.soundLayers===undefined?{}:{soundLayers:cloneSoundLayers(s.soundLayers)}),
       duration: s.duration, format: s.format, fit: s.fit, cropX: s.cropX,
       resolution: s.resolution, fps: s.fps, musicStart: s.musicStart,
       ...(s.musicRanges === undefined ? {} : {musicRanges: cloneAudioRanges(s.musicRanges)}),

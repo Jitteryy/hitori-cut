@@ -9,6 +9,18 @@ export type Project = {version:1;settings:EditSettings;sources:SavedSource[];seg
 const finite=(value:unknown,min:number,max:number):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;
 const object=(value:unknown):value is Record<string,unknown>=>Boolean(value)&&typeof value==='object'&&!Array.isArray(value);
 const member=(value:unknown,allowed:readonly string[]):value is string=>typeof value==='string'&&allowed.includes(value);
+/** Project, draft and history boundaries store only local library references and mix decisions. */
+export function cloneSoundLayers(raw:unknown):NonNullable<EditSettings['soundLayers']> {
+  if(!Array.isArray(raw)||raw.length>3)throw new Error('В проекте допустим список не более трёх дополнительных звуковых дорожек.');
+  const seen=new Set<string>();
+  return Array.from(raw,layer=>{
+    if(!object(layer)||typeof layer.soundId!=='string'||!/^sound-[a-f0-9]{64}$/.test(layer.soundId)||seen.has(layer.soundId))throw new Error('Некорректный или повторяющийся идентификатор дополнительной звуковой дорожки.');
+    if(typeof layer.name!=='string'||!layer.name.trim()||layer.name.length>160||/[\x00-\x1f\x7f]/.test(layer.name))throw new Error('Некорректное название дополнительной звуковой дорожки.');
+    if(!finite(layer.start,0,300)||!finite(layer.volume,0,1))throw new Error('Недопустимое время начала или громкость дополнительной звуковой дорожки.');
+    seen.add(layer.soundId);
+    return {soundId:layer.soundId,name:layer.name.trim(),start:layer.start,volume:layer.volume};
+  });
+}
 export function sourceKey(file:Pick<File,'name'|'size'|'lastModified'>) {
   const raw=JSON.stringify([file.name,file.size,file.lastModified]);
   let a=2166136261,b=5381;
@@ -16,7 +28,10 @@ export function sourceKey(file:Pick<File,'name'|'size'|'lastModified'>) {
   return 'v'+(a>>>0).toString(16)+'-'+(b>>>0).toString(16);
 }
 export function serializeProject(sources:VideoSource[],segments:Segment[],settings:EditSettings,musicName:string|null):string {
-  const decisions = settings.musicRanges === undefined ? settings : {...settings, musicRanges:cloneAudioRanges(settings.musicRanges)};
+  const decisions = {...settings,
+    ...(settings.musicRanges===undefined?{}:{musicRanges:cloneAudioRanges(settings.musicRanges)}),
+    ...(settings.soundLayers===undefined?{}:{soundLayers:cloneSoundLayers(settings.soundLayers)}),
+  };
   return JSON.stringify({version:1,settings:decisions,sources:sources.map(s=>({id:s.id,name:s.name,size:s.file.size,lastModified:s.file.lastModified,duration:s.duration,candidates:s.candidates})),segments,musicName},null,2);
 }
 export function parseProject(text:string):Project {
@@ -55,7 +70,8 @@ export function parseProject(text:string):Project {
   else if(segments.reduce((sum,item)=>sum+item.duration,0)>30.05)throw new Error('Ролик в проекте длиннее 30 секунд.');
   const retainedMusic = s.musicRanges === undefined ? {} : {musicRanges:cloneAudioRanges(s.musicRanges)};
   const captions=s.voiceSubtitles===undefined?{}:{voiceSubtitles:parseVoiceSubtitles(s.voiceSubtitles)};
-  const settings:EditSettings={...(s.douyinExport===undefined?{}:{douyinExport:s.douyinExport}),...captions,...retainedMusic,keepFullVideo:full,...(s.videoCuts===undefined?{}:{videoCuts:edited}),logoOpacity:s.logoOpacity===undefined?DEFAULT_LOGO_OPACITY:s.logoOpacity,duration:s.duration,format:s.format as EditSettings['format'],fit:s.fit as EditSettings['fit'],cropX:s.cropX,resolution:s.resolution as 720|1080,fps:s.fps as 30|60,musicStart:s.musicStart,musicVolume:s.musicVolume,gameVolume:s.gameVolume,bpm:s.bpm};
+  const layers=s.soundLayers===undefined?{}:{soundLayers:cloneSoundLayers(s.soundLayers)};
+  const settings:EditSettings={...layers,...(s.douyinExport===undefined?{}:{douyinExport:s.douyinExport}),...captions,...retainedMusic,keepFullVideo:full,...(s.videoCuts===undefined?{}:{videoCuts:edited}),logoOpacity:s.logoOpacity===undefined?DEFAULT_LOGO_OPACITY:s.logoOpacity,duration:s.duration,format:s.format as EditSettings['format'],fit:s.fit as EditSettings['fit'],cropX:s.cropX,resolution:s.resolution as 720|1080,fps:s.fps as 30|60,musicStart:s.musicStart,musicVolume:s.musicVolume,gameVolume:s.gameVolume,bpm:s.bpm};
   return {version:1,settings,sources,segments,musicName:typeof value.musicName==='string'?value.musicName.slice(0,512):null};
 }
 export function clock(seconds:number,precise=false) {

@@ -85,6 +85,8 @@ The editor, Kuaishou importer and sound library share a slate-blue dark interfac
 
 ## Reusable sound library
 
+In the video editor, **Выбрать** sets the primary soundtrack (including the voice used for subtitles). **Наложить** adds a separate library sound without replacing it. Add up to three extra sounds; under **Звуковые слои** set each layer’s volume and its start time on the edit timeline. The layers play together, stop at the end of the existing edit and are mixed into the exported MP4. Removing a layer does not delete its library file. Drafts and project JSON remember layers by library ID; restore the same audio files first when moving a project to another browser.
+
 In **Твои звуки**, click **Добавить звуки** and select music, narration or sound-effect files. Files are saved in this browser's IndexedDB, not just kept in memory. If the montage has no soundtrack, the first successfully saved sound is selected. Otherwise uploading only adds to the library without replacing the active soundtrack. Use **Выбрать** to switch tracks for any later video.
 
 - Upload up to 20 files per batch. Limits: 100 distinct sounds, 150 MiB/file, 500 MiB total, up to one hour per sound. Browser/device quotas may be smaller and are reported without claiming success.

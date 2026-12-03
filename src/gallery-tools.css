@@ -1,0 +1,158 @@
+/* Sound shelf and delivery controls. Keep the preview/render surfaces out of this scope. */
+:is(.sound-library, .sound-backup, .voice-recorder, .voice-subtitle-tool, .music-controls,
+    .simple-audio-controls, .game-audio-controls, .result-simple-audio, .result-audio-tuning,
+    .import-sound-return, .import-sound-selected, .import-quality) {
+  --ink: #191919;
+  --muted: #595c60;
+  --line: #dedfe0;
+  --accent: #166ab8;
+  --input: #fff;
+  --teal: #246742;
+  color: var(--ink);
+  color-scheme: light;
+}
+
+/* Keep control dimensions and touch targets from the component styles. */
+:is(.sound-library, .sound-backup, .voice-recorder, .voice-subtitle-tool, .music-controls,
+    .result-simple-audio, .game-audio-controls, .result-audio-tuning, .import-sound-selected,
+    .import-sound-return) button {
+  color: var(--ink);
+  background: #f4f4f4;
+  border-color: #d6d7d8;
+  border-radius: 6px;
+  box-shadow: none;
+}
+:is(.sound-library, .sound-backup, .voice-recorder, .voice-subtitle-tool, .music-controls,
+    .result-simple-audio, .game-audio-controls, .result-audio-tuning, .import-sound-selected,
+    .import-sound-return) button:hover:not(:disabled) {
+  background: #e9eaeb;
+  border-color: #aaadaf;
+  color: #191919;
+}
+:is(.sound-library, .sound-backup, .voice-recorder, .voice-subtitle-tool, .music-controls,
+    .result-simple-audio, .game-audio-controls, .result-audio-tuning, .import-sound-selected,
+    .import-sound-return) button:disabled {
+  color: #6c7074;
+  border-color: #e2e3e4;
+  background: #f6f6f6;
+  cursor: not-allowed;
+}
+:is(.sound-library, .sound-backup, .voice-recorder, .voice-subtitle-tool, .music-controls,
+    .result-simple-audio, .result-audio-tuning, .import-sound-selected, .import-sound-return) .text-button {
+  background: transparent;
+  color: #494c50;
+}
+:is(.sound-library, .sound-backup, .voice-recorder, .voice-subtitle-tool, .music-controls,
+    .result-simple-audio, .result-audio-tuning, .import-sound-selected, .import-sound-return) .text-button:hover:not(:disabled) {
+  color: #191919;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+:is(.sound-library, .sound-backup, .voice-recorder, .voice-subtitle-tool, .music-controls,
+    .result-simple-audio, .result-audio-tuning, .import-sound-selected, .import-sound-return) .text-button:disabled {
+  color: #787b7d;
+  background: transparent;
+}
+:is(.sound-library, .voice-subtitle-tool, .music-controls, .simple-audio-controls) :is(input:not([type=range]), select) {
+  background-color: #fff;
+  border-color: #aeb1b4;
+  border-radius: 5px;
+  color: var(--ink);
+}
+.sound-library input::placeholder { color: #64686b; }
+:is(.sound-library, .sound-backup, .voice-recorder, .voice-subtitle-tool, .music-controls,
+    .simple-audio-controls, .game-audio-controls, .result-simple-audio, .result-audio-tuning,
+    .import-sound-selected, .import-sound-return) :is(a, button, input, select, summary):focus-visible {
+  outline: 3px solid #166ab8;
+  outline-offset: 2px;
+}
+
+/* Catalog heading, add action, selected recording and audition are distinct landmarks. */
+.import-sounds > .sound-library { background: #fff; border-color: var(--line); border-radius: 8px; }
+.sound-library .panel-title h2 { font-size: 21px; letter-spacing: -.04em; }
+.sound-library .sound-add { border-radius: 6px; }
+.sound-library .sound-add-icon { background: #e6e7e8; color: #252525; border-radius: 5px; }
+.sound-library .sound-add small,
+.sound-library .sound-audition-heading > span { color: var(--muted); }
+.sound-library .sound-current, .import-sound-selected, .import-sound-return {
+  background: #f1f6fb;
+  color: #191919;
+  border-color: #c1d6e8;
+  border-radius: 6px;
+}
+.sound-library .sound-current span, .import-sound-selected span, .import-sound-return p { color: #375671; }
+.sound-library .sound-list { scrollbar-color: #aeb1b4 transparent; }
+.sound-library .sound-item.selected { background: #f2f7fc; border-color: #96b8d6; border-radius: 6px; }
+.sound-library .sound-item.previewing:not(.selected) { background: #f6f6f6; border-color: #cbcdce; border-radius: 6px; }
+.sound-library .sound-selected { color: var(--accent); }
+.sound-library .sound-preview-label { color: #44484c; }
+.sound-library .sound-item.selected .sound-item-actions > button:first-child:disabled {
+  background: #e2effa; color: #135b9d; border-color: #a6c4de; cursor: default;
+}
+.sound-library .sound-listen.is-previewing:not(:disabled),
+.sound-library .sound-listen.is-previewing:hover:not(:disabled) {
+  color: #fff; background: #343638; border-color: #343638; border-radius: 5px;
+}
+.sound-library :is(.sound-more, .sound-audition), .voice-recorder .voice-preview {
+  background: #f6f6f6; border-color: var(--line); border-radius: 6px;
+}
+.sound-library :is(.sound-item-actions, .sound-storage-help) summary { color: #494c50; }
+.sound-library .sound-audition audio, .voice-recorder .voice-preview audio { color-scheme: light; }
+.sound-library .sound-more .sound-delete-action:not(:disabled) { color: #9b302e; }
+.sound-library :is(.sound-confirm, .sound-error), .voice-recorder :is(.voice-error, .voice-discard-confirm) {
+  background: #fdf3f1; border-color: #c68a83; color: #902f28; border-radius: 5px;
+}
+.sound-library .sound-confirm p { color: #753f3c; }
+.sound-library .sound-confirm .sound-delete-confirm:not(:disabled),
+.voice-recorder .voice-discard-confirm .voice-actions button:last-child:not(:disabled) {
+  background: #96332e; color: #fff; border-color: #96332e;
+}
+.sound-backup { border-color: var(--line); }
+.sound-backup h3 { color: var(--ink); }
+.sound-backup p, .sound-backup small { color: var(--muted); }
+.sound-backup .sound-backup-download { color: #fff; background: #262626; border-color: #262626; border-radius: 6px; }
+.sound-backup .sound-backup-download:hover { background: #444; }
+.sound-backup .sound-backup-status { color: var(--teal); }
+.sound-backup .sound-backup-error { color: #902f28; }
+.music-controls .waveform i { background: #747a7f; }
+
+/* Capture indicators remain semantic; subtitle controls do not style the overlay. */
+.voice-recorder .voice-recorder-heading svg, .voice-recorder .voice-preview-title time,
+.voice-recorder .voice-capture-status time { color: #45494c; }
+.voice-recorder .voice-live-dot { background: #bb3531; }
+.voice-recorder .voice-peak { background: #ecefee; border-color: #c5cdca; }
+.voice-recorder .voice-download { color: var(--accent); }
+.voice-subtitle-tool { border-color: var(--line); }
+.voice-subtitle-tool .voice-subtitle-switch[aria-pressed=true],
+.game-audio-controls .game-mix-presets button[aria-pressed=true] {
+  background: #e9f3fc; color: #145c9f; border-color: #166ab8;
+}
+.voice-subtitle-tool .voice-subtitle-switch[aria-pressed=true]:hover:not(:disabled),
+.game-audio-controls .game-mix-presets button[aria-pressed=true]:hover:not(:disabled) { background: #dcecf9; color: #125186; border-color: #166ab8; }
+.voice-subtitle-tool .voice-subtitle-switch[aria-pressed=true]:disabled { opacity: .7; }
+.voice-subtitle-tool p[role=alert] { color: #902f28; }
+
+/* Fieldsets retain native radio, range and disabled semantics. */
+.simple-audio-controls, .game-audio-controls, .result-simple-audio {
+  border-color: #d9dadb; border-radius: 7px; background: #fafafa;
+}
+:is(.simple-audio-controls, .game-audio-controls) :is(legend, output),
+.result-simple-audio > summary, .result-audio-tuning > summary { color: var(--ink); }
+.simple-audio-controls p, .result-simple-audio .result-audio-content > p,
+.import-result-copy .audio-applied, .game-audio-controls .game-mix-softness summary { color: #595c60; }
+.result-simple-audio .result-audio-content .result-audio-selection { color: #323436; }
+.simple-audio-controls .simple-audio-start, .result-simple-audio[open] > summary { border-color: var(--line); }
+.game-audio-controls .game-mix-slider input, .simple-audio-controls input[type=range] { accent-color: #166ab8; background: transparent; }
+/* The legacy game mixer marks its note colors important. */
+.game-audio-controls :is(.game-mix-softness p, .game-mix-note), .result-audio-tuning > p,
+.game-mix-applied { color: #595c60 !important; }
+.import-quality .quality-choice { background: #fafafa; border-color: #d6d7d8; border-radius: 6px; }
+.import-quality:not(:disabled) .quality-choice:not(.selected):hover { background: #f3f3f3; border-color: #aaadaf; }
+.import-quality .quality-choice.selected { background: #eff6fc; border-color: #166ab8; box-shadow: none; }
+.import-quality .quality-choice small, .quality-honesty { color: #595c60; }
+.import-result-badges .import-result-badge.hd { background: #edf5fb; border-color: #b7d0e5; color: #145c9f; }
+.import-result-badges .import-result-badge.quality-failed,
+.import-result-copy .quality-disclosure.failed { background: #fcf2e9; border-color: #cc9d74; color: #77421a; }
+.import-result-copy .quality-source { color: #424548; }
+.import-result-copy .quality-disclosure { background: #f5f5f5; border-color: #bcbec0; color: #45484b; }

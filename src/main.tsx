@@ -36,6 +36,7 @@ import './style.css';
 import './studio.css';
 import './editor-workspace.css';
 import './cut-workspace.css';
+import './gallery.css';
 
 type Source = VideoSource & {thumbnail?:string};
 type Result = {url:string;name:string;size:number;duration:number;archiveIssue?:string};

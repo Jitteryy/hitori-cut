@@ -1,0 +1,114 @@
+/* Editing desk. Panel layout, media geometry and all timeline coordinates belong
+   to the workspace styles; this sheet supplies their gallery surfaces. */
+:where(#edit-panel) {
+  --ge-paper:#fff; --ge-ink:#181818; --ge-muted:#606064; --ge-mat:#f5f5f5;
+  --ge-line:#dedede; --ge-active:#166ab8;
+  color:var(--ge-ink); font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;
+}
+:where(#edit-panel) :is(.source-bin,.preview-panel,.settings-panel,.timeline-panel,.workspace-help,.task-panel,.draft-offer,.output-panel) {
+  color:var(--ge-ink); background:var(--ge-paper); border:1px solid var(--ge-line); border-radius:8px; box-shadow:none;
+}
+:where(#edit-panel) :is(.page-title,.project-actions,.editor-guide,.studio-bar,.studio-status,.source-bin,.preview-panel,.settings-framing,.timeline-panel,.output-panel) {
+  --ink:#181818; --muted:#606064; --input:#fff; --raised:#fff; --line:#dedede; --accent:#181818; --accent-ink:#fff;
+}
+:where(#edit-panel) .page-title h1 {font-weight:700;letter-spacing:-.045em}
+:where(#edit-panel) :is(.source-bin,.preview-panel,.settings-panel)>.panel-title h2 {font-size:20px;letter-spacing:-.035em;font-weight:700}
+:where(#edit-panel) :is(.project-actions .quiet,.studio-presets button,.preview-buttons .quiet,.cut-marks button,.removed-source-note button,.task-panel button,.history-tools button) {
+  color:var(--ge-ink); background:#fff; border:1px solid var(--ge-line);border-radius:6px;font-weight:600;
+}
+:where(#edit-panel) :is(.project-actions .quiet,.studio-presets button,.preview-buttons .quiet,.cut-marks button,.removed-source-note button,.task-panel button,.history-tools button):hover:not(:disabled) {background:#eee;border-color:#aaa;color:#181818}
+:where(#edit-panel) :is(.project-actions,.draft-offer,.studio-onepass,.settings-panel)>.primary,
+:where(#edit-panel) .studio-presets button[aria-pressed=true],:where(#edit-panel) .duration-options button.chosen,
+:where(#edit-panel) :is(.editor-export-dock,.timeline-panel,.output-panel) .export-button {background:#181818;border-color:#181818;color:#fff;border-radius:6px}
+:where(#edit-panel) :is(.export-button,.primary):hover:not(:disabled),:where(#edit-panel) .studio-presets button[aria-pressed=true]:hover:not(:disabled) {color:white;background:#393939;border-color:#393939}
+:where(#edit-panel) :is(.project-actions,.studio-presets,.preview-buttons,.editor-export-dock,.timeline-panel,.settings-panel) :is(button.quiet,button.primary,button.export-button):disabled {color:#686868;background:#f1f1f1;border-color:#dedede}
+.editor-guide small,.studio-full-note,.quick-settings-toggle>span,.source-bin .bin-hint,.preview-caption,.preview-panel>.micro-note,.preview-expand-control>span,.settings-panel .local-label,.settings-panel .micro-note {color:var(--ge-muted)}
+/* Masthead, editor guide and quick-start spacing are shared shell decisions. */
+.studio-full-note svg,.studio-full-note strong,.studio-status summary {color:var(--ge-ink)}
+.studio-status kbd,.export-options-summary span {background:#eee;color:#454545}
+.source-bin .dropzone {background:#fafafa;border:1px dashed #b8b8b8;color:var(--ge-ink);border-radius:5px;gap:6px;padding:22px 14px}
+.source-bin .dropzone:hover:not(:disabled),.source-bin .dropzone.dragging {background:#efefef;border-color:#181818}
+.source-bin .upload-glyph {color:white;background:#181818;border-radius:50%;height:42px;width:42px;margin-bottom:4px}
+.source-bin .upload-glyph svg {width:22px;height:22px}
+.source-bin .dropzone strong {letter-spacing:-.025em;font-size:18px}
+.source-bin .dropzone>span:not(.upload-glyph),.source-bin .dropzone small {color:var(--ge-muted)}
+.source-bin .bin-hint {margin-bottom:0}
+.source-bin .source-list,.timeline-clips {scrollbar-color:#aaa transparent}
+.source-row {background:#fafafa;border-color:var(--ge-line);border-radius:6px}
+.source-row.selected {background:#f1f5f8;border-color:var(--ge-active)}
+.source-row button {color:var(--ge-ink);background:transparent}
+.source-row button:hover:not(:disabled) {background:#e9e9e9}
+.source-row .source-thumb {background-color:#ddd;border-radius:4px}
+.source-thumb i,.clip-image b,.clip-image>span {color:#fff;background:#181818df}
+.source-copy em {color:var(--ge-muted)}
+.removed-source-note,.editor-export-dock,.full-length-label,.cut-style,.cut-recovery {background:var(--ge-mat);color:var(--ge-ink);border-color:var(--ge-line);border-radius:5px}
+.preview-panel>.panel-title>span {border:1px solid var(--ge-line);color:var(--ge-muted);background:#fff;border-radius:4px;padding:2px 8px}
+.preview-stage:not(:fullscreen) {background:#eee;border-radius:4px}
+.cut-workspace-open .preview-stage:not(:fullscreen) {background:#202020}
+.preview-panel .video-screen {box-shadow:none;background:#000;border-radius:2px}
+/* An untitled four-frame motion study. The artwork is created only inside the
+   empty media branch. No decorative layer can cover the actual preview. */
+.preview-stage:not(:fullscreen):has(.empty-preview) {min-height:0;padding:clamp(20px,3vw,40px)}
+.preview-stage:not(:fullscreen) .video-screen.vertical:has(.empty-preview) {width:clamp(178px,14vw,224px)}
+.video-screen:has(.empty-preview) {background:white;box-shadow:0 1px 4px #0002;border-radius:0}
+.empty-preview {display:grid;align-content:start;grid-template-rows:minmax(0,1fr) auto auto;justify-items:start;justify-content:stretch;gap:0;padding:7%;text-align:left;color:#181818;background:#fff}
+.empty-preview .preview-cross {display:none}
+.empty-preview .empty-frame {position:relative;inset:auto;z-index:auto;grid-row:1;width:100%;height:100%;min-height:0;display:grid;grid-template:1fr 1fr / 1fr 1fr;gap:3px;overflow:hidden;margin:0}
+.empty-preview .empty-frame i:nth-child(n) {position:relative;inset:auto;width:auto;height:auto;border:0;border-radius:0;overflow:hidden;background:#d3d3d3}
+.empty-frame i::before {content:"";position:absolute;width:110%;height:58%;left:-30%;top:18%;border-radius:50%;border:14px solid #272727;transform:rotate(-44deg);box-shadow:2px 2px #808080,4px 4px #797979,6px 6px #777,8px 8px #747474,10px 10px #707070,12px 12px #686868,14px 14px #656565}
+.empty-preview .empty-frame i:nth-child(2) {background:#393939}
+.empty-frame i:nth-child(2)::before {left:-12%;top:-9%;transform:rotate(-62deg);border-color:#f1f1f1}
+.empty-preview .empty-frame i:nth-child(3) {background:#aaa}
+.empty-frame i:nth-child(3)::before {left:8%;top:33%;transform:rotate(-18deg);border-color:#f5f5f5}
+.empty-preview .empty-frame i:nth-child(4) {background:#dedede}
+.empty-frame i:nth-child(4)::before {left:-42%;top:9%;transform:rotate(32deg);border-color:#323232}
+.empty-preview strong {max-width:none;font-size:clamp(15px,1.25vw,19px);line-height:1.13;letter-spacing:-.035em;margin-top:10%;font-weight:700}
+.empty-preview>span {max-width:none;font-size:12px;color:#606064;line-height:1.35;margin-top:5px}
+.landscape .empty-preview {padding:4%;grid-template:1fr auto / 58% 1fr;align-content:center;column-gap:5%}
+.landscape .empty-preview .empty-frame {grid-area:1 / 1 / span 2 / 2}
+.landscape .empty-preview strong {grid-area:1 / 2;align-self:end}
+.landscape .empty-preview>span {grid-area:2 / 2}
+.montage-transport,.cut-header h2,.cut-time strong,.full-length-label strong,.workspace-help>summary,.studio-full-note strong {color:var(--ge-ink)}
+.montage-transport .transport-toggle,.montage-transport .transport-toggle:hover:enabled {background:#181818;color:white}
+.montage-transport input,.settings-framing input,.brand-enable input[type=checkbox],.task-panel progress {accent-color:var(--ge-active)}
+.full-video-panel.cut-dock {--cut-ink:white;--cut-accent:#181818;--cut-muted:#606064;background:white;color:#181818;border-color:#dedede}
+.cut-header button {color:#181818}.cut-header button:hover:enabled {background:#eee}.cut-header button:disabled {color:#777;background:transparent}
+.cut-dock .cut-exact input,.settings-framing select,.settings-panel .setting-row select,.clip-trim input {background:white;border:1px solid #c8c8c8;border-radius:5px;color:#181818;color-scheme:light}
+.cut-dock .cut-ruler {background-image:repeating-linear-gradient(90deg,#888 0 1px,transparent 1px 5%)}
+.cut-lane,.cut-music-lane {--lane-color:#166ab8}
+.cut-dock .cut-lane-name,.cut-lane-name small,.cut-no-sound {color:#606064}
+.cut-lane[data-active=true] .cut-lane-name {color:var(--lane-color)}
+.cut-lane .cut-rail {background:repeating-linear-gradient(135deg,#f3f3f3 0 5px,#e6e6e6 5px 6px)}
+.cut-piece,.cut-piece:nth-child(even) {background-color:#999;border-color:#555}
+.cut-piece span {background:#181818d9;color:white}
+.cut-sound-piece {background:#686868;border-color:#919191;color:white}
+.cut-selection {box-shadow:inset 0 0 0 2px #166ab8;background:repeating-linear-gradient(125deg,#166ab830 0 6px,#166ab866 6px 8px)}
+.cut-selection i::before {background:#166ab8}.cut-selection i::after {background:white}
+.cut-playhead {box-shadow:0 0 0 1px #181818}
+.cut-lane-heading button.cut-detach {background:#fff;border-color:#dedede;color:#181818}
+.cut-lane-heading button.cut-detach:hover:not(:disabled) {background:#eee;color:#181818}
+.cut-dock .cut-audio,.cut-dock .cut-audio small {color:#414141;background:#f5f5f5;border-color:#919191}
+.cut-errors {color:#91372d}
+.cut-dock :focus-visible,.montage-transport :focus-visible,.preview-panel video:focus-visible {outline-color:var(--ge-active)}
+.editor-export-dock small,.workspace-help>p,.full-length-label span,.export-options-summary,.cut-recovery p,.cut-recovery small,.settings-panel .setting-row label,.settings-panel .field-label,.settings-panel .slider-label,.brand-enable small,.draft-offer p,.task-panel-head span,.task-panel-foot>span,.task-panel>p,.output-panel p {color:var(--ge-muted)}
+.settings-panel .field-label {min-height:0;font-size:13px;margin-bottom:8px}
+.settings-framing select,.settings-panel .setting-row select {font-size:14px;font-weight:500}
+.settings-panel .cut-style,.settings-panel .cut-style strong,.settings-panel .slider-label span,.output-panel .success-label {color:var(--ge-ink)}
+.settings-panel .cut-style small {color:var(--ge-muted)}
+.settings-panel .brand-controls {border-color:var(--ge-line)}
+.editor-export-dock {gap:10px;flex-wrap:wrap}
+.editor-export-dock .export-button {min-width:0}
+.preview-expand-control:only-child {grid-column:1/-1}
+.timeline-panel .ruler {color:var(--ge-muted);border-color:#aaa}.timeline-panel .ruler span::after {background:#888}
+.timeline-panel :is(.clip-card,.preflight,.empty-timeline,.music-track) {background:var(--ge-mat);border-color:var(--ge-line);color:var(--ge-ink)}
+.timeline-panel .clip-card.active {border-color:var(--ge-active);outline-color:var(--ge-active)}
+.clip-actions {border-color:var(--ge-line)}.clip-actions button,.preflight summary {color:var(--ge-ink)}
+.clip-select:hover:not(:disabled),.clip-actions button:hover:not(:disabled) {background:#eee;color:#181818}
+.preflight .warning,.preflight .error {color:#883d29}.music-track small {color:#606064}
+.manual-marks>span,.manual-marks button+button {background:#f5f5f5;border-color:#ccc}
+.manual-marks button:hover:not(:disabled) {background:#eee}
+#edit-panel>.alert.notice {background:#f5f5f5;color:#181818;border-color:#dedede}
+#edit-panel>.alert.error {background:#fbf5f3;color:#782d20;border-color:#d6bdb7}
+@media(min-width:1241px) {.workspace-grid {gap:clamp(16px,1.5vw,24px)}}
+@media(max-width:660px) {.source-bin,.settings-panel,.preview-panel {padding:16px}.source-bin .dropzone {min-height:170px}.editor-export-dock .export-button {width:auto;flex:1}.cut-workspace-open .project-actions button {min-height:40px}}
+@media(pointer:coarse) {.cut-lane-name,.cut-marks button,.cut-exact summary {min-height:44px}}

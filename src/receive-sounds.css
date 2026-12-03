@@ -1,13 +1,48 @@
-@font-face{font-family:Manrope;src:url('/fonts/manrope-latin.woff2') format('woff2');font-weight:400 800;font-display:swap}
-@font-face{font-family:Manrope;src:url('/fonts/manrope-cyrillic.woff2') format('woff2');font-weight:400 800;font-display:swap;unicode-range:U+0400-052F}
-:root{color-scheme:dark;background:#101722;color:#edf2fb;font:500 1rem/1.6 Manrope,system-ui,sans-serif}
-body{margin:0;padding:clamp(2rem,12vh,7rem) 1.25rem}
-main{max-width:34rem;margin:auto}
-header{color:#a8b6cd;font-weight:800;padding-bottom:1rem;border-bottom:2px solid #29364a}
-h1{font-size:clamp(2rem,6vw,3rem);letter-spacing:-.04em;line-height:1.12;margin:2rem 0 1rem}
-p{margin:0 0 1.5rem}
-button{background:#c0caff;color:#101722;border:0;border-radius:.65rem;padding:.8rem 1.4rem;font:inherit;font-weight:800;cursor:pointer}
-button:disabled{background:#29364a;color:#a8b6cd;cursor:default}
-#status{color:#c4d1e5;margin:1rem 0;min-height:1.6em}
-footer{margin-top:2rem}a{color:#c0caff;text-underline-offset:.25em}
-:focus-visible{outline:3px solid #edf2fb;outline-offset:4px}
+@font-face {
+  font-family: Manrope;
+  src: url('/fonts/manrope-latin.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: Manrope;
+  src: url('/fonts/manrope-cyrillic.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+  unicode-range: U+0400-052F;
+}
+:root {
+  color-scheme: light;
+  background: #fff;
+  color: #191919;
+  font: 400 1rem/1.65 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+body { margin: 0; padding: clamp(2rem, 10vh, 6rem) clamp(1.25rem, 5vw, 3rem); }
+main { max-width: 36rem; margin-inline: auto; overflow-wrap: anywhere; }
+main > header { font-family: Manrope, system-ui, sans-serif; font-weight: 800; padding-bottom: 1rem; border-bottom: 1px solid #dedfe0; }
+main > h1 {
+  font-size: clamp(2.1rem, 6vw, 3.4rem);
+  font-weight: 800;
+  letter-spacing: -.055em;
+  line-height: 1.08;
+  margin: clamp(2rem, 6vh, 4rem) 0 1rem;
+}
+main > p { color: #4e5053; margin: 0 0 1.5rem; }
+#receive {
+  min-height: 44px;
+  max-width: 100%;
+  background: #252525;
+  color: #fff;
+  border: 1px solid #252525;
+  border-radius: 6px;
+  padding: .65rem 1.1rem;
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+#receive:hover:not(:disabled) { background: #444; }
+#receive:disabled { background: #f2f2f2; border-color: #d9dadb; color: #676a6c; cursor: not-allowed; }
+#status { font-size: .9rem; margin: 1rem 0; min-height: 1.65em; }
+main > footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #dedfe0; }
+main > footer a { display: inline-flex; align-items: center; min-height: 44px; color: #166ab8; font-weight: 700; text-underline-offset: .22em; }
+main :focus-visible { outline: 3px solid #166ab8; outline-offset: 4px; }

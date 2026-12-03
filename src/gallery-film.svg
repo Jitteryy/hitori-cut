@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 220" fill="none">
+  <defs>
+    <linearGradient id="back" x1="55" y1="205" x2="345" y2="55" gradientUnits="userSpaceOnUse"><stop stop-color="#cecece"/><stop offset=".34" stop-color="#f1f1f1"/><stop offset=".59" stop-color="#909090"/><stop offset=".78" stop-color="#373737"/><stop offset="1" stop-color="#797979"/></linearGradient>
+    <linearGradient id="face" x1="150" y1="60" x2="420" y2="170" gradientUnits="userSpaceOnUse"><stop stop-color="#8d8d8d"/><stop offset=".24" stop-color="#d8d8d8"/><stop offset=".48" stop-color="#fafafa"/><stop offset=".72" stop-color="#ccc"/><stop offset="1" stop-color="#717171"/></linearGradient>
+  </defs>
+  <!-- A strip turning through space; the parallel edges are the frame margins. -->
+  <path d="M-40 202C53 224 128 173 180 91C225 21 277 -7 342 7L391 15C316 1 272 44 225 115C169 200 72 257 -38 231Z" fill="url(#back)"/>
+  <path d="M-40 213C61 236 145 177 196 98C238 33 285 0 351 9" stroke="#f4f4f4" stroke-width="3" stroke-dasharray="7 5"/>
+  <path d="M89 164C140 87 193 21 266 8C320 -2 358 13 381 41C414 79 439 107 508 100L508 171C433 183 387 135 349 104C328 85 303 66 273 64C206 61 154 112 98 178Z" fill="url(#face)"/>
+  <path d="M95 164C154 81 211 21 273 14C324 7 353 22 375 47C413 89 444 116 507 107M101 172C162 102 211 52 274 57C308 59 332 76 356 98C392 129 437 172 508 162" stroke="#737373" stroke-width="3" stroke-dasharray="7 6"/>
+  <g stroke="#aaa" stroke-width="1.5"><path d="M163 78L169 103M210 35L220 72M265 16L274 55M310 14L319 71M350 28L359 97M389 63L396 133M434 100L436 156M478 111L477 163"/></g>
+</svg>

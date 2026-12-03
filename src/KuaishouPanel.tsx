@@ -111,6 +111,9 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
     try{links=extractKuaishouLinks(text);}catch(error){setError(messageOf(error));return;}
     const abort=begin();if(!abort)return;
     const wantsHD=qualityFormat!=='original',sound=ownSound,settings={...audio};let finished=0,hdReady=0;
+    let keptAfterStop=false;
+    const mixShare=qualityFormat==='tiktok' ? .1 : .35;
+    const renderStart=.2+mixShare;
     const failures:string[]=[],working=[...results];
     try{
       for(let index=0;index<links.length;index++){
@@ -122,7 +125,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
           if(retainedBytes(working,sound?.file)+downloaded.file.size*2>MAX_RETAINED_BYTES)throw new Error('Недостаточно памяти. Скачай и убери предыдущие ролики.');
           let file=downloaded.file,duration=downloaded.metadata?.duration,audioApplied=false,appliedSettings=settings,warning='Исходный звук не изменён.';
           try{
-            const mixed=await mixSimpleAudio(file,{settings,sound:sound?.file,signal:abort.signal,onProgress:step=>part(.2+step.progress*(wantsHD ? .35 : .79),simpleStatus(step.message))});check(abort);
+            const mixed=await mixSimpleAudio(file,{settings,sound:sound?.file,signal:abort.signal,onProgress:step=>part(.2+step.progress*(wantsHD ? mixShare : .79),simpleStatus(step.message))});check(abort);
             file=mixed.file;duration=mixed.duration;audioApplied=true;appliedSettings=mixed.settings;warning=audioNote(mixed.settings,sound?.name||null);
           }catch(error){check(abort);warning='Громкость не изменена: '+messageOf(error);failures.push(`Ссылка ${index+1}: ${warning}`);}
           let editFile=file;
@@ -132,10 +135,15 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
           if(wantsHD){
             try{
               if(qualityFormat==='tiktok'&&!audioApplied)throw new Error('Сначала примени настройки звука к этому ролику.');
-              const fields=await prepareDelivery(qualityFormat,editFile,abort,step=>part(.55+.44*step.progress,step.message));check(abort);editFile=fields.editFile;file=fields.file;quality=fields.quality;sourceQuality=fields.sourceQuality;qualityNote=fields.qualityNote;delivery=fields.delivery;duration=fields.duration;}
-            catch(error){check(abort);delivery='failed';qualityNote=`${formatTitle[qualityFormat]} не подготовлен: `+messageOf(error);failures.push(`Ссылка ${index+1}: ${qualityNote}`);}
+              const fields=await prepareDelivery(qualityFormat,editFile,abort,step=>part(renderStart+(.99-renderStart)*step.progress,step.message));check(abort);editFile=fields.editFile;file=fields.file;quality=fields.quality;sourceQuality=fields.sourceQuality;qualityNote=fields.qualityNote;delivery=fields.delivery;duration=fields.duration;}
+            catch(error){
+              if(!mounted.current)throw error;
+              delivery='failed';
+              if(abort.signal.aborted){keptAfterStop=true;qualityNote='Экспорт остановлен. Исходник и уже подготовленный звук доступны ниже.';}
+              else {qualityNote=`${formatTitle[qualityFormat]} не подготовлен: `+messageOf(error);failures.push(`Ссылка ${index+1}: ${qualityNote}`);}
+            }
           }
-          check(abort);
+          if(!keptAfterStop)check(abort);
           if(retainedBytes([...working,{file,editFile,original:downloaded.file}],sound?.file)>MAX_RETAINED_BYTES)throw new Error('Готовый файл превысил бюджет памяти. Скачай и убери предыдущие ролики.');
           const url=URL.createObjectURL(file),originalUrl=file===downloaded.file?url:URL.createObjectURL(downloaded.file);
           const editUrl=editFile===file?url:editFile===downloaded.file?originalUrl:URL.createObjectURL(editFile);
@@ -144,7 +152,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
         }catch(error){if(abort.signal.aborted)break;failures.push(`Ссылка ${index+1}: ${messageOf(error)}`);}
       }
       if(!mounted.current)return;
-      if(abort.signal.aborted)setStatus(`Остановлено. Готовых файлов: ${finished}.`);
+      if(abort.signal.aborted){setProgress(0);setStatus(keptAfterStop?'Экспорт остановлен. Ролик можно скачать или обработать повторно из карточки ниже.':`Остановлено. Готовых файлов: ${finished}.`);}
       else if(finished&&wantsHD&&hdReady<finished){setProgress(hdReady?1:0);setStatus(`${formatTitle[qualityFormat]} готово: ${hdReady} из ${links.length}. Исходники сохранены; причины ниже.`);}
       else if(finished){setProgress(1);setStatus(failures.length?`Сохранено ${finished} из ${links.length}. Проверь предупреждения.`:`Готово: ${finished} из ${links.length}.`);}
       else{setProgress(0);setStatus('Видео не получено. Причина ниже.');}

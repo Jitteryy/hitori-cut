@@ -1,4 +1,5 @@
 import type { FFmpeg, LogEvent, ProgressEvent } from '@ffmpeg/ffmpeg';
+import {createProfileProgress} from './profile-progress';
 import { ceilingFrame, fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
 export { fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
 import {detectOpeningTrim} from './opening-trim';
@@ -413,6 +414,30 @@ async function execChecked(ff: FFmpeg, args: string[], job: Job, duration: numbe
   }
 }
 
+// The TikTok profile is a full video encode, not just an audio mux. Track its own
+// output clock and hard-stop a silent worker without disguising it as user cancellation.
+async function encodeProfile(ff: FFmpeg, command: string[], job: Job, frames: number, fps: number,
+  pixels: number, onFrame: (frame:number)=>void) {
+  checkJob(job);
+  const logs:string[]=[];
+  let rejectStall!: (reason:Error)=>void;
+  const stalled=new Promise<never>((_,reject)=>{rejectStall=reject;});
+  const monitor=createProfileProgress({frames,fps,onFrame,onStall:()=>{
+    if (encoder!==ff || job.cancelled) return;
+    rejectStall(new Error('Видеокодер перестал сообщать о ходе работы. Можно повторить экспорт из карточки или скачать исходник.'));
+    encoder=null;ff.terminate();
+  }});
+  const log=({message}:LogEvent)=>{monitor.log(message);logs.push(message);if(logs.length>6)logs.shift();};
+  const progress=({time}:ProgressEvent)=>monitor.progress(time);
+  ff.on('log',log);ff.on('progress',progress);
+  try {
+    const timeout=Math.max(480_000,Math.min(3_600_000,120_000+frames*pixels/4_000));
+    const status=await Promise.race([ff.exec(['-stats','-stats_period','1',...command],timeout),stalled]);
+    checkJob(job);
+    if(status!==0)throw new Error(`Не удалось завершить кодирование MP4 (код ${status}). ${logs.join('\n')}`);
+  } finally {monitor.dispose();ff.off('log',log);ff.off('progress',progress);}
+}
+
 export function validateFullVideoTrackMetadata(duration: number, width: number, height: number,
   packetCount: number, plan: RenderPlan, profile?: Pick<EditSettings, 'douyinExport' | 'fps'>): void {
   const original = plan.clips.reduce((sum, clip) => sum + clip.segment.duration, 0);
@@ -559,6 +584,17 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       const edited = full && request.settings.videoCuts === true;
       const videoBitrate = full ? fullVideoBitrate(plan.duration, plan.clips.reduce((sum, clip) =>
         sum + clip.contentFrames / request.settings.fps, 0)) : undefined;
+      const profile=!!request.settings.douyinExport;
+      const clipWeight=profile ? .29 : .78;
+      const final=finalTiming(plan.duration,request.settings);
+      const outputPath=`${root}/hitori-cut.mp4`;
+      let direct=false;
+      const runProfile=async(command:string[],start:number)=>{
+        const tick=(frame:number)=>report(start+(.975-start)*Math.min(1,frame/final.frames),
+          `Кодирую видео для TikTok · ${frame} из ${final.frames} кадров`);
+        tick(0);
+        await encodeProfile(ff,command,job,final.frames,request.settings.fps,plan.width*plan.height,tick);
+      };
       let intermediateBytes = 0;
       let completed = 0;
       let outputFrame = 0;
@@ -577,8 +613,8 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         files.add(output);
         const message = edited ? `Обрабатываю фрагмент ${i + 1}/${plan.clips.length}…` : full ? `Обрабатываю запись целиком ${i + 1}/${plan.clips.length}…`
           : `Rendering cut ${i + 1}/${plan.clips.length}…`;
-        report(0.05 + 0.78 * completed / plan.duration, message);
-        const onClipProgress = (fraction: number) => report(0.05 + 0.78 *
+        report(0.05 + clipWeight * completed / plan.duration, message);
+        const onClipProgress = (fraction: number) => report(0.05 + clipWeight *
           (completed + clip.duration * fraction) / plan.duration, message);
         let native: File | null = null;
         if (full && clip.source.file.size <= NATIVE_RENDER_INPUT_LIMIT) {
@@ -611,6 +647,14 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         const options = { subtitleLayer, inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
           originalAudioPath: nativeCut && native && hasAudio ? `${inputDir}/original` : undefined };
+        if(!native && profile && full && request.trimBlankOpening && plan.clips.length===1 && !request.music && !request.subtitles?.length){
+          const {buildImportSinglePassCommand}=await import('./import-single-pass');
+          files.add(outputPath);
+          await runProfile(buildImportSinglePassCommand({...options,outputPath},plan.duration),.05);
+          files.delete(output); // No intermediate was written.
+          direct=true;
+          break;
+        }
         const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
           job, clip.duration, fraction => onClipProgress(native ? 0.9 + fraction * 0.1 : fraction));
         await releaseInput();
@@ -624,26 +668,26 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         outputFrame += clip.frames;
         completed += clip.duration;
       }
-      let musicPath: string | null = null;
-      if (request.music && request.settings.musicVolume > 0) {
-        musicPath = await mountInput(request.music.file);
-        if (!await probeAudio(musicPath)) throw new Error('The chosen music file has no audio track.');
+      const output=outputPath, finalDuration=final.duration;
+      if (!direct) {
+        let musicPath: string | null = null;
+        if (request.music && request.settings.musicVolume > 0) {
+          musicPath = await mountInput(request.music.file);
+          if (!await probeAudio(musicPath)) throw new Error('The chosen music file has no audio track.');
+        }
+        const list = `${root}/cuts.txt`;
+        files.add(list);
+        await ff.writeFile(list, buildConcatManifest(plan.clips.length, plan.clips.map(clip => clip.duration)));
+        files.add(output);
+        const cmd=buildFinalCommand({listPath:list,outputPath:output,musicPath,settings:request.settings,duration:plan.duration});
+        if(profile) await runProfile(cmd,.35);
+        else {
+          report(0.84, 'Mixing music and packaging MP4…');
+          await execChecked(ff,cmd,job,finalDuration,fraction=>report(0.84+fraction*.15,'Mixing music and packaging MP4…'));
+        }
       }
-      const list = `${root}/cuts.txt`;
-      files.add(list);
-      await ff.writeFile(list, buildConcatManifest(plan.clips.length, plan.clips.map(clip => clip.duration)));
-      const output = `${root}/hitori-cut.mp4`;
-      files.add(output);
-      report(0.84, 'Mixing music and packaging MP4…');
-      const finalDuration = finalTiming(plan.duration, request.settings).duration;
-      // Full-profile packaging decodes + re-encodes every frame in single-thread WASM.
-      // Scale the deadline with pixels, frames and duration, capped at one hour.
-      const timeout = request.settings.douyinExport ? Math.max(480_000, Math.min(3_600_000,
-        120_000 + finalDuration * request.settings.fps * plan.width * plan.height / 4_000)) : undefined;
-      await execChecked(ff, buildFinalCommand({ listPath: list, outputPath: output, musicPath,
-        settings: request.settings, duration: plan.duration }), job, finalDuration,
-      (fraction) => report(0.84 + fraction * 0.15, 'Mixing music and packaging MP4…'), timeout);
       checkJob(job);
+      if(profile)report(.98,'Проверяю длительность и кадры готового MP4…');
       let actualDuration = finalDuration;
       if (full) {
         let probed: number | null = null;
@@ -660,7 +704,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       }
       // Delete intermediates before transferring final bytes out of WASM.
       await releaseInput();
-      for (let i = 0; i < plan.clips.length; i++) await remove(`${root}/clip-${i}.mkv`);
+      if(!direct)for (let i = 0; i < plan.clips.length; i++) await remove(`${root}/clip-${i}.mkv`);
       const data = await ff.readFile(output);
       checkJob(job);
       if (!(data instanceof Uint8Array) || data.byteLength === 0) throw new Error('The encoder produced an empty MP4.');

@@ -1,5 +1,6 @@
 import type { Input, Output, VideoSample, VideoEncodingAdditionalOptions } from 'mediabunny';
-import { drawSubtitle, type SubtitleWord } from './subtitles';
+import { drawSubtitle, type SubtitlePose, type SubtitleWord } from './subtitles';
+import { loadSubtitleFont } from './subtitle-font';
 import { frameSubtitle } from './subtitle-export';
 import {drawBrandLogo,loadBrandBytes,logoOpacity} from './branding';
 
@@ -346,8 +347,9 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     current = first.value;
     const second = await readSample();
     upcoming = second.done ? undefined : second.value;
+    if (options.subtitles?.length) await wait(loadSubtitleFont());
     let drawn: VideoSample | undefined;
-    let drawnSubtitle = '';
+    let drawnSubtitle: SubtitlePose | undefined;
     const message = `Быстрый локальный H.264: ${options.width}×${options.height}, ${fps} fps, вся запись. Недостающие кадры повторяются.`;
     for (let index = 0; index < frameCount; index++) {
       check();
@@ -358,12 +360,12 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
         const next = await readSample();
         upcoming = next.done ? undefined : next.value;
       }
-      const text = frameSubtitle(options.subtitles, (options.firstOutputFrame ?? 0) + index, fps);
-      if (drawn !== current || drawnSubtitle !== text) {
+      const caption = frameSubtitle(options.subtitles, (options.firstOutputFrame ?? 0) + index, fps);
+      if (drawn !== current || drawnSubtitle?.text !== caption.text || drawnSubtitle.phase !== caption.phase) {
         drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing);
         if(logo)drawBrandLogo(context,logo,options.width,options.height,opacity);
-        if (text) drawSubtitle(context, options.width, options.height, text);
-        drawnSubtitle = text;
+        drawSubtitle(context, options.width, options.height, caption);
+        drawnSubtitle = caption;
         drawn = current;
       }
       const sample = new mb.VideoSample(canvas, timing);

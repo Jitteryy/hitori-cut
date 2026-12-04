@@ -1,22 +1,24 @@
-import { drawSubtitle, subtitleAt, type SubtitleWord } from './subtitles';
+import { drawSubtitle, subtitlePoseAt, subtitleStrip, type SubtitlePose, type SubtitleWord } from './subtitles';
+import { loadSubtitleFont } from './subtitle-font';
 
 /** Integer output frame numbers avoid drift across cuts and continue ticking while the source frame is held. */
-export function frameSubtitle(words: readonly SubtitleWord[] | undefined, frame: number, fps: number): string {
-  return words?.length ? subtitleAt(words, frame / fps) : '';
+export function frameSubtitle(words: readonly SubtitleWord[] | undefined, frame: number, fps: number): SubtitlePose {
+  return subtitlePoseAt(words ?? [], frame / fps);
 }
 
 export function subtitleRuns(words: readonly SubtitleWord[], firstFrame: number, count: number, fps: number) {
-  const runs: { text: string; start: number; end: number }[] = [];
+  const runs: { pose: SubtitlePose; start: number; end: number }[] = [];
   for (let i = 0; i < count; i++) {
-    const text = frameSubtitle(words, firstFrame + i, fps);
+    const pose = frameSubtitle(words, firstFrame + i, fps);
     const prev = runs.at(-1);
-    if (prev && prev.text === text) prev.end++;
-    else runs.push({ text, start: i, end: i + 1 });
+    if (prev && prev.pose.text === pose.text && prev.pose.phase === pose.phase) prev.end++;
+    else runs.push({ pose, start: i, end: i + 1 });
   }
   return runs;
 }
 
-export type SubtitleLayer = { path: string; y: number };
+export type SubtitleLayer = { path: string; y: number; upscale?: {width:number;height:number} };
+const poseKey=({text,phase}:SubtitlePose)=>JSON.stringify([text,phase]);
 const MAX_TRACK_BYTES = 32 * 1024 * 1024;
 
 /** One concat demuxer input per clip, never one FFmpeg input/filter per word. Only generated numeric filenames enter the list. */
@@ -25,13 +27,18 @@ export async function prepareSubtitleLayer(words: readonly SubtitleWord[] | unde
   write: (path: string, data: string | Uint8Array<ArrayBuffer>) => Promise<void>, signal: AbortSignal): Promise<SubtitleLayer | undefined> {
   if (!words?.length) return;
   const runs = subtitleRuns(words, firstFrame, frames, fps);
-  if (!runs.some(run => run.text)) return;
-  // Crop only transparent margins. An even Y origin also aligns the 4:2:0 overlay chroma grid.
-  const short = Math.min(width, height);
-  const y = 2 * Math.floor((0.90 * height - 0.14 * short) / 2);
-  const bottom = 2 * Math.ceil((0.90 * height + 0.055 * short) / 2);
+  if (!runs.some(run => run.pose.text)) return;
+  await loadSubtitleFont();
+  signal.throwIfAborted();
+  const strip = subtitleStrip(width,height), {y} = strip;
+  const poses = new Set(runs.map(({pose})=>poseKey(pose))).size;
+  // Native export draws at full size. Keep the fallback's animated stills within
+  // a similar heap budget to the old static PNG layer, even for long narration.
+  const rasterShort = poses<=600 ? 720 : poses<=1500 ? 540 : poses<=3000 ? 360 : 264;
+  const scale = Math.min(1,rasterShort/Math.min(width,height));
+  const even=(value:number)=>Math.max(2,2*Math.round(value/2));
   const canvas = document.createElement('canvas');
-  canvas.width = width; canvas.height = bottom - y;
+  canvas.width = even(width*scale); canvas.height = even(strip.height*scale);
   try {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Не удалось создать слой субтитров.');
@@ -40,22 +47,25 @@ export async function prepareSubtitleLayer(words: readonly SubtitleWord[] | unde
     let bytes = 0;
     for (const run of runs) {
       signal.throwIfAborted();
-      let name = names.get(run.text);
+      const key = poseKey(run.pose);
+      let name = names.get(key);
       if (!name) {
-        name = `sub-${names.size}.png`;
-        ctx.clearRect(0, 0, width, canvas.height);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.save();
         try {
+          ctx.scale(canvas.width/width, canvas.height/strip.height);
           ctx.translate(0, -y);
-          if (run.text) drawSubtitle(ctx, width, height, run.text);
+          drawSubtitle(ctx, width, height, run.pose, scale);
         } finally { ctx.restore(); }
-        const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Не удалось сохранить слой субтитров.')), 'image/png'));
+        // Alpha stays lossless in canvas WebP; RGB compression cuts the size of motion trails.
+        const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Не удалось сохранить слой субтитров.')), 'image/webp', .85));
+        name = `sub-${names.size}.${blob.type==='image/webp'?'webp':'png'}`;
         bytes += blob.size;
         if (bytes > MAX_TRACK_BYTES) throw new Error('Слой субтитров превышает лимит памяти (32 МиБ на фрагмент).');
         const data = new Uint8Array(await blob.arrayBuffer());
         signal.throwIfAborted();
         await write(`${root}/${name}`, data);
-        names.set(run.text, name);
+        names.set(key, name);
       }
       // ffconcat stores microseconds: difference the rounded boundaries so tiny errors never accumulate.
       const us = Math.round(run.end * 1e6 / fps) - Math.round(run.start * 1e6 / fps);
@@ -63,6 +73,6 @@ export async function prepareSubtitleLayer(words: readonly SubtitleWord[] | unde
     }
     const path = `${root}/subtitles.txt`;
     await write(path, lines.join('\n') + '\n');
-    return { path, y };
+    return { path, y, ...(scale<1?{upscale:{width,height:strip.height}}:{}) };
   } finally { canvas.width = canvas.height = 1; }
 }

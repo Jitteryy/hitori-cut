@@ -1,19 +1,35 @@
-import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {memo,useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
+import {loadSubtitleFont} from './subtitle-font';
 import {forgetSubtitleReplacement,readSubtitleDictionary,rememberSubtitleReplacement} from './subtitle-dictionary';
 import {
   canReplaceSubtitleWords,drawSubtitle,editSubtitleWord,isSubtitleToken,MAX_SUBTITLE_REPLACEMENTS,recognizedSubtitleText,
   removeSubtitleReplacement,replaceSubtitleWords,resetSubtitleWord,subtitleReplacementMatches,subtitleTokenKey,
-  type SubtitleReplacement,type VoiceSubtitles,
+  subtitlePoseAt,type SubtitlePose,type SubtitleReplacement,type SubtitleWord,type VoiceSubtitles,
 } from './subtitles';
 import {clock} from './project';
 import './subtitles.css';
 
-export const SubtitlePreview=memo(function SubtitlePreview({text,width,height}:{text:string;width:number;height:number}){
+export const SubtitlePreview=memo(function SubtitlePreview({words,width,height,position,playing,time}:{
+  words:readonly SubtitleWord[];width:number;height:number;position:RefObject<number>;playing:boolean;time:number;
+}){
   const canvas=useRef<HTMLCanvasElement>(null);
+  const [fontReady,setFontReady]=useState(false);
+  useEffect(()=>{let live=true;void loadSubtitleFont().catch(()=>{}).then(()=>{if(live)setFontReady(true);});return()=>{live=false;};},[]);
+  const pausedTime=playing?undefined:time;
   useLayoutEffect(()=>{
-    const ctx=canvas.current?.getContext('2d');if(!ctx)return;
-    ctx.clearRect(0,0,width,height);drawSubtitle(ctx,width,height,text);
-  },[text,width,height]);
+    const ctx=canvas.current?.getContext('2d');if(!ctx||!fontReady)return;
+    const preference=matchMedia('(prefers-reduced-motion: reduce)');
+    let frame=0,previous:SubtitlePose|undefined;
+    const paint=()=>{
+      const pose=subtitlePoseAt(words,pausedTime??position.current);
+      const value=preference.matches?{text:pose.text,phase:0}:pose;
+      if(previous?.text!==value.text||previous.phase!==value.phase){
+        ctx.clearRect(0,0,width,height);drawSubtitle(ctx,width,height,value);previous=value;
+      }
+      if(playing)frame=requestAnimationFrame(paint);
+    };
+    paint();return()=>cancelAnimationFrame(frame);
+  },[words,width,height,position,pausedTime,playing,fontReady]);
   return <canvas ref={canvas} width={width} height={height} className="voice-subtitle-preview" aria-hidden="true"/>;
 });
 

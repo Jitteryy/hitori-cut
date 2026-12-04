@@ -36,9 +36,11 @@ The upstream Dockerfile/build scripts describe the FFmpeg, x264 and other linked
 - Source: https://github.com/facebook/react
 - Full notices: `public/licenses/react-MIT.txt`, `react-dom-MIT.txt`, and `scheduler-MIT.txt`.
 
-## Interface font
+## Fonts
 
 Manrope, Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope), SIL Open Font License 1.1. Unmodified Google Fonts v23 variable Cyrillic/Latin WOFF2 subsets are bundled under `public/fonts/`; full license: `public/licenses/manrope-OFL.txt`. Source URLs and design decisions are recorded in `DESIGN.md`. Fonts are served locally, not from a runtime CDN.
+
+Unbounded, Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded), SIL Open Font License 1.1. The Google Fonts v12 Black WOFF2 subsets for Cyrillic and Latin are bundled in `public/fonts/` with `unbounded-OFL.txt`.
 
 ## Russian voice transcription
 

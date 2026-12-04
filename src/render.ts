@@ -181,7 +181,9 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
     // This manifest is generated internally, never derived from user paths or subtitle text.
     const index = 1 + Number(!hasAudio) + Number(opacity > 0);
     args.push('-f', 'concat', '-safe', '0', '-i', options.subtitleLayer.path);
-    video = video.replace(/\[v\]$/, '[beforeSubs]') + `;[beforeSubs][${index}:v:0]overlay=0:${options.subtitleLayer.y}:eof_action=repeat,format=yuv420p,setsar=1[v]`;
+    const {y,upscale}=options.subtitleLayer;
+    const layer=upscale?`;[${index}:v:0]scale=${upscale.width}:${upscale.height}:flags=bicubic[subs]`:'';
+    video = video.replace(/\[v\]$/, '[beforeSubs]') + `${layer};[beforeSubs]${upscale?'[subs]':`[${index}:v:0]`}overlay=0:${y}:eof_action=repeat,format=yuv420p,setsar=1[v]`;
   }
   args.push('-filter_complex_threads', '1', '-filter_complex', `${video};${audio}`,
     '-map', '[v]', '-map', '[a]', '-t', duration,

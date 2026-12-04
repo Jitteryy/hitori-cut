@@ -21,7 +21,7 @@ for (const fps of [30, 60]) {
       // Substitute only the rasterizer: exercise the real frame clock, transparent transitions,
       // asset reuse, filenames and list emitted by the software exporter.
       let ink = false;
-      const ctx = {save(){}, restore(){}, translate(){}, strokeText(){}, clearRect(){ink=false;}, fillText(){ink=true;}};
+      const ctx = {save(){}, restore(){}, translate(){}, scale(){}, strokeText(){}, clearRect(){ink=false;}, fillText(){ink=true;}};
       const canvas = {getContext:()=>ctx, toBlob:(cb:(blob:Blob)=>void)=>cb(new Blob([Buffer.from(images[ink?'ink':'blank'],'base64')]))};
       const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
       Object.defineProperty(globalThis, 'document', {configurable:true, value:{createElement:()=>canvas}});

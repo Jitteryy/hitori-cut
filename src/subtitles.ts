@@ -130,24 +130,67 @@ export function mapSubtitleWords(words:readonly SubtitleWord[],ranges:readonly A
   return out;
 }
 
-export function subtitleAt(words:readonly SubtitleWord[],time:number):string {
+function activeSubtitle(words:readonly SubtitleWord[],time:number):SubtitleWord|undefined {
   let lo=0,hi=words.length;
   while(lo<hi){const mid=(lo+hi)>>>1;if(words[mid].end<=time)lo=mid+1;else hi=mid;}
-  const w=words[lo];return w&&w.start<=time?w.text:'';
+  const word=words[lo];return word&&word.start<=time?word:undefined;
 }
 
-/** One narrow, high-contrast line inside the bottom safe area, as in the reference. */
-export function drawSubtitle(ctx:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D,width:number,height:number,text:string):void {
+export function subtitleAt(words:readonly SubtitleWord[],time:number):string {
+  return activeSubtitle(words,time)?.text??'';
+}
+
+export type SubtitlePose = Readonly<{text:string;phase:number}>;
+const EMPTY_POSE:SubtitlePose={text:'',phase:0};
+const POSE_STEPS=3;
+
+/** One word on screen. Sample the eased edge motion on the edit clock so scrubbing
+ * and either exporter see the same frame. Leave a steady center even for short words. */
+export function subtitlePoseAt(words:readonly SubtitleWord[],time:number):SubtitlePose {
+  const word=activeSubtitle(words,time);
+  if(!word)return EMPTY_POSE;
+  const duration=word.end-word.start;
+  // A flash shorter than about 3 frames needs to stay legible on every frame.
+  if(duration<.1)return {text:word.text,phase:0};
+  const enter=Math.min(.070,duration*.27),exit=Math.min(.045,duration*.20);
+  const edge=(span:number,elapsed:number)=>Math.max(0,Math.ceil((1-elapsed/span)*POSE_STEPS-1e-7));
+  const incoming=edge(enter,time-word.start),outgoing=edge(exit,word.end-time);
+  return {text:word.text,phase:incoming||(-outgoing||0)};
+}
+
+const CAPTION_BASELINE=.88;
+/** Even bounds keep the FFmpeg transparent strip on its 4:2:0 chroma grid. */
+export function subtitleStrip(width:number,height:number) {
+  const short=Math.min(width,height),baseline=height*CAPTION_BASELINE;
+  const y=Math.max(0,2*Math.floor((baseline-.125*short)/2));
+  const bottom=Math.min(height,2*Math.ceil((baseline+.075*short)/2));
+  return {y,height:bottom-y};
+}
+
+export function drawSubtitle(ctx:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D,width:number,height:number,{text,phase}:SubtitlePose,rasterScale=1):void {
   if(!text)return;
-  const size=Math.round(Math.min(width,height)*.078),x=width*.5,y=height*.90,limit=width*.87;
-  const label=text.toLocaleUpperCase('ru');
+  const size=Math.max(1,Math.round(Math.min(width,height)*.076));
+  const edge=Math.abs(phase)/POSE_STEPS,motion=edge*edge;
+  const stretch=1+.16*motion,limit=width*.86/stretch;
   ctx.save();
   try{
-    ctx.filter='none';ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
-    ctx.font=`900 ${size}px Impact, "Arial Black", Arial, sans-serif`;
+    ctx.filter='none';ctx.globalCompositeOperation='source-over';
+    ctx.translate(width*.5,height*CAPTION_BASELINE+Math.sign(phase)*.11*size*motion);
+    ctx.scale(stretch,1-.1*motion);
+    ctx.font=`900 ${size}px "Unbounded Captions", "Arial Black", Arial, sans-serif`;
     ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.lineJoin='round';
-    ctx.lineWidth=size*.13;ctx.strokeStyle='#17151a';ctx.fillStyle='#fffdf8';
-    ctx.shadowColor='rgba(8,6,12,.75)';ctx.shadowBlur=size*.055;ctx.shadowOffsetY=size*.055;
-    ctx.strokeText(label,x,y,limit);ctx.shadowColor='transparent';ctx.fillText(label,x,y,limit);
+    ctx.lineWidth=size*.052;ctx.strokeStyle='rgba(19,18,23,.68)';ctx.fillStyle='#fff';
+    ctx.shadowColor='rgba(9,7,12,.83)';ctx.shadowBlur=size*.19*rasterScale;ctx.shadowOffsetY=size*.08*rasterScale;
+    ctx.globalAlpha=1-.24*motion;
+    ctx.strokeText(text,0,0,limit);
+    ctx.shadowColor='transparent';
+    if(phase){
+      // Horizontal motion trails; no browser-dependent CSS animation or blur filter.
+      ctx.globalAlpha=.18*motion;
+      const spread=size*.24*motion;
+      ctx.fillText(text,-spread,0,limit);ctx.fillText(text,spread,0,limit);
+    }
+    ctx.globalAlpha=1-.32*motion;
+    ctx.fillText(text,0,0,limit);
   }finally{ctx.restore();}
 }

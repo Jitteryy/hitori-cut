@@ -157,6 +157,21 @@ test('music-only cuts survive undo/redo and cannot be mutated through callers', 
   assert.throws(() => history.push(changed));
 });
 
+test('subtitle replacement rules are isolated across undo and redo', () => {
+  const history = createEditHistory(snapshot());
+  const edited = snapshot();
+  const replacements = [{from:'патов',to:'паков'}];
+  edited.settings.voiceSubtitles = {soundId:'sound-'+'0'.repeat(64),words:[{start:0,end:1,text:'паков'}],replacements};
+  assert.equal(history.push(edited), true);
+  replacements[0].to = 'неверно';
+  replacements.pop();
+  assert.equal(history.undo()!.settings.voiceSubtitles, undefined);
+  const redone = history.redo()!.settings.voiceSubtitles!.replacements;
+  assert.deepEqual(redone, [{from:'патов',to:'паков'}]);
+  Object.assign(redone![0], {to:'другое'});
+  assert.deepEqual(history.current().settings.voiceSubtitles!.replacements, [{from:'патов',to:'паков'}]);
+});
+
 test('settings and segment order are undoable changes', () => {
   const history = createEditHistory(snapshot());
   const settingsEdit = snapshot();

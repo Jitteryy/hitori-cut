@@ -17,7 +17,11 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
       ...(s.videoCuts===undefined?{}:{videoCuts:s.videoCuts}),
       ...(s.douyinExport===undefined?{}:{douyinExport:s.douyinExport}),
       ...(s.logoOpacity===undefined?{}:{logoOpacity:s.logoOpacity}),
-      ...(s.voiceSubtitles===undefined?{}:{voiceSubtitles:{...s.voiceSubtitles,words:s.voiceSubtitles.words.map(w=>({...w}))}}),
+      ...(s.voiceSubtitles===undefined?{}:{voiceSubtitles:{
+        ...s.voiceSubtitles,
+        words:s.voiceSubtitles.words.map(w=>({...w})),
+        ...(s.voiceSubtitles.replacements===undefined?{}:{replacements:s.voiceSubtitles.replacements.map(({from,to})=>({from,to}))}),
+      }}),
       ...(s.soundLayers===undefined?{}:{soundLayers:cloneSoundLayers(s.soundLayers)}),
       duration: s.duration, format: s.format, fit: s.fit, cropX: s.cropX,
       resolution: s.resolution, fps: s.fps, musicStart: s.musicStart,

@@ -1,6 +1,7 @@
-export const BRAND_LOGO_PATH='branding/hsoftt-7b6db9a20e22.png';
-export const BRAND_LOGO_WIDTH=744;
-export const BRAND_LOGO_HEIGHT=244;
+// Original Telegram icon + hsoftt lettering, bundled as one transparent image.
+export const BRAND_LOGO_PATH='branding/hsoftt-775fa2b3cfea.png';
+export const BRAND_LOGO_WIDTH=1024;
+export const BRAND_LOGO_HEIGHT=305;
 export const DEFAULT_LOGO_OPACITY=.45;
 export const MAX_LOGO_BYTES=512*1024;
 
@@ -14,7 +15,7 @@ export function logoOpacity(value:unknown):number{
 /** The same output-relative rectangle is used by CSS, Canvas and FFmpeg. */
 export function brandGeometry(width:number,height:number){
   if(![width,height].every(value=>Number.isFinite(value)&&value>=2&&value<=16384))throw new Error('Некорректный размер кадра для логотипа.');
-  const w=Math.max(1,Math.min(Math.round(width*(height>width?.22:.145)),Math.max(1,Math.floor(height*.2*BRAND_LOGO_WIDTH/BRAND_LOGO_HEIGHT))));
+  const w=Math.max(1,Math.min(Math.round(width*(height>width?.30:.20)),Math.max(1,Math.floor(height*.2*BRAND_LOGO_WIDTH/BRAND_LOGO_HEIGHT))));
   const h=Math.max(1,Math.round(w*BRAND_LOGO_HEIGHT/BRAND_LOGO_WIDTH));
   const right=Math.round(Math.min(width,height)*.035),bottom=Math.round(height*.045);
   return {x:width-w-right,y:height-h-bottom,width:w,height:h};

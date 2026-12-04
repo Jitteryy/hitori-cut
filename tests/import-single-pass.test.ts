@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { BlobSource, Input, MP4 } from 'mediabunny';
+import { BRAND_LOGO_PATH } from '../src/branding';
 import { buildImportSinglePassCommand } from '../src/import-single-pass';
 import type { buildClipCommand } from '../src/render';
 
@@ -24,14 +25,14 @@ test('bundled WASM: single-pass import trims, brands and finishes the final MP4 
       '-f', 'lavfi', '-i', "sine=frequency=800:sample_rate=48000,volume=0:enable='lt(t,1.9)'",
       '-t', '2.6', '-c:v', 'libx264', '-c:a', 'pcm_s16le', '-metadata', 'title=synthetic-private-tag', 'source.mkv');
     run('-i', 'source.mkv', '-an', '-c:v', 'copy', 'silent.mkv');
-    run('-f', 'lavfi', '-i', 'color=white:s=48x16', '-frames:v', '1', 'logo.png');
+    ff.FS.writeFile('logo.png', readFileSync(new URL('../public/' + BRAND_LOGO_PATH, import.meta.url)));
 
     for (const hasAudio of [true, false]) await t.test(hasAudio ? 'tail tone' : 'generated silence', async () => {
       const outputPath = `final-${hasAudio}.mp4`;
       const options: Parameters<typeof buildClipCommand>[0] = {
         inputPath: hasAudio ? 'source.mkv' : 'silent.mkv', outputPath, hasAudio, frames: 48, logoPath: 'logo.png',
         segment: { id: 'cut', sourceId: 'source', start: .5, duration: 1.6, score: 1, reason: 'manual' },
-        settings: { keepFullVideo: true, douyinExport: true, logoOpacity: .45, duration: 25, format: 'landscape', fit: 'contain',
+        settings: { keepFullVideo: true, douyinExport: true, logoOpacity: .45, duration: 25, format: 'vertical', fit: 'contain',
           cropX: .5, resolution: 720, fps: 30, musicStart: 0, gameVolume: 1, musicVolume: 0, bpm: null },
       };
       const command = buildImportSinglePassCommand(options, 1.6);
@@ -46,22 +47,30 @@ test('bundled WASM: single-pass import trims, brands and finishes the final MP4 
       try {
         const video = (await input.getPrimaryVideoTrack())!, audio = (await input.getPrimaryAudioTrack())!;
         assert.equal(video.codec, 'avc'); assert.equal(audio.codec, 'aac');
-        assert.deepEqual([video.displayWidth, video.displayHeight], [1280, 720]);
+        assert.deepEqual([video.displayWidth, video.displayHeight], [720, 1280]);
         assert.equal((await video.computePacketStats()).packetCount, frames);
         assert.ok(Math.abs(await input.computeDuration([video]) - frames / 30) < .002);
         assert.ok(Math.abs(await input.computeDuration([audio]) - 1.6 / 1.025) < .022);
       } finally { input.dispose(); }
 
-      run('-i', outputPath, '-vf', 'scale=64:36,format=gray', '-an', '-f', 'rawvideo', `gray-${hasAudio}`);
-      const gray: Uint8Array = ff.FS.readFile(`gray-${hasAudio}`);
-      const pixel = (n: number, x: number, y: number) => gray[(n * 36 + y) * 64 + x];
-      assert.equal(gray.length, frames * 64 * 36);
-      assert.ok(pixel(0, 59, 33) < 5, 'opening fade must black out the watermark too');
-      assert.ok(pixel(4, 59, 33) > 40 && pixel(4, 59, 33) < 130, 'watermark fades with the picture');
+      run('-i', outputPath, '-vf', 'scale=36:64,format=rgb24', '-an', '-f', 'rawvideo', `rgb-${hasAudio}`);
+      const rgb: Uint8Array = ff.FS.readFile(`rgb-${hasAudio}`);
+      const pixel = (n: number, x: number, y: number) => {
+        const offset = ((n * 64 + y) * 36 + x) * 3;
+        return rgb.subarray(offset, offset + 3);
+      };
+      assert.equal(rgb.length, frames * 64 * 36 * 3);
+      assert.ok(pixel(0, 25, 61).every(channel => channel < 5), 'opening fade must black out the icon too');
+      const faded = pixel(4, 29, 61)[0];
+      assert.ok(faded > 15 && faded < 95, `watermark should fade with the picture, got ${faded}`);
       for (const n of [10, frames - 1]) {
-        const base = pixel(n, 32, 18);
+        const [base] = pixel(n, 18, 32);
         assert.ok(base > 105 && base < 150, `frame ${n} should be inside the gray cut, got ${base}`);
-        assert.ok(pixel(n, 59, 33) > base + 30, `missing visible corner watermark at frame ${n}`);
+        const [red, green, blue] = pixel(n, 25, 61);
+        assert.ok(green > red + 30 && blue > red + 35, `missing cyan Telegram icon at frame ${n}: ${red},${green},${blue}`);
+        const lettering = pixel(n, 29, 61);
+        assert.ok(lettering.every(channel => channel > 55) && Math.max(...lettering) - Math.min(...lettering) < 20,
+          `missing light hsoftt lettering at frame ${n}: ${lettering}`);
       }
       run('-i', outputPath, '-vn', '-ac', '1', '-ar', '48000', '-f', 's16le', `pcm-${hasAudio}`);
       const pcm = Buffer.from(ff.FS.readFile(`pcm-${hasAudio}`));

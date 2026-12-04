@@ -83,25 +83,46 @@ export function useEditorSoundLayers(options:Options){
     edit:(id:string,patch:Partial<Pick<SoundLayer,'volume'|'start'>>)=>onChange(layers.map(l=>l.soundId===id?{...l,...patch}:l)),
   };
 }
+function VolumeSlider({label,name,value,disabled,onChange}:{label:string;name?:string;value:number;disabled?:boolean;onChange:(volume:number)=>void}){
+  const percent=Math.round(value*100);
+  return <label className="track-volume">
+    <span><span>{label}</span><b>{percent}%</b></span>
+    <input type="range" min="0" max="100" step="1" value={percent} disabled={disabled} aria-label={name??label} aria-valuetext={percent+'%'} onChange={e=>onChange(e.currentTarget.valueAsNumber/100)}/>
+  </label>;
+}
+
 type Model=ReturnType<typeof useEditorSoundLayers>;
-export function EditorSoundLayers({model,disabled=false}:{model:Model;disabled?:boolean}){
+function EditorSoundLayers({model,disabled=false}:{model:Model;disabled?:boolean}){
   const {layers,info,duration}=model;
-  return <section className="editor-sound-layers" aria-label="Звуковые слои">
-    <div className="layer-heading"><h2>Звуковые слои</h2><span>{layers.length} / 3</span></div>
-    {!layers.length?<p>В библиотеке нажми «Наложить», чтобы добавить звук поверх основной дорожки.</p>:<ul>{layers.map(l=>{
+  return <div className="editor-sound-layers">
+    <div className="layer-heading"><h3>Наложенные звуки</h3><span>{layers.length} / 3</span></div>
+    {!layers.length?<p>Нажми «Наложить» на звуке в библиотеке, чтобы добавить отдельную дорожку.</p>:<ul>{layers.map(l=>{
       const start=duration?bound(l.start/duration,1):0,length=info[l.soundId]?.length;
       const width=duration&&length&&Number.isFinite(length)?bound(length/duration,1-start):0;
       return <li key={l.soundId}>
         <div className="layer-heading"><strong>{l.name}</strong><button type="button" className="text-button" disabled={disabled} aria-label={'Убрать слой: '+l.name} onClick={()=>model.remove(l.soundId)}>Убрать</button></div>
         <div className="layer-span" aria-hidden="true"><i style={{marginLeft:`${start*100}%`,width:`${width*100}%`}}/></div>
         <div className="layer-controls"><label>Начало, с<input type="number" min="0" max={duration||0} step="0.1" disabled={disabled||!duration} value={l.start} aria-label={'Начало слоя в секундах: '+l.name} onChange={e=>{const n=e.currentTarget.valueAsNumber;if(Number.isFinite(n)||!e.currentTarget.value)model.edit(l.soundId,{start:bound(Number.isFinite(n)?n:0,duration)});}}/></label>
-        <label><span>Громкость <b>{Math.round(l.volume*100)}%</b></span><input type="range" min="0" max="100" step="1" value={Math.round(l.volume*100)} disabled={disabled} aria-label={'Громкость слоя: '+l.name} aria-valuetext={Math.round(l.volume*100)+'%'} onChange={e=>model.edit(l.soundId,{volume:e.currentTarget.valueAsNumber/100})}/></label></div>
+        <VolumeSlider label="Громкость" name={'Громкость слоя: '+l.name} value={l.volume} disabled={disabled} onChange={volume=>model.edit(l.soundId,{volume})}/></div>
         {info[l.soundId]?.error&&<p role="status">{info[l.soundId].error}</p>}
         {duration>0&&l.start>=duration&&<p>Слой начинается за пределами ролика. Уменьши время начала.</p>}
       </li>;
     })}</ul>}
-  </section>;
+  </div>;
 }
-export default function StandaloneEditorSoundLayers({disabled,...options}:Options&{disabled?:boolean}){
-  const model=useEditorSoundLayers(options);return <EditorSoundLayers model={model} disabled={disabled}/>;
+type MixerOptions=Options&{
+  disabled?:boolean; gameVolume:number; onGameVolume:(volume:number)=>void;
+  musicName?:string; musicVolume:number; onMusicVolume:(volume:number)=>void;
+};
+export default function EditorSoundMixer({disabled,gameVolume,onGameVolume,musicName,musicVolume,onMusicVolume,...options}:MixerOptions){
+  const model=useEditorSoundLayers(options);
+  return <section className="editor-sound-mixer" aria-labelledby="sound-mixer-title">
+    <div className="layer-heading"><h2 id="sound-mixer-title">Громкость дорожек</h2></div>
+    <p>Меняй уровни во время просмотра. Те же уровни сохранятся в MP4.</p>
+    <div className="mixer-base-tracks">
+      <VolumeSlider label="Звук видео" value={gameVolume} disabled={disabled} onChange={onGameVolume}/>
+      {musicName&&<VolumeSlider label={'Озвучка или музыка: '+musicName} value={musicVolume} disabled={disabled} onChange={onMusicVolume}/>}
+    </div>
+    <EditorSoundLayers model={model} disabled={disabled}/>
+  </section>;
 }

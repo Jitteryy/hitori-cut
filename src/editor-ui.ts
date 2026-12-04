@@ -1,7 +1,13 @@
 import type {EditSettings} from './contracts';
 
-export function isLivePreviewPatch(patch:Partial<EditSettings>):boolean{
-  const keys=Object.keys(patch);return keys.length>0&&keys.every(key=>['gameVolume','musicVolume','logoOpacity','cropX'].includes(key));
+export function isLivePreviewPatch(patch:Partial<EditSettings>,current?:Pick<EditSettings,'soundLayers'>):boolean{
+  const keys=Object.keys(patch);
+  return keys.length>0&&keys.every(key=>{
+    if(key!=='soundLayers')return ['gameVolume','musicVolume','logoOpacity','cropX'].includes(key);
+    const before=current?.soundLayers??[],after=patch.soundLayers??[];
+    // Changing gain doesn't retime playback; additions, removals and offsets do.
+    return before.length===after.length&&after.every((layer,i)=>layer.soundId===before[i].soundId&&layer.start===before[i].start);
+  });
 }
 
 export function exportFileName(names:readonly string[],settings:Pick<EditSettings,'resolution'|'fps'|'logoOpacity'|'douyinExport'>):string{

@@ -7,10 +7,12 @@ import {buildClipCommand,buildNativeClipCommand,validateExportRequest} from '../
 import {DEFAULT_SETTINGS,parseProject,serializeProject} from '../src/project';
 import {createEditHistory} from '../src/edit-history';
 
-test('supplied artwork is a real small RGBA PNG, not a black JPEG renamed png',()=>{
+test('the original Telegram + hsoftt artwork is bundled as a versioned RGBA PNG',()=>{
   const bytes=readFileSync(new URL('../public/'+BRAND_LOGO_PATH,import.meta.url));
-  const version=createHash('sha256').update(bytes).digest('hex').slice(0,12);
-  assert.equal(BRAND_LOGO_PATH,`branding/hsoftt-${version}.png`);
+  const hash=createHash('sha256').update(bytes).digest('hex');
+  assert.equal(hash,'775fa2b3cfeadc2975c27a58f2578228fee6f3dd63793acec284fc9581aaba86',
+    'the restored composite must match public/branding/hsoftt.png before 1b4a9d4');
+  assert.equal(BRAND_LOGO_PATH,`branding/hsoftt-${hash.slice(0,12)}.png`);
   assert.ok(bytes.length<MAX_LOGO_BYTES);assert.deepEqual([...bytes.subarray(0,8)],[137,80,78,71,13,10,26,10]);
   assert.equal(bytes.readUInt32BE(16),BRAND_LOGO_WIDTH);assert.equal(bytes.readUInt32BE(20),BRAND_LOGO_HEIGHT);assert.equal(bytes[25],6);
 });
@@ -19,7 +21,7 @@ test('one consistent bottom-right safe rectangle fits portrait/landscape 720/108
     const box=brandGeometry(w,h);assert.ok(box.x>w*.65);assert.ok(box.y>h*.8);
     assert.ok(box.x+box.width<w);assert.ok(box.y+box.height<h);
     assert.ok(Math.abs(box.width/box.height-BRAND_LOGO_WIDTH/BRAND_LOGO_HEIGHT)<.06);
-    assert.equal(box.width,Math.round(w*(h>w?.22:.145)));
+    assert.equal(box.width,Math.round(w*(h>w?.30:.20)));
   }
   for(const value of [NaN,Infinity,0,-1,20000])assert.throws(()=>brandGeometry(value,1080));
 });

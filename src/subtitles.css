@@ -6,4 +6,18 @@
 .voice-subtitle-switch[aria-pressed=true]{background:#d8e5ff;color:#182435;border-color:#d8e5ff}
 .voice-subtitle-tool p,.voice-subtitle-tool [role=status]{font-size:12px;color:var(--muted);line-height:1.5;margin:7px 0 0}
 .voice-subtitle-tool p[role=alert]{color:#ffb8b5}
-.voice-subtitle-tool form{display:grid;gap:8px;margin-top:10px}.voice-subtitle-tool form label{display:grid;gap:4px;font-size:12px}.voice-subtitle-tool select,.voice-subtitle-tool input{width:100%;min-width:0}
+.voice-subtitle-editor,.voice-subtitle-editor form{display:grid;gap:8px}
+.voice-subtitle-editor{margin-top:10px;padding:10px;border:1px solid #384960;border-radius:6px}
+.voice-subtitle-editor label{display:grid;gap:4px;font-size:12px}
+.voice-subtitle-editor select,.voice-subtitle-editor input{width:100%;min-width:0}
+.voice-subtitle-editor .voice-subtitle-original,.voice-subtitle-editor>p{margin:0;overflow-wrap:anywhere}
+.voice-subtitle-edit-actions{display:flex;flex-wrap:wrap;gap:6px}
+.voice-subtitle-reset{justify-self:start}
+.voice-subtitle-rules{border-top:1px solid #384960;padding-top:8px;font-size:12px;min-width:0}
+.voice-subtitle-rules summary{cursor:pointer;font-weight:700}
+.voice-subtitle-rules ul{display:grid;gap:4px;max-height:160px;overflow:auto;list-style:none;padding:0;margin:6px 0 0}
+.voice-subtitle-rules li{display:flex;justify-content:space-between;align-items:center;gap:6px;overflow-wrap:anywhere}
+.voice-subtitle-rules li strong{color:#d8e5ff}
+.voice-subtitle-rule-actions{display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:flex-end}
+.voice-subtitle-rules li>span{flex-shrink:0;max-width:48%;min-width:0}
+.voice-subtitle-dictionary{margin-top:10px}

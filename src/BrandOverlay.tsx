@@ -7,7 +7,7 @@ type Props={settings:EditSettings};
 export function BrandPreview({settings}:Props){
   const alpha=logoOpacity(settings.logoOpacity);if(!alpha)return null;
   const {width,height}=getOutputDimensions(settings),box=brandGeometry(width,height);
-  return <img className="brand-preview" src={import.meta.env.BASE_URL+BRAND_LOGO_PATH} alt="hsoftt" draggable={false} style={{left:box.x/width*100+'%',top:box.y/height*100+'%',width:box.width/width*100+'%',height:box.height/height*100+'%',opacity:alpha}}/>;
+  return <img className="brand-preview" src={import.meta.env.BASE_URL+BRAND_LOGO_PATH} alt="hsoftt с иконкой Telegram" draggable={false} style={{left:box.x/width*100+'%',top:box.y/height*100+'%',width:box.width/width*100+'%',height:box.height/height*100+'%',opacity:alpha}}/>;
 }
 export function BrandControls({settings,onChange}:Props&{onChange:(patch:Partial<EditSettings>)=>void}){
   const alpha=logoOpacity(settings.logoOpacity);

@@ -13,6 +13,18 @@ test('volume/logo/position adjustments are live, but geometry and track offsets 
   for(const patch of [{gameVolume:.2},{musicVolume:.8,logoOpacity:.55},{cropX:.3}])assert.equal(isLivePreviewPatch(patch),true);
   for(const patch of [{},{format:'vertical' as const},{musicStart:2},{gameVolume:.2,fps:30 as const}])assert.equal(isLivePreviewPatch(patch),false);
 });
+test('layer gains can change live without changing any other track or restarting playback',()=>{
+  const track={soundId:'one',name:'Effect',start:1,volume:.3};
+  const other={soundId:'two',name:'Music',start:0,volume:.5};
+  const current={soundLayers:[track,other]};
+  for(const volume of [0,.23,1]){
+    assert.equal(isLivePreviewPatch({soundLayers:[{...track,volume},other]},current),true);
+  }
+  for(const soundLayers of [[],[track],[other,track],[{...track,start:2},other],[{...track,soundId:'new'},other]]){
+    assert.equal(isLivePreviewPatch({soundLayers},current),false);
+  }
+  assert.equal(isLivePreviewPatch({musicStart:2,soundLayers:[{...track,volume:0},other]},current),false);
+});
 test('elapsed time is measured honestly, finite and monotonic without fake ETA',()=>{
   assert.equal(elapsedLabel(0),'0:00');assert.equal(elapsedLabel(61999),'1:01');assert.equal(elapsedLabel(-50),'0:00');assert.equal(elapsedLabel(NaN),'0:00');
 });

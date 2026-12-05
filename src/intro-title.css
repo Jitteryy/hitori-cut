@@ -1,0 +1,8 @@
+.video-screen canvas.intro-title-preview {z-index:2;object-fit:fill;pointer-events:none}
+.intro-title-controls {padding:14px 0;border-top:1px solid #dedede;margin-top:16px}
+.intro-title-controls .intro-title-toggle {display:flex;align-items:center;gap:10px;font-size:13px;font-weight:800;cursor:pointer;min-height:32px}
+.intro-title-toggle input {width:19px;height:19px;flex:none;margin:0;accent-color:#166ab8}
+.intro-title-controls textarea {display:block;width:100%;margin-top:8px;padding:9px 10px;resize:vertical;min-height:62px;border:1px solid #b9b9b9;border-radius:4px;background:#f5f5f5;color:#181818;font:inherit;font-size:14px;line-height:1.5}
+.intro-title-controls p {font-size:12px;color:#606064;line-height:1.5;margin:7px 0 0}
+.intro-title-controls .text-button {padding-inline:0}
+.intro-title-controls :focus-visible {outline:2px solid #166ab8;outline-offset:2px}

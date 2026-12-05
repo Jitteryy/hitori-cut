@@ -41,6 +41,8 @@ New downloads keep the source's filename plus quality/optionalhsoftt suffix inst
 
 The bundled transparent watermark combines the original Telegram icon with the outlined `hsoftt` lettering. The icon is artwork only, not a profile link. This changes the editor's overlay, not graphics already burned into a source video.
 
+**Настройки → Надпись в начале** adds your text to the center of the preview and exported MP4. It starts on the first frame and fades out during the last half of the opening two seconds. Line breaks are supported; turning the option off keeps the text in your project but leaves it out of the video.
+
 **Логотип hsoftt** is enabled by default at 45% visibility. The same proportional rectangle is used in preview, nativeCanvas encoding and the FFmpeg fallback: bottom-right with safe edge margins, 30% of portrait width / 20% of landscape width. Use **Заметность логотипа** or disable it. Settings survive projects, recovery and undo. It remains throughout the entire video without trimming or changing audio. Native encoding draws it once per newly drawn source frame, so repeated frames do not accumulate opacity; the software fallback loops the transparent PNG for the complete requested duration.
 
 The logo is embedded in the editor's finished MP4, not just a CSS preview decoration. The Kuaishou tab can also render the TikTok profile directly. The separate original download stays untouched. This is not removal of any source's burned-in creator marks.

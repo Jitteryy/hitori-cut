@@ -3,6 +3,7 @@ import {MAX_VIDEO_PIECES, validateEditedVideo, validateFullVideo} from './full-v
 import {cloneAudioRanges} from './audio-timeline';
 import {parseVoiceSubtitles} from './subtitles';
 import {DEFAULT_LOGO_OPACITY} from './branding';
+import {parseIntroTitle} from './intro-title';
 export const DEFAULT_SETTINGS: EditSettings = {keepFullVideo:true,logoOpacity:DEFAULT_LOGO_OPACITY,duration:25,format:'vertical',fit:'blur',cropX:.5,resolution:1080,fps:60,musicStart:0,musicVolume:.8,gameVolume:.2,bpm:null};
 export type SavedSource = {id:string;name:string;size:number;lastModified:number;duration:number;candidates:Candidate[]};
 export type Project = {version:1;settings:EditSettings;sources:SavedSource[];segments:Segment[];musicName:string|null};
@@ -31,6 +32,7 @@ export function serializeProject(sources:VideoSource[],segments:Segment[],settin
   const decisions = {...settings,
     ...(settings.musicRanges===undefined?{}:{musicRanges:cloneAudioRanges(settings.musicRanges)}),
     ...(settings.soundLayers===undefined?{}:{soundLayers:cloneSoundLayers(settings.soundLayers)}),
+    ...(settings.introTitle===undefined?{}:{introTitle:parseIntroTitle(settings.introTitle)}),
   };
   return JSON.stringify({version:1,settings:decisions,sources:sources.map(s=>({id:s.id,name:s.name,size:s.file.size,lastModified:s.file.lastModified,duration:s.duration,candidates:s.candidates})),segments,musicName},null,2);
 }
@@ -71,7 +73,8 @@ export function parseProject(text:string):Project {
   const retainedMusic = s.musicRanges === undefined ? {} : {musicRanges:cloneAudioRanges(s.musicRanges)};
   const captions=s.voiceSubtitles===undefined?{}:{voiceSubtitles:parseVoiceSubtitles(s.voiceSubtitles)};
   const layers=s.soundLayers===undefined?{}:{soundLayers:cloneSoundLayers(s.soundLayers)};
-  const settings:EditSettings={...layers,...(s.douyinExport===undefined?{}:{douyinExport:s.douyinExport}),...captions,...retainedMusic,keepFullVideo:full,...(s.videoCuts===undefined?{}:{videoCuts:edited}),logoOpacity:s.logoOpacity===undefined?DEFAULT_LOGO_OPACITY:s.logoOpacity,duration:s.duration,format:s.format as EditSettings['format'],fit:s.fit as EditSettings['fit'],cropX:s.cropX,resolution:s.resolution as 720|1080,fps:s.fps as 30|60,musicStart:s.musicStart,musicVolume:s.musicVolume,gameVolume:s.gameVolume,bpm:s.bpm};
+  const intro=s.introTitle===undefined?{}:{introTitle:parseIntroTitle(s.introTitle)};
+  const settings:EditSettings={...intro,...layers,...(s.douyinExport===undefined?{}:{douyinExport:s.douyinExport}),...captions,...retainedMusic,keepFullVideo:full,...(s.videoCuts===undefined?{}:{videoCuts:edited}),logoOpacity:s.logoOpacity===undefined?DEFAULT_LOGO_OPACITY:s.logoOpacity,duration:s.duration,format:s.format as EditSettings['format'],fit:s.fit as EditSettings['fit'],cropX:s.cropX,resolution:s.resolution as 720|1080,fps:s.fps as 30|60,musicStart:s.musicStart,musicVolume:s.musicVolume,gameVolume:s.gameVolume,bpm:s.bpm};
   return {version:1,settings,sources,segments,musicName:typeof value.musicName==='string'?value.musicName.slice(0,512):null};
 }
 export function clock(seconds:number,precise=false) {

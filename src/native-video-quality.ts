@@ -3,6 +3,7 @@ import { drawSubtitle, type SubtitlePose, type SubtitleWord } from './subtitles'
 import { loadSubtitleFont } from './subtitle-font';
 import { frameSubtitle } from './subtitle-export';
 import {drawBrandLogo,loadBrandBytes,logoOpacity} from './branding';
+import {introTitleOpacity,introTitleStrip,paintIntroTitle} from './intro-title';
 
 export type NativeFraming = { fit: 'blur' | 'contain' | 'crop'; cropX: number };
 export type NativeVideoOptions = {
@@ -14,6 +15,7 @@ export type NativeVideoOptions = {
   videoBitrate?: number;
   logoOpacity?: number;
   subtitles?: readonly SubtitleWord[];
+  introText?: string;
   firstOutputFrame?: number;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
@@ -348,8 +350,16 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     const second = await readSample();
     upcoming = second.done ? undefined : second.value;
     if (options.subtitles?.length) await wait(loadSubtitleFont());
+    const firstOutputFrame=options.firstOutputFrame??0;
+    const titleY=introTitleStrip(options.height).y;
+    let titleCanvas:HTMLCanvasElement|undefined;
+    if(options.introText&&introTitleOpacity(firstOutputFrame/fps)>0){
+      titleCanvas=document.createElement('canvas');
+      paintIntroTitle(titleCanvas,options.introText,options.width,options.height);
+    }
     let drawn: VideoSample | undefined;
     let drawnSubtitle: SubtitlePose | undefined;
+    let drawnTitleAlpha=0;
     const message = `Быстрый локальный H.264: ${options.width}×${options.height}, ${fps} fps, вся запись. Недостающие кадры повторяются.`;
     for (let index = 0; index < frameCount; index++) {
       check();
@@ -360,10 +370,16 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
         const next = await readSample();
         upcoming = next.done ? undefined : next.value;
       }
-      const caption = frameSubtitle(options.subtitles, (options.firstOutputFrame ?? 0) + index, fps);
-      if (drawn !== current || drawnSubtitle?.text !== caption.text || drawnSubtitle.phase !== caption.phase) {
+      const outputFrame=firstOutputFrame+index;
+      const caption = frameSubtitle(options.subtitles, outputFrame, fps);
+      const titleAlpha=titleCanvas?introTitleOpacity(outputFrame/fps):0;
+      if (drawn !== current || drawnSubtitle?.text !== caption.text || drawnSubtitle.phase !== caption.phase || drawnTitleAlpha!==titleAlpha) {
         drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing);
         if(logo)drawBrandLogo(context,logo,options.width,options.height,opacity);
+        if(titleCanvas&&titleAlpha>0){
+          context.save();context.globalAlpha=titleAlpha;context.drawImage(titleCanvas,0,titleY);context.restore();
+        }else if(titleCanvas){titleCanvas.width=titleCanvas.height=1;titleCanvas=undefined;}
+        drawnTitleAlpha=titleAlpha;
         drawSubtitle(context, options.width, options.height, caption);
         drawnSubtitle = caption;
         drawn = current;

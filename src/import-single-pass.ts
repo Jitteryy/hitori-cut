@@ -4,7 +4,7 @@ import { buildClipCommand, buildFinalCommand } from './render';
  * float PCM inside FFmpeg instead of encoding and reading an intermediate. */
 export function buildImportSinglePassCommand(options: Parameters<typeof buildClipCommand>[0], duration: number): string[] {
   const { settings, outputPath } = options;
-  if (!settings.keepFullVideo || !settings.douyinExport || options.subtitleLayer || options.originalAudioPath ||
+  if (!settings.keepFullVideo || !settings.douyinExport || options.subtitleLayer || options.introLayer || options.originalAudioPath ||
       duration !== options.frames / settings.fps) {
     throw new Error('Single-pass export requires one complete premixed TikTok clip.');
   }

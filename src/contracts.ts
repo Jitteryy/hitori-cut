@@ -1,4 +1,5 @@
 import type {SubtitleWord, VoiceSubtitles} from './subtitles';
+import type {IntroTitle} from './intro-title';
 export type FitMode = 'blur' | 'crop' | 'contain';
 export type OutputFormat = 'vertical' | 'landscape';
 export type Candidate = { time: number; score: number; reason: 'audio' | 'motion' | 'manual' | 'fallback' };
@@ -31,6 +32,8 @@ export type EditSettings = {
   voiceSubtitles?: VoiceSubtitles;
   /** Apply the Douyin → TikTok finishing pass to the final MP4, not the edit timeline. */
   douyinExport?: boolean;
+  /** Optional title burned into the center of the opening two seconds. */
+  introTitle?: IntroTitle;
   /** Zero disables the supplied transparent hsoftt corner branding. */
   logoOpacity?: number;
   duration: number;

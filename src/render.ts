@@ -9,6 +9,7 @@ import { validateEditedVideo, validateFullVideo } from './full-video';
 import { nativeEncodeVideo, nativeFrameCount,NATIVE_RENDER_INPUT_LIMIT } from './native-video-quality';
 import { prepareSubtitleLayer, type SubtitleLayer } from './subtitle-export';
 import {brandGeometry,loadBrandBytes,logoOpacity} from './branding';
+import {activeIntroText,INTRO_TITLE_FADE_SECONDS,INTRO_TITLE_SECONDS,introTitlePng,introTitleStrip,parseIntroTitle} from './intro-title';
 import type {
   EditSettings, ExportRequest, ExportResult, ProgressCallback, Segment, VideoSource,
 } from './contracts';
@@ -41,6 +42,7 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
   const { settings, sources, segments, music } = request;
   const dimensions = getOutputDimensions(settings);
   logoOpacity(settings.logoOpacity);
+  if(settings.introTitle!==undefined)parseIntroTitle(settings.introTitle);
   if (settings.fps !== 30 && settings.fps !== 60) throw new Error('Output FPS must be 30 or 60.');
   if (!['blur', 'contain', 'crop'].includes(settings.fit)) throw new Error('Invalid fit mode.');
   const full = settings.keepFullVideo === true;
@@ -152,11 +154,24 @@ export function buildVideoFilter(settings: EditSettings, frames: number, content
   return `${head},${contain},pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p,setsar=1[v]`;
 }
 
+type IntroLayer = {path:string;firstFrame:number};
+
+/** Fade on the global clock first, then take the portion belonging to this clip. */
+function addIntroLayer(args:string[],video:string,layer:IntroLayer,settings:EditSettings,index:number):string {
+  const {fps}=settings,{height}=getOutputDimensions(settings),{y}=introTitleStrip(height);
+  const end=INTRO_TITLE_SECONDS*fps,fade=INTRO_TITLE_FADE_SECONDS*fps;
+  args.push('-loop','1','-framerate',String(fps),'-i',layer.path);
+  return video.replace(/\[v\]$/,'[beforeIntro]')+`;[${index}:v:0]format=rgba,`+
+    `fade=t=out:s=${end-fade}:n=${fade}:alpha=1,trim=start_frame=${layer.firstFrame}:end_frame=${end},setpts=PTS-STARTPTS[intro];`+
+    `[beforeIntro][intro]overlay=0:${y}:eof_action=pass:repeatlast=0:format=auto,format=yuv420p,setsar=1[v]`;
+}
+
 export type ClipCommandOptions = {
   inputPath: string; outputPath: string; segment: Segment;
   settings: EditSettings; frames: number; contentFrames?: number; hasAudio: boolean; videoBitrate?: number; logoPath?:string;
   originalAudioPath?: string;
   subtitleLayer?: SubtitleLayer;
+  introLayer?: IntroLayer;
 };
 
 export function buildClipCommand(options: ClipCommandOptions): string[] {
@@ -177,9 +192,11 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
     const index=hasAudio?1:2;
     video=video.replace(/\[v\]$/,'[basevideo]')+`;[${index}:v:0]format=rgba,scale=${box.width}:${box.height}:flags=lanczos,colorchannelmixer=aa=${number(opacity)}[brand];[basevideo][brand]overlay=${box.x}:${box.y}:shortest=1:format=auto,format=yuv420p,setsar=1[v]`;
   }
+  const overlayIndex=1+Number(!hasAudio)+Number(opacity>0);
+  if(options.introLayer)video=addIntroLayer(args,video,options.introLayer,settings,overlayIndex);
   if (options.subtitleLayer) {
     // This manifest is generated internally, never derived from user paths or subtitle text.
-    const index = 1 + Number(!hasAudio) + Number(opacity > 0);
+    const index = overlayIndex + Number(!!options.introLayer);
     args.push('-f', 'concat', '-safe', '0', '-i', options.subtitleLayer.path);
     const {y,upscale}=options.subtitleLayer;
     const layer=upscale?`;[${index}:v:0]scale=${upscale.width}:${upscale.height}:flags=bicubic[subs]`:'';
@@ -233,6 +250,7 @@ export type FinalCommandOptions = {
   listPath: string; outputPath: string; musicPath: string | null;
   soundLayers?: { path: string; start: number; volume: number }[];
   settings: EditSettings; duration: number;
+  introLayer?: IntroLayer;
 };
 
 // All cut, overlay, music and hold decisions use the edit timeline. Only the
@@ -243,7 +261,7 @@ export function finalTiming(duration: number, settings: Pick<EditSettings, 'douy
   return { frames: finalFrames, duration: finalFrames / settings.fps };
 }
 
-export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers = [], settings, duration }: FinalCommandOptions): string[] {
+export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers = [], settings, duration, introLayer }: FinalCommandOptions): string[] {
   // Defense in depth: manual trim/container tolerances must never allow a
   // requested output longer than the product's hard thirty-second ceiling.
   if (settings.keepFullVideo === true) bounded(duration, 0.2, 3600, 'Full output duration');
@@ -296,10 +314,11 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers
     const cap = Math.min(12_000_000, Math.floor(0.85 * FULL_INTERMEDIATE_LIMIT * 8 / final.duration - 192_000));
     // Pad one input frame before CFR resampling so the final fractional frame
     // is present even at demux EOF. The trim is on the *output* frame clock.
-    const video = `[0:v:0]crop=trunc(iw/1.04/2)*2:trunc(ih/1.04/2)*2,` +
+    let video = `[0:v:0]crop=trunc(iw/1.04/2)*2:trunc(ih/1.04/2)*2,` +
       `scale=${width}:${height}:flags=bicubic,setsar=1,eq=contrast=1.03:saturation=1.04,noise=alls=2:allf=t,` +
       `tpad=stop_mode=clone:stop=1,settb=AVTB,setpts=(PTS-STARTPTS)/${DOUYIN_SPEED},` +
       `fps=${settings.fps}:start_time=0:round=up,trim=end_frame=${final.frames},fade=t=in:st=0:d=0.3[v]`;
+    if(introLayer)video=addIntroLayer(args,video,introLayer,settings,1+Number(!!musicPath)+activeLayers.length);
     // Silence past the edit end lets atempo flush its analysis window without
     // cutting off a final transient. Bound both the filter and the mux output.
     const mix = `${audio};[a]apad=pad_dur=0.1,atempo=${DOUYIN_SPEED},apad,atrim=duration=${number(outputDuration / DOUYIN_SPEED)}[sped]`;
@@ -620,6 +639,15 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       const videoBitrate = full ? fullVideoBitrate(plan.duration, plan.clips.reduce((sum, clip) =>
         sum + clip.contentFrames / request.settings.fps, 0)) : undefined;
       const profile=!!request.settings.douyinExport;
+      const introText=activeIntroText(request.settings.introTitle);
+      const introPath=`${root}/intro-title.png`;
+      async function prepareIntroLayer(firstFrame:number):Promise<IntroLayer>{
+        if(!files.has(introPath)){
+          const png=await introTitlePng(introText,plan.width,plan.height);
+          checkJob(job);files.add(introPath);await ff.writeFile(introPath,png);
+        }
+        return {path:introPath,firstFrame};
+      }
       const clipWeight=profile ? .29 : .78;
       const final=finalTiming(plan.duration,request.settings);
       const outputPath=`${root}/hitori-cut.mp4`;
@@ -660,6 +688,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
             framing: { fit: request.settings.fit, cropX: request.settings.cropX }, videoBitrate,
             cut: nativeCut ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
             logoOpacity:request.settings.logoOpacity, subtitles: request.subtitles, firstOutputFrame: outputFrame,
+            introText:profile?undefined:introText,
             signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
           });
           checkJob(job);
@@ -679,10 +708,12 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
             files.add(path); clipAssets.push(path);
             await ff.writeFile(path, data);
           }, job.controller.signal);
-        const options = { subtitleLayer, inputPath: input, outputPath: output, segment: clip.segment,
+        const introLayer=!native&&!profile&&introText&&outputFrame<INTRO_TITLE_SECONDS*request.settings.fps
+          ?await prepareIntroLayer(outputFrame):undefined;
+        const options = { subtitleLayer, introLayer, inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
           originalAudioPath: nativeCut && native && hasAudio ? `${inputDir}/original` : undefined };
-        if(!native && profile && full && request.trimBlankOpening && plan.clips.length===1 && !request.music && !request.soundLayers?.length && !request.subtitles?.length){
+        if(!native && profile && full && !introText && request.trimBlankOpening && plan.clips.length===1 && !request.music && !request.soundLayers?.length && !request.subtitles?.length){
           const {buildImportSinglePassCommand}=await import('./import-single-pass');
           files.add(outputPath);
           await runProfile(buildImportSinglePassCommand({...options,outputPath},plan.duration),.05);
@@ -718,7 +749,8 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         files.add(list);
         await ff.writeFile(list, buildConcatManifest(plan.clips.length, plan.clips.map(clip => clip.duration)));
         files.add(output);
-        const cmd=buildFinalCommand({listPath:list,outputPath:output,musicPath,soundLayers,settings:request.settings,duration:plan.duration});
+        const introLayer=profile&&introText?await prepareIntroLayer(0):undefined;
+        const cmd=buildFinalCommand({listPath:list,outputPath:output,musicPath,soundLayers,introLayer,settings:request.settings,duration:plan.duration});
         if(profile) await runProfile(cmd,.35);
         else {
           report(0.84, 'Mixing music and packaging MP4…');

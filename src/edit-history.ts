@@ -17,6 +17,7 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
       ...(s.videoCuts===undefined?{}:{videoCuts:s.videoCuts}),
       ...(s.douyinExport===undefined?{}:{douyinExport:s.douyinExport}),
       ...(s.logoOpacity===undefined?{}:{logoOpacity:s.logoOpacity}),
+      ...(s.introTitle===undefined?{}:{introTitle:{...s.introTitle}}),
       ...(s.voiceSubtitles===undefined?{}:{voiceSubtitles:{
         ...s.voiceSubtitles,
         words:s.voiceSubtitles.words.map(w=>({...w})),

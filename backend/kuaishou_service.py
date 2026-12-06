@@ -642,8 +642,9 @@ def parse_page(source):
             entry = {'url': value, 'height': context.get('height', 0),
                      'width': context.get('width', 0), 'fps': context.get('fps', 0),
                      'bitrate': context.get('bitrate', 0)}
-            entry['rank'] = (context.get('clean', 0), entry['height'], entry['width'],
-                             entry['fps'], entry['bitrate'], known_quality(value))
+            # An explicitly clean rendition must not displace a higher-quality public stream.
+            entry['rank'] = (entry['height'], entry['width'], entry['fps'], entry['bitrate'],
+                             known_quality(value), context.get('clean', 0))
             if value not in candidates or entry['rank'] > candidates[value]['rank']:
                 candidates[value] = entry
                 if len(candidates) > 1024:
@@ -658,7 +659,7 @@ def parse_page(source):
             if parts.path.lower().endswith('.mp4'):
                 value = html.unescape(value)
                 candidates.setdefault(value, {'url': value, 'height': 0, 'width': 0, 'fps': 0, 'bitrate': 0,
-                                              'rank': (0, 0, 0, 0, 0, known_quality(value))})
+                                              'rank': (0, 0, 0, 0, known_quality(value), 0)})
                 if len(candidates) > 1024:
                     break
         except (ValueError, ImportFailure):

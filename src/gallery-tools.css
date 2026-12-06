@@ -1,7 +1,7 @@
 /* Sound shelf and delivery controls. Keep the preview/render surfaces out of this scope. */
 :is(.sound-library, .sound-backup, .voice-recorder, .voice-subtitle-tool, .music-controls,
     .simple-audio-controls, .game-audio-controls, .result-simple-audio, .result-audio-tuning,
-    .import-sound-return, .import-sound-selected, .import-quality) {
+    .import-sound-return, .import-sound-selected) {
   --ink: #191919;
   --muted: #595c60;
   --line: #dedfe0;
@@ -147,12 +147,3 @@
 /* The legacy game mixer marks its note colors important. */
 .game-audio-controls :is(.game-mix-softness p, .game-mix-note), .result-audio-tuning > p,
 .game-mix-applied { color: #595c60 !important; }
-.import-quality .quality-choice { background: #fafafa; border-color: #d6d7d8; border-radius: 6px; }
-.import-quality:not(:disabled) .quality-choice:not(.selected):hover { background: #f3f3f3; border-color: #aaadaf; }
-.import-quality .quality-choice.selected { background: #eff6fc; border-color: #166ab8; box-shadow: none; }
-.import-quality .quality-choice small, .quality-honesty { color: #595c60; }
-.import-result-badges .import-result-badge.hd { background: #edf5fb; border-color: #b7d0e5; color: #145c9f; }
-.import-result-badges .import-result-badge.quality-failed,
-.import-result-copy .quality-disclosure.failed { background: #fcf2e9; border-color: #cc9d74; color: #77421a; }
-.import-result-copy .quality-source { color: #424548; }
-.import-result-copy .quality-disclosure { background: #f5f5f5; border-color: #bcbec0; color: #45484b; }

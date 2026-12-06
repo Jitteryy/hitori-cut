@@ -579,15 +579,15 @@ class ParserTests(unittest.TestCase):
                                           'https://v1.kwaicdn.com/x_hd15.mp4']) + '</script>'
         self.assertIn('hd15', s.parse_page(unknown)[1][0]['url'])
 
-    def test_explicit_nonwatermarked_offering_preferred_without_forging(self):
+    def test_quality_precedes_watermark_preference_but_equal_streams_prefer_clean(self):
         page = '<script>' + json.dumps([
             {'url': 'https://v1.kwaicdn.com/high.mp4', 'height': 1080, 'watermark': True},
             {'url': 'https://v1.kwaicdn.com/clean.mp4', 'height': 720, 'watermark': False},
             {'url': 'https://v1.kwaicdn.com/unknown.mp4', 'height': 2160},
         ]) + '</script>'
         streams = s.parse_page(page)[1]
-        self.assertTrue(streams[0]['url'].endswith('/clean.mp4'))
-        self.assertEqual(len(streams), 3)
+        self.assertEqual([x['url'].rsplit('/', 1)[1] for x in streams],
+                         ['unknown.mp4', 'high.mp4', 'clean.mp4'])
         page = '<script>' + json.dumps({'noWatermarkUrl': 'https://v1.kwaicdn.com/offered.mp4',
                                         'watermarkUrl': 'https://v1.kwaicdn.com/marked.mp4'}) + '</script>'
         self.assertTrue(s.parse_page(page)[1][0]['url'].endswith('/offered.mp4'))

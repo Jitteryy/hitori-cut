@@ -68,9 +68,9 @@ raw MP4 literals cannot re-enter through a global fallback. Multiple independent
 primary photo identities fail closed unless their internal identities agree.
 Numeric internal `photoId` values are never compared to public URL tokens. An
 empty/unsupported primary also fails rather than selecting another video's URL.
-It prefers explicitly offered non-watermarked streams when metadata identifies
-them, then ranks actual representation height, bitrate and known quality suffixes.
-Otherwise it selects the best public source without claiming watermark removal.
+It ranks explicitly offered public streams by representation height, width, native
+frame rate, bitrate and then known quality suffixes. Explicitly non-watermarked
+streams only win when quality otherwise ties; nothing is removed from the video.
 It never rewrites a URL to manufacture a clean rendition, crops/removes pixels,
 or bypasses login, captcha, payment, region controls, encryption or DRM. An
 unavailable/changed/restricted page fails safely. MP4 MIME and the opening ISO BMFF

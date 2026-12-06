@@ -90,12 +90,13 @@
 .import-result-preview { background: #ededed; border-color: transparent; border-radius: 7px; }
 .import-result-preview video, .va-list video { background: #181818; }
 .import-preview-label, .import-file-facts { color: var(--collection-ink); }
+.import-preview-error { color: #772b22; }
 .import-result-preview .import-compare { background: white; color: var(--collection-ink); border-color: #aaa; }
 .import-result-preview .import-compare[aria-pressed=true] { background: var(--collection-ink); color: white; border-color: var(--collection-ink); }
 .import-result-preview .import-compare:hover:not(:disabled) { background: #ddd; color: var(--collection-ink); }
 .import-result-badge.original, .import-result-badge.processed { background: var(--collection-canvas); color: #454545; border-color: var(--collection-stroke); }
 .import-result-copy h3 { font-size: clamp(18px, 1.5vw, 23px); letter-spacing: -.035em; line-height: 1.25; }
-.import-result-secondary .import-remove, .import-result-copy .watermark-disclosure { color: var(--collection-muted); }
+.import-result-secondary .import-remove { color: var(--collection-muted); }
 .kuaishou-panel .import-result-actions .export-button,
 .video-archive .va-add:not(:disabled), .import-submit .primary:not(:disabled) {
   background: var(--collection-ink); border-color: var(--collection-ink); color: white; border-radius: 7px;

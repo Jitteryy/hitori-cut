@@ -51,14 +51,18 @@ async function downloadJobFile(job:ImportJob,signal:AbortSignal,onProgress:(job:
       if(announced>MAX_IMPORT_BYTES){await response.body?.cancel();throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');}
       const reader=response.body?.getReader();let blob:Blob;
       if(reader){
-        const chunks:Uint8Array<ArrayBuffer>[]=[];let bytes=0,complete=false;
+        const chunks:Uint8Array<ArrayBuffer>[]=[];let bytes=0,complete=false,lastReport=-Infinity;
         try{
           while(true){
             const {value,done}=await reader.read();if(done){complete=true;break;}
             bytes+=value.byteLength;
             if(bytes>MAX_IMPORT_BYTES)throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');
             chunks.push(value as Uint8Array<ArrayBuffer>);
-            onProgress({...job,progress:announced>0 ? .55+.45*Math.min(1,bytes/announced) : .55,message:`Переношу видео на устройство: ${Math.round(bytes/1024**2)} МБ`});
+            const now=performance.now();
+            if(now-lastReport>=100||bytes===announced){
+              lastReport=now;
+              onProgress({...job,progress:announced>0 ? .55+.45*Math.min(1,bytes/announced) : .55,message:`Переношу видео на устройство: ${Math.round(bytes/1024**2)} МБ`});
+            }
           }
           blob=new Blob(chunks,{type:'video/mp4'});
         }finally{
@@ -77,7 +81,7 @@ async function downloadJobFile(job:ImportJob,signal:AbortSignal,onProgress:(job:
   }
   throw new Error('Не удалось получить файл видео.');
 }
-export async function importFromKuaishou(url:string,signal:AbortSignal,onProgress:(job:ImportJob)=>void,options:{videoValidation?:'browser'|'encoder'}={}):Promise<{file:File;job:ImportJob;metadata?:{duration:number;width:number;height:number}}>{
+export async function importFromKuaishou(url:string,signal:AbortSignal,onProgress:(job:ImportJob)=>void,options:{videoValidation?:'browser'|'caller'}={}):Promise<{file:File;job:ImportJob;metadata?:{duration:number;width:number;height:number}}>{
   if(signal.aborted)throw new DOMException('Отменено','AbortError');
   const controller=new AbortController();let expired=false;
   const cancel=()=>controller.abort();signal.addEventListener('abort',cancel,{once:true});
@@ -103,14 +107,13 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
     phase='verify';
     const name=(job.fileName||'kuaishou-video.mp4').replace(/[^a-zA-Z0-9_.-]/g,'_').slice(0,120);
     const file=new File([blob],name,{type:'video/mp4'});
-    // HEVC/AV1 originals may be valid but not playable by this browser. In HD mode
-    // the caller's FFmpeg probe must validate and convert them before reporting success.
-    const metadata=options.videoValidation==='encoder'?undefined:await getVideoMetadata(file,requestSignal);
+    // The importer can verify a HEVC/AV1 container without requiring a browser decoder.
+    const metadata=options.videoValidation==='caller'?undefined:await getVideoMetadata(file,requestSignal);
     return {file,job,metadata};
   }catch(error){
     if(signal.aborted)throw new DOMException('Отменено','AbortError');
     if(expired)throw new Error(phase==='resolve'?'Источник не передал ролик серверу за 11 минут. Запрос остановлен; можно попробовать позже.':'Передача видео заняла больше восьми минут и остановлена. Неполный файл не сохранён.');
-    if(error instanceof TypeError||error instanceof IncompleteDownload)throw new Error(phase==='file'?'Сервер получил ролик, но передача файла оборвалась даже после повторного подключения. Неполный файл не сохранён.':phase==='verify'?'Файл получен, но браузер не смог проверить видео. Попробуй режим 1080p / 60 fps.':'Не удалось связаться с сервером импорта. Попробуй повторить запрос; монтажёр работает локально.');
+    if(error instanceof TypeError||error instanceof IncompleteDownload)throw new Error(phase==='file'?'Сервер получил ролик, но передача файла оборвалась даже после повторного подключения. Неполный файл не сохранён.':phase==='verify'?'Файл получен, но браузер не смог проверить видео. Попробуй открыть его в другом браузере.':'Не удалось связаться с сервером импорта. Попробуй повторить запрос; монтажёр работает локально.');
     throw error;
   }finally{
     clearTimeout(timer);signal.removeEventListener('abort',cancel);controller.abort();

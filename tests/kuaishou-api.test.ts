@@ -51,7 +51,7 @@ test('retries an interrupted file on the same job without resubmitting upstream'
     return new Response(data,{headers:{'Content-Length':'24'}});
   };
   try{
-    const result=await importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,status=>statuses.push(status.message),{videoValidation:'encoder'});
+    const result=await importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,status=>statuses.push(status.message),{videoValidation:'caller'});
     assert.equal(result.file.size,24);assert.equal(posts,1);assert.equal(files,2);assert.equal(deletes,1);
     assert.ok(statuses.some(message=>message.includes('Повторяю')));
   }finally{globalThis.fetch=original;}
@@ -63,7 +63,7 @@ test('retries a cleanly ended but truncated body, never returning partial bytes'
     if(init?.method==='POST')return Response.json(job);
     files++;return new Response(files===1?data.slice(0,12):data,{headers:{'Content-Length':'24'}});
   };
-  try{const result=await importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'encoder'});assert.equal(result.file.size,24);assert.equal(files,2);}
+  try{const result=await importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'caller'});assert.equal(result.file.size,24);assert.equal(files,2);}
   finally{globalThis.fetch=original;}
 });
 test('stops after two file attempts and reports transfer failure, not bad internet',async()=>{
@@ -73,7 +73,7 @@ test('stops after two file attempts and reports transfer failure, not bad intern
     if(init?.method==='POST'){posts++;return Response.json(job);}
     files++;throw new TypeError('connection reset');
   };
-  try{await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'encoder'}),/Сервер получил ролик, но передача файла оборвалась/);assert.equal(posts,1);assert.equal(files,2);}
+  try{await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'caller'}),/Сервер получил ролик, но передача файла оборвалась/);assert.equal(posts,1);assert.equal(files,2);}
   finally{globalThis.fetch=original;}
 });
 test('caller cancellation during reconnect prevents the second file request',async()=>{
@@ -84,7 +84,7 @@ test('caller cancellation during reconnect prevents the second file request',asy
     files++;throw new TypeError('connection reset');
   };
   try{
-    await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',controller.signal,state=>{if(state.message.includes('Повторяю'))controller.abort();},{videoValidation:'encoder'}),{name:'AbortError'});
+    await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',controller.signal,state=>{if(state.message.includes('Повторяю'))controller.abort();},{videoValidation:'caller'}),{name:'AbortError'});
     assert.equal(files,1);
   }finally{globalThis.fetch=original;}
 });
@@ -99,7 +99,7 @@ test('file transfer receives its own bounded deadline after server resolution',a
     return new Promise((_resolve,reject)=>fileSignal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));
   };
   try{
-    const promise=importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'encoder'});
+    const promise=importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'caller'});
     await fileStarted;context.mock.timers.tick(180001);assert.equal(fileSignal?.aborted,false);
     const rejection=assert.rejects(promise,/восьми минут/);context.mock.timers.tick(300000);await rejection;
   }finally{globalThis.fetch=original;context.mock.timers.reset();}
@@ -112,9 +112,9 @@ test('does not retry an invalid MP4 or a caller cancellation',async()=>{
     files++;return new Response(new Uint8Array(24),{headers:{'Content-Length':'24'}});
   };
   try{
-    await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'encoder'}),/Вместо MP4/);assert.equal(files,1);
+    await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'caller'}),/Вместо MP4/);assert.equal(files,1);
     const controller=new AbortController();controller.abort();
-    await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',controller.signal,()=>{},{videoValidation:'encoder'}),{name:'AbortError'});assert.equal(files,1);
+    await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',controller.signal,()=>{},{videoValidation:'caller'}),{name:'AbortError'});assert.equal(files,1);
   }finally{globalThis.fetch=original;}
 });
 test('job response validates opaque ids and display-only fields',()=>{

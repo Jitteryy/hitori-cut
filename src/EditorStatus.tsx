@@ -14,6 +14,20 @@ export function TaskProgressPanel({kind,progress,onCancel}:{kind:'upload'|'analy
   return <section className="task-panel" aria-label="Текущая обработка"><div className="task-panel-head"><div><strong>{kind==='export'?'Готовим твоё видео':kind==='analyze'?'Проверяем видео':'Подключаем файл'}</strong><span role="status">{progressLabel(progress.message)}</span></div><b>{percentage}%</b></div><progress value={progress.progress} max="1" aria-label="Выполнение операции"/><div className="task-panel-foot"><span>Прошло {elapsedLabel(elapsed)} · держи вкладку открытой</span><button className="quiet" onClick={onCancel}>Остановить</button></div><p>Исходный файл не меняется. Скорость зависит от длины видео и компьютера.</p></section>;
 }
 
+export function OpeningReview({busy,reviewing,canTrim,position,onPreview,onTrim}:{
+  busy:boolean;reviewing:boolean;canTrim:boolean;position:number;onPreview:()=>void;onTrim:()=>void;
+}){
+  return <details className="opening-review">
+    <summary>Проверить первые 3 секунды</summary>
+    <p>Сразу понятно, на что смотреть? Если нет, поставь курсор на первый интересный момент и вырежи всё до него.</p>
+    <div className="opening-actions">
+      <button type="button" disabled={busy} onClick={onPreview}>{reviewing?'Остановить просмотр начала':'Посмотреть первые 3 секунды'}</button>
+      <button type="button" disabled={busy||!canTrim} onClick={onTrim}>Вырезать видео до курсора{canTrim&&<small> {clock(position,true)}</small>}</button>
+    </div>
+    <p>Музыка и озвучка при вырезании остаются на месте.</p>
+  </details>;
+}
+
 export function ExportDock({total,count,busy,valid,hasResult,onExport}:{total:number;count:number;busy:boolean;valid:boolean;hasResult:boolean;onExport:()=>void}){
   if(!count||hasResult)return null;
   return <aside className="editor-export-dock" aria-label="Сохранить видео"><div><strong>{clock(total,true)} · готовый ролик</strong><small>{valid?'Звук и логотип — по твоим настройкам':'Проверь замечания перед сохранением'}</small></div><button className="export-button" disabled={busy||!valid} onClick={onExport}>{busy?'Обработка…':'Сохранить MP4'}</button></aside>;

@@ -98,6 +98,16 @@
 .settings-panel .brand-controls {border-color:var(--ge-line)}
 .editor-export-dock {gap:10px;flex-wrap:wrap}
 .editor-export-dock .export-button {min-width:0}
+.opening-review {margin:10px 0;background:var(--ge-mat);border:1px solid var(--ge-line);border-inline-start:3px solid var(--ge-active);border-radius:5px;color:var(--ge-ink);font-size:13px}
+.opening-review summary {padding:9px 11px;min-height:38px;cursor:pointer;font-weight:700}
+.opening-review p {margin:0 11px 9px;color:var(--ge-muted);line-height:1.45}
+.opening-actions {display:flex;flex-wrap:wrap;gap:6px;margin:0 11px 9px}
+.opening-actions button {min-height:36px;padding:5px 9px;border:1px solid #a9bfda;border-radius:5px;background:#fff;color:#18385b;font-size:12px;font-weight:700;text-align:start}
+.opening-actions button:hover:enabled {background:#e9f1fa;color:#18385b}
+.opening-actions button:disabled {border-color:var(--ge-line);background:var(--ge-mat);color:var(--ge-muted)}
+.opening-actions small {font:inherit;font-variant-numeric:tabular-nums;color:var(--ge-muted)}
+.opening-review :focus-visible {outline:2px solid var(--ge-active);outline-offset:2px}
+@media(pointer:coarse) {.opening-review summary,.opening-actions button {min-height:44px}}
 .preview-expand-control:only-child {grid-column:1/-1}
 .timeline-panel .ruler {color:var(--ge-muted);border-color:#aaa}.timeline-panel .ruler span::after {background:#888}
 .timeline-panel :is(.clip-card,.preflight,.empty-timeline,.music-track) {background:var(--ge-mat);border-color:var(--ge-line);color:var(--ge-ink)}

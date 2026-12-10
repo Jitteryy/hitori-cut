@@ -11,7 +11,7 @@ export type MontageCheck = { id: string; kind: 'error' | 'warning' | 'info'; mes
 
 /** Output choices only: never overwrite the user's music, mix, BPM or length. */
 export const PRESETS: OutputPreset[] = [
-  { id: 'shorts', name: 'Shorts · 9:16', description: '1080p · 60 кадров/с · весь кадр на размытом фоне', patch: { format: 'vertical', resolution: 1080, fps: 60, fit: 'blur' } },
+  { id: 'shorts', name: 'TikTok / Shorts · 9:16', description: '1080p · 60 кадров/с · весь кадр без добавленного логотипа и эффектов Douyin', patch: { format: 'vertical', resolution: 1080, fps: 60, fit: 'blur', douyinExport: false, logoOpacity: 0 } },
   { id: 'youtube', name: 'YouTube · 16:9', description: '1080p · 60 кадров/с · весь кадр без обрезки', patch: { format: 'landscape', resolution: 1080, fps: 60, fit: 'contain' } },
   { id: 'quick', name: 'Быстрый экспорт', description: '720p · 30 кадров/с · вертикальный кадр с размытым фоном', patch: { format: 'vertical', resolution: 720, fps: 30, fit: 'blur' } },
 ];
@@ -127,6 +127,10 @@ export function inspectMontage(sources: VideoSource[], segments: Segment[], musi
       const ratios = [width / source.width, height / source.height];
       return (settings.fit === 'crop' ? Math.max(...ratios) : Math.min(...ratios)) > 1 + 0.00001;
     });
+    if (settings.format === 'vertical' && settings.fit !== 'crop' && selectedSources.some(source =>
+      dimensionsKnown(source) && width * source.height < height * source.width / 2)) {
+      add('small-vertical-picture', 'warning', 'Чёткая часть кадра займёт меньше половины высоты. Попробуй «Заполнить экран» и проверь, что цель и HUD остались видны.');
+    }
     if (upscale) add('upscale', 'warning', settings.resolution === 1080
       ? 'Часть кадров будет увеличена относительно исходника. Попробуйте 720p или режим без обрезки.'
       : 'Часть кадров будет увеличена относительно исходника. Выберите более чёткую запись или режим без обрезки.');

@@ -22,12 +22,12 @@ Open [Мои видео](https://jitteryy.github.io/hitori-cut/#videos) to play,
 ## Complete-video workflow
 
 - The timeline starts with one full range per recording. Manual range deletion closes the gap without changing music offsets; undo/redo, autosave and project JSON retain the kept ranges. Original files are untouched.
-- Output presets remain Shorts/TikTok (vertical1080p/60, full sharp frame over blur), YouTube (landscape1080p/60, contain), and quick export (vertical720p/30). They preserve sound choices and the complete duration.
+- Output presets include **TikTok / Shorts · 9:16** (vertical 1080p/60, full sharp frame over blur, no editor-added logo or Douyin effects), YouTube (landscape 1080p/60, contain), and quick export (vertical 720p/30). They preserve audio, the opening title and current cut decisions. The editor warns if the sharp picture fills less than half a vertical frame; select crop only after checking that the target and HUD stay visible.
 - Full export first tries native WebCodecs encoding with the chosen contain/blur/crop framing, including local MP4 inputs up to the editor's 1.5 GiB limit through bounded Blob slices; the ordinary Kuaishou quality converter retains its strict original-aspect contract. Native intermediates are remuxed without another video encode. Unsupported native capability uses a bounded software fallback; operational errors are not silently hidden.
 - Full-video rendering has a250MiB combined intermediate/output cap, duration-derived bitrate bounds, 30-minute per-command software timeouts and explicit final duration verification. It preserves the final partial video frame by rounding **up**, not trimming to a short target. Low-frame-rate sources still repeat frames for60fps; no new motion/detail is invented.
 - Undo/redo retains up to40 settings snapshots. The whole-video flag survives history copies, JSON, autosave and reconnect. Opening a legacy cut project preserves its sound/output settings but explicitly uses complete source recordings instead of its old cuts; the original JSON file is untouched.
 - Keyboard: **Space** plays/pauses, arrows seek five seconds, **Ctrl/Cmd+Z** undoes settings, **Ctrl/Cmd+Shift+Z** redoes, **Ctrl/Cmd+S** saves the project, **Ctrl/Cmd+O** adds video, and **Ctrl/Cmd+Enter** exports MP4. Form inputs retain native editing. No kill-marking shortcut runs in whole-video mode.
-- Preflight checks complete source coverage/order, file availability, duration bounds, short soundtracks and framing/upscale risks. The encoder validates again before loading/encoding.
+- Preflight checks complete source coverage/order, file availability, duration bounds, short soundtracks and framing/upscale risks. If music would hold the final frame, **Обрезать звук по концу видео** removes just the excess audio from the edit; undo restores it. The encoder validates again before loading/encoding.
 
 ## A simpler working desk
 
@@ -43,15 +43,15 @@ The bundled transparent watermark combines the original Telegram icon with the o
 
 **Настройки → Надпись в начале** adds your text to the center of the preview and exported MP4. It starts on the first frame and fades out during the last half of the opening two seconds. Line breaks are supported; turning the option off keeps the text in your project but leaves it out of the video.
 
-**Логотип hsoftt** is enabled by default at 45% visibility. The same proportional rectangle is used in preview, nativeCanvas encoding and the FFmpeg fallback: bottom-right with safe edge margins, 30% of portrait width / 20% of landscape width. Use **Заметность логотипа** or disable it. Settings survive projects, recovery and undo. It remains throughout the entire video without trimming or changing audio. Native encoding draws it once per newly drawn source frame, so repeated frames do not accumulate opacity; the software fallback loops the transparent PNG for the complete requested duration.
+**Логотип hsoftt** is off in new projects and starts at 45% visibility when enabled. Existing projects retain their logo setting. The same proportional rectangle is used in preview, nativeCanvas encoding and the FFmpeg fallback: bottom-right with safe edge margins, 30% of portrait width / 20% of landscape width. Use **Заметность логотипа** or disable it. Settings survive projects, recovery and undo. It remains throughout the entire video without trimming or changing audio. Native encoding draws it once per newly drawn source frame, so repeated frames do not accumulate opacity; the software fallback loops the transparent PNG for the complete requested duration.
 
-The logo is embedded in the editor's finished MP4, not just a CSS preview decoration. Apply the TikTok profile in the editor after importing a Kuaishou video. Kuaishou downloads do not add a logo or remove burned-in creator marks.
+When enabled, the logo is embedded in the finished MP4. Kuaishou downloads do not add a logo or remove burned-in creator marks.
 
 ## Douyin → TikTok export
 
 In **Настройки**, enable **Douyin → TikTok**, choose 30 or 60 fps and use **Сохранить MP4**. This is an optional final pass over the complete edit, not an importer or a speed change to the editing timeline. It uses a 1.04× center zoom, +3% contrast, +4% saturation, subtle temporal grain, and a single 0.3-second fade from black. Both picture and final audio mix play 2.5% faster. The Telegram + hsoftt watermark is fixed at 45% in this profile; switching it off restores the regular branding preference. Preview/timeline timing remains in edit seconds; the finished MP4 shows the actual effects. The additional software encode can take longer than an ordinary export.
 
-The output is freshly encoded H.264/AAC rather than a video stream copy. The profile drops copied global/stream metadata, chapters and other input streams. Structural MP4 information (dimensions, timing, codec identifiers) is still required. These changes do not guarantee any particular perceptual hash, platform decision or removal of marks already present in the source image.
+The output is freshly encoded H.264/AAC rather than a video stream copy. The profile drops copied global/stream metadata, chapters and other input streams. Structural MP4 information (dimensions, timing, codec identifiers) is still required. These optional visual effects are not needed for publishing. The editor cannot alter a platform's moderation or guarantee recommendations, and it does not remove marks baked into the source picture.
 
 ## Recoverable local drafts
 

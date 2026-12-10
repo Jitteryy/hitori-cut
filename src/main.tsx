@@ -198,12 +198,13 @@ function App(){
       setNotice(at>=pictureEnd-1e-9&&continues?'Конец видео вырезан. Озвучка доигрывает поверх последнего кадра.':continues?'Фрагмент вырезан. Смотрим монтаж со склейки. Музыка не изменилась.':'Конец вырезан. На экране последний оставшийся кадр.');
     }catch(error){setError(messageOf(error));}
   }
-  function removeMusicRange(start:number,end:number){
+  function removeMusicRange(start:number,end:number,{preview=true}={}){
     if(busy||pending||!full||!music)return;
     try{const next=cutAudioRange(musicEdit.ranges,start,end);
       invalidate();setError('');setSettings(s=>({...s,musicRanges:next}));
-      const length=Math.max(total,audioLength(next));commandPreview(Math.min(start,length),start<length);
-      setNotice('Вырезано только из звука. Видео не изменилось.');
+      const length=Math.max(total,audioLength(next));
+      commandPreview(Math.min(preview?start:positionRef.current,length),preview&&start<length);
+      setNotice(preview?'Вырезано только из звука. Видео не изменилось.':'Звук обрезан по концу видео. Видеодорожка не изменилась.');
     }catch(e){setError(messageOf(e));}
   }
   function useConnectedFootage(){
@@ -609,7 +610,7 @@ function App(){
   }
 
   const recoveryActions=pending&&<div className="cut-recovery" role="region" aria-label="Исходники проекта"><strong>Проект ждёт исходник</strong><p>{missing.map(s=>s.name).join(', ')||'Проверь исходные файлы.'}</p><div>{sources.length>0&&<button className="primary" disabled={busy} onClick={useConnectedFootage}>Монтировать {sources.length===1?'это видео':'открытые видео'}</button>}<button className="quiet" disabled={busy} onClick={()=>fileInput.current?.click()}>Подключить исходник</button></div>{sources.length>0&&<small>При переходе к открытым видео сохраним прежний проект в JSON.</small>}</div>;
-  const cutDock=full&&<div id="player-cut-dock" className="player-cut-dock" tabIndex={-1}>{recoveryActions}<FullVideoTimeline sources={sources} previewPosition={previewClock} segments={timeline} edited={edited} onSeek={seekTimeline} onCut={removeRange} onCutMusic={removeMusicRange} onDetachMusic={music?detachSound:undefined} onRestoreMusic={!music&&detached?restoreDetached:undefined} musicRanges={musicEdit.ranges} musicDuration={musicDuration} musicName={music?.name} total={total} checks={checks} busy={busy} blockedReason={pending?'Подключи исходник или выбери открытое видео.':undefined} valid={valid} onExport={()=>void doExport()} canUndo={editHistory.canUndo()} canRedo={editHistory.canRedo()} onUndo={()=>travelHistory('undo')} onRedo={()=>travelHistory('redo')}/></div>;
+  const cutDock=full&&<div id="player-cut-dock" className="player-cut-dock" tabIndex={-1}>{recoveryActions}<FullVideoTimeline sources={sources} previewPosition={previewClock} segments={timeline} edited={edited} onSeek={seekTimeline} onCut={removeRange} onCutMusic={removeMusicRange} onTrimMusicTail={()=>removeMusicRange(total,musicDuration,{preview:false})} onDetachMusic={music?detachSound:undefined} onRestoreMusic={!music&&detached?restoreDetached:undefined} musicRanges={musicEdit.ranges} musicDuration={musicDuration} musicName={music?.name} total={total} checks={checks} busy={busy} blockedReason={pending?'Подключи исходник или выбери открытое видео.':undefined} valid={valid} onExport={()=>void doExport()} canUndo={editHistory.canUndo()} canRedo={editHistory.canRedo()} onUndo={()=>travelHistory('undo')} onRedo={()=>travelHistory('redo')}/></div>;
   return <>
     <a className="skip" href="#workspace">К редактору</a>
     <header className="app-header"><a className="wordmark" href={import.meta.env.BASE_URL}><img src={import.meta.env.BASE_URL+'icon.svg'} width="36" height="36" alt=""/><span>HITORI <b>CUT</b><small>Твой личный видеоредактор</small></span></a><div className="header-actions"><span className="private-dot">{tab==='import'?'Звук обрабатывается локально':'Файлы остаются на устройстве'}</span><button className="quiet" onClick={installOffline} disabled={offlineLoading||busy}><Icon name={offline?'check':'download'} size={16}/><span className="header-wide-label">{offline?'Обновить офлайн-копию':'Сохранить офлайн'}</span><span className="header-compact-label">Офлайн</span></button><button className="quiet copies-button" onClick={openBackups} disabled={busy}><Icon name="download" size={16}/><span className="header-wide-label">Мои копии</span><span className="header-compact-label">Копии</span></button></div></header>

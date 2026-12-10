@@ -11,7 +11,7 @@ type Props = {
   checks:MontageCheck[]; busy:boolean; blockedReason?:string; valid?:boolean; onExport?:()=>void;
   canUndo:boolean; canRedo:boolean; onUndo:()=>void; onRedo:()=>void;
   onCut:(start:number,end:number)=>void; musicDuration:number; musicName?:string; onDetachMusic?:()=>void; onRestoreMusic?:()=>void;
-  musicRanges?:{start:number;duration:number}[]; onCutMusic?:(start:number,end:number)=>void;
+  musicRanges?:{start:number;duration:number}[]; onCutMusic?:(start:number,end:number)=>void; onTrimMusicTail?:()=>void;
   edited?:boolean; onSeek?:(position:number)=>void; previewPosition?:number;
 };
 type Drag = {id:number; track:Track; mode:'draw'|'move'|'start'|'end'; at:number; x:number; a:number; b:number; moved:boolean};
@@ -115,7 +115,6 @@ function CutEditor({sources,segments,total,busy,blockedReason,onCut,onSeek,previ
       <label>Начало, с<input type="number" min={0} max={limit} step="any" disabled={locked||unavailable} value={a??''} placeholder="—" onChange={e=>input(e.target.value,'a')}/></label>
       <label>Конец, с<input type="number" min={0} max={limit} step="any" disabled={locked||unavailable} value={b??''} placeholder="—" onChange={e=>input(e.target.value,'b')}/></label>
     </div></details>
-    {lengths.music>total&&<p className="cut-feedback">Последний кадр останется на экране ещё {fmt(lengths.music-total)}, до конца звука.</p>}
   </>;
 }
 
@@ -123,10 +122,19 @@ export default function FullVideoTimeline(props:Props){
   const {segments,total,checks,busy,blockedReason,canUndo,canRedo,onUndo,onRedo,sources}=props;
   const [target,setTarget]=useState<Track>('video');
   const errors=checks.filter(c=>c.kind==='error');
+  const smallPicture=checks.find(c=>c.id==='small-vertical-picture');
+  const tail=props.musicDuration-total;
+  const hasTail=total>0&&tail>1e-9;
+  const tailLabel=tail<.1?'меньше 0,1 с':`${new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(tail)} с`;
   const revision=JSON.stringify([segments.map(s=>[s.id,s.sourceId,s.start,s.duration]),props.musicRanges,props.musicDuration,props.musicName]);
   return <section className="full-video-panel cut-dock" aria-labelledby="full-video-title">
     <header className="cut-header"><h2 id="full-video-title">Дорожки монтажа</h2><div><button disabled={busy||!!blockedReason||!canUndo} onClick={onUndo} title="Отменить (Ctrl+Z)" aria-label="Отменить">↶</button><button disabled={busy||!!blockedReason||!canRedo} onClick={onRedo} title="Вернуть (Ctrl+Shift+Z)" aria-label="Вернуть">↷</button></div></header>
     {segments.length>0&&total>0?<CutEditor key={revision} {...props} target={target} setTarget={setTarget}/>:<p className="cut-empty">Добавь видео, чтобы выделить и вырезать лишние кадры.</p>}
+    {!blockedReason&&segments.length>0&&(hasTail||smallPicture)&&<aside className="cut-publish-check" aria-label="Проверка ролика перед экспортом">
+      {smallPicture&&<p>{smallPicture.message}</p>}
+      {hasTail&&<div><p>После конца видео последний кадр останется на экране, пока доигрывает звук ({tailLabel}).</p>
+        {props.onTrimMusicTail&&<button type="button" disabled={busy} onClick={props.onTrimMusicTail}>Обрезать звук по концу видео</button>}</div>}
+    </aside>}
     {sources.length>0&&errors.length>0&&<details className="cut-errors"><summary>Что исправить перед сохранением ({errors.length})</summary><ul>{errors.map(c=><li key={c.id}>{c.message}</li>)}</ul></details>}
   </section>;
 }

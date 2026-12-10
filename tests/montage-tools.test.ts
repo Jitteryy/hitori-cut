@@ -30,7 +30,7 @@ function checks(sourcePatch: Partial<VideoSource> = {}, segmentPatch: Partial<Se
 test('presets specify only output choices and preserve audio, BPM, crop position and 20–30 second lengths', () => {
   assert.deepEqual(PRESETS.map(preset => preset.id), ['shorts', 'youtube', 'quick']);
   const expected = [
-    { format: 'vertical', resolution: 1080, fps: 60, fit: 'blur' },
+    { format: 'vertical', resolution: 1080, fps: 60, fit: 'blur', douyinExport: false, logoOpacity: 0 },
     { format: 'landscape', resolution: 1080, fps: 60, fit: 'contain' },
     { format: 'vertical', resolution: 720, fps: 30, fit: 'blur' },
   ];
@@ -38,7 +38,7 @@ test('presets specify only output choices and preserve audio, BPM, crop position
     assert.ok(preset.name && preset.description);
     assert.deepEqual(preset.patch, expected[index]);
     for (const duration of [20, 25.13, 30]) {
-      const original = Object.freeze(settings({ duration }));
+      const original = Object.freeze(settings({ duration, douyinExport: true, logoOpacity: .7, musicRanges: [{start: 8, duration: 20}] }));
       const result = applyPreset(original, preset.id);
       assert.notEqual(result, original);
       assert.deepEqual(result, { ...original, ...expected[index] });
@@ -201,6 +201,20 @@ test('upscale warnings use visible sharp-image scaling, not the blurred backgrou
   for (const fit of ['blur', 'contain'] as const) assert.equal(checks({}, {}, music(), { fit }).find(item => item.id === 'framing')?.kind, 'info');
   assert.equal(checks({}, {}, music(), { fit: 'crop' }).find(item => item.id === 'framing')?.kind, 'warning');
   assert.match(checks({}, {}, music(), { fps: 60 }).find(item => item.id === 'output-fps')!.message, /не измеряется/);
+});
+
+test('portrait preflight flags a small sharp picture without cropping automatically', () => {
+  const id = 'small-vertical-picture';
+  for (const fit of ['blur', 'contain'] as const) {
+    assert.equal(checks({}, {}, null, {fit}).find(c => c.id === id)?.kind, 'warning');
+  }
+  for (const patch of [{format: 'landscape'}, {fit: 'crop'}] as const) {
+    assert.ok(!checks({}, {}, null, patch).some(c => c.id === id));
+  }
+  for (const metadata of [{width: 1080, height: 1920}, {width: 1080, height: 1080}, {width: 9, height: 8}, {width: 0}]) {
+    assert.ok(!checks(metadata, {}, null).some(c => c.id === id));
+  }
+  assert.ok(!inspectMontage([source({width: 1080, height: 1920}), source({id: 'unused'})], [segment()], null, settings()).some(c => c.id === id));
 });
 
 test('nonfinite metadata and boundary values yield actionable checks without exceptions', () => {

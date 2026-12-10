@@ -38,8 +38,9 @@ test('opacity is downward transparency, not an opaque background or invalid gain
 });
 const segment={id:'full-source',sourceId:'source',start:0,duration:105.1,score:0,reason:'fallback' as const};
 test('software path overlays the image for the entire video with correct silent-input numbering',()=>{
+  const brandedSettings={...DEFAULT_SETTINGS,logoOpacity:DEFAULT_LOGO_OPACITY};
   for(const hasAudio of [true,false]){
-    const args=buildClipCommand({inputPath:'/video',outputPath:'/out',segment,settings:DEFAULT_SETTINGS,frames:6306,hasAudio,logoPath:'/render/hsoftt.png'});
+    const args=buildClipCommand({inputPath:'/video',outputPath:'/out',segment,settings:brandedSettings,frames:6306,hasAudio,logoPath:'/render/hsoftt.png'});
     const filter=args[args.indexOf('-filter_complex')+1],box=brandGeometry(1080,1920);
     assert.ok(args.includes('-loop'));assert.ok(args.includes('/render/hsoftt.png'));
     assert.ok(filter.includes(`[${hasAudio?1:2}:v:0]format=rgba`));assert.ok(filter.includes(`colorchannelmixer=aa=${DEFAULT_LOGO_OPACITY}`));
@@ -48,12 +49,12 @@ test('software path overlays the image for the entire video with correct silent-
     const native=buildNativeClipCommand({inputPath:'/native',outputPath:'/out',segment,settings:DEFAULT_SETTINGS,frames:6306,hasAudio});
     assert.equal(native[native.indexOf('-c:v')+1],'copy');assert.ok(!native.join(' ').includes('overlay='));
   }
-  assert.throws(()=>buildClipCommand({inputPath:'/v',outputPath:'/o',segment,settings:DEFAULT_SETTINGS,frames:6306,hasAudio:true}));
-  const off=buildClipCommand({inputPath:'/v',outputPath:'/o',segment,settings:{...DEFAULT_SETTINGS,logoOpacity:0},frames:6306,hasAudio:true});
+  assert.throws(()=>buildClipCommand({inputPath:'/v',outputPath:'/o',segment,settings:brandedSettings,frames:6306,hasAudio:true}));
+  const off=buildClipCommand({inputPath:'/v',outputPath:'/o',segment,settings:DEFAULT_SETTINGS,frames:6306,hasAudio:true});
   assert.ok(!off.includes('-loop'));assert.ok(!off.join(' ').includes('[brand]'));
 });
-test('logo choice is default-on and survives project/history/recovery; invalid values fail before rendering',()=>{
-  assert.equal(DEFAULT_LOGO_OPACITY,.45);assert.equal(DEFAULT_SETTINGS.logoOpacity,DEFAULT_LOGO_OPACITY);
+test('new projects are unbranded, with an opt-in logo and legacy compatibility',()=>{
+  assert.equal(DEFAULT_LOGO_OPACITY,.45);assert.equal(DEFAULT_SETTINGS.logoOpacity,0);assert.equal(DEFAULT_SETTINGS.douyinExport,false);
   for(const opacity of [0,.35,.55,1]){
     const settings={...DEFAULT_SETTINGS,logoOpacity:opacity};const project=parseProject(serializeProject([],[],settings,null));assert.equal(project.settings.logoOpacity,opacity);
     const history=createEditHistory({settings,segments:[]});history.push({settings:{...settings,gameVolume:.7},segments:[]});assert.equal(history.undo()!.settings.logoOpacity,opacity);

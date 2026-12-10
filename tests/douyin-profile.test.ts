@@ -14,7 +14,7 @@ test('Douyin delivery does not change the regular edit or its logo preference',(
     assert.match(exportFileName(['clip.mp4'],on),/-tiktok-hsoftt\.mp4$/);
     assert.ok(!exportFileName(['clip.mp4'],off).includes('tiktok'));
     const history=createEditHistory({settings:off,segments:[]});history.push({settings:on,segments:[]});
-    assert.equal(history.undo()?.settings.douyinExport,undefined);assert.equal(history.redo()?.settings.douyinExport,true);
+    assert.equal(history.undo()?.settings.douyinExport,off.douyinExport);assert.equal(history.redo()?.settings.douyinExport,true);
   }
 });
 test('projects retain explicit profile and reject invalid flags, legacy projects stay ordinary',()=>{

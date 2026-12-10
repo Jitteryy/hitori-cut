@@ -4,7 +4,7 @@ import {cloneAudioRanges} from './audio-timeline';
 import {parseVoiceSubtitles} from './subtitles';
 import {DEFAULT_LOGO_OPACITY} from './branding';
 import {parseIntroTitle} from './intro-title';
-export const DEFAULT_SETTINGS: EditSettings = {keepFullVideo:true,logoOpacity:DEFAULT_LOGO_OPACITY,duration:25,format:'vertical',fit:'blur',cropX:.5,resolution:1080,fps:60,musicStart:0,musicVolume:.8,gameVolume:.2,bpm:null};
+export const DEFAULT_SETTINGS: EditSettings = {keepFullVideo:true,logoOpacity:0,douyinExport:false,duration:25,format:'vertical',fit:'blur',cropX:.5,resolution:1080,fps:60,musicStart:0,musicVolume:.8,gameVolume:.2,bpm:null};
 export type SavedSource = {id:string;name:string;size:number;lastModified:number;duration:number;candidates:Candidate[]};
 export type Project = {version:1;settings:EditSettings;sources:SavedSource[];segments:Segment[];musicName:string|null};
 const finite=(value:unknown,min:number,max:number):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;

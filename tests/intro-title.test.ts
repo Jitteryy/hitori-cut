@@ -45,7 +45,7 @@ test('project and history retain text even while turned off',()=>{
 
 test('software intro layer continues the fade across cuts and does not displace subtitles',()=>{
   const args=buildClipCommand({inputPath:'source',outputPath:'clip.mkv',segment:{id:'s',sourceId:'v',start:7,duration:2,score:0,reason:'manual'},
-    settings:{...DEFAULT_SETTINGS,fps:30},frames:60,hasAudio:false,logoPath:'logo.png',
+    settings:{...DEFAULT_SETTINGS,fps:30,logoOpacity:.45},frames:60,hasAudio:false,logoPath:'logo.png',
     introLayer:{firstFrame:52,path:'intro.png'},subtitleLayer:{path:'subs.txt',y:800}});
   const graph=args[args.indexOf('-filter_complex')+1];
   assert.match(graph,/\[3:v:0\]format=rgba,fade=t=out:s=45:n=15:alpha=1,trim=start_frame=52:end_frame=60/);

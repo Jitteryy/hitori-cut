@@ -30,8 +30,6 @@ export type EditSettings = {
   videoCuts?: boolean;
   /** Source-timed transcript bound to the content hash of the selected sound. */
   voiceSubtitles?: VoiceSubtitles;
-  /** Apply the Douyin → TikTok finishing pass to the final MP4, not the edit timeline. */
-  douyinExport?: boolean;
   /** Optional title burned into the center of the opening two seconds. */
   introTitle?: IntroTitle;
   /** Zero disables the supplied transparent hsoftt corner branding. */
@@ -57,12 +55,10 @@ export type ExportRequest = {
   segments: Segment[];
   music: MusicSource | null;
   soundLayers?: ExportSoundLayer[];
-  /** Only used by direct TikTok import, on a single already-mixed source. */
-  trimBlankOpening?: boolean;
   /** Requested burn-in words in output seconds. */
   subtitles?: SubtitleWord[];
   settings: EditSettings;
   signal?: AbortSignal;
   onProgress?: ProgressCallback;
 };
-export type ExportResult = { blob: Blob; fileName: string; width: number; height: number; duration: number; trimmedOpening?: number };
+export type ExportResult = { blob: Blob; fileName: string; width: number; height: number; duration: number };

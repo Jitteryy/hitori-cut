@@ -52,4 +52,13 @@ test('legacy projects remain readable; larger full drafts retain all footage eve
   const project=parseProject(serializeProject(sources,clips,FULL_DEFAULT_SETTINGS,null));
   assert.equal(project.segments.reduce((sum,s)=>sum+s.duration,0),400);assert.ok(validateFullVideo(sources,clips));
 });
+test('old effects flag is dropped while manual cuts, sound and logo setting are preserved',()=>{
+  const settings={...FULL_DEFAULT_SETTINGS,videoCuts:true,logoOpacity:.7,musicRanges:[{start:1,duration:25}],introTitle:{enabled:true,text:'Replay'}};
+  const old=JSON.parse(serializeProject([source],[segment],settings,'music.mp3'));
+  old.settings.douyinExport=true;
+  const restored=parseProject(JSON.stringify(old));
+  assert.deepEqual(restored.settings,settings);
+  assert.deepEqual(restored.segments,[segment]);
+  assert.equal(restored.musicName,'music.mp3');
+});
 test('time and size labels bounded',()=>{assert.equal(clock(65.3),'01:05');assert.equal(clock(105.1,true),'01:45.1');assert.equal(clock(59.999,true),'00:59.9');assert.equal(clock(-5),'00:00');assert.equal(clock(NaN),'00:00');assert.equal(sizeLabel(1024**3),'1.0 ГБ');});

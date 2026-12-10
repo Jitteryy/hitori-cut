@@ -3,7 +3,7 @@ import test from 'node:test';
 import {activeIntroText,introTitleOpacity,introTitleStrip,MAX_INTRO_TITLE_LENGTH,wrapIntroTitle} from '../src/intro-title';
 import {DEFAULT_SETTINGS,parseProject,serializeProject} from '../src/project';
 import {createEditHistory} from '../src/edit-history';
-import {buildClipCommand,buildFinalCommand} from '../src/render';
+import {buildClipCommand} from '../src/render';
 
 test('intro is optional and fades out in the last half second on the output clock',()=>{
   assert.equal(activeIntroText(), '');
@@ -50,11 +50,4 @@ test('software intro layer continues the fade across cuts and does not displace 
   const graph=args[args.indexOf('-filter_complex')+1];
   assert.match(graph,/\[3:v:0\]format=rgba,fade=t=out:s=45:n=15:alpha=1,trim=start_frame=52:end_frame=60/);
   assert.match(graph,/\[beforeSubs\]\[4:v:0\]overlay=0:800/);
-});
-
-test('the Douyin profile applies intro after speed, crop and fade-in to preserve two final seconds',()=>{
-  const args=buildFinalCommand({listPath:'cuts',outputPath:'final.mp4',musicPath:'music',soundLayers:[{path:'fx',start:0,volume:.5}],duration:3,
-    settings:{...DEFAULT_SETTINGS,douyinExport:true},introLayer:{firstFrame:0,path:'intro.png'}});
-  const graph=args[args.indexOf('-filter_complex')+1];
-  assert.match(graph,/fade=t=in:st=0:d=0\.3\[beforeIntro\];\[3:v:0\]format=rgba,fade=t=out:s=90:n=30:alpha=1,trim=start_frame=0:end_frame=120/);
 });

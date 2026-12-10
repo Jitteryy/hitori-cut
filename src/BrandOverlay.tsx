@@ -11,5 +11,5 @@ export function BrandPreview({settings}:Props){
 }
 export function BrandControls({settings,onChange}:Props&{onChange:(patch:Partial<EditSettings>)=>void}){
   const alpha=logoOpacity(settings.logoOpacity);
-  return <div className="brand-controls"><label className="brand-enable"><input type="checkbox" checked={alpha>0} onChange={event=>onChange({logoOpacity:event.target.checked?DEFAULT_LOGO_OPACITY:0})}/><span><strong>Логотип hsoftt</strong><small>Прозрачный фон · справа внизу · на всём видео</small></span></label>{alpha>0&&<label className="slider-label">Заметность логотипа <span>{Math.round(alpha*100)}%</span><input type="range" min="0" max="1" step=".05" value={alpha} onChange={event=>onChange({logoOpacity:Number(event.target.value)})}/></label>}</div>;
+  return <div className="brand-controls"><label className="brand-enable"><input type="checkbox" checked={alpha>0} onChange={event=>onChange({logoOpacity:event.target.checked?DEFAULT_LOGO_OPACITY:0})}/><span><strong>Логотип hsoftt</strong><small>Telegram · {settings.format==='vertical'?'слева вверху':'справа внизу'} · на всём видео</small></span></label>{alpha>0&&<label className="slider-label">Заметность логотипа <span>{Math.round(alpha*100)}%</span><input type="range" min="0" max="1" step=".05" value={alpha} onChange={event=>onChange({logoOpacity:Number(event.target.value)})}/></label>}</div>;
 }

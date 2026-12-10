@@ -16,12 +16,14 @@ test('the original Telegram + hsoftt artwork is bundled as a versioned RGBA PNG'
   assert.ok(bytes.length<MAX_LOGO_BYTES);assert.deepEqual([...bytes.subarray(0,8)],[137,80,78,71,13,10,26,10]);
   assert.equal(bytes.readUInt32BE(16),BRAND_LOGO_WIDTH);assert.equal(bytes.readUInt32BE(20),BRAND_LOGO_HEIGHT);assert.equal(bytes[25],6);
 });
-test('one consistent bottom-right safe rectangle fits portrait/landscape 720/1080',()=>{
+test('portrait branding sits away from right and bottom controls; landscape stays bottom right',()=>{
   for(const [w,h] of [[720,1280],[1080,1920],[1280,720],[1920,1080]]){
-    const box=brandGeometry(w,h);assert.ok(box.x>w*.65);assert.ok(box.y>h*.8);
+    const box=brandGeometry(w,h);
+    if(h>w){assert.equal(box.x,Math.round(w*.06));assert.equal(box.y,Math.round(h*.12));}
+    else{assert.ok(box.x>w*.65);assert.ok(box.y>h*.8);}
     assert.ok(box.x+box.width<w);assert.ok(box.y+box.height<h);
     assert.ok(Math.abs(box.width/box.height-BRAND_LOGO_WIDTH/BRAND_LOGO_HEIGHT)<.06);
-    assert.equal(box.width,Math.round(w*(h>w?.30:.20)));
+    assert.equal(box.width,Math.round(w*(h>w?.26:.20)));
   }
   for(const value of [NaN,Infinity,0,-1,20000])assert.throws(()=>brandGeometry(value,1080));
 });
@@ -50,11 +52,11 @@ test('software path overlays the image for the entire video with correct silent-
     assert.equal(native[native.indexOf('-c:v')+1],'copy');assert.ok(!native.join(' ').includes('overlay='));
   }
   assert.throws(()=>buildClipCommand({inputPath:'/v',outputPath:'/o',segment,settings:brandedSettings,frames:6306,hasAudio:true}));
-  const off=buildClipCommand({inputPath:'/v',outputPath:'/o',segment,settings:DEFAULT_SETTINGS,frames:6306,hasAudio:true});
+  const off=buildClipCommand({inputPath:'/v',outputPath:'/o',segment,settings:{...DEFAULT_SETTINGS,logoOpacity:0},frames:6306,hasAudio:true});
   assert.ok(!off.includes('-loop'));assert.ok(!off.join(' ').includes('[brand]'));
 });
-test('new projects are unbranded, with an opt-in logo and legacy compatibility',()=>{
-  assert.equal(DEFAULT_LOGO_OPACITY,.45);assert.equal(DEFAULT_SETTINGS.logoOpacity,0);assert.equal(DEFAULT_SETTINGS.douyinExport,false);
+test('new projects show the logo and saved projects keep their explicit setting',()=>{
+  assert.equal(DEFAULT_LOGO_OPACITY,.45);assert.equal(DEFAULT_SETTINGS.logoOpacity,DEFAULT_LOGO_OPACITY);
   for(const opacity of [0,.35,.55,1]){
     const settings={...DEFAULT_SETTINGS,logoOpacity:opacity};const project=parseProject(serializeProject([],[],settings,null));assert.equal(project.settings.logoOpacity,opacity);
     const history=createEditHistory({settings,segments:[]});history.push({settings:{...settings,gameVolume:.7},segments:[]});assert.equal(history.undo()!.settings.logoOpacity,opacity);

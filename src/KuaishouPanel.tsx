@@ -150,7 +150,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
     finally{if(mounted.current)setStatus('');finish();}
   }
   return <section className="kuaishou-panel" aria-labelledby="kuaishou-title">
-    <div className="kuaishou-heading"><div><h1 id="kuaishou-title">Геймплей из Kuaishou.</h1><p>Вставь ссылку, настрой звук и скачай видео целиком. Без нарезки и нейроочистки.</p></div><span className="import-privacy">Обработка видео и звука<br/><strong>на твоём устройстве</strong></span></div>
+    <div className="kuaishou-heading"><div><h1 id="kuaishou-title">Геймплей из Kuaishou.</h1><p>Вставь ссылку и получи исходное видео. Для TikTok или Shorts открой ролик в редакторе: там можно вырезать лишнее и добавить логотип hsoftt.</p></div><span className="import-privacy">Обработка видео и звука<br/><strong>на твоём устройстве</strong></span></div>
     <div className="import-form">
       <section className="import-step import-source" aria-labelledby="import-source-title"><div className="import-step-heading"><span aria-hidden="true">1</span><div><h2 id="import-source-title"><label htmlFor="kuaishou-links">Вставь ссылки</label></h2><p id="import-links-note">Можно весь текст из «Поделиться». До 10 публичных роликов за раз.</p></div></div>
         <textarea id="kuaishou-links" aria-describedby="import-links-note" value={text} onChange={event=>setText(event.target.value)} disabled={blocked} placeholder={'https://v.kuaishou.com/…\nЕщё одну ссылку — с новой строки'} rows={3} spellCheck={false} autoCapitalize="off" autoCorrect="off"/>
@@ -181,6 +181,6 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
         </div></article>;
       })}
     </div>}
-    <p className="import-bottom-note">Скачиваются только публичные ролики. Свои звуки сохраняются в этом браузере. Исходная музыка и речь не отделяются: тише становится весь звук записи.</p>
+    <p className="import-bottom-note">Публичная ссылка не означает разрешение на перезалив. Для публикации используй свои видео или получи разрешение автора. Свои звуки остаются в браузере. Громкость исходника меняет всю дорожку сразу.</p>
   </section>;
 }

@@ -11,7 +11,7 @@ export type MontageCheck = { id: string; kind: 'error' | 'warning' | 'info'; mes
 
 /** Output choices only: never overwrite the user's music, mix, BPM or length. */
 export const PRESETS: OutputPreset[] = [
-  { id: 'shorts', name: 'TikTok / Shorts · 9:16', description: '1080p · 60 кадров/с · весь кадр без добавленного логотипа и эффектов Douyin', patch: { format: 'vertical', resolution: 1080, fps: 60, fit: 'blur', douyinExport: false, logoOpacity: 0 } },
+  { id: 'shorts', name: 'TikTok / Shorts · 9:16', description: '1080p · 60 кадров/с · весь кадр, логотип по твоей настройке', patch: { format: 'vertical', resolution: 1080, fps: 60, fit: 'blur' } },
   { id: 'youtube', name: 'YouTube · 16:9', description: '1080p · 60 кадров/с · весь кадр без обрезки', patch: { format: 'landscape', resolution: 1080, fps: 60, fit: 'contain' } },
   { id: 'quick', name: 'Быстрый экспорт', description: '720p · 30 кадров/с · вертикальный кадр с размытым фоном', patch: { format: 'vertical', resolution: 720, fps: 30, fit: 'blur' } },
 ];

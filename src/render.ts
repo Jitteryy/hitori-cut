@@ -1,9 +1,6 @@
 import type { FFmpeg, LogEvent, ProgressEvent } from '@ffmpeg/ffmpeg';
-import {createProfileProgress} from './profile-progress';
 import { ceilingFrame, fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
 export { fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
-import {detectOpeningTrim} from './opening-trim';
-import { DOUYIN_SPEED, withDouyinBrand } from './douyin-profile';
 import { audioLength, audioRanges } from './audio-timeline';
 import { validateEditedVideo, validateFullVideo } from './full-video';
 import { nativeEncodeVideo, nativeFrameCount,NATIVE_RENDER_INPUT_LIMIT } from './native-video-quality';
@@ -250,18 +247,9 @@ export type FinalCommandOptions = {
   listPath: string; outputPath: string; musicPath: string | null;
   soundLayers?: { path: string; start: number; volume: number }[];
   settings: EditSettings; duration: number;
-  introLayer?: IntroLayer;
 };
 
-// All cut, overlay, music and hold decisions use the edit timeline. Only the
-// completed composition changes clocks. Round up once, to the next CFR frame.
-export function finalTiming(duration: number, settings: Pick<EditSettings, 'douyinExport' | 'fps'>) {
-  const frames = Math.round(duration * settings.fps);
-  const finalFrames = settings.douyinExport ? Math.ceil(frames / DOUYIN_SPEED - 1e-9) : frames;
-  return { frames: finalFrames, duration: finalFrames / settings.fps };
-}
-
-export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers = [], settings, duration, introLayer }: FinalCommandOptions): string[] {
+export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers = [], settings, duration }: FinalCommandOptions): string[] {
   // Defense in depth: manual trim/container tolerances must never allow a
   // requested output longer than the product's hard thirty-second ceiling.
   if (settings.keepFullVideo === true) bounded(duration, 0.2, 3600, 'Full output duration');
@@ -307,30 +295,6 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers
       'alimiter=limit=0.95:level=0:latency=1[a]';
   } else {
     audio += ';[game]anull[a]';
-  }
-  if (settings.douyinExport) {
-    const { width, height } = getOutputDimensions(settings);
-    const final = finalTiming(outputDuration, settings);
-    const cap = Math.min(12_000_000, Math.floor(0.85 * FULL_INTERMEDIATE_LIMIT * 8 / final.duration - 192_000));
-    // Pad one input frame before CFR resampling so the final fractional frame
-    // is present even at demux EOF. The trim is on the *output* frame clock.
-    let video = `[0:v:0]crop=trunc(iw/1.04/2)*2:trunc(ih/1.04/2)*2,` +
-      `scale=${width}:${height}:flags=bicubic,setsar=1,eq=contrast=1.03:saturation=1.04,noise=alls=2:allf=t,` +
-      `tpad=stop_mode=clone:stop=1,settb=AVTB,setpts=(PTS-STARTPTS)/${DOUYIN_SPEED},` +
-      `fps=${settings.fps}:start_time=0:round=up,trim=end_frame=${final.frames},fade=t=in:st=0:d=0.3[v]`;
-    if(introLayer)video=addIntroLayer(args,video,introLayer,settings,1+Number(!!musicPath)+activeLayers.length);
-    // Silence past the edit end lets atempo flush its analysis window without
-    // cutting off a final transient. Bound both the filter and the mux output.
-    const mix = `${audio};[a]apad=pad_dur=0.1,atempo=${DOUYIN_SPEED},apad,atrim=duration=${number(outputDuration / DOUYIN_SPEED)}[sped]`;
-    args.push('-filter_complex_threads', '1', '-filter_complex', `${video};${mix}`, '-map', '[v]', '-map', '[sped]',
-      '-c:v', 'libx264', '-preset', 'superfast', '-threads:v', '1', '-crf', '19', '-maxrate', String(cap), '-bufsize', String(2 * cap),
-      '-pix_fmt', 'yuv420p', '-r', String(settings.fps), '-fps_mode', 'cfr', '-bsf:v', 'filter_units=remove_types=6',
-      '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-t', number(final.duration),
-      '-movflags', '+faststart', '-use_editlist', '1', '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1',
-      '-fflags', '+bitexact', '-flags:v', '+bitexact', '-flags:a', '+bitexact', // Empty metadata values are deleted by FFmpeg, which then writes a new
-      // Lavc compressor name. A blank field suppresses that automatic fallback.
-      '-metadata:s:v', 'encoder= ', '-metadata:s:a', 'encoder= ', outputPath);
-    return args;
   }
   args.push('-filter_complex_threads', '1', '-filter_complex', audio, '-map', '0:v:0', '-map', '[a]',
     '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
@@ -467,49 +431,22 @@ async function execChecked(ff: FFmpeg, args: string[], job: Job, duration: numbe
   }
 }
 
-// The TikTok profile is a full video encode, not just an audio mux. Track its own
-// output clock and hard-stop a silent worker without disguising it as user cancellation.
-async function encodeProfile(ff: FFmpeg, command: string[], job: Job, frames: number, fps: number,
-  pixels: number, onFrame: (frame:number)=>void) {
-  checkJob(job);
-  const logs:string[]=[];
-  let rejectStall!: (reason:Error)=>void;
-  const stalled=new Promise<never>((_,reject)=>{rejectStall=reject;});
-  const monitor=createProfileProgress({frames,fps,onFrame,onStall:()=>{
-    if (encoder!==ff || job.cancelled) return;
-    rejectStall(new Error('Видеокодер перестал сообщать о ходе работы. Можно повторить экспорт из карточки или скачать исходник.'));
-    encoder=null;ff.terminate();
-  }});
-  const log=({message}:LogEvent)=>{monitor.log(message);logs.push(message);if(logs.length>6)logs.shift();};
-  const progress=({time}:ProgressEvent)=>monitor.progress(time);
-  ff.on('log',log);ff.on('progress',progress);
-  try {
-    const timeout=Math.max(480_000,Math.min(3_600_000,120_000+frames*pixels/4_000));
-    const status=await Promise.race([ff.exec(['-stats','-stats_period','1',...command],timeout),stalled]);
-    checkJob(job);
-    if(status!==0)throw new Error(`Не удалось завершить кодирование MP4 (код ${status}). ${logs.join('\n')}`);
-  } finally {monitor.dispose();ff.off('log',log);ff.off('progress',progress);}
-}
-
 export function validateFullVideoTrackMetadata(duration: number, width: number, height: number,
-  packetCount: number, plan: RenderPlan, profile?: Pick<EditSettings, 'douyinExport' | 'fps'>): void {
+  packetCount: number, plan: RenderPlan): void {
   const original = plan.clips.reduce((sum, clip) => sum + clip.segment.duration, 0);
-  const expected = profile?.douyinExport ? finalTiming(plan.duration, profile) : {
-    frames: plan.clips.reduce((sum, clip) => sum + clip.frames, 0), duration: plan.duration,
-  };
-  const expectedPackets = expected.frames;
+  const expectedPackets = plan.clips.reduce((sum, clip) => sum + clip.frames, 0);
   // Matroska's millisecond timebase can shift the last packet boundary by 1ms.
   // Permit that mux-only rounding, but never a missing frame: count every final MP4 packet.
   const muxTolerance = 0.002 + 1e-9;
-  if (!Number.isFinite(duration) || Math.abs(duration - expected.duration) > muxTolerance
-    || duration < original / (profile?.douyinExport ? DOUYIN_SPEED : 1) - muxTolerance || packetCount !== expectedPackets
+  if (!Number.isFinite(duration) || Math.abs(duration - plan.duration) > muxTolerance
+    || duration < original - muxTolerance || packetCount !== expectedPackets
     || width !== plan.width || height !== plan.height) {
     throw new Error(`Full output video track verification failed (${duration}s, ${width}×${height}, ${packetCount}/${expectedPackets} frames); no partial result will be returned.`);
   }
 }
 
 /** Inspect the actual video track, not just the audio/container duration or requested plan. */
-async function verifyFullVideoTrack(blob: Blob, plan: RenderPlan, job: Job, settings: EditSettings): Promise<void> {
+async function verifyFullVideoTrack(blob: Blob, plan: RenderPlan, job: Job): Promise<void> {
   const { Input, BlobSource, MP4 } = await import('mediabunny');
   const input = new Input({ formats: [MP4], source: new BlobSource(blob, { maxCacheSize: 4 * 1024 * 1024 }) });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -524,7 +461,7 @@ async function verifyFullVideoTrack(blob: Blob, plan: RenderPlan, job: Job, sett
         const duration = await input.computeDuration([video]);
         const width = await video.getDisplayWidth(), height = await video.getDisplayHeight();
         const stats = await video.computePacketStats(); // Metadata-only scan: no decoding or full-file byte copy.
-        validateFullVideoTrackMetadata(duration, width, height, stats.packetCount, plan, settings);
+        validateFullVideoTrackMetadata(duration, width, height, stats.packetCount, plan);
         checkJob(job);
       })(),
       new Promise<never>((_, reject) => { timer = setTimeout(() => {
@@ -539,8 +476,7 @@ async function verifyFullVideoTrack(blob: Blob, plan: RenderPlan, job: Job, sett
 }
 
 export async function exportVideo(request: ExportRequest): Promise<ExportResult> {
-  request = { ...request, settings: withDouyinBrand(request.settings) };
-  let plan = validateExportRequest(request);
+  const plan = validateExportRequest(request);
   return exclusive(request.signal, async (job) => {
     const report = progressReporter(request.onProgress);
     report(0, 'Loading local encoder…');
@@ -617,28 +553,10 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       await ff.createDir(root); rootCreated = true;
       await ff.createDir(inputDir); inputCreated = true;
       const audioBySource = new Map<string, boolean>();
-      let preparedInput:string|undefined,trimmedOpening=0;
-      if(request.trimBlankOpening && request.settings.douyinExport && request.settings.keepFullVideo && !request.settings.videoCuts &&
-          !request.music && !request.soundLayers?.length && !request.subtitles?.length && plan.clips.length===1 && plan.duration>1.3){
-        const {source,segment}=plan.clips[0];
-        report(.02,'Проверяю, начинается ли ролик с пустой паузы…');
-        preparedInput=await mountInput(source.file);
-        const hasAudio=await probeAudio(preparedInput);audioBySource.set(source.id,hasAudio);
-        trimmedOpening=await detectOpeningTrim(ff,preparedInput,hasAudio,source.duration,request.settings.fps,job.controller.signal);
-        checkJob(job);
-        if(trimmedOpening>0){
-          // Cut picture and the already mixed audio together in source time. Both
-          // native and WASM rendering now see the same ordinary edited segment.
-          request={...request,segments:[{...segment,start:trimmedOpening,duration:segment.duration-trimmedOpening}],
-            settings:{...request.settings,videoCuts:true}};
-          plan=validateExportRequest(request);
-        }
-      }
       const full = request.settings.keepFullVideo === true;
       const edited = full && request.settings.videoCuts === true;
       const videoBitrate = full ? fullVideoBitrate(plan.duration, plan.clips.reduce((sum, clip) =>
         sum + clip.contentFrames / request.settings.fps, 0)) : undefined;
-      const profile=!!request.settings.douyinExport;
       const introText=activeIntroText(request.settings.introTitle);
       const introPath=`${root}/intro-title.png`;
       async function prepareIntroLayer(firstFrame:number):Promise<IntroLayer>{
@@ -648,16 +566,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         }
         return {path:introPath,firstFrame};
       }
-      const clipWeight=profile ? .29 : .78;
-      const final=finalTiming(plan.duration,request.settings);
-      const outputPath=`${root}/hitori-cut.mp4`;
-      let direct=false;
-      const runProfile=async(command:string[],start:number)=>{
-        const tick=(frame:number)=>report(start+(.975-start)*Math.min(1,frame/final.frames),
-          `Кодирую видео для TikTok · ${frame} из ${final.frames} кадров`);
-        tick(0);
-        await encodeProfile(ff,command,job,final.frames,request.settings.fps,plan.width*plan.height,tick);
-      };
+      const clipWeight=.78;
       let intermediateBytes = 0;
       let completed = 0;
       let outputFrame = 0;
@@ -665,8 +574,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         checkJob(job);
         const clip = plan.clips[i];
         const nativeCut = edited || clip.frames > clip.contentFrames;
-        let input = preparedInput ?? await mountInput(clip.source.file);
-        preparedInput=undefined;
+        let input = await mountInput(clip.source.file);
         let hasAudio = false;
         if (request.settings.gameVolume > 0) {
           if (!audioBySource.has(clip.source.id)) audioBySource.set(clip.source.id, await probeAudio(input));
@@ -688,7 +596,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
             framing: { fit: request.settings.fit, cropX: request.settings.cropX }, videoBitrate,
             cut: nativeCut ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
             logoOpacity:request.settings.logoOpacity, subtitles: request.subtitles, firstOutputFrame: outputFrame,
-            introText:profile?undefined:introText,
+            introText,
             signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
           });
           checkJob(job);
@@ -708,19 +616,11 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
             files.add(path); clipAssets.push(path);
             await ff.writeFile(path, data);
           }, job.controller.signal);
-        const introLayer=!native&&!profile&&introText&&outputFrame<INTRO_TITLE_SECONDS*request.settings.fps
+        const introLayer=!native&&introText&&outputFrame<INTRO_TITLE_SECONDS*request.settings.fps
           ?await prepareIntroLayer(outputFrame):undefined;
         const options = { subtitleLayer, introLayer, inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
           originalAudioPath: nativeCut && native && hasAudio ? `${inputDir}/original` : undefined };
-        if(!native && profile && full && !introText && request.trimBlankOpening && plan.clips.length===1 && !request.music && !request.soundLayers?.length && !request.subtitles?.length){
-          const {buildImportSinglePassCommand}=await import('./import-single-pass');
-          files.add(outputPath);
-          await runProfile(buildImportSinglePassCommand({...options,outputPath},plan.duration),.05);
-          files.delete(output); // No intermediate was written.
-          direct=true;
-          break;
-        }
         const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
           job, clip.duration, fraction => onClipProgress(native ? 0.9 + fraction * 0.1 : fraction));
         await releaseInput();
@@ -734,31 +634,24 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         outputFrame += clip.frames;
         completed += clip.duration;
       }
-      const output=outputPath, finalDuration=final.duration;
-      if (!direct) {
-        const music = request.settings.musicVolume > 0 ? request.music : null;
-        const musicPath = music ? `${inputDir}/input` : null;
-        const layers = request.soundLayers ?? [];
-        const blobs = [...(music ? [{name:'input', data:music.file}] : []),
-          ...layers.map((layer, i) => ({name:`layer-${i}`, data:layer.file}))];
-        if (blobs.length) await mountFiles(blobs);
-        if (musicPath && !await probeAudio(musicPath)) throw new Error('The chosen music file has no audio track.');
-        const soundLayers = layers.map(({start, volume}, i) => ({path:`${inputDir}/layer-${i}`, start, volume}));
-        for (const layer of soundLayers) if (!await probeAudio(layer.path)) throw new Error('An additional track has no audio.');
-        const list = `${root}/cuts.txt`;
-        files.add(list);
-        await ff.writeFile(list, buildConcatManifest(plan.clips.length, plan.clips.map(clip => clip.duration)));
-        files.add(output);
-        const introLayer=profile&&introText?await prepareIntroLayer(0):undefined;
-        const cmd=buildFinalCommand({listPath:list,outputPath:output,musicPath,soundLayers,introLayer,settings:request.settings,duration:plan.duration});
-        if(profile) await runProfile(cmd,.35);
-        else {
-          report(0.84, 'Mixing music and packaging MP4…');
-          await execChecked(ff,cmd,job,finalDuration,fraction=>report(0.84+fraction*.15,'Mixing music and packaging MP4…'));
-        }
-      }
+      const output=`${root}/hitori-cut.mp4`, finalDuration=plan.duration;
+      const music = request.settings.musicVolume > 0 ? request.music : null;
+      const musicPath = music ? `${inputDir}/input` : null;
+      const layers = request.soundLayers ?? [];
+      const blobs = [...(music ? [{name:'input', data:music.file}] : []),
+        ...layers.map((layer, i) => ({name:`layer-${i}`, data:layer.file}))];
+      if (blobs.length) await mountFiles(blobs);
+      if (musicPath && !await probeAudio(musicPath)) throw new Error('The chosen music file has no audio track.');
+      const soundLayers = layers.map(({start, volume}, i) => ({path:`${inputDir}/layer-${i}`, start, volume}));
+      for (const layer of soundLayers) if (!await probeAudio(layer.path)) throw new Error('An additional track has no audio.');
+      const list = `${root}/cuts.txt`;
+      files.add(list);
+      await ff.writeFile(list, buildConcatManifest(plan.clips.length, plan.clips.map(clip => clip.duration)));
+      files.add(output);
+      const cmd=buildFinalCommand({listPath:list,outputPath:output,musicPath,soundLayers,settings:request.settings,duration:plan.duration});
+      report(0.84, 'Mixing music and packaging MP4…');
+      await execChecked(ff,cmd,job,finalDuration,fraction=>report(0.84+fraction*.15,'Mixing music and packaging MP4…'));
       checkJob(job);
-      if(profile)report(.98,'Проверяю длительность и кадры готового MP4…');
       let actualDuration = finalDuration;
       if (full) {
         let probed: number | null = null;
@@ -768,22 +661,22 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           const status = await ff.exec(buildAudioProbeCommand(output), 30_000);
           checkJob(job);
           if (status !== 0 || probed === null) throw new Error('Could not verify the full output duration. No partial video will be returned.');
-          validateFullOutputDuration(probed, finalDuration, request.settings.douyinExport || edited || plan.clips.some(c => c.frames > c.contentFrames)
+          validateFullOutputDuration(probed, finalDuration, edited || plan.clips.some(c => c.frames > c.contentFrames)
             ? [{ duration: finalDuration }] : request.sources, request.settings.fps);
           actualDuration = probed;
         } finally { ff.off('log', log); }
       }
       // Delete intermediates before transferring final bytes out of WASM.
       await releaseInput();
-      if(!direct)for (let i = 0; i < plan.clips.length; i++) await remove(`${root}/clip-${i}.mkv`);
+      for (let i = 0; i < plan.clips.length; i++) await remove(`${root}/clip-${i}.mkv`);
       const data = await ff.readFile(output);
       checkJob(job);
       if (!(data instanceof Uint8Array) || data.byteLength === 0) throw new Error('The encoder produced an empty MP4.');
       if (full && data.byteLength > FULL_INTERMEDIATE_LIMIT) throw new Error('Full output exceeds 250 MiB. No partial video will be returned.');
       const blob = new Blob([data as Uint8Array<ArrayBuffer>], { type: 'video/mp4' });
-      if (full) await verifyFullVideoTrack(blob, plan, job, request.settings);
+      if (full) await verifyFullVideoTrack(blob, plan, job);
       report(1, 'MP4 ready');
-      return { blob, fileName: 'hitori-cut.mp4', width: plan.width, height: plan.height, duration: actualDuration, ...(trimmedOpening>0?{trimmedOpening}:{}) };
+      return { blob, fileName: 'hitori-cut.mp4', width: plan.width, height: plan.height, duration: actualDuration };
     } finally {
       // Terminated workers already lost their entire FS. Do not send cleanup
       // messages to them, and never leave a retained source mount on success.

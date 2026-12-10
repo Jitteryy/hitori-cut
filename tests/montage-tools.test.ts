@@ -30,15 +30,15 @@ function checks(sourcePatch: Partial<VideoSource> = {}, segmentPatch: Partial<Se
 test('presets specify only output choices and preserve audio, BPM, crop position and 20–30 second lengths', () => {
   assert.deepEqual(PRESETS.map(preset => preset.id), ['shorts', 'youtube', 'quick']);
   const expected = [
-    { format: 'vertical', resolution: 1080, fps: 60, fit: 'blur', douyinExport: false, logoOpacity: 0 },
+    { format: 'vertical', resolution: 1080, fps: 60, fit: 'blur' },
     { format: 'landscape', resolution: 1080, fps: 60, fit: 'contain' },
     { format: 'vertical', resolution: 720, fps: 30, fit: 'blur' },
   ];
   PRESETS.forEach((preset, index) => {
     assert.ok(preset.name && preset.description);
     assert.deepEqual(preset.patch, expected[index]);
-    for (const duration of [20, 25.13, 30]) {
-      const original = Object.freeze(settings({ duration, douyinExport: true, logoOpacity: .7, musicRanges: [{start: 8, duration: 20}] }));
+    for (const [duration, logoOpacity] of [[20, 0], [25.13, .7], [30, .45]]) {
+      const original = Object.freeze(settings({ duration, logoOpacity, musicRanges: [{start: 8, duration: 20}] }));
       const result = applyPreset(original, preset.id);
       assert.notEqual(result, original);
       assert.deepEqual(result, { ...original, ...expected[index] });

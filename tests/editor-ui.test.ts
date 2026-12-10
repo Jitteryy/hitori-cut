@@ -2,8 +2,8 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch} from '../src/editor-ui';
 import {DEFAULT_SETTINGS} from '../src/project';
 test('download names retain source identity, quality and the enabled user logo',()=>{
-  assert.equal(exportFileName(['My game.mp4'],DEFAULT_SETTINGS),'My game-1080p60.mp4');
-  assert.equal(exportFileName(['My game.mp4'],{...DEFAULT_SETTINGS,logoOpacity:.45}),'My game-1080p60-hsoftt.mp4');
+  assert.equal(exportFileName(['My game.mp4'],DEFAULT_SETTINGS),'My game-1080p60-hsoftt.mp4');
+  assert.equal(exportFileName(['My game.mp4'],{...DEFAULT_SETTINGS,logoOpacity:0}),'My game-1080p60.mp4');
   assert.equal(exportFileName(['first.mov','second.mp4'],{...DEFAULT_SETTINGS,logoOpacity:0,resolution:720,fps:30}),'first-plus-1-720p30.mp4');
   assert.ok(exportFileName(['和平精英.mp4'],DEFAULT_SETTINGS).startsWith('和平精英-'));
   assert.ok(!exportFileName(['a:b?c\\d/thing.mp4'],DEFAULT_SETTINGS).match(/[<>:"/\\|?*\u0000-\u001f]/));

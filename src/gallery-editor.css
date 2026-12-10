@@ -98,6 +98,11 @@
 .settings-panel .brand-controls {border-color:var(--ge-line)}
 .editor-export-dock {gap:10px;flex-wrap:wrap}
 .editor-export-dock .export-button {min-width:0}
+.editor-export-actions {display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.editor-export-actions .text-button {color:var(--ge-ink);min-height:40px;white-space:nowrap}
+.editor-export-actions .text-button:disabled {color:var(--ge-muted);opacity:.7}
+.editor-export-actions :focus-visible {outline:2px solid var(--ge-active);outline-offset:2px}
+@media(max-width:660px) {.editor-export-actions {width:100%}.editor-export-actions .text-button {min-height:44px}}
 .opening-review {margin:10px 0;background:var(--ge-mat);border:1px solid var(--ge-line);border-inline-start:3px solid var(--ge-active);border-radius:5px;color:var(--ge-ink);font-size:13px}
 .opening-review summary {padding:9px 11px;min-height:38px;cursor:pointer;font-weight:700}
 .opening-review p {margin:0 11px 9px;color:var(--ge-muted);line-height:1.45}

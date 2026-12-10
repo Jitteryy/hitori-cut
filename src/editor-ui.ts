@@ -10,10 +10,17 @@ export function isLivePreviewPatch(patch:Partial<EditSettings>,current?:Pick<Edi
   });
 }
 
-export function exportFileName(names:readonly string[],settings:Pick<EditSettings,'resolution'|'fps'|'logoOpacity'>):string{
+export type ExportMode = 'standard' | 'tiktok';
+
+/** A vertical finish is an export choice, not a project edit. Keep any existing portrait framing. */
+export function tiktokExportSettings(settings:EditSettings):EditSettings{
+  return settings.format==='vertical'?settings:{...settings,format:'vertical',fit:'blur'};
+}
+
+export function exportFileName(names:readonly string[],settings:Pick<EditSettings,'resolution'|'fps'|'logoOpacity'>,mode:ExportMode='standard'):string{
   const raw=names[0]?.replace(/\.[^.]+$/,'')||'video';
   const clean=Array.from(raw.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/[. ]+$/g,'').trim()).slice(0,90).join('')||'video';
-  return `${clean}${names.length>1?'-plus-'+(names.length-1):''}-${settings.resolution}p${settings.fps}${(settings.logoOpacity||0)>0?'-hsoftt':''}.mp4`;
+  return `${clean}${names.length>1?'-plus-'+(names.length-1):''}-${settings.resolution}p${settings.fps}${(settings.logoOpacity||0)>0?'-hsoftt':''}${mode==='tiktok'?'-tiktok':''}.mp4`;
 }
 
 export function elapsedLabel(milliseconds:number):string{

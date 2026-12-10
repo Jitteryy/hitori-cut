@@ -57,6 +57,8 @@ export type ExportRequest = {
   soundLayers?: ExportSoundLayer[];
   /** Requested burn-in words in output seconds. */
   subtitles?: SubtitleWord[];
+  /** Export-only: trim the audio mix at the picture end instead of holding the last frame. */
+  endWithVideo?: boolean;
   settings: EditSettings;
   signal?: AbortSignal;
   onProgress?: ProgressCallback;

@@ -127,6 +127,9 @@ test('full preflight budgets only retained sound and rejects unlinked or out-of-
   const inspect = (patch: Partial<EditSettings>, sound: MusicSource | null = track) =>
     checks({ duration: 25 }, {}, sound, { ...options, ...patch });
   assert.ok(inspect({}).some(c => c.id === 'edited-output-budget'));
+  const checkPublish = (settingsPatch: Partial<EditSettings>) => inspectMontage([source({duration: 25})], [segment()], track, settings({...options,...settingsPatch}), {endWithVideo: true});
+  assert.ok(!checkPublish({}).some(c => c.kind === 'error'));
+  assert.ok(checkPublish({musicStart: 5001}).some(c => c.id === 'music-offset' && c.kind === 'error'));
   const kept = { musicRanges: [{ start: 4998, duration: 1 }] };
   assert.ok(inspect(kept).some(c => c.id === 'music-short'));
   assert.ok(!inspect(kept).some(c => c.kind === 'error'));

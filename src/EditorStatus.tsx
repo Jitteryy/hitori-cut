@@ -28,7 +28,15 @@ export function OpeningReview({busy,reviewing,canTrim,position,onPreview,onTrim}
   </details>;
 }
 
-export function ExportDock({total,count,busy,valid,hasResult,onExport}:{total:number;count:number;busy:boolean;valid:boolean;hasResult:boolean;onExport:()=>void}){
+export function ExportDock({count,busy,valid,tiktokValid,hasResult,onExport,onTikTok}:{
+  count:number;busy:boolean;valid:boolean;tiktokValid:boolean;hasResult:boolean;onExport:()=>void;onTikTok:()=>void;
+}){
   if(!count||hasResult)return null;
-  return <aside className="editor-export-dock" aria-label="Сохранить видео"><div><strong>{clock(total,true)} · готовый ролик</strong><small>{valid?'Звук и логотип — по твоим настройкам':'Проверь замечания перед сохранением'}</small></div><button className="export-button" disabled={busy||!valid} onClick={onExport}>{busy?'Обработка…':'Сохранить MP4'}</button></aside>;
+  return <aside className="editor-export-dock" aria-label="Сохранить видео">
+    <div><strong>{valid||tiktokValid?'Готово к экспорту':'Экспорт видео'}</strong><small>{valid||tiktokValid?'Для TikTok: 9:16, звук до конца видео. Склейки и логотип — по проекту.':'Проверь замечания перед сохранением.'}</small></div>
+    <div className="editor-export-actions">
+      <button type="button" className="export-button" disabled={busy||!tiktokValid} onClick={onTikTok}>{busy?'Обработка…':'Сохранить для TikTok'}</button>
+      <button type="button" className="text-button" disabled={busy||!valid} onClick={onExport}>Обычный MP4</button>
+    </div>
+  </aside>;
 }

@@ -56,7 +56,8 @@ const validDuration = (value: number) => Number.isFinite(value) && value > 0;
 const localFile = (file: File | null | undefined) => !!file && Number.isSafeInteger(file.size) && file.size > 0 && typeof file.arrayBuffer === 'function';
 
 /** Advisory preflight, not a replacement for the encoder's authoritative validation. */
-export function inspectMontage(sources: VideoSource[], segments: Segment[], music: MusicSource | null, settings: EditSettings): MontageCheck[] {
+export function inspectMontage(sources: VideoSource[], segments: Segment[], music: MusicSource | null, settings: EditSettings,
+  {endWithVideo = false}: {endWithVideo?: boolean} = {}): MontageCheck[] {
   const checks: MontageCheck[] = [];
   const add = (id: string, kind: MontageCheck['kind'], message: string) => checks.push({ id, kind, message });
   if (!sources.length) add('missing-video', 'error', 'Добавьте хотя бы одну запись игры.');
@@ -103,7 +104,7 @@ export function inspectMontage(sources: VideoSource[], segments: Segment[], musi
   }
   if (full && !segmentError && (settings.fps === 30 || settings.fps === 60)) {
     const videoSeconds = edited ? total : segments.reduce((sum, s) => sum + nativeFrameCount(s.duration, settings.fps), 0) / settings.fps;
-    const issue = editedOutputIssue(videoSeconds, musicSeconds, settings.fps);
+    const issue = editedOutputIssue(videoSeconds, endWithVideo ? 0 : musicSeconds, settings.fps);
     if (issue) add('edited-output-budget', 'error', issue);
   }
   if(full&&!edited&&!segmentError)add('full-video','info','Все записи целиком, в порядке добавления: начало, середина и конец сохраняются.');

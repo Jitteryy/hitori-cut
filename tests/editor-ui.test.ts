@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch} from '../src/editor-ui';
+import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch,tiktokExportSettings} from '../src/editor-ui';
 import {DEFAULT_SETTINGS} from '../src/project';
 test('download names retain source identity, quality and the enabled user logo',()=>{
   assert.equal(exportFileName(['My game.mp4'],DEFAULT_SETTINGS),'My game-1080p60-hsoftt.mp4');
@@ -9,6 +9,15 @@ test('download names retain source identity, quality and the enabled user logo',
   assert.ok(!exportFileName(['a:b?c\\d/thing.mp4'],DEFAULT_SETTINGS).match(/[<>:"/\\|?*\u0000-\u001f]/));
   assert.ok(exportFileName(['x'.repeat(500)+'.mp4'],DEFAULT_SETTINGS).length<130);
   assert.ok(exportFileName([],DEFAULT_SETTINGS).startsWith('video-'));
+});
+test('TikTok finish preserves portrait framing and converts landscape without changing the project',()=>{
+  const portrait=Object.freeze({...DEFAULT_SETTINGS,fit:'crop' as const,cropX:.2,logoOpacity:0,resolution:720 as const});
+  assert.equal(tiktokExportSettings(portrait),portrait);
+  const landscape=Object.freeze({...portrait,format:'landscape' as const,logoOpacity:.45,musicStart:1.5});
+  const output=tiktokExportSettings(landscape);
+  assert.deepEqual(output,{...landscape,format:'vertical',fit:'blur'});
+  assert.equal(landscape.format,'landscape');
+  assert.equal(exportFileName(['game.mp4'],output,'tiktok'),'game-720p60-hsoftt-tiktok.mp4');
 });
 test('volume/logo/position adjustments are live, but geometry and track offsets restart preview safely',()=>{
   for(const patch of [{gameVolume:.2},{musicVolume:.8,logoOpacity:.55},{cropX:.3}])assert.equal(isLivePreviewPatch(patch),true);

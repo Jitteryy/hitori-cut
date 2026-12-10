@@ -73,6 +73,23 @@ test('whole recordings still hold their final frame for independently retained n
   assert.throws(() => validateExportRequest({ ...make({ musicRanges: ranges }), music: null }));
 });
 
+test('TikTok finish never extends the last picture or changes the timed cuts to fit narration', () => {
+  const music = {file: source().file, url: '', name: 'voice', duration: 5000, analysis: null};
+  const sources = [source(), source({id: 'second', duration: 3.117})];
+  for (const fps of [30, 60] as const) for (const videoCuts of [true, false]) {
+    const segments = videoCuts ? [segment({duration: 1.021}), segment({id: 'part2', sourceId: 'second', start: 1, duration: 1.021})] : fullVideoSegments(sources);
+    const picture = request({sources, segments, settings: settings({keepFullVideo: true, videoCuts, fps})});
+    const expected = validateExportRequest(picture);
+    const kept = {...picture.settings, musicRanges: [{start: .5, duration: 1.7}, {start: 9, duration: 4200}]};
+    assert.throws(() => validateExportRequest({...picture, settings: kept, music}), /250/);
+    assert.deepEqual(validateExportRequest({...picture, settings: kept, music, endWithVideo: true}), expected);
+    const final = buildFinalCommand({listPath: 'cuts.txt', outputPath: 'out.mp4', musicPath: 'music', settings: kept, duration: expected.duration});
+    assert.ok(Math.abs(Number(option(final, '-t')) - expected.duration) < 1e-7);
+    assert.match(option(final, '-filter_complex')!, /atrim=start_sample=24000:end_sample=105600/);
+    assert.throws(() => validateExportRequest({...picture, music, endWithVideo: true, settings: {...kept, musicRanges: [{start: 4999, duration: 2}]}}));
+  }
+});
+
 test('shipped FFmpeg core retains exactly the requested PCM across a narration edit, without edge fades', async () => {
   const require = createRequire(import.meta.url);
   // The shipped UMD module targets workers. Supply only its worker location;

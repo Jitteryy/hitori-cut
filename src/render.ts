@@ -120,8 +120,8 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
     // model's duration. Never discard the last sample to hit a video frame boundary.
     const samples = retained.reduce((n, r) => n + Math.round((r.start + r.duration) * 48000) - Math.round(r.start * 48000), 0);
     const musicFrames = ceilingFrame(Math.max(audioLength(retained), samples / 48000), settings.fps);
-    const holdFrames = Math.max(0, musicFrames - previousFrame);
-    // Keep one continuous music input in the final mix. Extend only the last image.
+    const holdFrames = request.endWithVideo ? 0 : Math.max(0, musicFrames - previousFrame);
+    // The final mixer already trims audio to the plan duration. Only a regular export can extend the last image.
     const last = clips[clips.length - 1];
     last.frames += holdFrames;
     last.duration = last.frames / settings.fps;

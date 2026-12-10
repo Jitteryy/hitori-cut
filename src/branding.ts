@@ -16,10 +16,10 @@ export function logoOpacity(value:unknown):number{
 export function brandGeometry(width:number,height:number){
   if(![width,height].every(value=>Number.isFinite(value)&&value>=2&&value<=16384))throw new Error('Некорректный размер кадра для логотипа.');
   const portrait=height>width;
-  const w=Math.max(1,Math.min(Math.round(width*(portrait?.26:.20)),Math.max(1,Math.floor(height*.2*BRAND_LOGO_WIDTH/BRAND_LOGO_HEIGHT))));
+  const w=Math.max(1,Math.min(Math.round(width*(portrait?.165:.20)),Math.max(1,Math.floor(height*.2*BRAND_LOGO_WIDTH/BRAND_LOGO_HEIGHT))));
   const h=Math.max(1,Math.round(w*BRAND_LOGO_HEIGHT/BRAND_LOGO_WIDTH));
-  // Keep vertical branding away from the common right-side controls and bottom captions.
-  if(portrait)return {x:Math.round(.06*width),y:Math.round(.12*height),width:w,height:h};
+  // Portrait reference: a compact mark inset from the right, centered at 80% frame height.
+  if(portrait)return {x:width-w-Math.round(width*.15),y:Math.round(height*.8-h/2),width:w,height:h};
   const right=Math.round(Math.min(width,height)*.035),bottom=Math.round(height*.045);
   return {x:width-w-right,y:height-h-bottom,width:w,height:h};
 }

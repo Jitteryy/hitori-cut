@@ -16,14 +16,20 @@ test('the original Telegram + hsoftt artwork is bundled as a versioned RGBA PNG'
   assert.ok(bytes.length<MAX_LOGO_BYTES);assert.deepEqual([...bytes.subarray(0,8)],[137,80,78,71,13,10,26,10]);
   assert.equal(bytes.readUInt32BE(16),BRAND_LOGO_WIDTH);assert.equal(bytes.readUInt32BE(20),BRAND_LOGO_HEIGHT);assert.equal(bytes[25],6);
 });
-test('portrait branding sits away from right and bottom controls; landscape stays bottom right',()=>{
+test('portrait mark matches the compact lower-right reference; landscape is unchanged',()=>{
   for(const [w,h] of [[720,1280],[1080,1920],[1280,720],[1920,1080]]){
     const box=brandGeometry(w,h);
-    if(h>w){assert.equal(box.x,Math.round(w*.06));assert.equal(box.y,Math.round(h*.12));}
-    else{assert.ok(box.x>w*.65);assert.ok(box.y>h*.8);}
+    if(h>w){
+      assert.equal(w-box.x-box.width,Math.round(w*.15));
+      assert.ok(Math.abs(box.y+box.height/2-h*.8)<=.5);
+      assert.equal(box.width,Math.round(w*.165));
+    }else{
+      assert.equal(w-box.x-box.width,Math.round(h*.035));
+      assert.equal(h-box.y-box.height,Math.round(h*.045));
+      assert.equal(box.width,Math.round(w*.20));
+    }
     assert.ok(box.x+box.width<w);assert.ok(box.y+box.height<h);
     assert.ok(Math.abs(box.width/box.height-BRAND_LOGO_WIDTH/BRAND_LOGO_HEIGHT)<.06);
-    assert.equal(box.width,Math.round(w*(h>w?.26:.20)));
   }
   for(const value of [NaN,Infinity,0,-1,20000])assert.throws(()=>brandGeometry(value,1080));
 });

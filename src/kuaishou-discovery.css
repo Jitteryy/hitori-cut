@@ -1,0 +1,22 @@
+.ks-discovery{margin:0 0 24px;padding:22px 30px;background:var(--paper);border:1px solid #40516d;border-radius:18px;overflow-wrap:anywhere}
+.ks-discovery-intro,.ks-search-state{display:flex;align-items:center;justify-content:space-between;gap:20px}
+.ks-discovery-intro h2{font-size:22px;letter-spacing:-.5px;line-height:1.35;margin:0}
+.ks-discovery-intro p,.ks-review-copy p,.ks-selects>p,.ks-search-state,.ks-review-notice{color:var(--muted);font-size:13px;line-height:1.7;margin:5px 0 0;max-width:78ch}
+.ks-discovery-intro button{flex-shrink:0}
+.ks-review{margin-top:18px;background:var(--input);border-left:3px solid #98acdf;border-radius:0 10px 10px 0;padding:18px 20px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:center}
+.ks-review-copy h3{font-size:clamp(18px,2vw,23px);font-weight:750;line-height:1.45;margin:4px 0;text-align:start;white-space:pre-line;max-width:56ch}
+.ks-review-copy p{margin:0}
+.ks-review-copy .ks-open-preview,.ks-review-copy .ks-video-error{margin-top:12px}
+.ks-inline-video{display:block;width:100%;max-width:640px;max-height:min(60vh,440px);margin-top:14px;background:#101925;object-fit:contain;border-radius:8px}
+.ks-review-tags{display:flex;flex-wrap:wrap;gap:5px 7px;margin:10px 0 0;padding:0;font-size:12px;list-style:none}
+.ks-review-tags li{padding:3px 8px;border-radius:4px;background:#27374e;color:#eff4ff;font-weight:650;line-height:1.5}
+.ks-review-actions,.ks-review-actions>div{display:grid;gap:8px}.ks-review-actions>div{grid-template-columns:1fr 1fr}
+.ks-watch{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:10px 15px;min-height:44px;border-radius:9px;background:#c5d1f4;color:#192536;text-decoration:none;font-weight:800;font-size:14px}.ks-watch:hover{background:#e1e8ff;color:#192536}
+.ks-review-actions .ks-approve{background:#27473c;border-color:#557e6c;color:#d7f3e4}
+.ks-search-state{margin:16px 0 0}.ks-search-state p{margin:0}
+.ks-selects{margin-top:14px;border-top:1px solid #40516d;padding-top:7px}
+.ks-selects summary{cursor:pointer;width:fit-content;padding:11px 4px;font-size:14px;font-weight:750}.ks-selects summary span{margin-left:8px;color:#bed0ed;font-variant-numeric:tabular-nums}
+.ks-selects>p{margin:0 0 12px}.ks-selects ul{padding:0;margin:0;list-style:none;max-height:22rem;overflow:auto}.ks-selects li{display:flex;gap:15px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid #34445b}.ks-selects li>a{color:var(--ink);text-underline-offset:3px;font-size:14px;padding:8px 0}.ks-selects li>div{display:flex;flex-shrink:0;align-items:center;gap:8px}
+.ks-review-notice:not(:empty){margin-top:12px}.ks-review-notice:empty{margin:0}.ks-discovery :is(a,button,summary):focus-visible{outline:3px solid #bed0ff;outline-offset:2px}
+.ks-visually-hidden{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+@media(max-width:700px){.ks-discovery{padding:18px 20px;border-radius:14px}.ks-discovery-intro,.ks-search-state,.ks-selects li{align-items:flex-start;flex-direction:column;gap:10px}.ks-review{grid-template-columns:1fr;padding:16px}.ks-selects li>div{flex-wrap:wrap}.ks-discovery-intro h2{font-size:20px}}

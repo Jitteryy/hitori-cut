@@ -30,6 +30,22 @@ The public hostname is an ingress concern, not an allowed backend Host header.
 ## API
 
 - `GET /health` → `200 {"ok":true}`
+- `GET /api/kuaishou/discover?variant=0` → `200 {"items":[...]}`. Variants `0..7`
+  select fixed PUBG Mobile / Metro Royale Chinese search terms (default `0`). Each
+  item has `id`, canonical `https://www.kuaishou.com/short-video/<id>` URL, `title`,
+  and optionally `author`, `duration` in seconds, `tags` and `preview`. This reads current public
+  video metadata from `https://semlp-partner.kuaishou.com/dynamic` — not links to
+  search pages, paid search, a seed catalog, or a promise of availability/quality.
+  No API key, cookies or JS execution. The poster and video on the same SSR card must
+  agree on the public token. `preview` is a temporary browser-only MP4 URL from that
+  same card: exact matching `clientCacheKey`, HTTPS, no credentials/port/fragment,
+  `/upic/` path, subdomains only of `kwimgs.com`, `yximgs.com`, `kwaicdn.com`, or
+  `kwai.net`. Discovery never fetches or logs this URL. Do not persist previews;
+  use the stable canonical `url` for saving/importing.
+  Errors: `400` invalid variant, `429` another lookup in flight or recent failed attempt,
+  `502` source unavailable or no usable cards. As with import, Host/Origin guards apply.
+  Forward this exact route at ingress with the query intact and allow at least 20s
+  for upstream headers. Response JSON is not cached by browsers/proxies.
 - `POST /v1/import`, JSON `{ "url": "share link or share text" }` → `202 ImportJob`
 - `GET /v1/jobs/<id>` → `200 ImportJob` (or `404` after deletion/expiry)
 - `GET /v1/jobs/<id>/file` → streamed `video/mp4`, attachment with generated filename;
@@ -78,6 +94,11 @@ unavailable/changed/restricted page fails safely. MP4 MIME and the opening ISO B
 
 ## Bounds and security
 
+- Discovery: eight fixed HTTPS request URLs, no redirects, existing public-only DNS
+  checks and pinned TLS transport, 15s absolute network deadline, 512 KiB uncompressed
+  HTML, up to 12 items per variant. At most one discovery fetch globally at once;
+  10-minute in-memory successful cache, one attempt per variant per minute even on
+  failure. Discovery does not consume job quotas or write video files.
 - One download worker; queue capacity two. A conservative 250 MiB reservation for
   each pending job can reject admission before the queue fills.
 - HTML: 6 MiB; structured JSON parse budget: 2 MiB; at most 1,024 stream
@@ -111,7 +132,8 @@ unavailable/changed/restricted page fails safely. MP4 MIME and the opening ISO B
   **not arbitrary hosts with those words in their path/name**. Private, loopback,
   link-local, reserved, multicast and transition-address destinations are denied.
 - No redirects to arbitrary login/API/CDN domains, no environment proxies, no
-  cookie jar, no Referer spoofing, no signed-URL output or persistent user-data logs.
+  cookie jar, no Referer spoofing, no signed-URL output from import jobs and no persistent
+  user-data logs. The optional discovery preview described above is browser-only.
 - Streaming uses 64 KiB chunks, no whole-video buffering. Eight simultaneous local
   HTTP connections maximum; slow local streams have bounded socket/total waits.
   Each job token permits only two started file transfers across all clients/IPs,
@@ -146,6 +168,12 @@ primary-versus-recommended/ad scoping, ambiguous primary identities, numeric-ID
 live-shaped fixtures, byte/time/queue/cache/rate bounds, parser quality and explicit watermark metadata,
 invalid MP4/HTML, expiry, active cancellation, crash recovery, ownership, per-token
 file replay/reader bounds, HTTP and exact CORS. Tests do not call upstream or require any external tools.
+
+Live discovery check through the local HTTP service (not a mock): all eight variants
+returned six items each; cold requests took 2.2–4.6s. Variant 0 returned
+`https://www.kuaishou.com/short-video/3xu9rewqhjtbkxi`; resolving its public page
+with the existing importer yielded two MP4 renditions. Results change over time;
+verify at public ingress after updating its route. No public API stability guarantee.
 
 ### Actual public verification (2026-11-28)
 

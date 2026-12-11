@@ -22,7 +22,7 @@ import struct
 import tempfile
 import threading
 import time
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HTML_LIMIT = 6 * 1024 * 1024
@@ -250,6 +250,115 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
         super().close()
 
 
+# Fixed public search landing pages; neither the query nor any destination comes from clients.
+DISCOVER_URLS = tuple('https://semlp-partner.kuaishou.com/dynamic?query=' + quote(topic)
+                      for topic in ('PUBG地铁逃生科技击杀集锦', '国际服地铁逃生锁头打图', 'pubg地铁逃生科技打架集锦',
+                                    'pubg地铁逃生开科技实战一穿四', 'PUBG地铁逃生透视自瞄素材', 'pubg地铁逃生m4击杀秀',
+                                    'PUBG地铁逃生自瞄实战', '地铁逃生一打四'))
+DISCOVER_LIMIT = 512 * 1024
+
+
+def discovery_preview(entries, token):
+    """Select a browser-only preview. Do not resolve or request this URL here."""
+    for entry in entries[:8]:
+        url = entry.get('url') if isinstance(entry, dict) else None
+        if (not isinstance(url, str) or len(url) > 4096 or not url.isascii() or
+                re.search(r'[\x00-\x20\x7f\\#]', url)):
+            continue
+        try:
+            parts = urlsplit(url)
+            if (parts.scheme != 'https' or not re.fullmatch(
+                    r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:kwimgs\.com|yximgs\.com|kwaicdn\.com|kwai\.net)',
+                    parts.netloc) or not re.fullmatch(r'/upic/(?:[A-Za-z0-9_=-]+/)*[A-Za-z0-9_=-]+\.mp4', parts.path)):
+                continue
+            keys = parse_qs(parts.query, keep_blank_values=True, max_num_fields=64).get('clientCacheKey', [])
+            if len(keys) == 1 and re.fullmatch(re.escape(token) + r'(?:_[a-z0-9]+)*\.mp4', keys[0]):
+                return url
+        except ValueError:
+            continue
+    return None
+
+
+def discovery_items(page):
+    """Read public SSR cards, without fetching CDN URLs or exposing raw upstream metadata."""
+    def text(v, limit):
+        return ' '.join(v.split())[:limit] if isinstance(v, str) and not re.search(r'[\ud800-\udfff]', v) else ''
+
+    marker = re.search(r'<script\b[^<>]{0,256}>\s*window\.INIT_STATE\s*=\s*', page)
+    try:
+        state = json.JSONDecoder().raw_decode(page, marker.end())[0] if marker else None
+    except (ValueError, RecursionError):
+        state = None
+    items = {}
+    for data in (state.values() if isinstance(state, dict) else ()):
+        if not isinstance(data, dict) or not isinstance(data.get('photoList'), list):
+            continue
+        for card in data['photoList'][:32]:
+            if not isinstance(card, dict):
+                continue
+            # Both the poster and video on the SAME card carry the public photo token.
+            # logPid is an internal numeric identifier, not the canonical share token.
+            def tokens(field, ext):
+                values = card.get(field)
+                if not isinstance(values, list):
+                    return set()
+                return {m[1] for entry in values[:8] if isinstance(entry, dict)
+                        for m in [re.search(r'[?&]clientCacheKey=(3x[a-z0-9]{13})(?:_[a-z0-9]+)*\.' + ext + r'(?:&|$)',
+                                            text(entry.get('url'), 4096))] if m}
+            ids = tokens('photoViewUrl', 'jpg') & tokens('mainUrl', 'mp4')
+            title = text(card.get('photoTitle'), 280)
+            if len(ids) != 1 or not title:
+                continue
+            token = ids.pop()
+            item = {'id': token, 'url': 'https://www.kuaishou.com/short-video/' + token, 'title': title}
+            preview = discovery_preview(card['mainUrl'], token)
+            if preview:
+                item['preview'] = preview
+            author = text(card.get('userNickName'), 80)
+            if author:
+                item['author'] = author
+            ms = card.get('durationMls')
+            if type(ms) is int and 0 < ms <= 86400000:
+                item['duration'] = ms / 1000
+            tags = list(dict.fromkeys(re.findall(r'#([^\s#]{1,48})(?=\s|#|$)', title)))[:8]
+            if tags:
+                item['tags'] = tags
+            items.setdefault(token, item)
+            if len(items) == 12:
+                break
+        break
+    if not items:
+        raise ImportFailure('Источник не вернул публичных видеокарточек для этой подборки.')
+    return list(items.values())
+
+
+class Discovery:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.cache = {}
+        self.retry = {}
+        self.active = False
+
+    def get(self, variant, network):
+        now = time.monotonic()
+        with self.lock:
+            cached = self.cache.get(variant)
+            if cached and cached[0] > now:
+                return cached[1]
+            if self.active or self.retry.get(variant, 0) > now:
+                raise AdmissionFailure('Поиск сейчас занят или недавно был недоступен. Повторите позже.')
+            self.active = True
+            self.retry[variant] = now + 60
+        try:
+            items = discovery_items(network.discovery_page(variant, now + 15))
+            with self.lock:
+                self.cache[variant] = (time.monotonic() + 600, items)
+            return items
+        finally:
+            with self.lock:
+                self.active = False
+
+
 class Network:
     def __init__(self):
         # Bound DNS work even when the OS resolver stalls. Admission is separately budgeted.
@@ -258,9 +367,14 @@ class Network:
     def close(self):
         self.resolver.shutdown(wait=False, cancel_futures=True)
 
-    def open(self, url, media, deadline):
+    def open(self, url, media, deadline, *, discovery=False):
         for redirect in range(REDIRECT_LIMIT + 1):
-            parts = validate_url(url, media=media)
+            if discovery:
+                if url not in DISCOVER_URLS:
+                    raise ImportFailure('Недопустимый источник поиска.')
+                parts = urlsplit(url)
+            else:
+                parts = validate_url(url, media=media)
             try:
                 addresses = self.resolver.submit(public_addresses, parts.hostname).result(
                     timeout=min(5, remaining(deadline)))
@@ -289,6 +403,8 @@ class Network:
                 location = response.getheader('Location')
                 response.close()
                 conn.close()
+                if discovery:
+                    raise ImportFailure('Публичный источник поиска запросил перенаправление.')
                 if not location or redirect == REDIRECT_LIMIT:
                     raise ImportFailure('Слишком много перенаправлений или неверная ссылка.')
                 url = urljoin(url, location)
@@ -336,6 +452,14 @@ class Network:
         finally:
             response.close()
             conn.close()
+
+    def discovery_page(self, variant, deadline):
+        conn, response = self.open(DISCOVER_URLS[variant], False, deadline, discovery=True)
+        if response.getheader('Content-Type', '').lower().split(';')[0].strip() != 'text/html':
+            response.close()
+            conn.close()
+            raise ImportFailure('Источник поиска вернул не HTML-страницу.')
+        return b''.join(self.blocks(conn, response, DISCOVER_LIMIT, deadline)).decode('utf-8', 'replace')
 
     def page(self, url, deadline):
         conn, response = self.open(url, False, deadline)
@@ -922,6 +1046,7 @@ class Server(ThreadingHTTPServer):
         if address[0] != '127.0.0.1':
             raise ValueError('The service must bind to 127.0.0.1 only')
         self.store = store
+        self.discovery = Discovery()
         self.slots = threading.BoundedSemaphore(8)
         super().__init__(address, Handler)
 
@@ -1051,6 +1176,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self._guard():
+            return
+        if self.path.partition('?')[0] == '/api/kuaishou/discover':
+            variant = re.fullmatch(r'/api/kuaishou/discover(?:\?variant=([0-7]))?', self.path)
+            if not variant:
+                self._json(400, {'error': 'Параметр variant должен быть целым от 0 до 7.'})
+                return
+            try:
+                items = self.server.discovery.get(int(variant[1] or '0'), self.server.store.network)
+                self._json(200, {'items': items})
+            except AdmissionFailure as exc:
+                self._json(exc.status, {'error': str(exc)})
+            except ImportFailure as exc:
+                self._json(502, {'error': str(exc)})
             return
         if self.path == '/health':
             self._json(200, {'ok': True})

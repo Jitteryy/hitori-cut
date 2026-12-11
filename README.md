@@ -15,6 +15,12 @@ Defaults remain 1080p, 60 fps, vertical 9:16 with the entire sharp frame over a 
 
 A JSON project saves settings, filenames and edit decisions, **not the media**. Keep original files. Reopen the JSON and reconnect the same originals, then attach music separately.
 
+## Find Metro Royale footage
+
+Open [Kuaishou](https://jitteryy.github.io/hitori-cut/#kuaishou) and choose **Найти ролик**. The picker searches public Kuaishou video cards, prioritizes Metro Royale combat captions and a small visually checked catalog, and presents one direct video link at a time. Watch the clip inline when the source offers a preview, or open the original. **Отклонить** skips to another clip; **Одобрить** keeps the link. From **Одобренные ссылки**, send a link to the existing import field. Reviewing never starts an editor import automatically.
+
+Decisions and newly imported reference titles stay in this browser. The ranking uses public descriptions, duration and local preferences, not a classifier that can verify cheating. Expired previews, an exhausted batch, or an unavailable upstream do not trigger invented links. No private edits or recordings are part of the catalog.
+
 ## My videos
 
 Open [Мои видео](https://jitteryy.github.io/hitori-cut/#videos) to play, download or remove finished videos saved in this browser. New editor exports are copied there automatically. In Kuaishou results, use **В «Мои видео»** to keep a particular version. If local storage is full or unavailable the editor still offers the finished MP4 for download. Earlier downloads are not scanned automatically: choose the files from Downloads to add them. Clearing site data deletes these local copies, so keep important MP4 files on disk.

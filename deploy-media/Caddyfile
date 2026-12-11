@@ -21,7 +21,7 @@ media.157.228.191.202.sslip.io {
         Strict-Transport-Security "max-age=31536000"
         -Server
     }
-    @api path /health /v1/import /v1/jobs/*
+    @api path /health /v1/import /v1/jobs/* /api/kuaishou/discover
     handle @api {
         request_body {
             max_size 8KB
@@ -31,7 +31,8 @@ media.157.228.191.202.sslip.io {
             header_up X-Real-IP {http.request.remote.host}
             transport http {
                 dial_timeout 2s
-                response_header_timeout 8s
+                # Discovery may wait for a bounded public search upstream.
+                response_header_timeout 25s
             }
         }
     }

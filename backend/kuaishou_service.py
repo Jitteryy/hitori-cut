@@ -254,7 +254,7 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
 DISCOVER_URLS = tuple('https://semlp-partner.kuaishou.com/dynamic?query=' + quote(topic)
                       for topic in ('PUBG地铁逃生科技击杀集锦', '国际服地铁逃生锁头打图', 'pubg地铁逃生科技打架集锦',
                                     'pubg地铁逃生开科技实战一穿四', 'PUBG地铁逃生透视自瞄素材', 'pubg地铁逃生m4击杀秀',
-                                    'PUBG地铁逃生自瞄实战', '地铁逃生一打四'))
+                                    'PUBG地铁逃生自瞄实战', '地铁逃生科技追踪反馈稳定外挂打图'))
 DISCOVER_LIMIT = 512 * 1024
 
 

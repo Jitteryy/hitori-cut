@@ -1,6 +1,6 @@
 import {IMPORT_API} from './import-contracts';
 
-export type Candidate = {id:string;url:string;title:string;author?:string;duration?:number;tags?:string[];preview?:string};
+export type Candidate = {id:string;url:string;title:string;author?:string;duration?:number;tags?:string[];preview?:string;review?:{at:number;note:string;variant?:number}};
 export type Feedback = {approved:Candidate[];rejected:string[]};
 export const VARIANT_COUNT = 8;
 const VOTES='hitori-cut:discovery:v1', IMPORTS='hitori-cut:discovery-imports:v1';
@@ -68,7 +68,22 @@ export async function fetchCandidates(variant:number,signal:AbortSignal):Promise
   const data=object(await json(`${IMPORT_API}/api/kuaishou/discover?variant=${variant}`,signal));
   if(!Array.isArray(data.items))throw new Error('Поиск вернул некорректный список.');return parseCandidates(data.items);
 }
+// Only the same-origin, human-reviewed catalog can vouch for a visible overlay.
+// Live SSR captions, hashtags, votes and identical-looking titles cannot add a new ID.
+export function parseReviewedCatalog(data:unknown):Candidate[]{
+  if(!Array.isArray(data))return [];
+  return data.slice(0,200).flatMap(row=>{
+    const card=parseCandidates([row])[0],r=object(object(row).review),note=clean(r.note,300);
+    if(!card||r.kind!=='visible-enemy-overlay'||!card.duration||typeof r.at!=='number'||!Number.isFinite(r.at)||r.at<0||r.at>=card.duration||!note)return [];
+    const variant=typeof r.variant==='number'&&Number.isInteger(r.variant)&&r.variant>=0&&r.variant<VARIANT_COUNT?r.variant:undefined;
+    return [{...card,review:{at:r.at,note,variant}}];
+  });
+}
+export function reviewedMatches(catalog:Candidate[],live:Candidate[],feedback:Feedback){
+  const byId=new Map(live.map(c=>[c.id,c]));
+  return rankCandidates(catalog.filter(c=>c.review).map(c=>({...c,preview:byId.get(c.id)?.preview})),feedback);
+}
 export async function loadCatalog(signal:AbortSignal):Promise<Candidate[]>{
   const data=await json(`${import.meta.env?.BASE_URL??'/hitori-cut/'}discovery/metro.json`,signal);
-  if(!Array.isArray(data))throw new Error('Подборка недоступна.');return parseCandidates(data);
+  if(!Array.isArray(data))throw new Error('Подборка недоступна.');return parseReviewedCatalog(data);
 }

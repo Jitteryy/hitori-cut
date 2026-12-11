@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseCandidates,rankCandidates,saveFeedback,loadFeedback,recordImported,fetchCandidates} from '../src/discovery';
+import {parseCandidates,parseReviewedCatalog,reviewedMatches,rankCandidates,saveFeedback,loadFeedback,recordImported,fetchCandidates} from '../src/discovery';
 const make=(id:string,title:string,author?:string)=>({id,url:`https://www.kuaishou.com/short-video/${id}`,title,author});
 const a=make('3xsample01','PUBGM 地铁逃生 击杀集锦','A'),b=make('3xsample02','PUBGM 地铁逃生 击杀集锦','B');
 const empty=()=>({approved:[],rejected:[]});
@@ -28,5 +28,16 @@ test('preview must belong to this card on a public Kuaishou media CDN',()=>{
   const url=`https://media.a.kwimgs.com/upic/clip.mp4?clientCacheKey=${a.id}_b.mp4`;
   assert.equal(parseCandidates([{...a,preview:url}])[0].preview,url);
   for(const bad of [url.replace(a.id,b.id),url.replace('.kwimgs.com','.kwimgs.com.evil.example'),url.replace('https:','http:')])assert.equal(parseCandidates([{...a,preview:bad}])[0].preview,undefined);
+});
+test('a live kill montage or a claimed cheat cannot promote itself into the reviewed queue',()=>{
+  const review={kind:'visible-enemy-overlay',at:14,note:'Marked figure behind cover'};
+  const falsePositive=make('3xu9rewqhjtbkxi','PUBG国际服地铁逃生击杀 击杀秀');
+  const raw={...a,duration:32,review};
+  assert.deepEqual(parseReviewedCatalog([falsePositive,{...raw,review:{...review,at:32}},{...raw,review:{...review,note:''}}]),[]);
+  const live=parseCandidates([{...falsePositive,review},{...b,title:'Metro Royale ESP gameplay',review},raw]);
+  assert.deepEqual(reviewedMatches([],live,empty()),[]);
+  const catalog=parseReviewedCatalog([raw]);
+  assert.deepEqual(reviewedMatches(catalog,live,empty()).map(c=>[c.id,c.review?.at]),[[a.id,14]]);
+  assert.deepEqual(reviewedMatches(catalog,live,{approved:[],rejected:[a.id]}),[]);
 });
 test('invalid variant never makes a request',async()=>{await assert.rejects(()=>fetchCandidates(-1,new AbortController().signal));});

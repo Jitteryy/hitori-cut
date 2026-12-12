@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseCandidates,parseReviewedCatalog,reviewedMatches,rankCandidates,saveFeedback,loadFeedback,recordImported,fetchCandidates} from '../src/discovery';
+import {parseCandidates,parseReviewedCatalog,reviewedMatches,rankCandidates,saveFeedback,loadFeedback,moveReview,recordImported,reviewQueues,screeningPicks,topPicks,fetchCandidates} from '../src/discovery';
 const make=(id:string,title:string,author?:string)=>({id,url:`https://www.kuaishou.com/short-video/${id}`,title,author});
 const a=make('3xsample01','PUBGM 地铁逃生 击杀集锦','A'),b=make('3xsample02','PUBGM 地铁逃生 击杀集锦','B');
 const empty=()=>({approved:[],rejected:[]});
@@ -39,5 +39,49 @@ test('a live kill montage or a claimed cheat cannot promote itself into the revi
   const catalog=parseReviewedCatalog([raw]);
   assert.deepEqual(reviewedMatches(catalog,live,empty()).map(c=>[c.id,c.review?.at]),[[a.id,14]]);
   assert.deepEqual(reviewedMatches(catalog,live,{approved:[],rejected:[a.id]}),[]);
+});
+const reviewed=(card:typeof a,duration=32)=>({...card,duration,review:{at:14,note:'Visible overlay'}});
+test('watch later persists only IDs, upgrades legacy votes, and ignores invalid or overlapping entries',()=>{
+  const store=new Map<string,string>();
+  Object.defineProperty(globalThis,'localStorage',{value:{getItem:(s:string)=>store.get(s)??null,setItem:(s:string,v:string)=>store.set(s,v)},configurable:true});
+  try{
+    const key='hitori-cut:discovery:v1',card={...reviewed(a),url:a.url+'?share=secret',preview:'blob:local-media'};
+    store.set(key,JSON.stringify({approved:[],rejected:[b.id]}));
+    saveFeedback(moveReview(loadFeedback(),card,'later'));
+    assert.deepEqual(JSON.parse(store.get(key)!),{approved:[],rejected:[b.id],later:[a.id]});
+    assert.deepEqual(loadFeedback().later,[a.id]);
+    const other='3xsample03';
+    store.set(key,JSON.stringify({approved:[card],rejected:[a.id,b.id],later:[card,other,other,0,'bad id',a.id,b.id,a.url]}));
+    const feedback=loadFeedback();
+    assert.deepEqual(feedback.later,[other]);assert.deepEqual(feedback.rejected,[b.id]);
+    saveFeedback(feedback);assert.doesNotMatch(store.get(key)!,/secret|local-media|review/);
+    const imported=reviewed(make(other,a.title));
+    assert.equal(reviewQueues([imported],[],feedback).later.length,1);
+    recordImported(imported.url);
+    assert.deepEqual(reviewQueues([imported],[],feedback).later,[]);
+  }finally{Reflect.deleteProperty(globalThis,'localStorage');}
+});
+test('revisiting a skip never restores it implicitly; moving to later, restoring, and approving are exclusive',()=>{
+  const one=reviewed(a,90),two=reviewed(b),catalog=[one,two];
+  const skipped=moveReview(empty(),one,'skipped');
+  assert.deepEqual(reviewQueues(catalog,[],skipped).skipped.map(x=>x.id),[one.id]);
+  assert.deepEqual(topPicks(catalog,[],skipped).map(x=>x.id),[two.id]);
+  const later=moveReview(moveReview(skipped,one,'later'),two,'later');
+  assert.deepEqual(later.rejected,[]);assert.deepEqual(topPicks(catalog,[],later),[]);
+  assert.deepEqual(reviewQueues(catalog,[],later,[],true).later.map(x=>x.id),[two.id,one.id]);
+  const restored=moveReview(later,two,'fresh');
+  assert.deepEqual(topPicks(catalog,[],restored).map(x=>x.id),[two.id]);
+  const approved=moveReview(restored,one,'approved');
+  assert.deepEqual(approved.later,[]);assert.deepEqual(approved.approved,[one]);
+  assert.deepEqual(topPicks(catalog,[],approved).map(x=>x.id),[two.id]);
+});
+test('a bookmarked or skipped ID cannot certify a live result or return through screening',()=>{
+  const live=[a,b].map(c=>({...reviewed(c),title:'Metro Royale ESP',preview:`https://media.kwimgs.com/upic/a.mp4?clientCacheKey=${c.id}.mp4`}));
+  assert.deepEqual(moveReview(empty(),a,'later'),empty());
+  const feedback={approved:[],rejected:[a.id],later:[b.id]};
+  assert.deepEqual(reviewQueues([],live,feedback),{fresh:[],later:[],skipped:[]});
+  assert.deepEqual(screeningPicks([],live,feedback),[]);
+  const {later}=reviewQueues([reviewed(b)],live,feedback);
+  assert.equal(later[0].title,b.title);assert.equal(later[0].preview,live[1].preview);
 });
 test('invalid variant never makes a request',async()=>{await assert.rejects(()=>fetchCandidates(-1,new AbortController().signal));});

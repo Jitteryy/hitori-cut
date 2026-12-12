@@ -17,7 +17,19 @@
 .ks-discovery .ks-primary {background:#181818;color:#fff}
 .ks-discovery .ks-primary:hover:enabled {background:#393939}
 .ks-discovery button[aria-pressed=true],.ks-discovery button[aria-pressed=true]:hover:enabled {background:#2056bf;color:#fff}
-.ks-discovery .ks-undo {display:inline-flex;align-items:center;gap:7px;background:#fff}
+.ks-discovery .ks-undo,.ks-discovery .ks-bookmark {display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.ks-discovery .ks-undo {background:#fff}
+.ks-queues {display:flex;gap:clamp(12px,2.5cqw,32px);margin-top:6px;border-bottom:1px solid #dedede}
+.ks-discovery .ks-queues button[aria-pressed] {
+  display:inline-flex;align-items:center;gap:7px;justify-content:center;background:transparent;color:#606064;
+  padding:9px 0;border:none;border-radius:0;border-bottom:2px solid transparent;margin-bottom:-1px;
+}
+.ks-discovery .ks-queues button:is([aria-pressed=true],:hover:enabled) {color:#2056bf;background:transparent;border-color:currentColor}
+.ks-queues span,.ks-pager {font-size:13px;font-variant-numeric:tabular-nums}
+.ks-queues span {font-weight:550}
+.ks-pager {display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.ks-discovery .ks-pager button {padding:0;width:44px;font-size:25px;line-height:1}
+.ks-notice:not(:empty) {margin-top:12px}
 .ks-discovery :is(button,a,summary,video):focus-visible {outline:3px solid #2056bf;outline-offset:3px}
 .ks-discovery a {color:#181818;text-underline-offset:3px;text-decoration-thickness:1px}
 .ks-discovery a:hover {color:#2056bf}
@@ -67,5 +79,12 @@
   .ks-discovery .ks-undo {padding-inline:4px}
   .ks-detail p {font-size:14px}
   .ks-search>div {flex-basis:100%}
-  .ks-source {min-height:164px}
+  .ks-source {min-height:190px;text-align:center}
+  .ks-queues {justify-content:space-between;gap:6px}
+  .ks-discovery .ks-queues button[aria-pressed] {gap:4px;font-size:13px}
+  .ks-vote .ks-primary {flex-basis:100%}
+}
+@container (max-width:330px){
+  .ks-discovery .ks-queues button[aria-pressed] {flex-direction:column;min-width:44px;gap:2px;font-size:12px}
+  .ks-vote button {flex-shrink:1}
 }

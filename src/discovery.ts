@@ -1,7 +1,8 @@
 import {IMPORT_API} from './import-contracts';
 
 export type Candidate = {id:string;url:string;title:string;author?:string;duration?:number;tags?:string[];preview?:string;review?:{at:number;note:string;variant?:number}};
-export type Feedback = {approved:Candidate[];rejected:string[]};
+export type Feedback = {approved:Candidate[];rejected:string[];later?:string[]};
+export type ReviewQueue = 'fresh'|'later'|'skipped';
 export const VARIANT_COUNT = 8;
 const VOTES='hitori-cut:discovery:v1', IMPORTS='hitori-cut:discovery-imports:v1';
 const videoId=/^[A-Za-z0-9_-]{8,64}$/;
@@ -32,12 +33,32 @@ export function parseCandidates(data:unknown,max=200):Candidate[]{
   return items;
 }
 function read(key:string):unknown{try{return JSON.parse(localStorage.getItem(key)??'null');}catch{return null;}}
-export function loadFeedback():Feedback{
-  const r=object(read(VOTES)),approved=parseCandidates(r.approved,10000),kept=new Set(approved.map(c=>c.id));
-  return {approved,rejected:Array.isArray(r.rejected)?[...new Set(r.rejected.filter((s):s is string=>typeof s==='string'&&videoId.test(s)&&!kept.has(s)))]:[]};
+// Only store IDs for bookmarks and skips. A stale or tampered entry cannot
+// supply a title, preview URL, or evidence that a clip was reviewed.
+function normalizeFeedback(r:Record<string,unknown>):Feedback{
+  const approved=parseCandidates(r.approved,10000).map(({preview:_,...card})=>card);
+  const seen=new Set(approved.map(c=>c.id));
+  function ids(rows:unknown):string[]{
+    if(!Array.isArray(rows))return [];
+    const result:string[]=[];
+    for(const id of rows){
+      if(typeof id!=='string'||!videoId.test(id)||seen.has(id))continue;
+      result.push(id);seen.add(id);
+    }
+    return result;
+  }
+  return {approved,rejected:ids(r.rejected),later:ids(r.later)};
 }
+export function loadFeedback():Feedback{return normalizeFeedback(object(read(VOTES)));}
 // Let the view distinguish durable decisions from session-only decisions (quota/private browsing).
-export function saveFeedback(value:Feedback):void{localStorage.setItem(VOTES,JSON.stringify({approved:value.approved.map(({preview:_,...item})=>item),rejected:value.rejected}));}
+export function saveFeedback(value:Feedback):void{localStorage.setItem(VOTES,JSON.stringify(normalizeFeedback(value)));}
+export function moveReview(value:Feedback,item:Candidate,to:ReviewQueue|'approved'):Feedback{
+  if((to==='later'&&!item.review)||value.approved.some(c=>c.id===item.id))return value;
+  const later=(value.later??[]).filter(id=>id!==item.id),rejected=value.rejected.filter(id=>id!==item.id);
+  if(to==='later')later.push(item.id);
+  if(to==='skipped')rejected.push(item.id);
+  return {approved:to==='approved'?[...value.approved,item]:value.approved,later,rejected};
+}
 // Undo is scoped to an explicit skip, never to an approval or an import.
 export function undoSkip(value:Feedback,id:string):Feedback{
   return {...value,rejected:value.rejected.filter(skipped=>skipped!==id)};
@@ -57,7 +78,7 @@ const offTopic=/下载|兑换码|灵敏度设置|开箱|抽金箱|赤手空拳|�
 const caption=(c:Candidate)=>[c.title,...(c.tags??[])].join(' ');
 export type ArchiveSample={name:string;duration:number};
 export function rankCandidates(items:Candidate[],feedback:Feedback,exclude:string[]=[],archive:ArchiveSample[]=[]):Candidate[]{
-  const refs=loadReferences(),seen=new Set([...exclude,...feedback.rejected,...feedback.approved.map(c=>c.id),...refs.map(r=>r.id)]);
+  const refs=loadReferences(),seen=new Set([...exclude,...feedback.rejected,...(feedback.later??[]),...feedback.approved.map(c=>c.id),...refs.map(r=>r.id)]);
   const likes=feedback.approved.slice(-40),titles=[...likes.map(caption),...refs.slice(-40).map(r=>r.title),...archive.map(r=>r.name)];
   const lengths=[...likes.map(c=>c.duration),...archive.map(c=>c.duration)].filter((n):n is number=>!!n&&n<=300).sort((a,b)=>a-b);
   const typical=lengths[Math.floor(lengths.length/2)];
@@ -71,10 +92,26 @@ export function rankCandidates(items:Candidate[],feedback:Feedback,exclude:strin
   }
   return items.filter(c=>{const t=caption(c);if(seen.has(c.id)||offTopic.test(t)||!metro.test(t)||!(overlayHint.test(t)||signals.slice(1,5).some(re=>re.test(t))||/\bm4(?:16)?\b|p90|mk14|对枪|枪法|瞄准/i.test(t)))return false;seen.add(c.id);return true;}).map(c=>({c,n:score(c)})).sort((a,b)=>b.n-a.n).map(r=>r.c);
 }
+// Revisit only reviewed catalog entries, newest decision first. Imported IDs
+// and approvals stay excluded even when those decisions came from another view.
+export function reviewQueues(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[],shortOnly=false){
+  const reviewed=reviewedMatches(catalog,live,{approved:feedback.approved,rejected:[]},archive);
+  const byId=new Map(reviewed.map(c=>[c.id,c]));
+  function take(ids:string[]){
+    const cards:Candidate[]=[];
+    for(let i=ids.length-1;i>=0;i--){
+      const card=byId.get(ids[i]);
+      if(card){cards.push(card);byId.delete(card.id);}
+    }
+    return cards;
+  }
+  const skipped=take(feedback.rejected),later=take(feedback.later??[]);
+  const fresh=[...byId.values()].filter(c=>!shortOnly||!!c.duration&&c.duration<=60);
+  return {fresh,later,skipped};
+}
 // Never backfill with text matches, even when every reviewed clip is hidden.
 export function topPicks(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[],shortOnly=false){
-  const allowed=catalog.filter(c=>!shortOnly||!!c.duration&&c.duration<=60);
-  return reviewedMatches(allowed,live,feedback,archive).slice(0,10);
+  return reviewQueues(catalog,live,feedback,archive,shortOnly).fresh.slice(0,10);
 }
 
 // Separate opt-in screening queue. Live metadata cannot certify a clip, even if

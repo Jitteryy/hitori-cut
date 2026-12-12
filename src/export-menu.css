@@ -1,0 +1,80 @@
+/* Export choices describe the project, without styling the editor or its preview. */
+.studio-dialog.export-dialog {
+  width: min(494px, 94vw);
+  color: #181818;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.studio-dialog.export-dialog::backdrop { background: #10101480; }
+.export-dialog header h2 { color: inherit; font-size: 25px; }
+.export-dialog .export-quality {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.export-dialog .export-quality [role=group] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  background: #f1f1f1;
+  border-radius: 10px;
+}
+.export-dialog .export-quality strong { display: block; margin-bottom: 6px; font-size: 13px; }
+.studio-dialog.export-dialog .export-quality button {
+  white-space: nowrap;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 2px;
+  font-size: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #505054;
+}
+.export-dialog .export-quality button[aria-pressed=true] {
+  background: #181818;
+  color: white;
+  font-weight: 750;
+}
+.export-dialog .export-quality button:hover:enabled { border-color: #808080; }
+.export-dialog .export-quality button:disabled { opacity: .65; }
+.studio-dialog.export-dialog > div > p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #606064;
+  margin: 10px 0 0;
+}
+.studio-dialog.export-dialog > div > .export-logo { margin: 12px 0; color: #181818; }
+.studio-dialog.export-dialog > div > p[role=alert] { color: #94391f; }
+.studio-dialog.export-dialog .render-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 15px;
+  height: auto;
+  margin-bottom: 8px;
+  border-color: #dedede;
+  border-radius: 12px;
+  color: #181818;
+  white-space: normal;
+  line-height: 1.35;
+}
+.export-dialog .render-option .export-frame { width: 48px; height: 48px; }
+.export-dialog .render-option small { color: #606064; }
+.export-dialog .render-option .export-spec { color: inherit; font-weight: 650; }
+.studio-dialog.export-dialog .render-option:hover:enabled { color: #181818; background: #f5f5f5; border-color: #181818; }
+.studio-dialog.export-dialog .render-option:disabled { color: #686868; background: #f5f5f5; opacity: 1; }
+.studio-dialog.export-dialog .render-option:disabled > svg { opacity: .5; }
+@media (max-width: 480px) {
+  .export-dialog .export-quality { gap: 8px; }
+  .studio-dialog.export-dialog .export-quality button { font-size: 13px; }
+  .studio-dialog.export-dialog .render-option { padding: 12px 10px; gap: 9px; }
+  .export-dialog .render-option .export-frame { width: 36px; height: 36px; }
+  .export-dialog .render-option strong { font-size: 15px; }
+}
+@media (max-width: 374px) {
+  .studio-dialog.export-dialog .render-option { grid-template-columns: minmax(0, 1fr) auto; }
+  .export-dialog .render-option .export-frame { display: none; }
+}

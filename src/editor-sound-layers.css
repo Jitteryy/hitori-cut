@@ -17,6 +17,11 @@
 .track-volume>span{display:flex;justify-content:space-between;gap:6px;overflow-wrap:anywhere}
 .layer-controls input,.track-volume input{width:100%;min-width:0;height:36px;font:inherit;font-variant-numeric:tabular-nums}
 .layer-controls input[type=number]{padding:5px 8px;color:var(--ink);background:var(--input,#fff);border:1px solid var(--line);border-radius:5px}
-.track-volume input[type=range]{padding:0;margin:0;accent-color:#166ab8}
+.track-volume input[type=range]{padding:0;margin:0;accent-color:var(--studio-blue)}
+.mix-fader{display:grid;grid-template-columns:36px minmax(0,1fr);align-items:center;gap:6px}
+.mix-fader .mix-mute{padding:0;min-height:36px;border-radius:8px;background:white;color:var(--studio-ink);border:1px solid var(--studio-line)}
+.mix-fader .mix-mute[data-muted=true],.mix-fader .mix-mute:enabled:hover,.editor-sound-mixer .mix-align:enabled:hover{background:var(--studio-soft);color:var(--studio-blue);border-color:#bdd2f3}
+.editor-sound-mixer .mix-align{font-size:12px;background:transparent;color:var(--studio-blue);border-color:transparent;min-height:36px;padding:6px 8px;margin-top:4px}
+@media(pointer:coarse){.mix-fader{grid-template-columns:42px minmax(0,1fr)}.mix-fader .mix-mute,.editor-sound-mixer .mix-align{min-height:42px}}
 .track-volume b{font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
 .editor-sound-mixer :is(input,button):focus-visible{outline:2px solid #166ab8;outline-offset:2px}

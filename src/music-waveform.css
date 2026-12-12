@@ -1,0 +1,23 @@
+.cut-music-lane .cut-rail {
+  position: relative;
+}
+
+.cut-music-lane .music-waveform {
+  position: absolute;
+  inset: 15px 0 2px;
+  width: 100%;
+  height: calc(100% - 17px);
+  background: transparent;
+  pointer-events: none;
+}
+
+/* Only move names into their own row when the envelope is available. */
+.cut-music-lane .cut-rail:has(.music-waveform) .cut-sound-piece {
+  align-items: flex-start;
+  background: #505052;
+  border-block-width: 1px;
+}
+
+.cut-music-lane .cut-rail:has(.music-waveform) .cut-sound-piece span {
+  line-height: 14px;
+}

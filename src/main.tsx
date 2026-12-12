@@ -18,6 +18,9 @@ import type {EditorDraft} from './draft';
 import {PRESETS,applyPreset,strongOpening,inspectMontage} from './montage-tools';
 import {findSavedSource,reconcileProjectSources} from './relink';
 import {cutVideoRange,fullVideoSegments,validateEditedVideo,validateFullVideo} from './full-video';
+import {keepVideoRange} from './keep-video-range';
+import ProjectShelf,{type ShelfMode} from './ProjectShelf';
+import {listLocalProjects,readLocalProject,relinkDraft,saveLocalProject,type LocalProjectInfo} from './local-projects';
 import FullVideoTimeline from './FullVideoTimeline';
 import {SubtitleControls,SubtitlePreview} from './SubtitleControls';
 import {createRecognizedSubtitles,mapSubtitleWords,type VoiceSubtitles} from './subtitles';
@@ -80,6 +83,9 @@ async function waitForMedia(media:HTMLMediaElement,eventName:string,ready:()=>bo
 function App(){
   const [tab,setTab]=useState<StudioTab>(()=>location.hash==='#videos'?'videos':location.hash==='#kuaishou'?'import':'edit');
   const [archiveBusy,setArchiveBusy]=useState(false);
+  const [shelf,setShelf]=useState<ShelfMode|null>(null),[projectBusy,setProjectBusy]=useState(false);
+  const [activeProject,setActiveProject]=useState<LocalProjectInfo|null>(null);
+  const [projectLayers,setProjectLayers]=useState<Record<string,File>>({});
   const [importBusy,setImportBusy]=useState(false);
   const [libraryBusy,setLibraryBusy]=useState(false);
   const [selectedSoundId,setSelectedSoundId]=useState<string|null>(null);
@@ -117,6 +123,7 @@ function App(){
   const [,setHistoryRevision]=useState(0);
   const historyReset=useRef(false),historyReplaying=useRef(false),historySources=useRef('');
   const [draftOffer,setDraftOffer]=useState<EditorDraft|null>(null),[draftRead,setDraftRead]=useState(false);
+  const baseline=useRef('');
   const [draftStatus,setDraftStatus]=useState(''),[draftProblem,setDraftProblem]=useState('');
   const abortRef=useRef<AbortController|null>(null);
   const restoredMusicName=useRef<string|null>(null);
@@ -140,7 +147,7 @@ function App(){
   const [sourceUrls]=useState(()=>createSourceUrlPool());
   const mounted=useRef(true),settingsRef=useRef(settings);settingsRef.current=settings;
   const variant=useRef(0),previewFrame=useRef(0),playSequence=useRef(0);
-  const busy=job!==null||importBusy||libraryBusy||archiveBusy;
+  const busy=job!==null||importBusy||libraryBusy||archiveBusy||projectBusy;
   function changeTab(next:StudioTab){
     if(busy)return;
     stopPreview();document.querySelector<HTMLVideoElement>('#montage-output video')?.pause();
@@ -215,6 +222,15 @@ function App(){
       setNotice(opening?'Начало видеодорожки вырезано. Музыка и озвучка не сдвинулись.':at>=pictureEnd-1e-9&&continues?'Конец видео вырезан. Озвучка доигрывает поверх последнего кадра.':continues?'Фрагмент вырезан. Смотрим монтаж со склейки. Музыка не изменилась.':'Конец вырезан. На экране последний оставшийся кадр.');
     }catch(error){setError(messageOf(error));}
   }
+  function keepRange(start:number,end:number){
+    if(busy||pending||!full)return;
+    try{
+      const next=keepVideoRange(timeline,start,end);
+      commandPreview(0,false);invalidate();setError('');setSegments(next);
+      setSettings(s=>({...s,videoCuts:true}));setSelectedId(next[0].sourceId);setSelectedSegment(null);
+      setNotice('Оставлен выделенный фрагмент видео. Музыка и озвучка не изменились.');
+    }catch(error){setError(messageOf(error));}
+  }
   function removeMusicRange(start:number,end:number,{preview=true}={}){
     if(busy||pending||!full||!music)return;
     try{const next=cutAudioRange(musicEdit.ranges,start,end);
@@ -250,19 +266,39 @@ function App(){
     if(historyReplaying.current){historyReplaying.current=false;return;}
     if(editHistory.push(snapshot))setHistoryRevision(value=>value+1);
   },[segments,settings,busy,sources,sourceFingerprint,editHistory]);
-  useEffect(()=>{try{setDraftOffer(readDraft());}catch(error){setDraftProblem(messageOf(error));}finally{setDraftRead(true);}},[]);
+  useEffect(()=>{
+    let alive=true;
+    async function inspect(){
+      try{
+        const draft=readDraft(),link=draft?.linked;
+        if(link?.unchanged){
+          const entries=await listLocalProjects().catch(()=>[]);
+          if(entries.some(item=>item.id===link.id&&item.revision===link.revision))return;
+        }
+        if(alive)setDraftOffer(draft);
+      }catch(error){if(alive)setDraftProblem(messageOf(error));}
+      finally{if(alive)setDraftRead(true);}
+    }
+    void inspect();return()=>{alive=false;};
+  },[]);
   useEffect(()=>{
     if(!draftRead||draftOffer||busy||(!sources.length&&!pending))return;
-    const save=()=>{try{const text=projectText();writeDraft(text,selectedSoundId);setDraftStatus('Черновик сохранён на устройстве');setDraftProblem('');}catch(error){setDraftProblem(messageOf(error));}};
+    const save=()=>{try{
+      const text=projectText();
+      const linked=activeProject?{id:activeProject.id,revision:activeProject.revision,position:positionRef.current,
+        unchanged:baseline.current===JSON.stringify(parseProject(text))}:undefined;
+      writeDraft(text,selectedSoundId,linked);
+      setDraftStatus(linked?.unchanged?'Проект сохранён с файлами':linked?'Правки в черновике · проект не обновлён':'Черновик сохранён на устройстве');setDraftProblem('');
+    }catch(error){setDraftProblem(messageOf(error));}};
     const timer=setTimeout(save,700);window.addEventListener('pagehide',save);
     return()=>{clearTimeout(timer);window.removeEventListener('pagehide',save);};
-  },[draftRead,draftOffer,busy,sources,timeline,settings,music?.name,selectedSoundId,pending,full]);
+  },[draftRead,draftOffer,busy,sources,timeline,settings,music?.name,selectedSoundId,pending,full,activeProject]);
   useEffect(()=>{
     const key=(event:KeyboardEvent)=>{
       if(tab!=='edit'||busy||event.defaultPrevented||event.altKey||document.querySelector('dialog[open]'))return;
       if(event.code==='Escape'&&focusMode&&!document.fullscreenElement){setFocusMode(false);return;}
       const target=event.target instanceof Element?event.target:null;
-      if((event.ctrlKey||event.metaKey)&&event.code==='KeyS'){event.preventDefault();if(sources.length||pending)saveProject();else setNotice('Сначала добавь видео, затем можно сохранить проект.');return;}
+      if((event.ctrlKey||event.metaKey)&&event.code==='KeyS'){event.preventDefault();if(sources.length||pending)showProjects('save');else setNotice('Сначала добавь видео, затем можно сохранить проект.');return;}
       if((event.ctrlKey||event.metaKey)&&event.code==='KeyO'){event.preventDefault();fileInput.current?.click();return;}
       if((event.ctrlKey||event.metaKey)&&event.code==='Enter'){event.preventDefault();void doExport();return;}
       if(target?.closest('input,textarea,select,[contenteditable]'))return;
@@ -352,7 +388,7 @@ function App(){
     setSelectedId(sourceKey(file));setTab('edit');history.replaceState(null,'',location.pathname+location.search);
     window.scrollTo({top:0,behavior:'instant'});
   }
-  function removeSource(id:string){if(busy)return;stopPreview();const index=sources.findIndex(item=>item.id===id),source=sources[index];if(!source)return;sourceUrls.revoke(source.url);setRemovedSource({source:{...source,url:''},index,kept:timeline.filter(c=>c.sourceId===id),edited});setSources(items=>items.filter(item=>item.id!==id));setSegments(items=>items.filter(item=>item.sourceId!==id));if(!pending&&sources.length===1)setSettings(current=>({...current,videoCuts:false}));if(selectedId===id)setSelectedId(sources.find(item=>item.id!==id)?.id||null);invalidate();}
+  function removeSource(id:string){if(busy)return;stopPreview();const index=sources.findIndex(item=>item.id===id),source=sources[index];if(!source)return;sourceUrls.revoke(source.url);setRemovedSource({source:{...source,url:''},index,kept:timeline.filter(c=>c.sourceId===id),edited});setSources(items=>items.filter(item=>item.id!==id));setSegments(items=>items.filter(item=>item.sourceId!==id));if(!pending&&sources.length===1){setSettings(current=>({...current,videoCuts:false}));setActiveProject(null);}if(selectedId===id)setSelectedId(sources.find(item=>item.id!==id)?.id||null);invalidate();}
   function restoreRemovedSource(){
     if(busy||!removedSource||sources.length>=10||sources.some(source=>source.id===removedSource.source.id))return;
     const restored={...removedSource.source,url:sourceUrls.create(removedSource.source.file)},next=[...sources];next.splice(Math.min(removedSource.index,next.length),0,restored);
@@ -461,7 +497,7 @@ function App(){
     setJob('export');setProgress({progress:0,message:'Готовлю MP4…'});
     requestAnimationFrame(()=>document.querySelector('#edit-panel .task-panel')?.scrollIntoView({block:'nearest'}));
     const soundLayers=await Promise.all((options.soundLayers??[]).map(async layer=>{
-      try{return {...layer,file:await loadSound(layer.soundId)};}
+      try{return {...layer,file:projectLayers[layer.soundId]??await loadSound(layer.soundId)};}
       catch{throw new Error(`Не удалось открыть наложенный звук «${layer.name}». Верни файл в «Твои звуки» или убери его из наложения.`);}
     }));
     controller.signal.throwIfAborted();
@@ -486,6 +522,12 @@ function App(){
     try{await encodeMontage(sources,timeline,tiktok?tiktokSettings:renderSettings,controller,mode);}catch(error){if(controller.signal.aborted)setNotice('Экспорт остановлен. Можно попробовать быстрый пресет 720p / 30 fps.');else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;}
   }
   function cancel(){abortRef.current?.abort();if(job==='export')cancelEncoder();setProgress(current=>({...current,message:'Останавливаю…'}));}
+  function previewRange(start:number,end:number){
+    if(busy||pending||!timeline.length||start<0||end>outputTotal||end<=start)return;
+    if(transport.playing&&transport.endAt!==null){stopPreview();return;}
+    setError('');setSelectedSegment(null);commandPreview(start,true,end);
+    videoRef.current?.closest('.preview-stage')?.scrollIntoView({block:'nearest'});
+  }
   function playMontage(fromStart=false,endAt:number|null=null){
     if(busy||pending||!timeline.length)return;
     if(!fromStart&&playingRef.current){stopPreview();return;}
@@ -618,6 +660,68 @@ function App(){
   function openBackups(){if(busy)return;changeTab('edit');requestAnimationFrame(()=>{const details=document.querySelector<HTMLDetailsElement>('.workspace-help');if(details){details.open=true;details.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});}});}
   async function installOffline(){if(!('serviceWorker' in navigator)){setOfflineMessage('Офлайн-режим недоступен в этом браузере. Скачай исходники и запускай локально.');return;}setOfflineLoading(true);setOfflineMessage('Сохраняю приложение и локальный видеодвижок…');try{const reg=await navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js',{scope:import.meta.env.BASE_URL});await reg.update();await Promise.race([new Promise<void>((resolve,reject)=>{if(reg.active&&!reg.installing&&!reg.waiting){resolve();return;}const worker=reg.installing||reg.waiting;if(!worker){reject(new Error('Установка офлайн-версии не началась.'));return;}worker.addEventListener('statechange',()=>{if(worker.state==='activated')resolve();else if(worker.state==='redundant')reject(new Error('Офлайн-версия не сохранилась. Проверь свободное место и интернет.'));});}),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('Загрузка офлайн-версии заняла слишком долго. Попробуй ещё раз при стабильном интернете.')),180000))]);setOffline(true);setOfflineMessage('Приложение сохранено в этом браузере. Браузер может очистить кэш — держи и копию исходников.');if(navigator.storage?.persist)void navigator.storage.persist();}catch(error){setOfflineMessage('Офлайн-копия не сохранена. '+messageOf(error));}finally{setOfflineLoading(false);}}
   function saveProject(){const blob=new Blob([projectText()],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='hitori-cut-project.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice('Проект сохранён. JSON содержит настройки и таймкоды, не сами видео и звуки. Библиотека звуков остаётся в этом браузере; сохрани исходники отдельно.');}
+  function showProjects(mode:ShelfMode){
+    if(busy)return;
+    stopPreview();document.querySelector<HTMLVideoElement>('#montage-output video')?.pause();setShelf(mode);
+  }
+  async function storeSnapshot(name:string,replace?:LocalProjectInfo){
+    if(busy||pending||!sources.length)throw new Error('Сначала подключи исходники.');
+    setProjectBusy(true);
+    try{
+      const layers:Record<string,File>={};
+      for(const {soundId,name} of settings.soundLayers??[]){
+        try{layers[soundId]=projectLayers[soundId]??await loadSound(soundId);}
+        catch{throw new Error(`Не удалось подключить звук «${name}». Верни его в библиотеку или убери слой.`);}
+      }
+      const json=projectText();
+      const info=await saveLocalProject({name,replace,cover:sources.find(s=>s.id===timeline[0]?.sourceId)?.thumbnail,json,position:previewClock,
+        videos:sources.map(s=>s.file),music:music?{file:music.file,id:selectedSoundId,duration:music.duration}:null,layers});
+      baseline.current=JSON.stringify(parseProject(json));
+      setActiveProject(info);setNotice(`«${info.name}» сохранён с файлами. Новые изменения можно записать через «Сохранить проект».`);
+      return info;
+    }finally{setProjectBusy(false);}
+  }
+  async function openSnapshot(info:Pick<LocalProjectInfo,'id'>,draft?:EditorDraft){
+    if(busy)return false;
+    if(!draft&&(sources.length||pending||music)&&!window.confirm('Открыть сохранённый проект вместо текущего монтажа? Изменения после последнего сохранения будут потеряны.'))return false;
+    stopPreview();setProjectBusy(true);
+    const temp:string[]=[],controller=new AbortController();abortRef.current=controller;
+    try{
+      const original=await readLocalProject(info.id);
+      const saved=draft?relinkDraft(original,draft):original;
+      if(!saved)return false;
+      const {project}=saved;
+      const loaded:Source[]=[];
+      for(const [index,file] of saved.videos.entries()){
+        const source=project.sources[index],meta=await getVideoMetadata(file,controller.signal);
+        if(Math.abs(meta.duration-source.duration)>.05)throw new Error('Длительность сохранённой записи изменилась. Монтаж не заменён.');
+        const {url,image}=await prepareSourcePreview(file,controller.signal,sourceUrls,thumbnail);temp.push(url);
+        loaded.push({...source,file,url,width:meta.width,height:meta.height,thumbnail:image,analyzed:!!source.candidates.length,audioAvailable:null});
+      }
+      const track=saved.music?{file:saved.music.file,url:sourceUrls.create(saved.music.file),duration:saved.music.duration,name:project.musicName!,analysis:null}:null;
+      if(track)temp.push(track.url);
+      controller.signal.throwIfAborted();
+      // Prepare every new URL before releasing any live media. Failure leaves the desk intact.
+      const picture=project.segments.reduce((n,c)=>n+c.duration,0);
+      const sound=track?audioLength(audioRanges(track.duration,project.settings.musicStart,project.settings.musicRanges)):0;
+      const position=Math.min(saved.position,Math.max(picture,sound));
+      commandPreview(position,false);invalidate();historyReset.current=true;
+      for(const source of sources)sourceUrls.revoke(source.url);
+      if(music)sourceUrls.revoke(music.url);
+      setRemovedSource(null);setDetached(null);setSelectedSegment(null);setPending(null);setFocusMode(false);
+      setSources(loaded);setSegments(project.settings.videoCuts?project.segments:[]);setSettings(project.settings);
+      setSelectedId(project.segments[previewPosition(project.segments,position,project.settings.fps)?.index??0].sourceId);
+      setMusic(track);setSelectedSoundId(saved.music?.id??null);setProjectLayers(saved.layers);
+      baseline.current=JSON.stringify(original.project);
+      if(draft||draftOffer&&draftOffer.soundId===(saved.music?.id??null)&&JSON.stringify(draftOffer.project)===baseline.current)setDraftOffer(null);
+      restoredMusicName.current=null;setActiveProject(saved.info);setError('');
+      setNotice(draft?`Восстановлены правки к проекту «${saved.info.name}».`:`Открыт проект «${saved.info.name}».`);
+      temp.length=0;window.scrollTo({top:0,behavior:'instant'});return true;
+    }finally{
+      for(const url of temp)sourceUrls.revoke(url);
+      setProjectBusy(false);abortRef.current=null;
+    }
+  }
   function connectProject(project:Project){
     setDetached(null);
     commandPreview(0,false);setRemovedSource(null);
@@ -631,6 +735,7 @@ function App(){
     retained.sort((a,b)=>project.sources.findIndex(item=>item.id===a.id)-project.sources.findIndex(item=>item.id===b.id));
     const complete=project.sources.every(item=>retained.some(source=>source.id===item.id));
     if(complete&&project.segments.length){const issue=project.settings.videoCuts?validateEditedVideo(retained,project.segments,3010):validateFullVideo(retained,project.segments,3010);if(issue)throw new Error(issue);}
+    setActiveProject(null);setProjectLayers({});
     const retainedUrls=new Set(retained.map(source=>source.url));sources.filter(source=>!retainedUrls.has(source.url)).forEach(source=>sourceUrls.revoke(source.url));
     if(music)sourceUrls.revoke(music.url);setMusic(null);setSelectedSoundId(null);restoredMusicName.current=project.musicName;
     setSources(retained);setSettings(project.settings);setPending(complete?null:project);setSegments(complete?project.segments:[]);setSelectedId(retained[0]?.id||null);setSelectedSegment(null);invalidate();
@@ -640,6 +745,10 @@ function App(){
   async function restoreDraft(){
     if(!draftOffer||busy)return;
     if(sources.length&&!window.confirm('Заменить текущий монтаж сохранённым черновиком? Несохранённые изменения будут потеряны.'))return;
+    if(draftOffer.linked){
+      try{if(await openSnapshot(draftOffer.linked,draftOffer))return;}
+      catch(error){if(!window.confirm(`${messageOf(error)}\nОткрыть только настройки и подключить файлы вручную?`))return;}
+    }
     stopPreview();setError('');setJob('upload');setProgress({progress:0,message:'Восстанавливаю черновик…'});
     const saved=draftOffer,controller=new AbortController();abortRef.current=controller;
     try{
@@ -664,7 +773,7 @@ function App(){
   }
 
   const recoveryActions=pending&&<div className="cut-recovery" role="region" aria-label="Исходники проекта"><strong>Проект ждёт исходник</strong><p>{missing.map(s=>s.name).join(', ')||'Проверь исходные файлы.'}</p><div>{sources.length>0&&<button className="primary" disabled={busy} onClick={useConnectedFootage}>Монтировать {sources.length===1?'это видео':'открытые видео'}</button>}<button className="quiet" disabled={busy} onClick={()=>fileInput.current?.click()}>Подключить исходник</button></div>{sources.length>0&&<small>При переходе к открытым видео сохраним прежний проект в JSON.</small>}</div>;
-  const cutDock=full&&<div id="player-cut-dock" className="player-cut-dock" tabIndex={-1}>{recoveryActions}<FullVideoTimeline sources={sources} previewPosition={previewClock} segments={timeline} edited={edited} onSeek={seekTimeline} onCut={removeRange} onCutMusic={removeMusicRange} onTrimMusicTail={()=>removeMusicRange(total,musicDuration,{preview:false})} onDetachMusic={music?detachSound:undefined} onRestoreMusic={!music&&detached?restoreDetached:undefined} musicRanges={musicEdit.ranges} musicDuration={musicDuration} musicName={music?.name} total={total} checks={checks} busy={busy} blockedReason={pending?'Подключи исходник или выбери открытое видео.':undefined} valid={valid} onExport={()=>void doExport()} canUndo={editHistory.canUndo()} canRedo={editHistory.canRedo()} onUndo={()=>travelHistory('undo')} onRedo={()=>travelHistory('redo')}/></div>;
+  const cutDock=full&&<div id="player-cut-dock" className="player-cut-dock" tabIndex={-1}>{recoveryActions}<FullVideoTimeline sources={sources} previewPosition={previewClock} segments={timeline} edited={edited} onSeek={seekTimeline} onCut={removeRange} onKeep={keepRange} onPreviewRange={previewRange} playingRange={transport.playing&&transport.endAt!==null} onCutMusic={removeMusicRange} onTrimMusicTail={()=>removeMusicRange(total,musicDuration,{preview:false})} onDetachMusic={music?detachSound:undefined} onRestoreMusic={!music&&detached?restoreDetached:undefined} musicFile={music?.file} musicRanges={musicEdit.ranges} musicDuration={musicDuration} musicName={music?.name} total={total} checks={checks} busy={busy} blockedReason={pending?'Подключи исходник или выбери открытое видео.':undefined} valid={valid} onExport={()=>void doExport()} canUndo={editHistory.canUndo()} canRedo={editHistory.canRedo()} onUndo={()=>travelHistory('undo')} onRedo={()=>travelHistory('redo')}/></div>;
   return <>
     <a className="skip" href="#workspace">К редактору</a>
     <header className="app-header">
@@ -703,17 +812,22 @@ function App(){
         setDetached(null);if(separate){stopPreview();invalidate();historyReset.current=true;restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');history.replaceState(null,'',location.pathname+location.search);}}/></div>
       <div id="edit-panel" className={starting?'studio-start':'cut-workspace-open'} role="tabpanel" aria-labelledby="tab-edit" hidden={tab!=='edit'}>
       {starting?
-        <NewMontage busy={busy} onAdd={()=>fileInput.current?.click()} onOpen={()=>projectInput.current?.click()} onImport={()=>changeTab('import')} onArchive={()=>changeTab('videos')}/>:
+        <NewMontage busy={busy} onAdd={()=>fileInput.current?.click()} onOpen={()=>showProjects('open')} onImport={()=>changeTab('import')} onArchive={()=>changeTab('videos')}/>:
         <div className="page-title">
-          <div className="desk-identity"><h1>Видеоредактор</h1><span>{pending?'Подключи исходники':`${clock(outputTotal,true)} · ${settings.resolution}p · ${settings.fps} fps`}</span></div>
+          <div className="desk-identity"><h1 title={activeProject?.name}>{activeProject?.name??'Видеоредактор'}</h1><span>{pending?'Подключи исходники':`${clock(outputTotal,true)} · ${settings.resolution}p · ${settings.fps} fps`}</span></div>
           <div className="project-actions">
             {full&&sources.length>0&&<button className="quiet scissors" onClick={()=>{const dock=document.getElementById('player-cut-dock');dock?.focus({preventScroll:true});dock?.scrollIntoView({block:'center'});}}><ToolIcon name="cut"/>Ножницы</button>}
-            <button className="quiet" disabled={busy} onClick={()=>projectInput.current?.click()}>Открыть проект</button>
-            <button className="quiet" disabled={busy||!sources.length} onClick={saveProject} title="Сохранить настройки и склейки в JSON без видео">Сохранить проект</button>
-            <ExportMenu disabled={busy||!sources.length} settings={settings} valid={valid} tiktokValid={tiktokValid} videoLength={total} outputLength={outputTotal} onOpen={stopPreview} onExport={mode=>void doExport(mode)} problem={[...checks,...tiktokChecks].find(c=>c.kind==='error')?.message}/>
+            <button className="quiet" disabled={busy} onClick={()=>showProjects('open')}>Открыть проект</button>
+            <button className="quiet" disabled={busy||!sources.length} onClick={()=>showProjects('save')}>Сохранить проект</button>
+            <ExportMenu onQuality={updateSettings} disabled={busy||!sources.length} settings={settings} valid={valid} tiktokValid={tiktokValid} videoLength={total} outputLength={outputTotal} onOpen={stopPreview} onExport={mode=>void doExport(mode)} problem={[...checks,...tiktokChecks].find(c=>c.kind==='error')?.message}/>
           </div>
         </div>}
-      {draftOffer&&<section className="draft-offer" aria-label="Сохранённый черновик"><div><strong>Продолжить монтаж?</strong><p>{draftOffer.project.sources[0]?.name} · {new Date(draftOffer.savedAt).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}. Подключи исходники, чтобы восстановить склейки и настройки.</p></div><div><button className="primary" disabled={busy} onClick={()=>void restoreDraft()}>Восстановить</button><button className="text-button" disabled={busy} onClick={discardDraft}>Удалить черновик</button></div></section>}
+      <ProjectShelf mode={shelf} active={activeProject} busy={busy} starting={starting&&tab==='edit'}
+        defaultName={sources[0]?.name.replace(/\.[^.]+$/,'')||'Мой монтаж'} sourceBytes={sources.reduce((n,s)=>n+s.file.size,0)}
+        canSave={!pending&&!!sources.length} onSave={storeSnapshot} onRestore={openSnapshot} onCancel={()=>setShelf(null)}
+        onBrowse={()=>showProjects('open')} onRemove={id=>{if(activeProject?.id===id)setActiveProject(null);}}
+        onJson={()=>{setShelf(null);projectInput.current?.click();}} onDownload={()=>{setShelf(null);saveProject();}}/>
+      {draftOffer&&<section className="draft-offer" aria-label="Сохранённый черновик"><div><strong>Продолжить монтаж?</strong><p>{draftOffer.project.sources[0]?.name} · {new Date(draftOffer.savedAt).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}. {draftOffer.linked?'Правки после сохранения проекта. Попробуем подключить его файлы.':'Подключи исходники, чтобы восстановить склейки и настройки.'}</p></div><div><button className="primary" disabled={busy} onClick={()=>void restoreDraft()}>Восстановить</button><button className="text-button" disabled={busy} onClick={discardDraft}>Удалить черновик</button></div></section>}
       {starting?<section className="start-formats" aria-label="Быстрый старт">
         <div><h2>Формат ролика</h2><span>Можно изменить в редакторе</span></div>
         <FormatPicker settings={settings} disabled={busy} onPick={id=>updateSettings(applyPreset(settings,id))}/>
@@ -746,7 +860,7 @@ function App(){
         </aside>
         <aside tabIndex={-1} className="media-bin audio-shelf" aria-label="Свои звуки и музыка">
           <SoundLibrary onLayer={addSoundLayer} layerIds={settings.soundLayers?.map(layer=>layer.soundId)} selectionTools={music&&selectedSoundId&&<SubtitleControls key={selectedSoundId} track={subtitleTrack} disabled={busy} progress={job==='subtitles'?progress.message:''} problem={subtitleProblem?.id===selectedSoundId?subtitleProblem.text:''} onToggle={()=>void toggleSubtitles()} onRegenerate={()=>void toggleSubtitles(true)} onCancel={cancel} onChange={updateSubtitleTrack}/>} addLabel="Добавить свой звук" selectionLabel="В ролике" disabled={busy} active={tab==='edit'&&(!starting||toolsOpen)&&!focusMode} selectedId={selectedSoundId} currentName={music?.name||null} onSelect={useSavedSound} onRename={sound=>{if(selectedSoundId===sound.id)setMusic(current=>current?{...current,name:sound.name}:current);}} onBusyChange={value=>{if(value)stopPreview();setLibraryBusy(value);}} onListen={stopPreview}/>{music&&<div className="music-controls"><div className="waveform" role="img" aria-label={music.analysis?'Волновая форма музыки':'Музыка добавлена'}>{music.analysis?.waveform.length?music.analysis.waveform.map((value,index)=><i key={index} style={{height:Math.max(2,Math.min(1,value)*32)}}/>):<span>Твой звук · без автоматической нарезки</span>}</div><div className="compact-fields"><label>Начало твоего звука, с<input type="number" min="0" max={Math.max(0,music.duration-.1)} step=".1" value={settings.musicStart} disabled={busy||!!settings.musicRanges} title={settings.musicRanges?'Начало задано вырезками на звуковой дорожке':undefined} onChange={event=>updateSettings({musicStart:clamp(Number(event.target.value)||0,0,Math.max(0,music.duration-.1))})}/></label><button className="text-button" disabled={busy||!!pending} onClick={detachSound}>Убрать звук</button></div>{settings.musicRanges&&<button type="button" className="text-button" disabled={busy} onClick={()=>updateSettings({musicRanges:undefined})}>Вернуть звук без вырезок</button>}{musicDuration<total&&<p className="micro-note">Музыки не хватит до конца: оставшаяся часть будет без неё. Выбери трек длиннее или сдвинь начало.</p>}</div>}
-          <EditorSoundMixer layers={settings.soundLayers} onChange={soundLayers=>updateSettings({soundLayers})} disabled={busy} positionRef={positionRef} serial={transport.serial} playing={tab==='edit'&&previewing&&!pending&&!busy} duration={outputTotal} gameVolume={settings.gameVolume} onGameVolume={gameVolume=>updateSettings({gameVolume})} musicName={music?.name} musicVolume={settings.musicVolume} onMusicVolume={musicVolume=>updateSettings({musicVolume})}/>
+          <EditorSoundMixer projectFiles={projectLayers} layers={settings.soundLayers} onChange={soundLayers=>updateSettings({soundLayers})} disabled={busy} positionRef={positionRef} serial={transport.serial} playing={tab==='edit'&&previewing&&!pending&&!busy} duration={outputTotal} gameVolume={settings.gameVolume} onGameVolume={gameVolume=>updateSettings({gameVolume})} musicName={music?.name} musicVolume={settings.musicVolume} onMusicVolume={musicVolume=>updateSettings({musicVolume})}/>
         </aside>
         <section className="preview-panel" tabIndex={-1} aria-labelledby="preview-title"><div className="panel-title"><h2 id="preview-title">{previewing?(full?'Смотрим монтаж':'Смотрим подборку'):'Предпросмотр'}</h2>
             {activeSource&&<button type="button" className="focus-toggle" aria-pressed={focusMode} onClick={e=>{
@@ -769,7 +883,7 @@ function App(){
       {result&&<section id="montage-output" className="output-panel" aria-label="Готовый ролик"><div><div className="success-label"><Icon name="check" size={18}/>Готово. Это твой файл.</div><h2>{clock(result.duration,true)} · {sizeLabel(result.size)}</h2><div className="export-options-summary"><span>{result.width}×{result.height}</span><span>{result.fps} fps · H.264 / AAC</span><span>{result.hasLogo?'Твой логотип hsoftt':'Без добавленного логотипа'}</span>{result.mode==='tiktok'&&<span>Для TikTok · 9:16</span>}</div>{result.archiveIssue?<p role="alert">Не удалось добавить в «Мои видео»: {result.archiveIssue} Скачай MP4 отдельно.</p>:<p>Копия в этом браузере: <button type="button" className="text-button" disabled={busy} onClick={()=>changeTab('videos')}>Открыть «Мои видео»</button></p>}<a className="export-button download-ready" href={result.url} download={result.name}><Icon name="download" size={20}/>Скачать MP4</a></div><video className="output-video" src={result.url} controls playsInline preload="metadata"/></section>}
       <section className="help-panel"><details><summary>Как пользоваться и что важно знать</summary><div className="help-grid"><div><h3>Три простых шага</h3><ol><li>Добавь видео с компьютера или получи его из Kuaishou.</li><li>Выбери дорожку «Видео» или «Музыка / озвучка», выдели интервал и нажми кнопку вырезания. Вторая дорожка не изменится.</li><li>Нажми «Сохранить MP4» и скачай MP4. Публикуешь его ты сам.</li></ol></div><div><h3>Честно про ограничения</h3><p>Без ручных вырезок записи сохраняются целиком в порядке добавления. Автоматического поиска киллов и удаления голосов здесь нет. Общая длительность — до 5 минут; если лимит превышен, выдаём ошибку, а не обрезанный файл.</p><p>1080p / 60 fps требует много памяти и времени. Лучше Chrome или Edge на компьютере. Если вкладка не справляется, выбери 720p / 30 fps. Держи её открытой до конца.</p></div><div><h3>Качество и музыка</h3><p>Кодирование с высоким качеством, но не побитовое копирование. 60 fps не превратит исходные 30 в настоящие 60. Соцсети дополнительно пережимают загрузки.</p><p>Используй музыку, которую тебе разрешено публиковать. Сайт не даёт прав на трек и не гарантирует отсутствие блокировок площадок.</p></div><div><h3>Как оставить себе надолго</h3><p>Сохрани приложение офлайн, скачай исходники с GitHub и резервную копию звуков в «Моих копиях». Кэш браузера может быть очищен, бесплатный хостинг может изменить условия. Для постоянной копии запускай проект локально по инструкции в README.</p><p>Проект JSON хранит только настройки, имена и таймкоды. Исходные видео и музыку сохраняй отдельно.</p></div></div></details></section>
       </div>
-    </main><footer className="app-footer"><span>HITORI CUT · 1.13</span><a href="https://github.com/Jitteryy/hitori-cut" target="_blank" rel="noopener noreferrer">Код и инструкция</a></footer>
+    </main><footer className="app-footer"><span>HITORI CUT · 1.14</span><a href="https://github.com/Jitteryy/hitori-cut" target="_blank" rel="noopener noreferrer">Код и инструкция</a></footer>
   </>;
 }
 createRoot(document.getElementById('root')!).render(<AppBoundary><App/></AppBoundary>);

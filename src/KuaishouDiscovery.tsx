@@ -1,8 +1,18 @@
-import {useEffect,useRef,useState} from 'react';
-import {loadCatalog,loadFeedback,saveFeedback,screeningPicks,searchFeeds,topPicks,undoSkip,VARIANT_COUNT,type ArchiveSample,type Candidate,type Feedback,type FeedReport} from './discovery';
+import {useEffect,useRef,useState,type KeyboardEvent} from 'react';
+import {loadCatalog,loadFeedback,moveReview,reviewQueues,saveFeedback,screeningPicks,searchFeeds,undoSkip,VARIANT_COUNT,type ArchiveSample,type Candidate,type Feedback,type FeedReport,type ReviewQueue} from './discovery';
 import {listVideos} from './video-archive';
 import {clock} from './project';
 import './kuaishou-discovery.css';
+
+const queues:Record<ReviewQueue,string>={fresh:'Новые',later:'На потом',skipped:'Пропущенные'};
+const queueKeys=Object.keys(queues) as ReviewQueue[];
+
+function horizontalStep(event:KeyboardEvent){
+  if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return 0;
+  const step=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0;
+  if(step)event.preventDefault();
+  return step;
+}
 
 type Props={
   active:boolean;disabled:boolean;onQueue:(url:string)=>string;onStop:()=>void;
@@ -35,26 +45,29 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   const [screen,setScreen]=useState<Candidate|null>(null);
   const [skipped,setSkipped]=useState<{item:Candidate;shortOnly:boolean}|null>(null);
   const [pin,setPin]=useState<string|null>(null);
+  const [queue,setQueue]=useState<ReviewQueue>('fresh');
+  const selectedQueue=useRef<HTMLButtonElement>(null);
   const [online,setOnline]=useState(()=>globalThis.navigator?.onLine!==false);
   const editing=useRef(false);
   const [local,setLocal]=useState<{id:string;file:File;url:string}|null>(null);
   // Keep the playable source across partial refreshes, without mixing old hits
   // into the live search counts or its unverified queue.
   const [playing,setPlaying]=useState<Candidate|null>(null);
-  const picks=topPicks(catalog,live,feedback,archive,shortOnly);
+  const lists=reviewQueues(catalog,live,feedback,archive,shortOnly),picks=lists[queue];
+  const position=Math.max(0,picks.findIndex(c=>c.id===pin));
   const matches=screeningPicks(catalog,live,feedback,archive,shortOnly);
   // A refresh can reorder feeds. Never replace a clip mid-review, and never
   // promote a saved screening preview into the timestamped catalog.
-  const current=screen?(matches.find(c=>c.id===screen.id)??screen):(picks.find(c=>c.id===pin)??picks[0]);
+  const current=screen?(matches.find(c=>c.id===screen.id)??screen):picks[position];
   const locked=disabled||!!transfer;
-  const exhausted=!current&&!loading;
+  const exhausted=queue==='fresh'&&!current&&!loading;
   const unavailable=report&&report.failed===report.done;
   useEffect(()=>{
     if(current?.review)setPin(current.id);
     if(current?.id!==playing?.id||(current?.preview&&playing?.preview!==current.preview))setPlaying(current??null);
   },[current,playing]);
   const cached=local&&local.id===current?.id?local:null;
-  const preview=cached&&current?{...current,preview:cached.url}:!current?.preview&&playing?.id===current?.id&&playing?.preview?playing:current;
+  const preview=current&&{...current,preview:cached?.url??current.preview??(playing?.id===current.id?playing.preview:undefined)};
   // A local preview is temporary. Never persist its URL or retain skipped footage.
   useEffect(()=>()=>{if(local)URL.revokeObjectURL(local.url);},[local]);
   useEffect(()=>{if(!active||!visible||local?.id!==current?.id)setLocal(null);},[active,visible,current?.id,local]);
@@ -106,19 +119,42 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     return ()=>{cancelled=true;};
   },[active]);
 
-  function next(){
+  function browse(to:ReviewQueue,id:string|null=null){
+    setQueue(to);setScreen(null);setPin(id);setFailure('');setNotice('');
+  }
+  function stepQueue(event:KeyboardEvent,key:ReviewQueue){
+    const step=horizontalStep(event);
+    if(!step||locked)return;
+    browse(queueKeys[(queueKeys.indexOf(key)+step+queueKeys.length)%queueKeys.length]);
+    requestAnimationFrame(()=>selectedQueue.current?.focus());
+  }
+  function page(step:number){
+    if(!step||locked||!picks.length)return;
+    browse(queue,picks[(position+step+picks.length)%picks.length].id);
+  }
+  function decide(to:ReviewQueue){
     if(!current||locked||editing.current)return;
-    const value={...feedback,rejected:[...feedback.rejected,current.id]};
-    persist(value);setNotice('');setFailure('');
-    setSkipped({item:current,shortOnly});
-    if(!current.review)setScreen(matches.find(c=>c.id!==current.id)??null);
+    persist(moveReview(feedback,current,to));
+    if(to==='skipped')setSkipped({item:current,shortOnly});
+    else if(skipped?.item.id===current.id)setSkipped(null);
+    if(to==='fresh'){
+      if((current.duration??0)>60)setShortOnly(false);
+      browse('fresh',current.id);
+    }else{
+      browse(queue,picks[position+1]?.id??picks[position-1]?.id);
+      if(!current.review)setScreen(matches.find(c=>c.id!==current.id)??null);
+    }
+    if(to==='later')setNotice('Ролик добавлен в «На потом».');
+    if(to==='fresh'||(current.review&&picks.length===1)||(!current.review&&matches.length<=1)){
+      requestAnimationFrame(()=>selectedQueue.current?.focus());
+    }
   }
   function undo(){
     if(!skipped||locked||editing.current)return;
     const {item}=skipped;
     persist(undoSkip(feedback,item.id));setShortOnly(skipped.shortOnly);
-    setScreen(item.review?null:item);setPin(item.id);
-    setSkipped(null);setFailure('');setNotice('');
+    browse('fresh',item.id);setScreen(item.review?null:item);
+    setSkipped(null);requestAnimationFrame(()=>selectedQueue.current?.focus());
   }
   async function edit(item:Candidate,approve=true){
     if(locked||editing.current)return;
@@ -128,7 +164,8 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
       const file=await onLoad(item,(message,canStop)=>setTransfer({message,canStop}),approve,approve&&cached?.id===item.id?cached.file:undefined);
       if(!approve){setLocal({id:item.id,file,url:URL.createObjectURL(file)});return;}
       if(screen?.id===item.id)setScreen(null);
-      if(!feedback.approved.some(c=>c.id===item.id))persist({...feedback,approved:[...feedback.approved,item]});
+      if(skipped?.item.id===item.id)setSkipped(null);
+      if(!feedback.approved.some(c=>c.id===item.id))persist(moveReview(feedback,item,'approved'));
     }catch(error){setFailure(error instanceof Error?error.message:String(error));}
     finally{editing.current=false;setTransfer(null);}
   }
@@ -144,14 +181,25 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M7 3 2 8l5 5M2 8h10a5 5 0 0 1 0 10H9" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg>
           Отменить пропуск
         </button>}
-        <button disabled={locked} aria-pressed={shortOnly} onClick={()=>{setShortOnly(!shortOnly);setScreen(null);setFailure('');}}>До 1 минуты</button>
+        {queue==='fresh'&&<button disabled={locked} aria-pressed={shortOnly} onClick={()=>{setShortOnly(!shortOnly);setScreen(null);setFailure('');setNotice('');}}>До 1 минуты</button>}
       </div>
     </header>
+    <div className="ks-queues" role="group" aria-label="Проверенные ролики">
+      {queueKeys.map(key=><button key={key} ref={queue===key?selectedQueue:null} onKeyDown={e=>stepQueue(e,key)}
+        disabled={locked} aria-pressed={queue===key} onClick={()=>{if(queue!==key||screen)browse(key);}}>
+        {queues[key]} <span>{lists[key].length}</span>
+      </button>)}
+    </div>
     {current?<article className="ks-detail">
       {active&&visible&&!transfer&&preview?<InlinePreview key={preview.preview??preview.id} item={preview} loading={loading&&online} onPreview={()=>void edit(current,false)} disabled={locked||!online}/>:<div className="ks-source">
         {transferStatus}
       </div>}
       <div>
+        {queue!=='fresh'&&picks.length>1&&<div className="ks-pager" role="group" aria-label="Листать ролики" onKeyDown={e=>page(horizontalStep(e))}>
+          <button disabled={locked} aria-label="Предыдущий ролик" onClick={()=>page(-1)}>‹</button>
+          <span aria-live="polite">{position+1} из {picks.length}</span>
+          <button disabled={locked} aria-label="Следующий ролик" onClick={()=>page(1)}>›</button>
+        </div>}
         <div aria-live="polite" aria-atomic="true">
           {current.review?<>
             <p className="ks-checked">Проверено · С {clock(current.review.at,true)} из {clock(current.duration!)}</p>
@@ -169,19 +217,30 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
         </div>
         {!transfer&&<div className="ks-vote">
           <button className="ks-primary" disabled={locked||(!online&&!cached)} onClick={()=>void edit(current)}>Одобрить и в монтаж</button>
-          <button disabled={locked} onClick={next} title="Отклонить и показать следующий ролик">Следующий</button>
+          {current.review&&queue!=='later'&&<button className="ks-bookmark" disabled={locked} onClick={()=>decide('later')}>
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h10a1 1 0 0 1 1 1v14l-6-4-6 4v-14a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"/></svg>
+            Отложить
+          </button>}
+          {queue==='fresh'?<button disabled={locked} onClick={()=>decide('skipped')} title="Отклонить и показать следующий ролик">Следующий</button>:
+            <button disabled={locked} onClick={()=>decide('fresh')}>Вернуть в новые</button>}
           {!current.review&&<button disabled={locked} onClick={()=>{setScreen(null);setFailure('');}}>Закрыть просмотр</button>}
         </div>}
       </div>
     </article>:<div className="ks-empty">
       {transferStatus}
-      <h3 role="status">{loading&&!report?'Обновляю подборку…':catalogError&&!catalog.length?'Подборка недоступна':shortOnly?'Проверенных роликов до минуты больше нет':'Новых проверенных роликов нет'}</h3>
-      {shortOnly&&<p>Отключи фильтр «До 1 минуты», чтобы увидеть длинные ролики.</p>}
-      {matches.length>0&&<div className="ks-screening">
+      <h3 role="status">{loading&&!catalog.length&&!report?'Обновляю подборку…':catalogError&&!catalog.length?'Подборка недоступна':
+        queue==='later'?'Нет отложенных роликов':queue==='skipped'?'Нет пропущенных проверенных роликов':
+        shortOnly?'Проверенных роликов до минуты больше нет':'Новых проверенных роликов нет'}</h3>
+      {queue==='later'&&<p>Нажми «Отложить» под проверенным роликом. В этом браузере сохранится только его идентификатор.</p>}
+      {queue==='skipped'&&<p>Сюда попадают проверенные ролики, когда ты нажимаешь «Следующий».</p>}
+      {queue==='fresh'&&shortOnly&&<p>Отключи фильтр «До 1 минуты», чтобы увидеть длинные ролики.</p>}
+      {queue==='fresh'&&matches.length>0&&<div className="ks-screening">
         <p>Совпадения по описанию. Подсветка в кадре не проверена.</p>
-        <button disabled={locked} onClick={()=>setScreen(matches[0])}>Посмотреть совпадения ({matches.length})</button>
+        <button disabled={locked} onClick={()=>{setNotice('');setScreen(matches[0]);}}>Посмотреть совпадения ({matches.length})</button>
       </div>}
     </div>}
+    <div className="ks-notice" role="status">{notice}</div>
+    {storageWarning&&<p className="ks-warning" role="alert">Браузер не сохранил выбор. Ссылки доступны только в этой вкладке.</p>}
     <div className="ks-search">
       <div role="status">
         {!online?'Нет сети. Продолжу поиск после подключения.':loading?`Ищу в Kuaishou… Направлений: ${report?.done??0} из ${VARIANT_COUNT}.`:
@@ -201,6 +260,5 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
         <button disabled={locked} onClick={()=>{persist({...feedback,approved:feedback.approved.filter(x=>x.id!==item.id),rejected:[...feedback.rejected,item.id]});setNotice('Ссылка убрана из одобренных.');}}>Убрать</button>
       </div>
     </li>)}</ul></details>}
-    <div role="status">{notice}</div>{storageWarning&&<p role="alert">Браузер не сохранил выбор. Ссылки доступны только в этой вкладке.</p>}
   </section>;
 }

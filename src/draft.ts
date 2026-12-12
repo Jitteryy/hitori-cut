@@ -2,7 +2,15 @@ import { parseProject, type Project } from './project';
 
 export const DRAFT_STORAGE_KEY = 'hitori-cut-editor-draft-v1';
 export const DRAFT_MAX_BYTES = 2 * 1024 * 1024;
-export type EditorDraft = { project: Project; soundId: string | null; savedAt: number };
+export type DraftLink = { id:string; revision:string; unchanged:boolean; position:number };
+export type EditorDraft = { project: Project; soundId: string | null; savedAt: number; linked?:DraftLink };
+function validLink(value:unknown):DraftLink|undefined {
+  if(!value||typeof value!=='object')return;
+  const {id,revision,position,unchanged}=value as DraftLink;
+  const uuid=/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+  if(typeof id!=='string'||!uuid.test(id)||typeof revision!=='string'||!uuid.test(revision)||typeof unchanged!=='boolean'||!Number.isFinite(position)||position<0)return;
+  return {id,revision,position,unchanged};
+}
 export type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function checkSize(text: string): void {
@@ -35,7 +43,8 @@ function decodeDraft(text: string): EditorDraft {
   checkSoundId(value.soundId);
   // Reuse the project import validator and strip any unexpected fields, including media.
   const project = parseProject(JSON.stringify(value.project));
-  return { project, soundId: value.soundId, savedAt: value.savedAt };
+  const linked=validLink(value.linked);
+  return { project, soundId: value.soundId, savedAt: value.savedAt, ...(linked?{linked}:{}) };
 }
 
 function storageError(action: 'read' | 'write' | 'remove', error: unknown): Error {
@@ -65,11 +74,11 @@ export function createDraftStorage(storage?: DraftStorage | null) {
     return text === null ? null : decodeDraft(text);
   }
 
-  function writeDraft(projectJson: string, soundId: string | null): void {
+  function writeDraft(projectJson: string, soundId: string | null, linked?: DraftLink): void {
     checkSize(projectJson);
     const project = parseProject(projectJson);
     checkSoundId(soundId);
-    const text = JSON.stringify({ version: 1, project, soundId, savedAt: Date.now() });
+    const text = JSON.stringify({ version: 1, project, soundId, savedAt: Date.now(), linked:validLink(linked) });
     checkSize(text);
     // Do not silently replace corrupted/recoverable data during autosave.
     // The caller must offer an explicit removeDraft action before starting over.

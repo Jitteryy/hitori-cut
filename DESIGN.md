@@ -12,6 +12,9 @@ Designspiration is the visual reference: a compact masthead, white space, tightl
 - The welcome screen uses an original illustrated film strip and eclipse study. The import and archive headings stay compact to give the footage priority. Saved videos and import results use a responsive gallery without reordering files. The editor's empty preview uses monochrome graphics, not a fabricated gameplay thumbnail.
 - Keep media geometry and content separate from the theme: no global filters, video colour treatment, changes to burned captions, or changes to the hsoftt watermark. Status and selection must be visible on the light backgrounds; preserve keyboard outlines and reduced-motion preferences.
 
+- Keep named projects separate from final MP4s and lightweight autosave. Recent edits appear only when available, using real local footage, duration and file count. Clearly distinguish browser storage from portable JSON.
+- Use one time window for video, audio, the ruler and playhead. Waveforms reflect decoded audio, never decorative bars. Preserve independent music timing for video-only edits and expose selection preview before a destructive action.
+
 ## Implementation
 
 `src/gallery.css` loads the late, presentation-only styles for the shell, editor, collections and tools. Preserve the timeline interval geometry, native playback controls, panel semantics, hidden states, file pickers and accessible names. The standalone sound-pack receiver has its own stylesheet. HTML and installable-app theme colours match the white canvas before startup.

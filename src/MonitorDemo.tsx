@@ -12,8 +12,8 @@ export function MonitorDemo({busy}:{busy:boolean}){
     if(new URLSearchParams(location.search).get('demo')==='1'&&!dialog.current?.open)dialog.current?.showModal();
   },[]);
   return <>
-    <button className="demo-trigger" type="button" disabled={busy} onClick={()=>dialog.current?.showModal()}>
-      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" d="M4 2v14L16 9z"/></svg>Попробовать на примере
+    <button className="demo-trigger" aria-label="Попробовать на примере" type="button" disabled={busy} onClick={()=>dialog.current?.showModal()}>
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" d="M4 2v14L16 9z"/></svg><span>Попробовать<span className="demo-long"> на примере</span></span>
     </button>
     <dialog ref={dialog} className="monitor-demo" aria-labelledby="demo-title" onKeyDown={event=>event.stopPropagation()}>
       <div className="demo-layout">

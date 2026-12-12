@@ -201,7 +201,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
           <button disabled={locked} aria-label="Следующий ролик" onClick={()=>page(1)}>›</button>
         </div>}
         <div aria-live="polite" aria-atomic="true">
-          {current.review?<>
+          <div className="ks-description" key={current.id}>{current.review?<>
             <p className="ks-checked">Проверено · С {clock(current.review.at,true)} из {clock(current.duration!)}</p>
             <h3>{current.tags?.at(-1)??'Подсветка за укрытием'}</h3>
             <p>{current.review.note}</p>
@@ -209,7 +209,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
             <p className="ks-warning">Подсветка не проверена · {clock(current.duration!)}</p>
             <h3>Совпадение по описанию</h3>
             <p dir="auto">{current.title}</p>
-          </>}
+          </>}</div>
         </div>
         <div className="ks-credit">
           {current.author&&<bdi>{current.author}</bdi>}

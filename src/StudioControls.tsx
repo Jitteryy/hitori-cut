@@ -1,4 +1,4 @@
-import {useRef,type KeyboardEvent,type ReactNode} from 'react';
+import {useLayoutEffect,useRef,type KeyboardEvent,type ReactNode} from 'react';
 import type {EditSettings} from './contracts';
 import {tiktokExportSettings,type ExportMode} from './editor-ui';
 import {getOutputDimensions} from './render';
@@ -27,13 +27,26 @@ export function ToolIcon({name,size=18}:{name:keyof typeof icons;size?:number}){
 const tabs=['edit','videos','import'] as const;
 type Tab=typeof tabs[number];
 export function WorkTabs({tab,select,disabled}:{tab:Tab;select:(tab:Tab)=>void;disabled:boolean}){
+  const track=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const list=track.current!, selected=list.querySelector<HTMLElement>('[aria-selected=true]')!;
+    const place=()=>{
+      list.style.setProperty('--tab-left',`${selected.offsetLeft}px`);
+      list.style.setProperty('--tab-width',`${selected.offsetWidth}px`);
+    };
+    place();
+    if(typeof ResizeObserver==='undefined')return;
+    const observer=new ResizeObserver(place);
+    for(const item of list.children)observer.observe(item);
+    return()=>observer.disconnect();
+  },[tab]);
   function move(event:KeyboardEvent<HTMLDivElement>){
     const index=tabs.indexOf(tab);
     const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:event.key==='ArrowLeft'?(index+tabs.length-1)%tabs.length:event.key==='ArrowRight'?(index+1)%tabs.length:-1;
     if(disabled||next<0)return;
     event.preventDefault();select(tabs[next]);document.getElementById('tab-'+tabs[next])?.focus();
   }
-  return <nav className="work-tabs" aria-label="Навигация по студии"><div className="work-tab-list" role="tablist" aria-label="Инструменты" onKeyDown={move}>
+  return <nav className="work-tabs" aria-label="Навигация по студии"><div ref={track} className="work-tab-list" role="tablist" aria-label="Инструменты" onKeyDown={move}>
     {tabs.map((id,i)=><button key={id} id={'tab-'+id} role="tab" tabIndex={tab===id?0:-1} aria-selected={tab===id} aria-controls={id+'-panel'} disabled={disabled} onClick={()=>select(id)}><ToolIcon name={id}/>{['Видео','Мои видео','Kuaishou'][i]}</button>)}
   </div></nav>;
 }

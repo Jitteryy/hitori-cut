@@ -18,9 +18,8 @@ main:has(.cut-workspace-open:not([hidden])) {padding-top:15px}
 .offline-status button {margin-left:auto}
 /* Start a cut, select the output and access the rest of the desk on demand. */
 .new-montage {background:linear-gradient(108deg,#f2f6fb 0%,#edf3fc 50%,#dce7f8 100%);border-radius:20px;padding:clamp(30px,3.5vw,60px);margin-bottom:0;color:var(--studio-ink)}
-.new-montage::before {background:url('./film-study.webp') no-repeat left center/auto 100%;left:43%;filter:drop-shadow(4px 16px 14px #21356426);clip-path:inset(0 round 0 20px 20px 0)}
+
 .new-montage.drag-target {outline:3px dashed var(--studio-blue);outline-offset:-6px}
-.new-montage.drag-target::before {opacity:.6}
 .new-montage h1 {font-size:clamp(41px,4.9vw,75px);letter-spacing:-.065em;font-weight:800;line-height:1.1}
 .new-montage>p {margin:13px 0 28px;color:#465467;line-height:1.5;font-weight:500;font-size:clamp(15px,1.15vw,18px)}
 .start-actions button {border-radius:10px;font-weight:750;height:50px;border-color:#ccd5e1;color:var(--studio-ink);font-size:15px}
@@ -138,7 +137,6 @@ main:has(.cut-workspace-open:not([hidden])) {padding-top:15px}
 }
 @media(max-width:1080px){
   .work-tabs {padding-block:6px}
-  .new-montage::before {left:46%;background-size:auto 94%}
   .new-montage h1 {font-size:clamp(38px,5vw,54px)}
   .format-picker button {padding:16px 13px;gap:10px}
   .format-sketch {width:36px}
@@ -146,7 +144,6 @@ main:has(.cut-workspace-open:not([hidden])) {padding-top:15px}
   .format-picker small {font-size:12px}
 }
 @media(max-width:900px){
-  .new-montage::before {left:max(385px,46%);background-size:auto 100%;background-position:-35px center}
   .new-montage>p {max-width:340px}
   .format-picker {gap:8px}
   .format-picker button {flex-direction:column;align-items:start;position:relative}
@@ -166,7 +163,6 @@ main:has(.cut-workspace-open:not([hidden])) {padding-top:15px}
   .studio-status .show-tools {padding-inline:0;font-size:12px}
   .studio-start .studio-status>span {flex:0 1 auto;min-width:0}
   .new-montage {padding:clamp(116px,35vw,192px) 20px 19px;border-radius:16px;background:linear-gradient(165deg,#dee8fb,#f3f7fd 60%)}
-  .new-montage::before {inset:0 0 auto;height:clamp(108px,34vw,186px);background-size:100% auto;background-position:center 36%;clip-path:inset(0 round 16px 16px 0 0);mask-image:linear-gradient(black 80%,transparent)}
   .new-montage h1 {font-size:clamp(31px,8.8vw,43px)}
   .new-montage>p {font-size:14px;max-width:none;margin:9px 0 17px}
   .start-limits {font-size:11px;line-height:1.55;margin-top:9px}

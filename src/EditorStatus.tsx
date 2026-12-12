@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {TaskProgress} from './contracts';
 import {clock} from './project';
 import {MonitorDemo} from './MonitorDemo';
+import {FilmLandscape} from './FilmLandscape';
 import {elapsedLabel,progressLabel} from './editor-ui';
 import {ToolIcon} from './StudioControls';
 
@@ -11,6 +12,7 @@ export function NewMontage({busy,onAdd,onOpen,onImport,onArchive}:{busy:boolean;
     onDragOver={e=>{if(!busy&&e.dataTransfer.types.includes('Files'))setOver(true);}}
     onDragLeave={e=>{if(!(e.relatedTarget instanceof Node&&e.currentTarget.contains(e.relatedTarget)))setOver(false);}}
     onDrop={()=>setOver(false)}>
+    <FilmLandscape/>
     <h1 id="new-title">Новый монтаж</h1>
     <p>{over?'Отпусти файлы, чтобы открыть их в редакторе.':'Перетащи видео сюда или выбери на устройстве.'}</p>
     <div className="start-actions">

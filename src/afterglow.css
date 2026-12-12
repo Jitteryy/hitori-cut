@@ -1,0 +1,164 @@
+/* The illustrated landscape and the contact print move independently. No
+   motion or colour processing is applied to the canvas, ruler or media. */
+:root {
+  --studio-ink:#101c36; --studio-muted:#52617a; --studio-blue:#2055c9;
+  --studio-soft:#eff4ff; --studio-line:#dce4f0;
+  --settle:cubic-bezier(.2,.78,.24,1); --snap:cubic-bezier(.2,.85,.3,1.22);
+}
+.app-header .wordmark {color:var(--studio-ink);font-weight:800}
+.work-tab-list {position:relative;isolation:isolate}
+.work-tab-list::before {
+  content:'';position:absolute;inset:0 auto 0 0;pointer-events:none;z-index:-1;
+  width:var(--tab-width,0px);transform:translateX(var(--tab-left,0px));
+  border-radius:12px;background:#e8efff;box-shadow:inset 0 0 0 1px #d7e4ff;
+}
+.work-tabs .work-tab-list button[aria-selected=true],.work-tabs .work-tab-list button[aria-selected=true]:hover:enabled {background:transparent;color:#1749b4}
+.work-tabs .work-tab-list button[aria-selected=false]:hover:enabled {color:var(--studio-ink);background:#f5f7fb}
+.new-montage {background:#eff4fd;box-shadow:0 1px 2px #1227590a;outline-offset:4px}
+.new-montage h1 {letter-spacing:-.06em;line-height:1.12}
+.new-montage>p {color:#41516e}
+.film-landscape {
+  pointer-events:none;position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:hidden;
+  --pan-x:0px;--pan-y:0px;
+}
+.film-landscape::after {
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(104deg,#f4f7fd 13%,#eaf1ff 37%,#ebf2fff7 41%,#ebf2ffbd 47%,#eef4ff26 58%,transparent 66%);
+}
+.film-sky,.film-print {position:absolute;inset:-15px -20px -16px 33%;background:no-repeat 56% center/cover}
+.film-sky {background-image:url('./afterglow.webp');transform:translate(calc(var(--pan-x) * -.36),calc(var(--pan-y) * -.36))}
+.film-print {background-image:url('./contact-print.webp');transform:translate(var(--pan-x),var(--pan-y));filter:drop-shadow(0 11px 10px #06173961)}
+.film-sky i {position:absolute;opacity:0;height:2px;width:15%;border-radius:100%;background:linear-gradient(90deg,#fffae5,transparent);rotate:-21deg}
+.film-sky i:first-child {top:19%;left:47%}
+.film-sky i:nth-child(2) {top:26%;left:74%;width:10%}
+.film-sky i:last-child {top:14%;left:62%;width:8%}
+.new-montage.drag-target {outline:3px dashed var(--studio-blue);outline-offset:-7px}
+.new-montage.drag-target .film-landscape {opacity:.45}
+.new-montage.drag-target .start-actions button:first-child {background:var(--studio-blue);border-color:var(--studio-blue)}
+.start-actions button:first-child {box-shadow:0 6px 16px #0e285d22}
+.start-actions button+button {background:#ffffffed}
+.new-montage .demo-trigger {border-color:#ffffffba;background:#fffffff5;box-shadow:0 4px 22px #08194438;min-height:42px}
+.format-picker button {isolation:isolate;position:relative}
+.format-picker button[aria-pressed=true] {border-color:#7597e8;box-shadow:inset 0 0 0 1px #7597e8;background:linear-gradient(105deg,#eaf1ff,#f6f9ff)}
+.format-picker .format-sketch {flex-shrink:0}
+.format-picker .format-sketch rect {fill:#f1f5fc}
+.format-picker [aria-pressed=true] .format-sketch rect {fill:#d6e4ff}
+.format-picker [aria-pressed=true] .format-sketch path {fill:var(--studio-blue)}
+.format-picker i {background:white}
+/* The same ink, spacing and blue selection cue carry into the workspaces. */
+:is(.app-header,.studio-start,.cut-workspace-open,.ks-discovery,.video-archive,.work-tabs) :focus-visible {outline:3px solid #336ada;outline-offset:3px}
+#workspace .ks-vote .ks-primary,#workspace .va-add {color:white;background:var(--studio-ink);border-color:var(--studio-ink)}
+#workspace .ks-vote .ks-primary:hover:enabled,#workspace .va-add:hover:enabled {background:var(--studio-blue);border-color:var(--studio-blue)}
+.ks-vote .ks-bookmark:hover:enabled,.ks-vote button:last-child:hover:enabled {color:var(--studio-blue);background:var(--studio-soft);border-color:#bacdfb}
+.ks-discovery .ks-checked {display:flex;gap:7px;align-items:center}
+.ks-discovery .ks-checked::before {content:'';width:7px;height:7px;border-radius:50%;background:#258154;box-shadow:0 0 0 3px #e3f6ec;flex:none;margin:0 3px}
+.ks-queues button[aria-pressed=true] span {font-weight:800}
+.ks-discovery .ks-source {
+  color:#465979;background:linear-gradient(155deg,#f5f8ff,#e5eeff);border:1px solid #d5e1f7;
+  border-radius:16px;box-shadow:inset 0 1px 0 #fff;
+}
+.ks-discovery .ks-source strong,.ks-discovery h3,.video-archive .va-start h3 {color:var(--studio-ink)}
+.ks-discovery .ks-ruler {border-color:#98add2}
+.ks-ruler i,.ks-ruler i::before {background:var(--studio-blue)}
+.ks-discovery .ks-source button {box-shadow:0 2px 5px #1929570e;border-color:#cddbf4}
+.video-archive .va-start {background:#f8faff;border-color:#bbcae4;border-radius:16px}
+.video-archive[data-dragging=true] .va-start {background:#edf3ff;border-color:var(--studio-blue)}
+@media(min-width:1000px){
+  .video-archive .va-heading {border-radius:16px;background:#eff4fd;color:var(--studio-ink)}
+  .video-archive .va-heading::before {
+    width:51%;background:url('./afterglow.webp') no-repeat center 41% / cover;
+    mask-image:linear-gradient(100deg,transparent 8%,black 61%);
+  }
+  .video-archive .va-heading #video-archive-title {color:inherit}
+  .video-archive .va-heading p {max-width:min(47vw,62ch)}
+}
+.cut-workspace-open .studio-presets button[aria-pressed=true],.cut-workspace-open .monitor-guides button[aria-pressed=true] {background:#e8efff;border-color:#aec6fc;color:#194caf}
+.cut-workspace-open .cut-tools .cut-remove,.cut-workspace-open .cut-tools .cut-keep {border-radius:9px}
+.cut-workspace-open .cut-tools .cut-remove:enabled {background:var(--studio-ink);border-color:var(--studio-ink)}
+.cut-workspace-open .cut-tools .cut-remove:enabled:hover {color:white;background:#263d6c}
+.cut-workspace-open .settings-panel :is(input,select) {accent-color:var(--studio-blue);border-color:#cdd8eb}
+.cut-workspace-open .settings-panel select {border-radius:8px}
+.cut-workspace-open .preview-panel {box-shadow:0 5px 20px #10295909}
+.cut-workspace-open .preview-stage {border-radius:10px}
+.cut-workspace-open .desk-links button:hover:enabled {color:var(--studio-blue);background:#e9f0ff}
+.cut-workspace-open .desk-links {box-shadow:0 6px 9px -8px #23396744}
+.va-screen,.saved-poster,.source-thumb {overflow:hidden}
+.cut-workspace-open .source-row.selected {border-color:#a7bff2;background:#edf3ff}
+.cut-workspace-open .dropzone:hover:enabled {background:var(--studio-soft);border-color:#7797dd;color:var(--studio-blue)}
+.cut-selection-info {margin-block:6px}
+.project-actions .export-trigger {box-shadow:0 3px 9px #2055c91c}
+:is(.studio-dialog,.monitor-demo,.project-shelf)::backdrop {background:#09163399;backdrop-filter:blur(5px)}
+@media(max-width:1000px) and (min-width:701px){
+  .film-sky,.film-print {left:35%;background-position:54% center}
+  .film-landscape::after {background:linear-gradient(98deg,#eff4fd 40%,#eff4fdf7 46%,#eff4fdb5 53%,transparent 68%)}
+  .new-montage .demo-trigger {right:16px;bottom:16px}
+}
+@media(max-width:700px){
+  .new-montage {padding-top:clamp(158px,47vw,226px)}
+  .film-landscape {height:clamp(152px,46vw,220px);border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0}
+  .film-sky,.film-print {inset:-5px -6px -9px;background-position:center 50%}
+  .film-landscape::after {background:linear-gradient(0deg,#eff4fd,transparent 17%)}
+  .new-montage .demo-trigger {right:auto;left:12px;top:12px;min-height:36px;padding:9px 11px;font-size:11px}
+  .new-montage .demo-trigger svg {width:12px}
+  .new-montage .demo-long {display:none}
+  .format-picker button {border-radius:12px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .work-tab-list::before {transition:transform .32s var(--settle),width .32s var(--settle)}
+  .work-tab-list [aria-selected=true] svg {animation:focus-icon .35s var(--snap)}
+  #workspace>[role=tabpanel]:not([hidden]) {animation:develop .24s var(--settle)}
+  .film-sky {animation:expose 1.2s var(--settle);transition:transform .85s var(--settle)}
+  .film-print {animation:thread-film 1.05s var(--settle);transition:transform .55s var(--settle),scale .5s var(--settle)}
+  .film-landscape {transition:opacity .2s}
+  .film-sky i {animation:shooting-star 1.1s .28s var(--settle)}
+  .film-sky i:nth-child(2) {animation-delay:.72s}
+  .film-sky i:nth-child(3) {animation-delay:1.5s}
+  .new-montage h1 {animation:print-title .65s var(--settle)}
+  .new-montage .demo-trigger {animation:develop .4s .28s backwards}
+  .new-montage:has(.demo-trigger:hover) .film-print {scale:1.035}
+  .monitor-guide,.guide-hint {animation:develop .16s ease-out}
+  .ks-source .ks-ruler i {animation:find-mark .54s var(--settle)}
+  .ks-queues [aria-pressed=true] span {animation:focus-icon .3s var(--snap)}
+  .cut-marks button[data-marked=true] small {animation:unfold .2s var(--settle)}
+  .cut-selection-info>button {animation:develop .18s ease-out}
+  .video-archive .va-heading::before {animation:develop .45s ease-out}
+  .cut-workspace-open :is(.source-bin,.audio-shelf,.settings-panel,.preview-panel) {transition:border-color .22s ease-out}
+  .cut-workspace-open :is(.source-bin,.audio-shelf,.settings-panel,.preview-panel):focus-within {border-color:#a4bce9}
+  .new-montage.drag-target .start-actions button:first-child svg {transform:rotate(90deg) scale(1.15)}
+  .format-picker button[aria-pressed=true] i {animation:focus-icon .3s var(--snap)}
+  .format-picker button[aria-pressed=true] i path {stroke-dasharray:24;animation:tick .32s ease-out}
+  .format-picker button[aria-pressed=true] .format-sketch {animation:focus-icon .36s var(--snap)}
+  .show-tools svg:last-child,.start-actions svg,.start-links svg,.demo-trigger svg,.ks-bookmark svg,.saved-poster img,.va-play img,.format-sketch,.wordmark img {transition:transform .32s var(--settle)}
+  :is(.work-tabs,.studio-status,.start-actions,.start-links,.project-actions,.studio-dialog,.project-shelf,.format-picker,.monitor-tools,.ks-vote,.va-toolbar,.ks-queues,.desk-links,.source-bin,.audio-shelf,.header-actions,.recent-edits) button,.demo-trigger,.va-add,.cut-actions button {
+    transition:color .16s,background-color .18s,border-color .18s,box-shadow .2s,scale .18s var(--settle),translate .2s var(--settle);
+  }
+  :is(.work-tabs,.start-actions,.project-actions,.studio-dialog,.project-shelf,.format-picker,.monitor-tools,.ks-vote,.desk-links,.header-actions,.recent-edits) button:enabled:active,.demo-trigger:enabled:active,.va-add:enabled:active {scale:.975;translate:0 0}
+  :is(.project-shelf,.studio-dialog,.monitor-demo)[open] {animation:open-lens .26s var(--settle)}
+  :is(.project-shelf,.studio-dialog,.monitor-demo)[open]::backdrop {animation:develop .22s ease-out}
+  :is(.workspace-help,.opening-review,.cut-exact,.help-panel details)[open]>:not(summary),.studio-start #desk:not([hidden]) {animation:develop .26s ease-out}
+  .alert,.offline-status,.task-panel,.saved-edit,.source-row,.editor-sound-layers li,#montage-output {animation:unfold .27s var(--settle)}
+  .ks-description,.ks-detail>.ks-source,.ks-detail>video {animation:next-shot .24s var(--settle)}
+  .ks-checked::before,.mix-mute[data-muted=true] svg {animation:focus-icon .36s var(--snap)}
+  .task-panel progress::-webkit-progress-value {transition:width .25s ease-out}
+  .task-panel progress::-moz-progress-bar {transition:transform .25s ease-out}
+  @media(hover:hover) and (pointer:fine){
+    .wordmark:hover img {transform:rotate(-7deg)}
+    .start-actions button:hover:enabled,.demo-trigger:hover:enabled,.project-actions .export-trigger:hover:enabled {translate:0 -2px;box-shadow:0 7px 17px #162d5d29}
+    .start-actions button:first-child:hover:enabled svg {transform:rotate(90deg)}
+    .start-links button:hover:enabled svg,.ks-bookmark:hover:enabled svg {transform:translateY(-2px) rotate(-8deg)}
+    .demo-trigger:hover:enabled svg {transform:translateX(2px)}
+    .format-picker button:hover:enabled .format-sketch {transform:scale(1.08) rotate(-4deg)}
+    .va-play:hover:enabled img,.saved-edit:hover:enabled .saved-poster img {transform:scale(1.055)}
+  }
+}
+@keyframes expose {from{scale:1.12;opacity:.35}}
+@keyframes thread-film {from{translate:10% 12%;rotate:-4deg;opacity:0} to{translate:0 0;rotate:0deg;opacity:1}}
+@keyframes shooting-star {0%{translate:70% -1400%;opacity:0} 28%{opacity:.95} 100%{translate:-70% 1400%;opacity:0}}
+@keyframes print-title {from{clip-path:inset(0 0 100%);translate:0 12px}to{clip-path:inset(-8px);translate:0 0}}
+@keyframes develop {from{opacity:0}to{opacity:1}}
+@keyframes open-lens {from{opacity:0;translate:0 12px;scale:.975}}
+@keyframes unfold {from{opacity:.35;translate:0 5px}}
+@keyframes next-shot {from{opacity:.3;translate:8px 0}}
+@keyframes focus-icon {from{transform:scale(.72)}to{transform:scale(1)}}
+@keyframes tick {from{stroke-dashoffset:24}to{stroke-dashoffset:0}}
+@keyframes find-mark {from{opacity:0;scale:1 .1} to{opacity:1;scale:1 1}}

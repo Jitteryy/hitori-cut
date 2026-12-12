@@ -1,9 +1,9 @@
 import {useState} from 'react';
 
 /** Transient monitor aids. They never enter settings or the export canvases. */
-export function useMonitorTools(vertical:boolean){
+export function useMonitorTools(vertical:boolean,showZones=false){
   const [grid,setGrid]=useState(false);
-  const [social,setSocial]=useState(false);
+  const [social,setSocial]=useState(showZones);
   const safe=vertical&&social;
   const overlay=(grid||safe)&&<div className="monitor-guide" aria-hidden="true">
     {grid&&<svg viewBox="0 0 300 300" preserveAspectRatio="none"><path d="M100 0V300M200 0V300M0 100H300M0 200H300" vectorEffect="non-scaling-stroke"/></svg>}

@@ -1,11 +1,13 @@
 import {useEffect,useRef,useState} from 'react';
 import type {TaskProgress} from './contracts';
 import {clock} from './project';
+import {MonitorDemo} from './MonitorDemo';
 import {elapsedLabel,progressLabel} from './editor-ui';
 
 export function NewMontage({busy,onAdd,onOpen,onImport}:{busy:boolean;onAdd:()=>void;onOpen:()=>void;onImport:()=>void}){
   return <section className="new-montage" aria-labelledby="new-title">
     <h1 id="new-title">Новый монтаж</h1>
+    <MonitorDemo busy={busy}/>
     <p>Перетащи видео сюда или выбери файлы на устройстве.</p>
     <div className="start-actions">
       <button type="button" disabled={busy} onClick={onAdd}>

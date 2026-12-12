@@ -3,8 +3,20 @@ import type {TaskProgress} from './contracts';
 import {clock} from './project';
 import {elapsedLabel,progressLabel} from './editor-ui';
 
-export function EditorGuide({hasVideo,hasSound,hasLogo,ready,hideOnMobile=false}:{hasVideo:boolean;hasSound:boolean;hasLogo:boolean;ready:boolean;hideOnMobile?:boolean}){
-  return <ol className={'editor-guide'+(hasVideo||hideOnMobile?' has-video':'')} aria-label="Как подготовить видео"><li className={hasVideo?'done':''}><span>1</span><div><strong>Добавь видео</strong><small>{hasVideo?'Запись подключена целиком':'Файл с компьютера или ссылка Kuaishou'}</small></div></li><li className={hasSound||hasLogo?'done':''}><span>2</span><div><strong>Настрой под себя</strong><small>{hasSound?'Твой звук выбран':hasLogo?'Логотип hsoftt уже включён':'Громкость, свой звук и логотип'}</small></div></li><li className={ready?'ready':''}><span>3</span><div><strong>Сохрани MP4</strong><small>По твоему таймлайну</small></div></li></ol>;
+export function NewMontage({busy,onAdd,onOpen,onImport}:{busy:boolean;onAdd:()=>void;onOpen:()=>void;onImport:()=>void}){
+  return <section className="new-montage" aria-labelledby="new-title">
+    <h1 id="new-title">Новый монтаж</h1>
+    <p>Перетащи видео сюда или выбери файлы на устройстве.</p>
+    <div className="start-actions">
+      <button type="button" disabled={busy} onClick={onAdd}>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>Добавить видео
+      </button>
+      <button type="button" disabled={busy} onClick={onOpen}>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15V4h6l2 2h7v2M2 16l2-7h14l-2 7Z"/></svg>Открыть проект
+      </button>
+    </div>
+    <button type="button" className="start-import" disabled={busy} onClick={onImport}>Загрузить по ссылке Kuaishou</button>
+  </section>;
 }
 
 export function TaskProgressPanel({kind,progress,onCancel}:{kind:'upload'|'analyze'|'export';progress:TaskProgress;onCancel:()=>void}){

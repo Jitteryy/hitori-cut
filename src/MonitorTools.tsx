@@ -1,0 +1,22 @@
+import {useState} from 'react';
+
+/** Transient monitor aids. They never enter settings or the export canvases. */
+export function useMonitorTools(vertical:boolean){
+  const [grid,setGrid]=useState(false);
+  const [social,setSocial]=useState(false);
+  const safe=vertical&&social;
+  const overlay=(grid||safe)&&<div className="monitor-guide" aria-hidden="true">
+    {grid&&<svg viewBox="0 0 300 300" preserveAspectRatio="none"><path d="M100 0V300M200 0V300M0 100H300M0 200H300" vectorEffect="non-scaling-stroke"/></svg>}
+    {safe&&<><div className="social-clear"/><svg viewBox="0 0 180 320">
+      <circle cx="162" cy="146" r="10"/>
+      <path d="M162 183l-8-8c-6-7 3-13 8-7 5-6 14 0 8 7zM154 202a9 8 0 1 1 6 7l-5 3 1-5zM153 240q2-12 10-12v-5l9 8-9 8v-5q-6 0-10 6Z"/>
+      <path d="M10 260h44M10 272h115M10 282h82M10 301h65" strokeWidth="4" strokeLinecap="round"/>
+    </svg></>}
+  </div>;
+  const buttons=<div className="monitor-guides" role="group" aria-label="Направляющие предпросмотра">
+    <button type="button" aria-pressed={grid} onClick={()=>setGrid(!grid)}><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M5 1v14M11 1v14M1 5h14M1 11h14"/></svg>Сетка</button>
+    {vertical&&<button type="button" aria-pressed={social} onClick={()=>setSocial(!social)}><svg aria-hidden="true" viewBox="0 0 16 16"><rect x="3" y="1" width="10" height="14" rx="2"/><path d="M6 12h4"/></svg>Зоны TikTok</button>}
+  </div>;
+  const hint=(grid||safe)&&<p className="guide-hint" role="status">{safe?'Затемнённые края могут закрыть кнопки и подпись. Это примерная разметка. ':''}Направляющие не попадут в MP4.</p>;
+  return {buttons,overlay,hint};
+}

@@ -1,5 +1,12 @@
 import type {Segment} from './contracts';
 
+/** Move to the next or previous output frame, even from an off-grid scrub. */
+export function stepFrame(position:number,direction:-1|1,fps:number,duration:number){
+  const frame=position*fps;
+  const next=direction>0?Math.floor(frame+1e-7)+1:Math.ceil(frame-1e-7)-1;
+  return Math.min(duration,Math.max(0,next/fps));
+}
+
 /** Output intervals are half-open. At a cut, seek the first frame AFTER the gap. */
 export function previewPosition(clips:readonly Pick<Segment,'start'|'duration'>[],position:number,fps:number){
   let offset=0;

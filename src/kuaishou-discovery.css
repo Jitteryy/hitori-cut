@@ -7,6 +7,9 @@
 .ks-discovery .ks-vote button:first-child,.ks-discovery-intro button[aria-pressed=true] {background:#181818;color:white}
 .ks-discovery .ks-vote button:first-child:hover:enabled,.ks-discovery-intro button[aria-pressed=true]:hover:enabled {background:#393939}
 .ks-discovery .ks-warning {color:#87480c}
+.ks-search {margin-top:16px;font-variant-numeric:tabular-nums}
+.ks-search progress {display:block;accent-color:#216247;width:100%;height:6px;margin:0 0 12px}
+.ks-discovery .ks-search [role=status] {color:#181818;font-weight:600}
 .ks-discovery .ks-checked {color:#216247;font-variant-numeric:tabular-nums;font-weight:600}
 .ks-detail {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:26px;margin:18px 0 0;align-items:center}
 .ks-detail h3 {font-size:22px;line-height:1.2;letter-spacing:-.03em;margin:0 0 8px}

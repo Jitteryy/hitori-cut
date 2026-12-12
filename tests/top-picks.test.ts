@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {type Candidate,topPicks,searchFeeds,parseReviewedCatalog} from '../src/discovery';
+import {type Candidate,topPicks,screeningPicks,searchFeeds,parseReviewedCatalog,VARIANT_COUNT} from '../src/discovery';
 const empty={approved:[],rejected:[]};
 function clip(n:number,duration=30):Candidate{
   const id=`3xsample${n}`;
@@ -39,4 +39,45 @@ test('queries only catalog variants once, discards unrelated results and respect
   await searchFeeds(controller.signal,rows=>assert.deepEqual(rows,[]),catalog);assert.equal(requests,2);
   await searchFeeds(controller.signal,()=>{},catalog);assert.equal(requests,3);
   await searchFeeds(controller.signal,()=>controller.abort(),catalog);assert.equal(requests,4);
+});
+function hint(n:number,duration=30){
+  const c=clip(n,duration);
+  return {...c,title:'地铁逃生 透视',preview:`https://media.kwimgs.com/upic/a.mp4?clientCacheKey=${c.id}.mp4`};
+}
+test('optional screening requires a relevant hint, preview and eligible duration, never a review',()=>{
+  const a=hint(1),b=hint(2,88);
+  const pool=[a,a,b,hint(3),hint(4),hint(5),hint(6,301),{...hint(7),title:'Metro Royale highlights'},
+    {...hint(8),title:'PUBG ESP'}, {...hint(9),preview:undefined},{...hint(10),title:'地铁逃生 透视 教学'}];
+  const feedback={approved:[hint(4)],rejected:[hint(5).id]};
+  const matches=screeningPicks([hint(3)],pool,feedback);
+  assert.deepEqual(matches.map(c=>c.id),[a.id,b.id]);
+  assert.ok(matches.every(c=>!c.review));
+  assert.deepEqual(screeningPicks([hint(3)],pool,feedback,[],true).map(c=>c.id),[a.id]);
+  assert.deepEqual(topPicks([],pool,feedback),[]);
+});
+test('expanded search keeps scanning after catalog hits and errors and merges duplicate IDs',async t=>{
+  const requests:number[]=[];
+  t.mock.method(globalThis,'fetch',async(url:string)=>{
+    const v=Number(new URL(url).searchParams.get('variant'));requests.push(v);
+    if(v===2)return new Response(null,{status:502});
+    return Response.json({items:[hint(1),v===7?hint(9):clip(9)]});
+  });
+  let callbacks=0;
+  await searchFeeds(new AbortController().signal,(rows,report)=>{
+    assert.equal(report.done,++callbacks);
+    if(report.done===VARIANT_COUNT){
+      assert.equal(report.failed,1);assert.equal(rows.length,2);
+      assert.deepEqual(screeningPicks([clip(1)],rows,empty).map(c=>c.id),[hint(9).id]);
+    }
+  },[clip(1)],true);
+  assert.equal(callbacks,VARIANT_COUNT);assert.equal(new Set(requests).size,VARIANT_COUNT);
+});
+test('live scan works without a catalog, preserves partial results on 429 and cancels between feeds',async t=>{
+  let requests=0;const controller=new AbortController();
+  t.mock.method(globalThis,'fetch',async()=>++requests===2?new Response(null,{status:429}):Response.json({items:[hint(7)]}));
+  await searchFeeds(controller.signal,(rows,report)=>{
+    assert.equal(rows[0].id,hint(7).id);assert.equal(report.limited,requests===2);
+  },[],true);
+  assert.equal(requests,2);
+  await searchFeeds(controller.signal,()=>controller.abort(),[],true);assert.equal(requests,3);
 });

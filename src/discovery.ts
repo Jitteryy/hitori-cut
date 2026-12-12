@@ -47,6 +47,7 @@ export function recordImported(url:string,title=''):void{
 }
 // Signals describe the clip, not a claim that an individual player was cheating.
 const metro=/地铁逃生|地鐵逃生|metro\s*royale|метро\s*(?:рояль|роял)/i;
+const overlayHint=/透视|透視|骨骼|绘制|人物染色|人物上色|追踪|外挂|\besp\b|wallhack|подсветк|скелет/i;
 const signals=[metro,/自瞄|锁头|透视|科技|追踪|骨骼|上色|人物染色|esp\b|aimbot|чит[а-я]*/i,/击杀|淘汰|[0-9]+杀|一穿[三四多]|灭队|连杀|反杀|击倒|甩狙|高光|集锦|[1１]v[2346]|腰射|highlights?|squad\s*wipe|килл|нок[аи]?\b/i,/辐射区|烽火荣都|实验基地|冰河禁区|苏尔南|雪地|楼梯|radiation/i,/实战|打图|第一视角|gameplay|геймплей|\bADS\b|montage|подсветка/i,/pubg\s*m(?:obile)?|国际服|pubg地铁/i];
 const offTopic=/下载|兑换码|灵敏度设置|开箱|抽金箱|赤手空拳|穿搭|怎么安装|教程|科技讲解|免费领取|鼠标宏|改文件|无畏契约|穿越火线|永劫无间|how to install|download (?:hack|cheat)|настройк[аи] чита/i;
 const caption=(c:Candidate)=>[c.title,...(c.tags??[])].join(' ');
@@ -64,7 +65,7 @@ export function rankCandidates(items:Candidate[],feedback:Feedback,exclude:strin
     return signals.reduce((n,re,i)=>n+(re.test(t)?weights[i]:0),0)+(authors.has(c.author)?4:0)
       +(/雪地|冰河禁区|snow|楼梯|仓库|indoor/i.test(t)?1:0)+lengthScore;
   }
-  return items.filter(c=>{const t=caption(c);if(seen.has(c.id)||offTopic.test(t)||!metro.test(t)||!(signals.slice(1,5).some(re=>re.test(t))||/\bm4(?:16)?\b|p90|mk14|对枪|枪法|瞄准/i.test(t)))return false;seen.add(c.id);return true;}).map(c=>({c,n:score(c)})).sort((a,b)=>b.n-a.n).map(r=>r.c);
+  return items.filter(c=>{const t=caption(c);if(seen.has(c.id)||offTopic.test(t)||!metro.test(t)||!(overlayHint.test(t)||signals.slice(1,5).some(re=>re.test(t))||/\bm4(?:16)?\b|p90|mk14|对枪|枪法|瞄准/i.test(t)))return false;seen.add(c.id);return true;}).map(c=>({c,n:score(c)})).sort((a,b)=>b.n-a.n).map(r=>r.c);
 }
 // Never backfill with text matches, even when every reviewed clip is hidden.
 export function topPicks(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[],shortOnly=false){
@@ -72,25 +73,41 @@ export function topPicks(catalog:Candidate[],live:Candidate[],feedback:Feedback,
   return reviewedMatches(allowed,live,feedback,archive).slice(0,10);
 }
 
-// The provider admits a single uncached search at once. Keep partial results
-// on timeout and stop requesting immediately on cancellation or rate limiting.
-export async function searchFeeds(signal:AbortSignal,progress:(items:Candidate[])=>void,catalog:Candidate[]){
+// Separate opt-in screening queue. Live metadata cannot certify a clip, even if
+// an upstream source includes a forged review or copies a catalog title.
+export function screeningPicks(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[],shortOnly=false){
+  const excluded=catalog.map(c=>c.id);
+  const pool=live.filter(c=>c.preview&&c.duration&&c.duration<=(shortOnly?60:300)&&overlayHint.test(caption(c))
+    && !/巡查|举报|反外挂|封禁|教学|技巧|穿墙教学|anti.?cheat/i.test(caption(c)))
+    .map(({review:_,...card})=>card);
+  return rankCandidates(pool,feedback,excluded,archive);
+}
+export type FeedReport={done:number;failed:number;total:number;limited:boolean};
+// The server accepts a single uncached query at a time. Keep useful partial
+// results and respect rate limits, timeouts and tab cancellation.
+export async function searchFeeds(signal:AbortSignal,progress:(items:Candidate[],report:FeedReport)=>void,catalog:Candidate[],expand=false){
   const wanted=new Set(catalog.filter(c=>c.review).map(c=>c.id));
   const variants=new Set(catalog.flatMap(c=>c.review?.variant===undefined?[]:[c.review.variant]));
-  const items:Candidate[]=[];
+  if(expand)for(let v=0;v<VARIANT_COUNT;v++)variants.add(v);
+  const items=new Map<string,Candidate>();
+  const report={done:0,failed:0,total:variants.size,limited:false};
   for(const variant of variants){
     if(signal.aborted)return;
     const controller=new AbortController(),stop=()=>controller.abort();
     signal.addEventListener('abort',stop,{once:true});
-    const timer=setTimeout(stop,7500);
+    const timer=setTimeout(stop,16000); // Allow the service's 15s upstream deadline to elapse.
     try{
       const batch=await fetchCandidates(variant,controller.signal);
-      if(signal.aborted)return;
-      for(const c of batch)if(c.preview&&wanted.delete(c.id))items.push(c);
-      progress([...items]);
-      if(!wanted.size)return;
-    }catch(error){if(error instanceof RateLimit)return;}
+      for(const c of batch){
+        const matched=c.preview&&wanted.delete(c.id);
+        if((expand||matched)&&!items.get(c.id)?.preview)items.set(c.id,c);
+      }
+    }catch(error){report.failed++;report.limited=error instanceof RateLimit;}
     finally{clearTimeout(timer);signal.removeEventListener('abort',stop);}
+    if(signal.aborted)return;
+    report.done++;
+    progress([...items.values()],{...report});
+    if(report.limited||(!expand&&!wanted.size))return;
   }
 }
 class RateLimit extends Error{}

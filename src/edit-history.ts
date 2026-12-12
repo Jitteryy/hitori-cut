@@ -3,11 +3,24 @@ import { cloneAudioRanges } from './audio-timeline';
 import type { EditSettings, Segment } from './contracts';
 
 /** Editing decisions only: source Files, media bytes and object URLs never belong here. */
-export type EditSnapshot = { segments: Segment[]; settings: EditSettings };
+export type EditSnapshot = { segments: Segment[]; settings: EditSettings; sourceOrder?:string[] };
+
+/** Move a recording with all its retained fragments, never reconstruct removed footage. */
+export function reorderSources<T extends {id:string}>(sources:readonly T[],segments:readonly Segment[],index:number,delta:-1|1){
+  const next=index+delta;
+  if(!sources[index]||!sources[next])return null;
+  const ordered=sources.slice();
+  [ordered[index],ordered[next]]=[ordered[next],ordered[index]];
+  const clips=ordered.flatMap(source=>segments.filter(clip=>clip.sourceId===source.id));
+  if(clips.length!==segments.length)return null;
+  const first=clips.findIndex(clip=>clip.sourceId===sources[index].id);
+  return {sources:ordered,segments:clips,position:first<0?0:clips.slice(0,first).reduce((sum,clip)=>sum+clip.duration,0)};
+}
 
 function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
   const s = snapshot.settings;
   return {
+    ...(snapshot.sourceOrder?{sourceOrder:snapshot.sourceOrder.slice()}:{}),
     segments: snapshot.segments.map(segment => ({
       id: segment.id, sourceId: segment.sourceId, start: segment.start,
       duration: segment.duration, score: segment.score, reason: segment.reason,

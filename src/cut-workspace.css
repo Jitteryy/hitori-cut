@@ -1,3 +1,51 @@
+/* The ruler and both tracks must share the same horizontal origin and width. */
+.cut-dock .cut-tools {--lane-color:#2056bf; color:#181818}
+.cut-tools .cut-lane {--lane-color:inherit}
+.cut-tools .cut-time {display:flex;align-items:center;gap:10px;margin:6px 0 8px}
+.cut-tools .cut-time strong {min-width:7ch;text-align:center;font-size:16px;letter-spacing:-.02em}
+.cut-time button {min-height:34px;min-width:56px;background:#f5f5f5;color:#181818;border:1px solid #dedede;border-radius:6px;padding:4px 8px;font-weight:700}
+.cut-time button:enabled:hover {background:#eaeaea}
+.cut-key-guide {margin-left:auto;font-size:11px}
+.cut-tools .cut-ruler {height:30px;font-size:11px;background:repeating-linear-gradient(90deg,#777 0 1px,transparent 1px 25%) bottom left / 100% 9px no-repeat,repeating-linear-gradient(90deg,#aaa 0 1px,transparent 1px 5%) bottom left / 100% 5px no-repeat}
+.cut-ruler .cut-quarter {position:absolute;left:25%;transform:translateX(-50%)}
+.cut-ruler .cut-quarter:last-of-type {left:75%}
+.cut-ruler i {position:absolute;bottom:-2px;transform:translateX(-50%);width:10px;height:11px;clip-path:polygon(0 0,100% 0,100% 56%,50% 100%,0 56%);background:#181818}
+.cut-tools .cut-lane-name {align-items:center}
+.cut-tools .cut-lane-name small {font-size:11px}
+.cut-tools .cut-selection {background:repeating-linear-gradient(125deg,#2056bf44 0 6px,#2056bf88 6px 8px);box-shadow:inset 0 0 0 2px var(--lane-color)}
+.cut-tools .cut-selection i::before {background:var(--lane-color)}
+.cut-tools .cut-pin {position:absolute;top:-3px;bottom:-3px;width:24px;transform:translateX(-50%);cursor:ew-resize}
+.cut-pin::before {content:'';position:absolute;left:50%;height:100%;width:8px;border:1px solid white;border-radius:3px;background:var(--lane-color)}
+.cut-pin[data-drag=end]::before {left:auto;right:50%}
+.cut-tools .cut-controls {display:grid;grid-template-columns:1fr auto;align-items:stretch;gap:8px}
+.cut-tools .cut-marks {display:grid;grid-template-columns:1fr 1fr 44px;align-items:stretch}
+.cut-tools .cut-marks button {min-height:48px;line-height:1.35;padding:5px 8px}
+.cut-tools .cut-marks button[data-marked] {display:block}
+.cut-tools .cut-marks small {display:block;font-size:12px;margin:2px 0 0}
+.cut-tools .cut-marks button[data-marked=true] {border-color:var(--lane-color);background:#f2f6ff;color:var(--lane-color)}
+.cut-marks [data-marked=true] small {color:inherit;font-weight:700}
+.cut-tools .cut-marks kbd {float:right;margin:0 0 0 3px;font:inherit;font-size:10px;text-align:center;min-width:17px;line-height:16px;border:1px solid #dedede;border-radius:4px;background:white;color:#606064}
+.cut-tools .cut-clear {display:grid;place-items:center}
+.cut-tools .cut-controls button:enabled:hover {filter:none}
+.cut-tools .cut-remove:enabled:hover {background:#363636}
+.cut-tools .cut-exact summary {font-weight:650;color:#181818}
+.cut-tools .cut-exact label {flex:1}
+.cut-tools .cut-exact input {width:100%;font-size:14px}
+@container (max-width:520px) {
+  .cut-tools .cut-controls {grid-template-columns:1fr}
+  .cut-key-guide {display:none}
+  .cut-tools .cut-time {justify-content:space-between}
+}
+@container (max-width:365px) {
+  .cut-ruler .cut-quarter,.cut-tools .cut-marks kbd {display:none}
+  .cut-tools .cut-marks button {padding-inline:4px}
+}
+@media (pointer:coarse) {
+  .cut-tools .cut-time button,.cut-tools .cut-ruler,.cut-tools .cut-music-lane .cut-rail {min-height:44px}
+  .cut-tools .cut-exact input {min-height:44px;font-size:16px}
+  .cut-key-guide,.cut-tools .cut-marks kbd {display:none}
+}
+
 /* Loaded footage turns the page into a cutting desk. Keep the player and cut rail together. */
 .monitor-hit{position:absolute;inset:0;z-index:3;width:100%;height:100%;padding:0;border:0;border-radius:0;background:transparent;cursor:pointer}.video-screen button.monitor-hit:hover:not(:disabled),.video-screen button.monitor-hit:active,.video-screen button.monitor-hit:focus{background:transparent;border:0;box-shadow:none}.video-screen canvas.monitor-bridge{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}.video-screen canvas.monitor-bridge[hidden]{display:none}.monitor-hit:focus-visible{outline:2px solid #c6d2ff;outline-offset:-3px}
 .montage-transport{display:flex;align-items:center;gap:10px;margin:8px 0;color:#edf3ff}.montage-transport .transport-toggle{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;min-width:90px;padding:5px 10px;color:#132032;background:#cbd4ff;border:0;border-radius:7px;font-weight:750}.montage-transport input{flex:1;min-width:32px;width:0;accent-color:#bed2ff;cursor:pointer}.transport-time{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}.montage-transport :focus-visible{outline:2px solid #ecf2ff;outline-offset:2px}

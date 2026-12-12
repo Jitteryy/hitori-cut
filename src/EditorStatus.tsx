@@ -3,12 +3,16 @@ import type {TaskProgress} from './contracts';
 import {clock} from './project';
 import {MonitorDemo} from './MonitorDemo';
 import {elapsedLabel,progressLabel} from './editor-ui';
+import {ToolIcon} from './StudioControls';
 
-export function NewMontage({busy,onAdd,onOpen,onImport}:{busy:boolean;onAdd:()=>void;onOpen:()=>void;onImport:()=>void}){
-  return <section className="new-montage" aria-labelledby="new-title">
+export function NewMontage({busy,onAdd,onOpen,onImport,onArchive}:{busy:boolean;onAdd:()=>void;onOpen:()=>void;onImport:()=>void;onArchive:()=>void}){
+  const [over,setOver]=useState(false);
+  return <section className={'new-montage'+(over?' drag-target':'')} aria-labelledby="new-title"
+    onDragOver={e=>{if(!busy&&e.dataTransfer.types.includes('Files'))setOver(true);}}
+    onDragLeave={e=>{if(!(e.relatedTarget instanceof Node&&e.currentTarget.contains(e.relatedTarget)))setOver(false);}}
+    onDrop={()=>setOver(false)}>
     <h1 id="new-title">Новый монтаж</h1>
-    <MonitorDemo busy={busy}/>
-    <p>Перетащи видео сюда или выбери файлы на устройстве.</p>
+    <p>{over?'Отпусти файлы, чтобы открыть их в редакторе.':'Перетащи видео сюда или выбери на устройстве.'}</p>
     <div className="start-actions">
       <button type="button" disabled={busy} onClick={onAdd}>
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>Добавить видео
@@ -17,7 +21,12 @@ export function NewMontage({busy,onAdd,onOpen,onImport}:{busy:boolean;onAdd:()=>
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15V4h6l2 2h7v2M2 16l2-7h14l-2 7Z"/></svg>Открыть проект
       </button>
     </div>
-    <button type="button" className="start-import" disabled={busy} onClick={onImport}>Загрузить по ссылке Kuaishou</button>
+    <small className="start-limits">До 10 видео · 5 минут суммарно · до 1,5 ГБ на файл</small>
+    <div className="start-links">
+      <button type="button" disabled={busy} onClick={onImport}><ToolIcon name="import"/>Из Kuaishou</button>
+      <button type="button" disabled={busy} onClick={onArchive}><ToolIcon name="videos"/>Из моих видео</button>
+    </div>
+    <MonitorDemo busy={busy}/>
   </section>;
 }
 
@@ -45,9 +54,9 @@ export function OpeningReview({busy,reviewing,canTrim,position,onPreview,onTrim}
 export function ExportDock({count,busy,valid,tiktokValid,hasResult,onExport,onTikTok}:{
   count:number;busy:boolean;valid:boolean;tiktokValid:boolean;hasResult:boolean;onExport:()=>void;onTikTok:()=>void;
 }){
-  if(!count||hasResult)return null;
+  if(!count)return null;
   return <aside className="editor-export-dock" aria-label="Сохранить видео">
-    <div><strong>{valid||tiktokValid?'Готово к экспорту':'Экспорт видео'}</strong><small>{valid||tiktokValid?'Для TikTok: 9:16, звук до конца видео. Склейки и логотип — по проекту.':'Проверь замечания перед сохранением.'}</small></div>
+    <div><strong>{hasResult?'Сохранить ещё одну версию':valid||tiktokValid?'Готово к экспорту':'Экспорт видео'}</strong><small>{valid||tiktokValid?'Для TikTok: 9:16, звук до конца видео. Склейки и логотип — по проекту.':'Проверь замечания перед сохранением.'}</small></div>
     <div className="editor-export-actions">
       <button type="button" className="export-button" disabled={busy||!tiktokValid} onClick={onTikTok}>{busy?'Обработка…':'Сохранить для TikTok'}</button>
       <button type="button" className="text-button" disabled={busy||!valid} onClick={onExport}>Обычный MP4</button>

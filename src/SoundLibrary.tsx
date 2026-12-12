@@ -126,8 +126,12 @@ export default function SoundLibrary({disabled,active,selectedId,currentName,sel
   return <section ref={shelf} className="sound-library" aria-labelledby={idPrefix+'-title'}>
     <div className="panel-title"><h2 id={idPrefix+'-title'}>Твои звуки</h2><span>{sounds.length} / {SOUND_LIBRARY_LIMITS.tracks}<span className="sr-only"> звуков</span></span></div>
     <input ref={input} id={idPrefix+'-input'} type="file" aria-label={addLabel} accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac" multiple hidden disabled={locked} onChange={event=>void upload(Array.from(event.target.files||[]))}/>
-    <button type="button" className="sound-add" disabled={locked} onClick={()=>input.current?.click()}><span className="sound-add-icon"><Icon kind="add"/></span><span><strong>{addLabel}</strong><small>Музыка, эффекты или своя озвучка</small></span></button>
-    <p className="sound-storage-note">Только в этом браузере. До 150 МБ на файл и 500 МБ всего. Повторные файлы не дублируются.</p>
+    <button type="button" className="sound-add" disabled={locked} onClick={()=>input.current?.click()}
+      onDragOver={event=>{if(event.dataTransfer.types.includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked?'none':'copy';}}}
+      onDrop={event=>{event.preventDefault();if(!locked)void upload(Array.from(event.dataTransfer.files));}}>
+      <span className="sound-add-icon"><Icon kind="add"/></span><span><strong>{addLabel}</strong><small>Выбери или перетащи аудио</small></span>
+    </button>
+    <p className="sound-storage-note">До 150 МБ на файл · 500 МБ всего</p>
     {currentName&&<div className="sound-current"><Icon kind="check"/><div><span>{selectionLabel}</span><strong>{currentName}</strong></div></div>}
     {currentName&&selectionTools}
     {operation&&<div className="sound-operation" role="status"><span>{operation}</span>{abort.current&&<button type="button" className="text-button" onClick={()=>abort.current?.abort()}>Остановить</button>}</div>}
@@ -153,7 +157,6 @@ export default function SoundLibrary({disabled,active,selectedId,currentName,sel
       </div>
       <div className="sound-storage-total"><span>{soundCountLabel(sounds.length)}</span><span>{soundSizeLabel(totalSize)} из 500 МБ</span></div>
     </>}
-    {!sounds.length&&ready&&!error&&<div className="sound-empty"><strong>Любимые звуки — под рукой</strong><p>Добавь файлы один раз и выбирай их для следующих роликов. Музыка и записи сохраняются после закрытия сайта.</p><span>MP3, WAV, M4A, OGG и другие аудиоформаты</span></div>}
     {showRecorder&&<VoiceRecorder disabled={disabled||operation!==null||!ready||!active} onSave={saveRecording} onBusyChange={value=>{busy.current=value;setRecordingBusy(value);if(value){stopListening();document.querySelectorAll<HTMLMediaElement>('video,audio').forEach(media=>media.pause());}onBusyChange(value);}}/>}
     <details className="sound-storage-help"><summary>Где хранятся звуки?</summary><p>Только на этом устройстве и в этом браузере. На сервер они не отправляются и между устройствами не синхронизируются. Очистка данных сайта или приватный режим могут удалить библиотеку. Храни исходники отдельно; у каждого звука есть «Скачать оригинал».</p>{persisted?<p className="sound-persisted">Браузер разрешил постоянное хранение.</p>:canPersist&&<button type="button" disabled={locked} onClick={()=>void protect()}>Защитить от автоочистки</button>}</details>
   </section>;

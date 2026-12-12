@@ -1,0 +1,54 @@
+.kuaishou-panel .ks-workspace-head {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  margin:0 0 16px; color:#181818;
+}
+.ks-workspace-head h1 {line-height:1.15; font-family:inherit; font-weight:800; font-size:clamp(24px,2.3vw,32px); letter-spacing:-.045em; margin:0}
+.ks-mode {display:flex; padding:3px; gap:2px; background:#f5f5f5; border-radius:12px}
+.ks-mode button,.ks-entry-tools button {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:8px 15px;
+  font:inherit; font-size:14px; font-weight:700; color:#606064; border:1px solid transparent;
+  border-radius:10px; background:transparent; box-shadow:none;
+}
+.ks-mode button[aria-pressed=true] {background:#fff; border-color:#dedede; color:#2056bf}
+.ks-mode button:not(:disabled):hover,.ks-entry-tools button:not(:disabled):hover {background:#fff; color:#2056bf; border-color:#2056bf}
+.ks-mode svg,.ks-entry-tools svg {width:18px; height:18px; flex-shrink:0; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+.ks-mode small {font-size:12px;font-variant-numeric:tabular-nums}
+.ks-manual .import-form {border-top:1px solid #dedede; padding-top:22px}
+.ks-entry-head,.ks-manual .import-submit {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px}
+.ks-entry-head h2 {font-size:22px; letter-spacing:-.04em; margin:0; line-height:1.25}
+.ks-entry-head p,.ks-entry-hint,.ks-audio-options small {color:#606064; font-size:14px; line-height:1.5; margin:6px 0 0}
+.ks-entry-tools {display:flex;align-items:center;gap:6px}
+.ks-entry-tools button:last-child {background:#f5f5f5;color:#181818}
+.ks-entry textarea {
+  display:block; width:100%; resize:vertical; background:#fff; color:#181818; margin-top:14px;
+  border:1px solid #bcbcc0; border-radius:12px; padding:14px 16px; min-height:96px;
+  font:inherit; font-size:16px; line-height:1.55;
+}
+.ks-entry textarea::placeholder {color:#727276}
+.ks-entry textarea[aria-invalid=true] {border-color:#a63420}
+.ks-entry-hint {min-height:1.5em; margin-bottom:16px}
+.ks-entry-hint[data-invalid=true] {color:#a63420}
+.ks-audio-options {border-block:1px solid #dedede; color:#181818}
+.ks-audio-options summary {display:flex; align-items:center; gap:12px; cursor:pointer; padding:14px 2px; font-size:16px; font-weight:750; list-style:none}
+.ks-audio-options summary::-webkit-details-marker {display:none}
+.ks-audio-options summary::after {content:''; width:8px; height:8px; flex-shrink:0; margin:0 5px 4px 0; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg)}
+.ks-audio-options[open] summary::after {transform:rotate(225deg);margin-bottom:-4px}
+.ks-audio-options small {margin:0 0 0 auto; font-weight:500; text-align:right; overflow-wrap:anywhere; min-width:0; max-width:50%}
+.ks-audio-options .import-audio-layout {padding:8px 0 20px}
+.ks-manual .import-submit {background:white; padding:18px 0 0; border:0}
+.ks-manual .import-submit .primary {padding:12px 20px; min-height:48px; border-radius:12px}
+.ks-manual .import-progress {margin-top:16px; padding:16px; border:0; border-radius:12px}
+.ks-manual .import-progress p {margin:0; display:flex; justify-content:space-between; gap:12px; color:#181818}
+.ks-manual .import-progress progress {height:6px; margin-top:10px; accent-color:#2056bf}
+.ks-manual .import-error {margin:12px 0}
+@media(max-width:620px){
+  .kuaishou-panel .ks-workspace-head {flex-direction:column;align-items:stretch;margin-bottom:12px}
+  .ks-workspace-head h1 {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+  .ks-mode button {flex:1; padding-inline:5px; gap:5px; font-size:13px}
+  .ks-manual .import-form {padding-top:16px}
+  .ks-entry-tools {width:100%;justify-content:flex-end}
+  .ks-entry-tools button {padding-inline:10px;font-size:13px}
+  .ks-entry textarea {margin-top:10px}
+  .ks-entry-hint,.ks-entry-head p,.ks-audio-options small {font-size:13px}
+  .ks-manual .import-submit {gap:8px}
+}

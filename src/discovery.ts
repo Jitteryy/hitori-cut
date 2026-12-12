@@ -38,6 +38,10 @@ export function loadFeedback():Feedback{
 }
 // Let the view distinguish durable decisions from session-only decisions (quota/private browsing).
 export function saveFeedback(value:Feedback):void{localStorage.setItem(VOTES,JSON.stringify({approved:value.approved.map(({preview:_,...item})=>item),rejected:value.rejected}));}
+// Undo is scoped to an explicit skip, never to an approval or an import.
+export function undoSkip(value:Feedback,id:string):Feedback{
+  return {...value,rejected:value.rejected.filter(skipped=>skipped!==id)};
+}
 type Reference={id:string;title:string};
 function loadReferences():Reference[]{const r=read(IMPORTS);return Array.isArray(r)?r.slice(-500).flatMap(row=>{const {id,title}=object(row);return typeof id==='string'&&typeof title==='string'?[{id,title}]:[];}):[];}
 export function recordImported(url:string,title=''):void{
@@ -98,6 +102,7 @@ export async function searchFeeds(signal:AbortSignal,progress:(items:Candidate[]
     const timer=setTimeout(stop,16000); // Allow the service's 15s upstream deadline to elapse.
     try{
       const batch=await fetchCandidates(variant,controller.signal);
+      if(signal.aborted)return;
       for(const c of batch){
         const matched=c.preview&&wanted.delete(c.id);
         if((expand||matched)&&!items.get(c.id)?.preview)items.set(c.id,c);

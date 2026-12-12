@@ -12,6 +12,7 @@ import {clock,sizeLabel} from './project';
 import {getVideoMetadata} from './analyze';
 import {saveVideo} from './video-archive';
 import './kuaishou.css';
+import './ks-import-layout.css';
 import {editorHandoff,retainedBytes,type AppliedSound,type SeparateTrack} from './kuaishou-handoff';
 
 type Downloaded={
@@ -22,6 +23,11 @@ type Downloaded={
 type Props={active?:boolean;onUseInEditor:(files:File[],separate?:SeparateTrack,reviewAt?:number)=>Promise<void>;onBusyChange:(busy:boolean)=>void};
 const MAX_RETAINED_BYTES=600*1024**2;
 const messageOf=(error:unknown)=>error instanceof Error?error.message:String(error);
+function inspectLinks(text:string){
+  if(!text.trim())return {links:[],issue:''};
+  try{return {links:extractKuaishouLinks(text),issue:''};}
+  catch(error){return {links:[],issue:messageOf(error)};}
+}
 function revokeResult(item:Downloaded){if(item.url!==item.originalUrl)URL.revokeObjectURL(item.url);URL.revokeObjectURL(item.originalUrl);}
 function simpleStatus(message:string){
   if(message.startsWith('Loading'))return 'Готовлю обычную обработку громкости…';
@@ -35,7 +41,9 @@ function audioNote(settings:SimpleAudioSettings,soundName:string|null){
   return `Исходный звук: ${Math.round(settings.originalVolume*100)}%. ${soundName?`Свой звук: «${soundName}», ${Math.round(settings.addedVolume*100)}%.`:'Без добавленной дорожки.'} Нейроочистка и разделение звука не используются.`;
 }
 export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:Props){
-  const [text,setText]=useState('');
+  const [text,setText]=useState(''),[manual,setManual]=useState(false),[pasteIssue,setPasteIssue]=useState('');
+  const source=useRef<HTMLTextAreaElement>(null),discovery=useRef<HTMLDivElement>(null),audioOptions=useRef<HTMLDetailsElement>(null);
+  const {links,issue}=inspectLinks(text);
   const [audio,setAudio]=useState<SimpleAudioSettings>({...KUAISHOU_AUDIO_DEFAULTS}),[ownSound,setOwnSound]=useState<AppliedSound|null>(null);
   const [busy,setBusy]=useState(false),[libraryBusy,setLibraryBusy]=useState(false),[progress,setProgress]=useState(0),[status,setStatus]=useState(''),[error,setError]=useState('');
   const [results,setResults]=useState<Downloaded[]>([]),[originalPreview,setOriginalPreview]=useState<string|null>(null),[soundTarget,setSoundTarget]=useState<string|null>(null);
@@ -44,7 +52,42 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
   const blocked=busy||libraryBusy;items.current=results;
   useEffect(()=>{onBusyChange(blocked);},[blocked,onBusyChange]);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;controller.current?.abort();cancelSimpleAudio();items.current.forEach(revokeResult);};},[]);
-  useEffect(()=>{if(!active)pauseVideos();},[active]);
+  useEffect(()=>{
+    if(!active||!manual)pauseVideos();
+    if(manual)discovery.current?.querySelectorAll('video').forEach(video=>video.pause());
+  },[active,manual]);
+  function updateSource(value:string){
+    setText(value);setError('');setStatus('');setPasteIssue('');
+  }
+  function showSource(){
+    setManual(true);
+    requestAnimationFrame(()=>source.current?.focus());
+  }
+  useEffect(()=>{
+    if(!active||blocked)return;
+    function paste(event:ClipboardEvent){
+      if(event.defaultPrevented||locked.current||!(event.target instanceof HTMLElement)||event.target.isContentEditable||event.target.closest('input,textarea,select,[role="textbox"]'))return;
+      const incoming=inspectLinks(event.clipboardData?.getData('text/plain')||'');
+      if(!incoming.links.length)return;
+      event.preventDefault();
+      updateSource([text.trimEnd(),...incoming.links].filter(Boolean).join('\n'));
+      showSource();
+    }
+    document.addEventListener('paste',paste);
+    return()=>document.removeEventListener('paste',paste);
+  },[active,blocked,text]);
+  async function readClipboard(){
+    const input=source.current;
+    if(!input)return;
+    try{
+      const value=await navigator.clipboard.readText();
+      if(locked.current||input.value!==text||!input.getClientRects().length)return;
+      const incoming=inspectLinks(value);
+      if(!incoming.links.length)setPasteIssue(incoming.issue||'В буфере нет текста. Скопируй ссылку на ролик.');
+      else updateSource([text.trimEnd(),...incoming.links].filter(Boolean).join('\n'));
+    }catch{setPasteIssue('Нет доступа к буферу. Вставь ссылку прямо в поле.');}
+    input.focus();
+  }
   function remember(id:string){const v=videoNodes.current.get(id);if(v&&v.readyState>=1)positions.current.set(id,{time:v.currentTime,playing:!v.paused});}
   function restore(id:string,v:HTMLVideoElement){const p=positions.current.get(id);if(!p)return;positions.current.delete(id);v.currentTime=Math.max(0,Math.min(p.time,v.duration-.01));if(p.playing)void v.play().catch(()=>{});}
   function compare(id:string){if(originalPreview&&originalPreview!==id)remember(originalPreview);remember(id);setOriginalPreview(originalPreview===id?null:id);}
@@ -75,6 +118,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
   }
   function openSoundLibrary(id:string){
     setSoundTarget(id);
+    if(audioOptions.current)audioOptions.current.open=true;
     const library=document.getElementById('import-sound-library');
     library?.scrollIntoView({block:'center',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
     library?.querySelector<HTMLButtonElement>('.sound-add')?.focus({preventScroll:true});
@@ -86,33 +130,36 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
       const links=extractKuaishouLinks(next);
       let before:string[]=[];try{before=extractKuaishouLinks(text);}catch{/* The existing text may be a note without links. */}
       if(before.length===links.length)return 'Эта ссылка уже есть в поле импорта.';
-      setText(next);return 'Ссылка добавлена в поле импорта. Загрузка ещё не началась.';
+      updateSource(next);return 'Ссылка добавлена. Открой «По ссылке», чтобы начать загрузку.';
     }catch(e){return messageOf(e);}
   }
-  async function editPick(item:Candidate,report:(message:string,canStop:boolean)=>void){
+  async function loadPick(item:Candidate,report:(message:string,canStop:boolean)=>void,edit:boolean,local?:File){
     const abort=begin();
     if(!abort)throw new Error('Дождись завершения текущей операции.');
     try{
       const retained=retainedBytes(items.current,ownSound?.file);
       if(retained>=MAX_RETAINED_BYTES)throw new Error('Убери готовые ролики, чтобы освободить память.');
-      const {file,metadata}=await importFromKuaishou(item.url,abort.signal,job=>{
+      const {file,metadata}=local?{file:local,metadata:await getVideoMetadata(local,abort.signal)}:await importFromKuaishou(item.url,abort.signal,job=>{
         if(!abort.signal.aborted)report(`${job.message} · ${Math.round(job.progress*100)}%`,true);
       });
       check(abort);
       if(retained+file.size>MAX_RETAINED_BYTES)throw new Error('Не хватает памяти. Убери готовые ролики и повтори.');
-      report('Открываю монтаж…',false);
-      const at=item.review?.at??0;
-      await onUseInEditor([file],undefined,metadata&&at<metadata.duration?at:0);
-      recordImported(item.url,item.title);
+      if(edit){
+        report('Открываю монтаж…',false);
+        const at=item.review?.at??0;
+        await onUseInEditor([file],undefined,metadata&&at<metadata.duration?at:0);
+        recordImported(item.url,item.title);
+      }
+      return file;
     }catch(error){
       if(abort.signal.aborted)throw new Error('Загрузка остановлена. Ролик остался в подборке.');
       throw error;
     }finally{finish();}
   }
   async function run(){
-    if(locked.current||libraryBusy)return;setError('');setStatus('');setProgress(0);let links:string[];
-    try{links=extractKuaishouLinks(text);}catch(error){setError(messageOf(error));return;}
+    if(!links.length||locked.current||libraryBusy)return;
     const abort=begin();if(!abort)return;
+    setPasteIssue('');setStatus('Запрашиваю видео…');
     const sound=ownSound,settings={...audio};let finished=0;
     const failures:string[]=[],working=[...results];
     try{
@@ -184,20 +231,58 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
     finally{if(mounted.current)setStatus('');finish();}
   }
   return <section className="kuaishou-panel" aria-labelledby="kuaishou-title">
-    <div className="kuaishou-heading"><div><h1 id="kuaishou-title">Геймплей из Kuaishou.</h1><p>Выбери ролик для монтажа или вставь свои ссылки ниже.</p></div><span className="import-privacy">Обработка видео и звука<br/><strong>на твоём устройстве</strong></span></div>
-    <KuaishouDiscovery active={active} disabled={blocked} onQueue={queueDiscoveryLink} onEdit={editPick} onStop={stop}/>
+    <div className="ks-workspace-head">
+      <h1 id="kuaishou-title">Kuaishou</h1>
+      <div className="ks-mode" role="group" aria-label="Способ импорта">
+        <button aria-controls="ks-search" aria-pressed={!manual} disabled={blocked} onClick={()=>setManual(false)}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Поиск
+        </button>
+        <button aria-controls="ks-manual" aria-pressed={manual} disabled={blocked} onClick={showSource}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 14a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M15 10a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg>По ссылке
+          {links.length>0&&<small aria-label={`Ссылок: ${links.length}`}>{links.length}</small>}
+        </button>
+      </div>
+    </div>
+    <div id="ks-search" ref={discovery} hidden={manual}>
+      <KuaishouDiscovery active={active} visible={!manual} disabled={blocked} onQueue={queueDiscoveryLink} onLoad={loadPick} onStop={stop}/>
+    </div>
+    <div id="ks-manual" className="ks-manual" hidden={!manual}>
     <div className="import-form">
-      <section className="import-step import-source" aria-labelledby="import-source-title"><div className="import-step-heading"><span aria-hidden="true">1</span><div><h2 id="import-source-title"><label htmlFor="kuaishou-links">Вставь ссылки</label></h2><p id="import-links-note">Можно весь текст из «Поделиться». До 10 публичных роликов за раз.</p></div></div>
-        <textarea id="kuaishou-links" aria-describedby="import-links-note" value={text} onChange={event=>setText(event.target.value)} disabled={blocked} placeholder={'https://v.kuaishou.com/…\nЕщё одну ссылку — с новой строки'} rows={3} spellCheck={false} autoCapitalize="off" autoCorrect="off"/>
+      <section className="ks-entry" aria-labelledby="import-source-title">
+        <div className="ks-entry-head">
+          <div><h2 id="import-source-title"><label htmlFor="kuaishou-links">Вставь ссылки</label></h2>
+            <p id="import-links-note">Можно вставить весь текст из «Поделиться». До 10 публичных роликов за раз.</p>
+          </div>
+          <div className="ks-entry-tools">
+            {text&&<button disabled={blocked} onClick={()=>{updateSource('');source.current?.focus();}}>Очистить</button>}
+            <button disabled={blocked} onClick={()=>void readClipboard()}>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M9 12h6m-6 4h4"/></svg>Вставить из буфера
+            </button>
+          </div>
+        </div>
+        <textarea ref={source} id="kuaishou-links" aria-describedby="import-links-note ks-entry-feedback" aria-invalid={!!issue} value={text} onChange={event=>updateSource(event.target.value)} disabled={blocked} placeholder="https://v.kuaishou.com/…" rows={3} spellCheck={false} autoCapitalize="off" autoCorrect="off"/>
+        <p id="ks-entry-feedback" role="status" className="ks-entry-hint" data-invalid={!!(issue||pasteIssue)}>
+          {pasteIssue||issue||(links.length?`Распознано ссылок: ${links.length} из 10. Повторы не учитываются.`:'Каждую ссылку вставляй с новой строки.')}
+        </p>
       </section>
-      <section className="import-step import-audio" aria-labelledby="import-audio-title"><div className="import-step-heading"><span aria-hidden="true">2</span><div><h2 id="import-audio-title">Настрой звук</h2><p>Эти настройки применятся к следующей загрузке. Свою дорожку добавлять необязательно.</p></div></div>
+      <details className="ks-audio-options" ref={audioOptions}>
+        <summary>Настроить звук<small>{ownSound?.name||`Оригинал ${Math.round(audio.originalVolume*100)}%`}</small></summary>
         <div className="import-audio-layout"><div className="import-audio-settings">
           <SimpleAudioControls value={audio} onChange={setAudio} disabled={blocked} hasSound={!!ownSound} soundDuration={ownSound?.duration}/>
           {ownSound&&<div className="import-sound-selected"><div><span>Выбранный звук</span><strong>{ownSound.name}</strong></div><button className="text-button" disabled={blocked} onClick={()=>{setOwnSound(null);setAudio(current=>({...current,addedStart:0}));}}>Убрать звук</button></div>}
-        </div><aside className="import-sounds" id="import-sound-library">{soundTarget&&<div className="import-sound-return" role="status"><p>Выбери звук для готового ролика. Он заменится только после «Применить».</p><button className="text-button" onClick={()=>returnToResult(soundTarget)}>Вернуться к ролику</button></div>}<SoundLibrary idPrefix="import-sounds" addLabel="Добавить свой звук" selectionLabel="Выбран" showRecorder={false} disabled={busy} active={active} selectedId={ownSound?.id||null} currentName={ownSound?.name||null} onSelect={selectSound} onRename={renameSound} onBusyChange={setLibraryBusy} onListen={pauseVideos}/></aside></div>
-      </section>
-      <div className="import-submit"><div><button className="primary" onClick={()=>void run()} disabled={blocked||!text.trim()}>{busy?'Загружаю…':'Загрузить в лучшем качестве'}</button>{busy&&<button className="import-stop" onClick={stop}>Остановить обработку</button>}</div><p>Лучший доступный MP4 из Kuaishou. Сохраняем исходные кадры, размер и скорость.</p></div>
-      {(busy||status)&&<div className="import-progress" role="status" aria-live="polite"><progress max="1" value={progress} aria-label="Обработка ссылок"/><p>{status}</p></div>}{error&&<div className="import-error" role="alert"><strong>Что не получилось</strong>{error.includes('\n')?<ul>{error.split('\n').map((line,index)=><li key={index}>{line}</li>)}</ul>:<p>{error}</p>}<span>{results.length>0?'Уже готовые файлы остаются ниже. ':''}Новая обработка начнётся только по кнопке.</span></div>}
+        </div><aside className="import-sounds" id="import-sound-library">{soundTarget&&<div className="import-sound-return" role="status"><p>Выбери звук для готового ролика. Он заменится только после «Применить».</p><button className="text-button" onClick={()=>returnToResult(soundTarget)}>Вернуться к ролику</button></div>}<SoundLibrary idPrefix="import-sounds" addLabel="Добавить свой звук" selectionLabel="Выбран" showRecorder={false} disabled={busy} active={active&&manual} selectedId={ownSound?.id||null} currentName={ownSound?.name||null} onSelect={selectSound} onRename={renameSound} onBusyChange={setLibraryBusy} onListen={pauseVideos}/></aside></div>
+      </details>
+      <div className="import-submit">
+        <div><button className="primary" onClick={()=>void run()} disabled={blocked||!links.length}>Загрузить в лучшем качестве</button>
+          {busy&&<button className="import-stop" onClick={stop}>Остановить обработку</button>}
+        </div>
+        <p>MP4 без перекодирования видео. Звук обрабатывается на устройстве.</p>
+      </div>
+      {(busy||status)&&<div className="import-progress" role="status">
+        <p>{status||'Подготовка…'}{busy&&progress>0&&<strong>{Math.round(progress*100)}%</strong>}</p>
+        {busy&&<progress max="1" value={progress||undefined} aria-label="Обработка ссылок"/>}
+      </div>}
+      {error&&<div className="import-error" role="alert"><strong>Что не получилось</strong>{error.includes('\n')?<ul>{error.split('\n').map((line,index)=><li key={index}>{line}</li>)}</ul>:<p>{error}</p>}{results.length>0&&<span>Уже готовые файлы остаются ниже.</span>}</div>}
     </div>
     {results.length>0&&<div className="import-results"><div className="import-results-title"><div><h2>Готовые ролики</h2><p>{results.length} в этой вкладке · {sizeLabel(retainedBytes(results,ownSound?.file))} из 600 МБ. Скачай нужное перед закрытием.</p></div><div className="import-results-tools"><button disabled={blocked} onClick={()=>void openEditor([...results].reverse())}>Всю партию в редактор</button><button className="text-button" disabled={blocked} onClick={()=>{results.forEach(revokeResult);positions.current.clear();setResults([]);setOriginalPreview(null);setSoundTarget(null);}}>Очистить список</button></div></div>
       {results.map(item=>{
@@ -216,6 +301,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
         </div></article>;
       })}
     </div>}
-    <p className="import-bottom-note">Публичная ссылка не означает разрешение на перезалив. Для публикации используй свои видео или получи разрешение автора. Свои звуки остаются в браузере. Громкость исходника меняет всю дорожку сразу.</p>
+    </div>
+    <p className="import-bottom-note">Публикуй только свои ролики или видео, на которые у тебя есть разрешение автора.</p>
   </section>;
 }

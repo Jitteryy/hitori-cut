@@ -20,14 +20,14 @@ export function MonitorDemo({busy}:{busy:boolean}){
         <div className="demo-frame" aria-hidden="true">
           <svg viewBox="0 0 180 320">
             <defs>
-              <linearGradient id="study-sky" x2="0" y2="1"><stop stopColor="#121212"/><stop offset=".68" stopColor="#cecece"/></linearGradient>
+              <linearGradient id="study-sky" x2="0" y2="1"><stop stopColor="#172d65"/><stop offset=".36" stopColor="#729ddd"/><stop offset=".62" stopColor="#ffdaab"/></linearGradient>
               <mask id="study-eclipse"><circle cx="90" cy="114" r="56" fill="white"/><circle cx={-22+frame*112/60} cy="107" r="56"/></mask>
             </defs>
             <rect width="180" height="320" fill="url(#study-sky)"/>
-            <circle cx="90" cy="114" r="56" fill="#fff" mask="url(#study-eclipse)"/>
-            <path fill="#777" d="M0 159l35 9 31-10 20 5 42-20 17 6 35-15V320H0Z"/>
-            <path fill="#454545" d="M0 139l17 10 11-4 37 23 24 2 35 19 56-17V320H0Z"/>
-            <path fill="#191919" d="M0 217l31-18 20 4 45-24 30-3 35-21 19-1V320H0Z"/>
+            <circle cx="90" cy="114" r="56" fill="#fff3ce" mask="url(#study-eclipse)"/>
+            <path fill="#7487b8" d="M0 159l35 9 31-10 20 5 42-20 17 6 35-15V320H0Z"/>
+            <path fill="#395683" d="M0 139l17 10 11-4 37 23 24 2 35 19 56-17V320H0Z"/>
+            <path fill="#142342" d="M0 217l31-18 20 4 45-24 30-3 35-21 19-1V320H0Z"/>
             <text x="90" y="226" textAnchor="middle" fill="white" fontWeight="700" fontSize="22" letterSpacing="-1">Затмение</text>
           </svg>
           {guides.overlay}

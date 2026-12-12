@@ -1,11 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createEditHistory, type EditSnapshot } from '../src/edit-history';
+import { createEditHistory, reorderSources, type EditSnapshot } from '../src/edit-history';
+import {validateEditedVideo} from '../src/full-video';
 import { DEFAULT_SETTINGS } from '../src/project';
 
 const snapshot = (start = 0): EditSnapshot => ({
   segments: [{ id: 'clip', sourceId: 'source', start, duration: 5, score: 1, reason: 'manual' }],
   settings: { ...DEFAULT_SETTINGS },
+});
+
+test('moving a recording keeps retained fragments, handle positions and history consistent',()=>{
+  const sources=['a','b','c'].map(id=>({id,duration:12}));
+  const segments=['a','a','b'].map((sourceId,i)=>({...snapshot().segments[0],sourceId,id:`s${i}`,start:i===1?7:0}));
+  const moved=reorderSources(sources,segments,0,1)!;
+  assert.equal(moved.position,5);
+  assert.deepEqual(moved.sources.map(s=>s.id),['b','a','c']);
+  assert.deepEqual(moved.segments.map(c=>c.id),['s2','s0','s1']);
+  assert.equal(validateEditedVideo(moved.sources,moved.segments),null);
+  assert.equal(reorderSources(sources,segments,0,-1),null);
+  assert.equal(reorderSources(sources,segments,2,1),null);
+  assert.equal(reorderSources(sources.slice(1),segments,0,1),null);
+  const order=sources.map(s=>s.id);
+  const history=createEditHistory({...snapshot(),segments,sourceOrder:order});
+  const next=moved.sources.map(s=>s.id);
+  history.push({...snapshot(),segments:moved.segments,sourceOrder:next});next.reverse();
+  assert.deepEqual(history.undo()?.sourceOrder,['a','b','c']);
+  assert.deepEqual(history.redo()?.sourceOrder,['b','a','c']);
 });
 
 test('initial state and undo/redo boundaries are safe', () => {

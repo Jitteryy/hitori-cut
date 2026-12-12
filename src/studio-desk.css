@@ -1,0 +1,212 @@
+/* Studio chrome. The blue emulsion belongs to the welcome artwork only. */
+:root {--studio-blue:#2056bf;--studio-ink:#151c2a;--studio-soft:#eff4fd;--studio-line:#dce2eb;--studio-muted:#596476;font-family:Manrope,'Segoe UI',sans-serif}
+#edit-panel {font-family:inherit}
+.app-header {min-height:72px;border-color:var(--studio-line);padding-block:12px}
+.wordmark {font-size:21px;letter-spacing:-.045em;word-spacing:2px;gap:10px}
+.wordmark img {height:34px;width:34px}
+.header-actions .quiet,.studio-status button,.dismiss-tool {background:transparent;color:var(--studio-muted);border:0;font-size:13px;padding:9px 12px;gap:7px;border-radius:9px}
+.header-actions .quiet:hover:enabled,.studio-status button:hover:enabled,.dismiss-tool:hover:enabled {background:var(--studio-soft);color:var(--studio-blue)}
+.work-tabs {background:white;border-color:var(--studio-line)}
+.work-tab-list {gap:4px}
+.work-tabs button {gap:8px;font-size:14px;font-weight:700;padding-inline:16px;border-radius:10px;color:#596476}
+.work-tabs button[aria-selected=true],.work-tabs button[aria-selected=true]:hover:enabled {background:#e9f0ff;color:#194dae}
+.app-footer {border-color:var(--studio-line);color:var(--studio-muted);font-size:12px;gap:15px}
+.app-footer a {color:inherit}
+main {padding-block:clamp(20px,2.25vw,36px) 32px;min-width:0}
+main:has(.cut-workspace-open:not([hidden])) {padding-top:15px}
+.offline-status {display:flex;gap:8px;align-items:center;line-height:1.5;margin:0 0 18px;padding:8px 14px;background:var(--studio-soft);border-radius:10px;color:#264977}
+.offline-status button {margin-left:auto}
+/* Start a cut, select the output and access the rest of the desk on demand. */
+.new-montage {background:linear-gradient(108deg,#f2f6fb 0%,#edf3fc 50%,#dce7f8 100%);border-radius:20px;padding:clamp(30px,3.5vw,60px);margin-bottom:0;color:var(--studio-ink)}
+.new-montage::before {background:url('./film-study.webp') no-repeat left center/auto 100%;left:43%;filter:drop-shadow(4px 16px 14px #21356426);clip-path:inset(0 round 0 20px 20px 0)}
+.new-montage.drag-target {outline:3px dashed var(--studio-blue);outline-offset:-6px}
+.new-montage.drag-target::before {opacity:.6}
+.new-montage h1 {font-size:clamp(41px,4.9vw,75px);letter-spacing:-.065em;font-weight:800;line-height:1.1}
+.new-montage>p {margin:13px 0 28px;color:#465467;line-height:1.5;font-weight:500;font-size:clamp(15px,1.15vw,18px)}
+.start-actions button {border-radius:10px;font-weight:750;height:50px;border-color:#ccd5e1;color:var(--studio-ink);font-size:15px}
+.start-actions button:first-child {background:var(--studio-ink);border-color:var(--studio-ink)}
+.start-actions button:first-child:hover:enabled {background:#2b3d5a}
+.start-actions button+button:hover:enabled {border-color:#879ab8;background:#fff}
+.start-limits {font-size:12px;color:#526178;margin:10px 0 0;font-weight:550}
+.start-links {display:flex;flex-wrap:wrap;gap:4px 24px;margin:18px 0 -7px}
+.start-links button {gap:7px;padding:7px 0;font-weight:700;font-size:14px;min-height:36px;color:#244880;border:0;border-radius:4px;background:transparent}
+.start-links button:hover:enabled {color:var(--studio-blue);background:transparent;text-decoration:underline;text-underline-offset:5px}
+.demo-trigger {position:absolute;transform:none;top:auto;right:24px;bottom:24px;padding:12px 18px;gap:8px;background:#fffffff7;color:var(--studio-ink);box-shadow:0 4px 17px #123a7026;border:1px solid #d8e1f0;font-size:13px;border-radius:24px;min-height:44px;font-weight:700}
+.demo-trigger:hover:enabled {background:#fff;color:var(--studio-blue)}
+.demo-trigger svg {width:15px;color:var(--studio-blue)}
+.monitor-demo .demo-controls p {max-width:none}
+.start-formats {padding:clamp(23px,2vw,34px) 0 22px;display:grid;gap:15px}
+.start-formats>div:first-child {display:flex;align-items:baseline;gap:18px;flex-wrap:wrap}
+.start-formats h2,.studio-dialog h2 {margin:0;color:var(--studio-ink);font-size:23px;line-height:1.25;font-weight:800;letter-spacing:-.04em}
+.start-formats>div>span {color:var(--studio-muted);font-size:13px;font-weight:500}
+.format-picker {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.format-picker button {justify-content:start;text-align:start;padding:21px 22px;gap:clamp(12px,1.35vw,24px);background:#fff;border:1px solid var(--studio-line);border-radius:14px;color:var(--studio-ink)}
+.format-picker button[aria-pressed=true] {border-color:#4778d1;box-shadow:inset 0 0 0 .5px #4778d1;background:#f2f6ff}
+.format-picker button:hover:enabled {background:#f6f8fc;border-color:#7295cf}
+.format-sketch {color:#55647a}
+.format-picker button[aria-pressed=true] .format-sketch {color:var(--studio-blue)}
+.format-picker i {margin-left:auto;width:19px;height:19px;border:1px solid #c9d1dc;border-radius:50%;display:grid;place-items:center;flex-shrink:0}
+.format-picker [aria-pressed=true] i {border-color:var(--studio-blue);color:#fff;background:var(--studio-blue)}
+.format-picker strong,.format-picker small {display:block}
+.format-picker strong {font-size:16px;font-weight:750;letter-spacing:-.025em}
+.format-picker small {color:var(--studio-muted);font-size:13px;font-weight:550;font-variant-numeric:tabular-nums;margin-top:4px}
+.studio-status {align-items:center;gap:12px;margin:0 0 10px;font-size:12px;font-weight:550;color:var(--studio-muted)}
+.studio-status>span {display:flex;align-items:center;gap:7px}
+.studio-status>span svg {flex-shrink:0;color:#2b7859}
+.studio-start .studio-status {padding-block:8px 16px;border-top:1px solid var(--studio-line)}
+.studio-start .studio-status>span {order:-1}
+.studio-status .show-tools {color:var(--studio-ink)}
+.show-tools[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+.studio-start .draft-offer {margin:18px 0 0}
+.draft-offer>div:first-child {min-width:0;overflow-wrap:anywhere}
+.workspace-help,.help-panel {margin:0;border:0;border-top:1px solid var(--studio-line);border-radius:0;background:transparent;padding:0;font-size:14px}
+.workspace-help>summary,.help-panel details>summary {padding:17px 0;font-size:14px;font-weight:650;cursor:pointer}
+.workspace-help[open],.help-panel:has(details[open]) {padding-bottom:16px}
+/* Bring export and the workspace tools next to the media instead of the page footer. */
+.cut-workspace-open .page-title {margin-bottom:8px;gap:10px;align-items:center;flex-direction:row;flex-wrap:wrap}
+.desk-identity {display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.cut-workspace-open .desk-identity h1 {margin:0;font-size:24px;color:var(--studio-ink)}
+.desk-identity span {font-variant-numeric:tabular-nums;font-size:12px;color:var(--studio-muted);font-weight:600}
+.cut-workspace-open .project-actions {align-items:center;flex-wrap:wrap;gap:6px}
+.cut-workspace-open .project-actions button {min-height:40px;padding:8px 14px;font-size:13px;font-weight:650;border-radius:8px}
+.project-actions .export-trigger,.project-actions .export-trigger:hover:enabled {background:var(--studio-blue);border-color:var(--studio-blue);color:white}
+.project-actions .export-trigger:hover:enabled {background:#123f99}
+.cut-workspace-open .studio-bar {margin:0;float:left}
+.cut-workspace-open .studio-status {min-height:40px;justify-content:flex-end}
+.cut-workspace-open .studio-status>span {flex:0 1 auto;min-width:0}
+.cut-workspace-open .studio-presets button {min-height:37px;border-radius:8px;font-weight:650}
+.cut-workspace-open .workspace-grid {clear:both}
+.cut-workspace-open :is(.source-bin,.audio-shelf,.preview-panel,.settings-panel) {border:1px solid var(--studio-line);border-radius:13px;min-width:0;scroll-margin-top:15px}
+.cut-workspace-open :is(.source-bin,.settings-panel,.audio-shelf) {padding:17px}
+.cut-workspace-open .source-bin .dropzone {min-height:46px;flex-direction:row;padding:8px;gap:7px;color:#21467a;background:#f4f8ff;border:1px dashed #9db2d3;border-radius:8px}
+.cut-workspace-open .source-bin .dropzone:hover:enabled {background:#e8f1ff}
+.cut-workspace-open .source-bin .dropzone strong {font-size:14px;font-weight:700}
+.cut-workspace-open .dropzone .upload-glyph {width:auto;height:auto;background:transparent;color:inherit;margin:0}
+.cut-workspace-open .dropzone .upload-glyph svg {width:18px;height:18px}
+.cut-workspace-open .dropzone>span:not(.upload-glyph),.cut-workspace-open .dropzone>small {display:none}
+.cut-workspace-open .source-list {margin-bottom:0}
+.cut-workspace-open .source-row {padding:0}
+.cut-workspace-open .source-row .source-open {padding:6px;min-width:0;gap:8px}
+.cut-workspace-open .source-thumb {flex-basis:54px;width:54px;height:44px}
+.cut-workspace-open .source-row .source-remove {flex-basis:36px;min-width:36px}
+.cut-workspace-open .source-copy em,.cut-workspace-open .settings-panel :is(.cut-style,.local-label) {display:none}
+.cut-workspace-open .preview-stage:not(:fullscreen) {background:#141b27;border-radius:8px;--picture-height:clamp(244px,48svh,680px)}
+.cut-workspace-open .monitor-focus .preview-stage:not(:fullscreen) {--picture-height:min(70svh,960px)}
+.cut-workspace-open .full-length-label {display:flex;flex-direction:row;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:9px 11px}
+.cut-workspace-open .settings-panel .field-label {margin:10px 0 5px}
+.cut-workspace-open .settings-framing select {white-space:normal;max-width:100%;font-size:13px}
+.cut-workspace-open .preview-panel {margin-bottom:18px}
+.desk-links {display:none}
+/* Shared native dialogs keep focus and keyboard shortcuts scoped. */
+.studio-dialog {border:0;background:white;color:var(--studio-ink);padding:0;margin:auto;border-radius:17px;width:min(438px,94vw);max-height:92svh;box-shadow:0 18px 80px #071e4244}
+.studio-dialog::backdrop {background:#121d34a3}
+.studio-dialog>div {padding:22px}
+.studio-dialog header,.studio-dialog dl>div {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.studio-dialog header {margin-bottom:8px}
+.studio-dialog dl>div {padding:8px 0;border-top:1px solid var(--studio-line)}
+.studio-dialog dd,.studio-dialog dl {margin:0}
+.studio-dialog kbd {padding:4px 8px;font-size:12px;background:var(--studio-soft);color:#254e8c}
+.cut-workspace-open .studio-dialog p {display:block;font-size:13px;color:var(--studio-muted);margin:8px 0 17px}
+.studio-dialog p:last-child {margin-bottom:0}
+.cut-workspace-open .studio-dialog p[role=alert] {color:#94391f}
+.ks-source small {text-align:center;line-height:1.4}
+.ks-source:has(button) {min-height:220px}
+.ks-source button:enabled {color:var(--studio-blue);border-color:#d9e3f5}
+.workspace-help>summary {display:flex;justify-content:space-between;align-items:center;list-style:none}
+.workspace-help>summary::after {content:'+';font-size:24px}
+.workspace-help[open]>summary::after {content:'−'}
+.workspace-help>summary::-webkit-details-marker {display:none}
+.source-row .source-reorder {display:flex;flex-direction:column}
+.source-row .source-reorder button {min-height:30px;min-width:32px;border:0;padding:0}
+.source-row .source-reorder button:first-child svg {transform:rotate(180deg)}
+.source-row .source-reorder button:disabled {opacity:.35}
+.cut-workspace-open .studio-status:has(.draft-warning) {display:flex;clear:both}
+.cut-workspace-open .studio-status .draft-warning {color:#904211;display:flex}
+.studio-start .workspace-grid {margin-bottom:20px}
+.studio-dialog .render-option {width:100%;margin-bottom:10px;align-items:center;justify-content:space-between;padding:14px 16px;text-align:start;background:#fff;border:1px solid var(--studio-line);color:var(--studio-ink)}
+.studio-dialog .render-option:hover:enabled {border-color:var(--studio-blue);color:var(--studio-blue);background:var(--studio-soft)}
+.studio-dialog .render-option:disabled {color:#707786;background:#f4f4f4}
+.render-option small {display:block;font-size:13px;font-weight:500;margin-top:4px}
+.render-option strong {font-size:16px}
+@media(max-width:1240px){
+  .desk-links {display:flex;align-items:stretch;gap:4px;position:sticky;top:0;background:#fff;z-index:8;border-block:1px solid var(--studio-line);padding:5px 0;margin-bottom:10px;clear:both}
+  .desk-links button {flex:1;min-width:0;padding:6px 4px;background:transparent;border:0;font-size:13px;gap:6px}
+  .desk-links button:hover:enabled {background:var(--studio-soft);color:var(--studio-blue)}
+  .cut-workspace-open :is(.source-bin,.audio-shelf,.settings-panel,.preview-panel,.player-cut-dock) {scroll-margin-top:65px}
+  .cut-workspace-open .studio-status>span {display:none}
+  .cut-workspace-open .desk-identity span {display:none}
+}
+@media(max-width:1080px){
+  .work-tabs {padding-block:6px}
+  .new-montage::before {left:46%;background-size:auto 94%}
+  .new-montage h1 {font-size:clamp(38px,5vw,54px)}
+  .format-picker button {padding:16px 13px;gap:10px}
+  .format-sketch {width:36px}
+  .format-picker strong {font-size:15px}
+  .format-picker small {font-size:12px}
+}
+@media(max-width:900px){
+  .new-montage::before {left:max(385px,46%);background-size:auto 100%;background-position:-35px center}
+  .new-montage>p {max-width:340px}
+  .format-picker {gap:8px}
+  .format-picker button {flex-direction:column;align-items:start;position:relative}
+  .format-picker i {position:absolute;right:12px;top:15px}
+  .cut-workspace-open .studio-bar {float:none;margin:4px 0 8px}
+  .cut-workspace-open .studio-status:has(>span:not(:only-child)) {display:none}
+}
+@media(max-width:700px){
+  .wordmark {font-size:18px;gap:6px}
+  .wordmark img {height:30px;width:30px}
+  .app-header {min-height:60px}
+  .header-actions .quiet {padding-inline:6px;font-size:12px}
+  .work-tabs button {gap:5px;font-size:13px;padding-inline:4px}
+  .work-tabs button svg {width:16px}
+  .studio-start .studio-status {justify-content:space-between;gap:4px;flex-wrap:wrap}
+  .studio-status .shortcuts-trigger {display:none}
+  .studio-status .show-tools {padding-inline:0;font-size:12px}
+  .studio-start .studio-status>span {flex:0 1 auto;min-width:0}
+  .new-montage {padding:clamp(116px,35vw,192px) 20px 19px;border-radius:16px;background:linear-gradient(165deg,#dee8fb,#f3f7fd 60%)}
+  .new-montage::before {inset:0 0 auto;height:clamp(108px,34vw,186px);background-size:100% auto;background-position:center 36%;clip-path:inset(0 round 16px 16px 0 0);mask-image:linear-gradient(black 80%,transparent)}
+  .new-montage h1 {font-size:clamp(31px,8.8vw,43px)}
+  .new-montage>p {font-size:14px;max-width:none;margin:9px 0 17px}
+  .start-limits {font-size:11px;line-height:1.55;margin-top:9px}
+  .start-actions {width:100%;gap:7px}
+  .start-actions button {height:46px;flex:1 0 auto;font-size:13px;padding:0 8px;gap:5px}
+  .start-links {gap:8px 18px;margin:6px 0 -6px}
+  .start-links button {font-size:13px;min-height:42px}
+  .demo-trigger {right:12px;bottom:auto;top:12px;min-height:40px;font-size:12px;padding:10px 13px;margin:0}
+  .start-formats>div:first-child {gap:4px 12px}
+  .start-formats>div>span {font-size:12px}
+  .start-formats h2 {font-size:20px}
+  .format-picker {grid-template-columns:minmax(0,1fr)}
+  .format-picker button {padding:11px 14px;gap:18px;align-items:center;flex-direction:row}
+  .format-picker i {position:static}
+  .format-picker small {margin-top:2px}
+  .format-sketch {width:37px;height:38px}
+  .cut-workspace-open .desk-identity h1 {font-size:21px}
+  .cut-workspace-open .page-title {display:grid;grid-template-columns:1fr auto;margin:0 0 8px;gap:7px}
+  .cut-workspace-open .project-actions {display:contents}
+  .cut-workspace-open .project-actions>button {font-size:12px;min-height:40px;padding:6px 10px;gap:7px}
+  .cut-workspace-open .project-actions .export-trigger {grid-area:1/2}
+  .cut-workspace-open .project-actions .scissors {display:none}
+  .cut-workspace-open .studio-presets .quick-settings-toggle {min-height:42px}
+  .desk-links {gap:2px;padding-block:4px;margin-bottom:8px}
+  .desk-links button {flex-direction:column;gap:3px;font-size:11px;min-height:46px}
+  .cut-workspace-open .preview-stage:not(:fullscreen) {--picture-height:clamp(190px,38svh,480px)}
+  .cut-workspace-open .monitor-tools {gap:4px}
+  .cut-workspace-open .monitor-tools button {padding:5px 7px;font-size:12px;gap:4px}
+  .cut-workspace-open .monitor-tools .frame-step {flex:1;justify-content:end}
+  .cut-workspace-open .monitor-tools .frame-step span {font-size:11px;white-space:nowrap}
+  .cut-workspace-open .monitor-tools .frame-step button {min-width:32px}
+  .cut-workspace-open .monitor-guides svg {display:none}
+  .cut-workspace-open .preview-panel {margin:0}
+  .cut-workspace-open .workspace-grid {margin-bottom:14px}
+}
+@media(max-width:380px){
+  .new-montage {padding-inline:14px}
+  .start-actions svg,.work-tabs button svg {display:none}
+  .start-actions button {font-size:12px}
+  .work-tabs button,.start-links button {font-size:12px}
+  .studio-dialog>div {padding:16px}
+  .header-actions {gap:0}
+}

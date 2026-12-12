@@ -1,32 +1,71 @@
-.ks-discovery {margin:0 0 28px;overflow-wrap:anywhere;color:#181818;background:#fff;border-block:1px solid #dedede;padding:20px 0}
-.ks-discovery-intro,.ks-selects li,.ks-vote,.ks-transfer {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.ks-discovery-intro,.ks-selects li {justify-content:space-between}
-.ks-discovery-intro h2 {font-size:clamp(24px,3vw,34px);letter-spacing:-.045em;margin:0}
-.ks-discovery p,.ks-discovery [role=status] {font-size:15px;line-height:1.5;color:#56565a;margin:6px 0;max-width:64ch}
-.ks-discovery button {background:#f2f2f2;color:#181818;padding:10px 16px;font-size:14px;border-radius:7px}
-.ks-discovery .ks-vote button:first-child,.ks-discovery-intro button[aria-pressed=true] {background:#181818;color:white}
-.ks-discovery .ks-vote button:first-child:hover:enabled,.ks-discovery-intro button[aria-pressed=true]:hover:enabled {background:#393939}
+.ks-discovery {
+  margin:0 0 28px;padding:20px 0 14px;border-block:1px solid #dedede;
+  overflow-wrap:anywhere;color:#181818;background:#fff;container-type:inline-size;
+}
+.ks-discovery-intro,.ks-tools,.ks-vote,.ks-credit,.ks-search,.ks-screening,.ks-selects li,.ks-selects li>div,.ks-transfer {
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+}
+.ks-discovery-intro,.ks-selects li,.ks-search,.ks-screening {justify-content:space-between}
+.ks-discovery-intro h2 {font-size:clamp(24px,3vw,32px);letter-spacing:-.045em;margin:0;line-height:1.18}
+.ks-discovery h3 {font-size:clamp(21px,2vw,26px);line-height:1.2;letter-spacing:-.035em;margin:6px 0 10px}
+.ks-discovery p {font-size:15px;line-height:1.55;color:#606064;margin:4px 0;max-width:62ch}
+.ks-discovery button {
+  background:#f5f5f5;color:#181818;border:1px solid transparent;padding:10px 15px;min-height:42px;
+  font:inherit;font-size:14px;line-height:1.35;font-weight:650;border-radius:12px;
+}
+.ks-discovery button:hover:enabled {background:#e9e9e9}
+.ks-discovery .ks-primary {background:#181818;color:#fff}
+.ks-discovery .ks-primary:hover:enabled {background:#393939}
+.ks-discovery button[aria-pressed=true],.ks-discovery button[aria-pressed=true]:hover:enabled {background:#2056bf;color:#fff}
+.ks-discovery .ks-undo {display:inline-flex;align-items:center;gap:7px;background:#fff}
+.ks-discovery :is(button,a,summary,video):focus-visible {outline:3px solid #2056bf;outline-offset:3px}
+.ks-discovery a {color:#181818;text-underline-offset:3px;text-decoration-thickness:1px}
+.ks-discovery a:hover {color:#2056bf}
 .ks-discovery .ks-warning {color:#87480c}
-.ks-search {margin-top:16px;font-variant-numeric:tabular-nums}
-.ks-search progress {display:block;accent-color:#216247;width:100%;height:6px;margin:0 0 12px}
-.ks-discovery .ks-search [role=status] {color:#181818;font-weight:600}
-.ks-discovery .ks-checked {color:#216247;font-variant-numeric:tabular-nums;font-weight:600}
-.ks-detail {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:26px;margin:18px 0 0;align-items:center}
-.ks-detail h3 {font-size:22px;line-height:1.2;letter-spacing:-.03em;margin:0 0 8px}
-.ks-detail a {display:inline-block;padding:10px 0;text-underline-offset:3px}
-.ks-source,.ks-inline-video {width:100%;aspect-ratio:16/9;max-height:min(52vh,400px);background:#181818;object-fit:contain;border-radius:6px}
-.ks-source {display:flex;flex-direction:column;align-items:center;justify-content:center;color:white}
-.ks-source strong {font-size:clamp(28px,4vw,54px);font-variant-numeric:tabular-nums;letter-spacing:-.04em}
-.ks-source a {color:#fff;font-size:14px}
-.ks-vote {margin-top:10px}
-.ks-selects summary {cursor:pointer;font-weight:600;padding-top:14px}
+.ks-discovery .ks-checked,.ks-discovery .ks-warning {font-weight:650;font-size:14px;font-variant-numeric:tabular-nums}
+.ks-discovery .ks-checked {color:#216247}
+.ks-detail {display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);margin-top:18px;align-items:center}
+.ks-credit {color:#606064;font-size:14px;gap:4px 16px;margin:8px 0 14px}
+.ks-credit a {padding:6px 0;text-decoration:underline}
+.ks-source,.ks-inline-video {width:100%;aspect-ratio:16/9;max-height:min(54vh,400px);object-fit:contain;border-radius:12px}
+.ks-inline-video {background:#181818}
+.ks-source {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  background:#f5f5f5;color:#606064;min-height:170px;font-size:14px;padding:12px;
+}
+.ks-source strong {color:#181818;font-size:clamp(36px,5.5cqw,68px);font-variant-numeric:tabular-nums;letter-spacing:-.06em;line-height:1.08}
+.ks-source button {background:#fff}
+.ks-ruler {
+  position:relative;width:72%;height:15px;margin:10px 0;border-top:1px solid #bcbcc0;
+  background:repeating-linear-gradient(90deg,#999 0 1px,transparent 1px 10%) top / 100% 100% no-repeat,
+             repeating-linear-gradient(90deg,#bcbcc0 0 1px,transparent 1px 2%) top / 100% 45% no-repeat;
+}
+.ks-ruler i {position:absolute;top:-5px;width:2px;height:25px;background:#181818}
+.ks-ruler i::before {content:'';position:absolute;top:-2px;left:-3px;width:8px;height:8px;transform:rotate(45deg);background:#181818}
+.ks-empty {padding:24px 0 6px}
+.ks-screening {margin-top:16px;padding-top:16px;border-top:1px solid #dedede}
+.ks-search,.ks-discovery [role=status]:not(h3),.ks-search p {font-size:14px;line-height:1.5;color:#606064;font-variant-numeric:tabular-nums}
+.ks-search {margin-top:16px;min-height:44px}
+.ks-search>div {flex:1 1 32ch}
+.ks-search progress {display:block;accent-color:#2056bf;width:min(100%,440px);height:6px;margin:5px 0}
+.ks-transfer {justify-content:center;text-align:center}
+.ks-selects {border-top:1px solid #dedede;margin-top:12px}
+.ks-selects summary {cursor:pointer;font-weight:650;padding:14px 0}
 .ks-selects ul {list-style:none;margin:0;padding:0}
 .ks-selects li {padding:10px 0;border-top:1px solid #dedede}
 .ks-selects li>a {max-width:65ch}
-.ks-selects button {margin:3px}
-@media(max-width:750px){
- .ks-detail {grid-template-columns:minmax(0,1fr);gap:14px}
- .ks-vote {gap:6px}
- .ks-vote button {font-size:13px;flex:1 0 auto;padding:10px}
- .ks-discovery-intro button {padding:8px;font-size:13px}
+@container (max-width:790px){
+  .ks-detail {grid-template-columns:minmax(0,1fr);gap:14px;margin-top:14px}
+  .ks-vote button {flex:1 0 auto}
+  .ks-tools button,.ks-vote button,.ks-selects button {font-size:13px;padding:10px}
+  .ks-credit {margin:6px 0 10px}
+}
+@container (max-width:480px){
+  .ks-tools {gap:4px}
+  .ks-vote {gap:6px}
+  .ks-discovery button {min-height:44px}
+  .ks-discovery .ks-undo {padding-inline:4px}
+  .ks-detail p {font-size:14px}
+  .ks-search>div {flex-basis:100%}
+  .ks-source {min-height:164px}
 }

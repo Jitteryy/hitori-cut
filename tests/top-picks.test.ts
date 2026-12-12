@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {type Candidate,topPicks,screeningPicks,searchFeeds,parseReviewedCatalog,VARIANT_COUNT} from '../src/discovery';
+import {type Candidate,topPicks,screeningPicks,searchFeeds,parseReviewedCatalog,undoSkip,VARIANT_COUNT} from '../src/discovery';
 const empty={approved:[],rejected:[]};
 function clip(n:number,duration=30):Candidate{
   const id=`3xsample${n}`;
@@ -17,6 +17,26 @@ test('no unverified backfill even for matching titles, forged badges or an exhau
   assert.deepEqual(topPicks([reviewed],live,{approved:[reviewed],rejected:[]}),[]);
   assert.deepEqual(topPicks([reviewed],live,{approved:[],rejected:[reviewed.id]}),[]);
   assert.deepEqual(topPicks([{...reviewed,review:undefined},clip(0,5)],live,empty),[]);
+});
+test('undoing the final skip restores just that card in its original queue',()=>{
+  const catalog=[clip(1),clip(2),clip(3)],live=[hint(4)];
+  const feedback={approved:[catalog[0]],rejected:[catalog[1].id,catalog[2].id,live[0].id]};
+  assert.deepEqual(topPicks(catalog,live,feedback),[]);
+  const reviewed=undoSkip(feedback,catalog[2].id);
+  assert.deepEqual(topPicks(catalog,live,reviewed).map(c=>c.id),[catalog[2].id]);
+  assert.deepEqual(screeningPicks(catalog,live,reviewed),[]);
+  const screening=undoSkip(feedback,live[0].id);
+  assert.deepEqual(topPicks(catalog,live,screening),[]);
+  assert.deepEqual(screeningPicks(catalog,live,screening).map(c=>[c.id,c.review]),[[live[0].id,undefined]]);
+});
+test('leaving the tab during an active request cancels it without publishing stale results',async t=>{
+  const controller=new AbortController();let cancelled=false;
+  t.mock.method(globalThis,'fetch',async(_url:string,init:RequestInit)=>{
+    controller.abort();cancelled=!!init.signal?.aborted;
+    return Response.json({items:[hint(1)]});
+  });
+  await searchFeeds(controller.signal,()=>assert.fail('unexpected progress'),[],true);
+  assert.equal(cancelled,true);
 });
 test('archive preferences and limit apply to reviewed videos only',()=>{
   const a=clip(1),b=clip(2,84);

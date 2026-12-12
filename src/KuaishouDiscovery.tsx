@@ -4,95 +4,107 @@ import {listVideos} from './video-archive';
 import {clock} from './project';
 import './kuaishou-discovery.css';
 
-type Props={active:boolean;disabled:boolean;onQueue:(url:string)=>string};
+type Props={
+  active:boolean;disabled:boolean;onQueue:(url:string)=>string;onStop:()=>void;
+  onEdit:(item:Candidate,report:(message:string,canStop:boolean)=>void)=>Promise<void>;
+};
 
-function InlinePreview({item}:{item:Candidate}){
+function InlinePreview({item,loading}:{item:Candidate;loading:boolean}){
   const [failed,setFailed]=useState(false);
-  if(!item.preview||failed)return <p>Для просмотра открой видео в Kuaishou.</p>;
-  return <video className="ks-inline-video" src={`${item.preview}#t=${item.review?.at??0}`} controls playsInline preload="metadata" aria-label={`Предпросмотр: ${item.title}`} onError={()=>setFailed(true)}/>;
+  if(!item.preview||failed)return <div className="ks-source">
+    <strong>{clock(item.review!.at,true)}</strong>
+    <a href={item.url} target="_blank" rel="noopener noreferrer">{loading&&!failed?'Загружаю превью…':'Смотреть в Kuaishou ↗'}</a>
+  </div>;
+  return <video className="ks-inline-video" src={`${item.preview}#t=${item.review!.at}`} controls playsInline preload="metadata" aria-label={`Предпросмотр: ${item.title}`} onError={()=>setFailed(true)}/>;
 }
 
-export default function KuaishouDiscovery({active,disabled,onQueue}:Props){
+export default function KuaishouDiscovery({active,disabled,onQueue,onEdit,onStop}:Props){
   const [feedback,setFeedback]=useState(loadFeedback),[storageWarning,setStorageWarning]=useState(false);
   const [catalog,setCatalog]=useState<Candidate[]>([]),[live,setLive]=useState<Candidate[]>([]);
   const [archive,setArchive]=useState<ArchiveSample[]>([]),[notice,setNotice]=useState('');
-  const [loading,setLoading]=useState(false),[searched,setSearched]=useState(false);
-  const [catalogError,setCatalogError]=useState(false);
-  const [shortOnly,setShortOnly]=useState(false);
-  const [open,setOpen]=useState('');
-  const request=useRef<AbortController|null>(null);
+  const [loading,setLoading]=useState(false),[catalogError,setCatalogError]=useState(false);
+  const [shortOnly,setShortOnly]=useState(false),[transfer,setTransfer]=useState<{message:string;canStop:boolean}|null>(null);
+  const [failure,setFailure]=useState('');
+  const request=useRef<AbortController|null>(null),editing=useRef(false);
   const picks=topPicks(catalog,live,feedback,archive,shortOnly);
-  useEffect(()=>{
-    if(!active){setLoading(false);setOpen('');}
-    return ()=>{request.current?.abort();request.current=null;};
-  },[active]);
+  const current=picks[0],locked=disabled||!!transfer;
 
   function persist(value:Feedback){
     setFeedback(value);
     try{saveFeedback(value);setStorageWarning(false);}catch{setStorageWarning(true);}
   }
   async function search(){
-    if(request.current)return;
+    request.current?.abort();
     const controller=new AbortController();request.current=controller;
     const {signal}=controller;
-    setLoading(true);setSearched(true);setCatalogError(false);setCatalog([]);
-    setOpen('');setNotice('');setLive([]);
-    // Never send archive metadata or the user's votes to the search service.
-    void listVideos().then(rows=>{if(request.current===controller)setArchive(rows);}).catch(()=>{});
+    setLoading(true);setCatalogError(false);
     const timer=setTimeout(()=>controller.abort(),30000);
     try{
       const items=await loadCatalog(signal);
       if(signal.aborted)return;
       setCatalog(items);
       await searchFeeds(signal,setLive,items);
-    }catch{if(request.current===controller&&!signal.aborted)setCatalogError(true);}
+    }catch{if(request.current===controller)setCatalogError(true);}
     finally{
       clearTimeout(timer);
       if(request.current===controller){request.current=null;setLoading(false);}
     }
   }
-  function decide(item:Candidate,approve:boolean){
-    persist(approve?{...feedback,approved:[...feedback.approved,item]}:{...feedback,rejected:[...feedback.rejected,item.id]});
-    setNotice(approve?'Ссылка сохранена в одобренных.':'Ролик скрыт из подборки.');setOpen('');
+  useEffect(()=>{
+    if(!active)return;
+    let cancelled=false;
+    void listVideos().then(rows=>{if(!cancelled)setArchive(rows);}).catch(()=>{});
+    void search();
+    return ()=>{cancelled=true;request.current?.abort();request.current=null;};
+  },[active]);
+
+  function next(){
+    if(!current||locked||editing.current)return;
+    const value={...feedback,rejected:[...feedback.rejected,current.id]};
+    persist(value);setNotice('');setFailure('');
+    // The next reviewed card is already buffered. Refresh only when exhausted.
+    if(!topPicks(catalog,live,value,archive,shortOnly).length)void search();
+  }
+  async function edit(item:Candidate){
+    if(locked||editing.current)return;
+    editing.current=true;setFailure('');setNotice('');
+    setTransfer({message:'Загружаю ролик…',canStop:true});
+    try{
+      await onEdit(item,(message,canStop)=>setTransfer({message,canStop}));
+      if(!feedback.approved.some(c=>c.id===item.id))persist({...feedback,approved:[...feedback.approved,item]});
+    }catch(error){setFailure(error instanceof Error?error.message:String(error));}
+    finally{editing.current=false;setTransfer(null);}
   }
   return <section className="ks-discovery" aria-labelledby="ks-discovery-title">
     <header className="ks-discovery-intro">
-      <div><h2 id="ks-discovery-title">Подсветка в кадре</h2>
-        <p>Только проверенные вручную эпизоды PUBG Mobile. Открой строку, чтобы увидеть таймкод и описание подсветки.</p>
-        <p>Оверлей виден на видео, но он мог быть добавлен при монтаже.</p>
-      </div>
-      {loading?<button onClick={()=>request.current?.abort()}>Остановить поиск</button>:<button className="ks-search" onClick={()=>void search()}>{searched?'Обновить подборку':'Показать проверенные'}</button>}
+      <h2 id="ks-discovery-title">Подсветка в кадре</h2>
+      <button disabled={locked} aria-pressed={shortOnly} onClick={()=>{setShortOnly(!shortOnly);setFailure('');}}>До 1 минуты</button>
     </header>
-    {searched&&<>
-      <div className="ks-toolbar">
-        <button aria-pressed={shortOnly} onClick={()=>setShortOnly(!shortOnly)}>До 1 минуты</button>
-        <span role="status">{loading&&!catalog.length?'Загружаю подборку…':`Проверено по кадрам: ${picks.length}${loading?' · Загружаю превью…':''}`}</span>
+    {current?<article className="ks-detail" key={current.id}>
+      {active&&!transfer&&<InlinePreview key={current.preview??current.id} item={current} loading={loading}/>}
+      <div>
+        <div aria-live="polite">
+          <h3>{current.tags?.at(-1)??'Подсветка за укрытием'}</h3>
+          <p className="ks-checked">С {clock(current.review!.at,true)} из {clock(current.duration!)} · <bdi>{current.author}</bdi></p>
+          <p>{current.review!.note}</p>
+        </div>
+        {current.preview&&<a href={current.url} target="_blank" rel="noopener noreferrer">Открыть оригинал ↗</a>}
+        {!transfer&&<div className="ks-vote">
+          <button disabled={locked} onClick={()=>void edit(current)}>Одобрить и в монтаж</button>
+          <button disabled={locked} onClick={next} title="Отклонить и показать следующий ролик">Следующий</button>
+        </div>}
       </div>
-      {catalogError&&<p className="ks-warning">Не удалось загрузить подборку. Попробуй ещё раз.</p>}
-      {!catalogError&&!loading&&!picks.length&&<p>{shortOnly?'Нет новых коротких роликов. Отключи фильтр длительности.':'Новых проверенных эпизодов нет. Одобренные, отклонённые и уже импортированные не повторяются.'}</p>}
-      <ol className="ks-chart">{picks.map((item,index)=>{
-        const expanded=open===item.id;
-        return <li key={item.id}>
-          <button className="ks-row" aria-expanded={expanded} onClick={()=>setOpen(expanded?'':item.id)}>
-            <span className="ks-number">{index+1}</span>
-            <span className="ks-topic"><strong>{item.tags?.at(-1)??'Подсветка за укрытием'}</strong><small dir="auto">{item.author?item.author+' · ':''}{item.title}</small></span>
-            <span className="ks-checked">Смотри с {clock(item.review!.at,true)}</span>
-            <span>{item.duration?clock(item.duration):'—'}</span><span aria-hidden="true">{expanded?'−':'+'}</span>
-          </button>
-          {expanded&&<div className="ks-detail">
-            {active&&<InlinePreview key={item.preview??item.id} item={item}/>}
-            <div><h3 dir="auto">{item.title}</h3>
-              <p>{item.review!.note}</p>
-              <a href={item.url} target="_blank" rel="noopener noreferrer">Смотреть в Kuaishou</a>
-              <div className="ks-vote"><button onClick={()=>decide(item,true)}>Одобрить</button><button onClick={()=>decide(item,false)}>Отклонить</button>
-                <button disabled={disabled} onClick={()=>setNotice(onQueue(item.url))}>В поле импорта</button></div>
-            </div>
-          </div>}
-        </li>;
-      })}</ol>
-    </>}
+    </article>:loading?<p role="status">Ищу следующий проверенный ролик…</p>:!catalogError&&<p>{shortOnly?'Проверенных роликов до минуты больше нет. Отключи фильтр длительности.':'Новых проверенных роликов пока нет. Пропущенные не повторяются.'}</p>}
+    {catalogError&&<p className="ks-warning">Не удалось обновить подборку.</p>}
+    {!loading&&(!current||catalogError)&&<button disabled={locked} onClick={()=>void search()}>Искать ещё</button>}
+    {transfer&&<div className="ks-transfer"><span role="status">{transfer.message}</span>{transfer.canStop&&<button onClick={onStop}>Остановить</button>}</div>}
+    {failure&&<p role="alert" className="ks-warning">{failure}</p>}
     {feedback.approved.length>0&&<details className="ks-selects"><summary>Одобренные ссылки ({feedback.approved.length})</summary><ul>{[...feedback.approved].reverse().map(item=><li key={item.id}>
-      <a href={item.url} target="_blank" rel="noopener noreferrer" dir="auto">{item.title}</a><div><button disabled={disabled} onClick={()=>setNotice(onQueue(item.url))}>В поле импорта</button><button onClick={()=>{persist({...feedback,approved:feedback.approved.filter(x=>x.id!==item.id),rejected:[...feedback.rejected,item.id]});setNotice('Ссылка убрана из одобренных.');}}>Убрать</button></div>
+      <a href={item.url} target="_blank" rel="noopener noreferrer" dir="auto">{item.title}</a><div>
+        <button disabled={locked} onClick={()=>void edit(catalog.find(c=>c.id===item.id)??item)}>В монтаж</button>
+        <button disabled={locked} onClick={()=>setNotice(onQueue(item.url))}>В поле импорта</button>
+        <button disabled={locked} onClick={()=>{persist({...feedback,approved:feedback.approved.filter(x=>x.id!==item.id),rejected:[...feedback.rejected,item.id]});setNotice('Ссылка убрана из одобренных.');}}>Убрать</button>
+      </div>
     </li>)}</ul></details>}
     <div role="status">{notice}</div>{storageWarning&&<p role="alert">Браузер не сохранил выбор. Ссылки доступны только в этой вкладке.</p>}
   </section>;

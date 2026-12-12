@@ -632,7 +632,19 @@ function App(){
     <nav className="work-tabs" aria-label="Навигация по студии"><div className="work-tab-list" role="tablist" aria-label="Инструменты"><button id="tab-edit" role="tab" aria-selected={tab==='edit'} aria-controls="edit-panel" disabled={busy} onClick={()=>changeTab('edit')}><Icon name="video" size={18}/>Видео</button><button id="tab-videos" role="tab" aria-selected={tab==='videos'} aria-controls="videos-panel" disabled={busy} onClick={()=>changeTab('videos')}>Мои видео</button><button id="tab-import" role="tab" aria-selected={tab==='import'} aria-controls="import-panel" disabled={busy} onClick={()=>changeTab('import')}><Icon name="download" size={18}/>Kuaishou</button></div></nav>
     <main id="workspace">
       <div id="videos-panel" role="tabpanel" aria-labelledby="tab-videos" hidden={tab!=='videos'}>{tab==='videos'&&<VideoArchive onBusyChange={setArchiveBusy}/>}</div>
-      <div id="import-panel" role="tabpanel" aria-labelledby="tab-import" hidden={tab!=='import'}><KuaishouPanel active={tab==='import'} onBusyChange={setImportBusy} onUseInEditor={async(files,separate)=>{const connected=await addFiles(files);if(!connected)return;setDetached(null);if(separate){stopPreview();invalidate();historyReset.current=true;restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');history.replaceState(null,'',location.pathname+location.search);}}/></div>
+      <div id="import-panel" role="tabpanel" aria-labelledby="tab-import" hidden={tab!=='import'}><KuaishouPanel active={tab==='import'} onBusyChange={setImportBusy} onUseInEditor={async(files,separate,reviewAt)=>{
+        if(reviewAt!==undefined&&pending)throw new Error('Сначала подключи исходники открытого проекта во вкладке «Видео».');
+        if(reviewAt!==undefined&&sources.length>=10)throw new Error('В проекте уже 10 записей. Убери одну во вкладке «Видео».');
+        const connected=await addFiles(files);
+        if(!connected)throw new Error('Не удалось добавить видео. Проверь формат и лимит длительности (5 минут).');
+        if(reviewAt!==undefined){
+          if(full)commandPreview(total+reviewAt,false);
+          else setSelectedId(sourceKey(files[0]));
+          setTab('edit');history.replaceState(null,'',location.pathname+location.search);
+          requestAnimationFrame(()=>document.querySelector('#edit-panel .preview-panel')?.scrollIntoView({block:'start'}));
+          return;
+        }
+        setDetached(null);if(separate){stopPreview();invalidate();historyReset.current=true;restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');history.replaceState(null,'',location.pathname+location.search);}}/></div>
       <div id="edit-panel" className={sources.length?'cut-workspace-open':undefined} role="tabpanel" aria-labelledby="tab-edit" hidden={tab!=='edit'}>
       {!sources.length&&!pending?
         <NewMontage busy={busy} onAdd={()=>fileInput.current?.click()} onOpen={()=>projectInput.current?.click()} onImport={()=>changeTab('import')}/>:

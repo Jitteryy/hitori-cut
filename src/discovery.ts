@@ -95,7 +95,7 @@ export async function searchFeeds(signal:AbortSignal,progress:(items:Candidate[]
 }
 class RateLimit extends Error{}
 async function json(url:string,signal:AbortSignal){
-  const response=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer'});
+  const response=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-cache'});
   if(!response.ok){if(response.status===429)throw new RateLimit('Слишком много запросов. Повтори подбор позже.');throw new Error('Источник поиска недоступен.');}
   return response.json() as Promise<unknown>;
 }

@@ -5,7 +5,7 @@ import {KUAISHOU_AUDIO_DEFAULTS,prepareKuaishouAudio,probeKuaishouVideo,sourceVi
 import type {SimpleAudioSettings} from './simple-audio';
 import SimpleAudioControls from './SimpleAudioControls';
 import KuaishouDiscovery from './KuaishouDiscovery';
-import {recordImported} from './discovery';
+import {recordImported,type Candidate} from './discovery';
 import SoundLibrary from './SoundLibrary';
 import type {SavedSound} from './sound-library';
 import {clock,sizeLabel} from './project';
@@ -19,7 +19,7 @@ type Downloaded={
   audioApplied:boolean;appliedSound:AppliedSound|null;audioSettings:SimpleAudioSettings;audioDraft:SimpleAudioSettings;
   warning:string;quality:string;duration:number;
 };
-type Props={active?:boolean;onUseInEditor:(files:File[],separate?:SeparateTrack)=>Promise<void>;onBusyChange:(busy:boolean)=>void};
+type Props={active?:boolean;onUseInEditor:(files:File[],separate?:SeparateTrack,reviewAt?:number)=>Promise<void>;onBusyChange:(busy:boolean)=>void};
 const MAX_RETAINED_BYTES=600*1024**2;
 const messageOf=(error:unknown)=>error instanceof Error?error.message:String(error);
 function revokeResult(item:Downloaded){if(item.url!==item.originalUrl)URL.revokeObjectURL(item.url);URL.revokeObjectURL(item.originalUrl);}
@@ -88,6 +88,26 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
       if(before.length===links.length)return 'Эта ссылка уже есть в поле импорта.';
       setText(next);return 'Ссылка добавлена в поле импорта. Загрузка ещё не началась.';
     }catch(e){return messageOf(e);}
+  }
+  async function editPick(item:Candidate,report:(message:string,canStop:boolean)=>void){
+    const abort=begin();
+    if(!abort)throw new Error('Дождись завершения текущей операции.');
+    try{
+      const retained=retainedBytes(items.current,ownSound?.file);
+      if(retained>=MAX_RETAINED_BYTES)throw new Error('Убери готовые ролики, чтобы освободить память.');
+      const {file,metadata}=await importFromKuaishou(item.url,abort.signal,job=>{
+        if(!abort.signal.aborted)report(`${job.message} · ${Math.round(job.progress*100)}%`,true);
+      });
+      check(abort);
+      if(retained+file.size>MAX_RETAINED_BYTES)throw new Error('Не хватает памяти. Убери готовые ролики и повтори.');
+      report('Открываю монтаж…',false);
+      const at=item.review?.at??0;
+      await onUseInEditor([file],undefined,metadata&&at<metadata.duration?at:0);
+      recordImported(item.url,item.title);
+    }catch(error){
+      if(abort.signal.aborted)throw new Error('Загрузка остановлена. Ролик остался в подборке.');
+      throw error;
+    }finally{finish();}
   }
   async function run(){
     if(locked.current||libraryBusy)return;setError('');setStatus('');setProgress(0);let links:string[];
@@ -164,8 +184,8 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
     finally{if(mounted.current)setStatus('');finish();}
   }
   return <section className="kuaishou-panel" aria-labelledby="kuaishou-title">
-    <div className="kuaishou-heading"><div><h1 id="kuaishou-title">Геймплей из Kuaishou.</h1><p>Вставь ссылку и получи исходное видео. Для TikTok или Shorts открой ролик в редакторе: там можно вырезать лишнее и добавить логотип hsoftt.</p></div><span className="import-privacy">Обработка видео и звука<br/><strong>на твоём устройстве</strong></span></div>
-    <KuaishouDiscovery active={active} disabled={blocked} onQueue={queueDiscoveryLink}/>
+    <div className="kuaishou-heading"><div><h1 id="kuaishou-title">Геймплей из Kuaishou.</h1><p>Выбери ролик для монтажа или вставь свои ссылки ниже.</p></div><span className="import-privacy">Обработка видео и звука<br/><strong>на твоём устройстве</strong></span></div>
+    <KuaishouDiscovery active={active} disabled={blocked} onQueue={queueDiscoveryLink} onEdit={editPick} onStop={stop}/>
     <div className="import-form">
       <section className="import-step import-source" aria-labelledby="import-source-title"><div className="import-step-heading"><span aria-hidden="true">1</span><div><h2 id="import-source-title"><label htmlFor="kuaishou-links">Вставь ссылки</label></h2><p id="import-links-note">Можно весь текст из «Поделиться». До 10 публичных роликов за раз.</p></div></div>
         <textarea id="kuaishou-links" aria-describedby="import-links-note" value={text} onChange={event=>setText(event.target.value)} disabled={blocked} placeholder={'https://v.kuaishou.com/…\nЕщё одну ссылку — с новой строки'} rows={3} spellCheck={false} autoCapitalize="off" autoCorrect="off"/>

@@ -17,7 +17,7 @@ A JSON project saves settings, filenames and edit decisions, **not the media**. 
 
 ## Find footage with visible overlays
 
-Open [Kuaishou](https://jitteryy.github.io/hitori-cut/#kuaishou) and choose **Показать проверенные**. The shortlist contains at most ten IDs with a concrete visual observation and timestamp in `public/discovery/metro.json`. It can be empty. Live feeds supply matching preview URLs only, not new recommendations. Visible graphics are not proof of actual cheat use. Click a row to preview or open the original. Approving or rejecting changes local ranking; adding a link to the import field never starts a download. Archive names and durations are used locally without loading video blobs.
+Open [Kuaishou](https://jitteryy.github.io/hitori-cut/#kuaishou) to review a clip. **Следующий** skips the current ID and shows the next reviewed clip immediately; exhausting the queue refreshes `public/discovery/metro.json`. Only timestamped observations from that catalog are admitted. Live feeds supply matching preview URLs only. Visible graphics are not proof of actual cheat use. **Одобрить и в монтаж** imports just this original and opens the editor at the reviewed moment, without submitting the manual URL field. A failed or cancelled import does not approve or hide the card. Archive names and durations are used locally without loading video blobs.
 
 Decisions and newly imported reference titles stay in this browser. The ranking uses public descriptions, duration and local preferences, not a classifier that can verify cheating. Expired previews, an exhausted batch, or an unavailable upstream do not trigger invented links. No private edits or recordings are part of the catalog.
 

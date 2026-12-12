@@ -15,9 +15,9 @@ Defaults remain 1080p, 60 fps, vertical 9:16 with the entire sharp frame over a 
 
 A JSON project saves settings, filenames and edit decisions, **not the media**. Keep original files. Reopen the JSON and reconnect the same originals, then attach music separately.
 
-## Find Metro Royale footage
+## Find footage with visible overlays
 
-Open [Kuaishou](https://jitteryy.github.io/hitori-cut/#kuaishou) and choose **Найти топ-10**. Up to eight sequential public queries contribute to a shortlist of at most ten videos. Reviewed clips come first. Only IDs with a concrete observation and timestamp in `public/discovery/metro.json` can appear under **Только проверенные**. Other results are explicitly caption matches, not visual verification. Click a row to preview or open the original. Approving or rejecting changes local ranking; adding a link to the import field never starts a download. Archive names and durations are used locally without loading video blobs.
+Open [Kuaishou](https://jitteryy.github.io/hitori-cut/#kuaishou) and choose **Показать проверенные**. The shortlist contains at most ten IDs with a concrete visual observation and timestamp in `public/discovery/metro.json`. It can be empty. Live feeds supply matching preview URLs only, not new recommendations. Visible graphics are not proof of actual cheat use. Click a row to preview or open the original. Approving or rejecting changes local ranking; adding a link to the import field never starts a download. Archive names and durations are used locally without loading video blobs.
 
 Decisions and newly imported reference titles stay in this browser. The ranking uses public descriptions, duration and local preferences, not a classifier that can verify cheating. Expired previews, an exhausted batch, or an unavailable upstream do not trigger invented links. No private edits or recordings are part of the catalog.
 

@@ -66,50 +66,31 @@ export function rankCandidates(items:Candidate[],feedback:Feedback,exclude:strin
   }
   return items.filter(c=>{const t=caption(c);if(seen.has(c.id)||offTopic.test(t)||!metro.test(t)||!(signals.slice(1,5).some(re=>re.test(t))||/\bm4(?:16)?\b|p90|mk14|对枪|枪法|瞄准/i.test(t)))return false;seen.add(c.id);return true;}).map(c=>({c,n:score(c)})).sort((a,b)=>b.n-a.n).map(r=>r.c);
 }
-export function matchReason(c:Candidate){
-  const t=caption(c);
-  if(c.review)return 'Подсветка за укрытием';
-  if(/一穿四|1v4|１v４/i.test(t))return 'Один против четверых';
-  if(/透视|骨骼|esp\b/i.test(t))return 'Упоминание подсветки';
-  if(/追踪/.test(t))return 'Упоминание трекинга';
-  if(signals[2].test(t))return 'Боевые моменты';
-  if(signals[1].test(t))return 'Упоминание игровых модификаций';
-  if(signals[3].test(t))return 'Локации Metro Royale';
-  return 'Геймплей Metro Royale';
-}
-
-// Only a catalog ID can enter the verified group. The rest stay metadata matches.
-export function topPicks(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[],verifiedOnly=false,shortOnly=false){
-  const verified=catalog.filter(c=>c.review),ids=new Set(verified.map(c=>c.id));
-  const previews=new Map(live.filter(c=>c.preview).map(c=>[c.id,c.preview]));
-  const pool=verified.map(c=>({...c,preview:previews.get(c.id)}));
-  if(!verifiedOnly)for(const c of live)if(!ids.has(c.id))pool.push({...c,review:undefined,preview:previews.get(c.id)});
-  const ranked=rankCandidates(pool.filter(c=>!shortOnly||!!c.duration&&c.duration<=60),feedback,[],archive);
-  const authors=new Set<string>(),first:Candidate[]=[],remaining:Candidate[]=[];
-  for(const c of ranked){
-    if(c.review)continue;
-    if(c.author&&authors.has(c.author))remaining.push(c);
-    else {first.push(c);if(c.author)authors.add(c.author);}
-  }
-  return [...ranked.filter(c=>c.review),...first,...remaining].slice(0,10);
+// Never backfill with text matches, even when every reviewed clip is hidden.
+export function topPicks(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[],shortOnly=false){
+  const allowed=catalog.filter(c=>!shortOnly||!!c.duration&&c.duration<=60);
+  return reviewedMatches(allowed,live,feedback,archive).slice(0,10);
 }
 
 // The provider admits a single uncached search at once. Keep partial results
 // on timeout and stop requesting immediately on cancellation or rate limiting.
-export async function searchFeeds(signal:AbortSignal,progress:(items:Candidate[],done:number,failed:number)=>void){
-  const items:Candidate[]=[];let done=0,failed=0;
-  for(const variant of [7,0,2,1,4,3,5,6]){
+export async function searchFeeds(signal:AbortSignal,progress:(items:Candidate[])=>void,catalog:Candidate[]){
+  const wanted=new Set(catalog.filter(c=>c.review).map(c=>c.id));
+  const variants=new Set(catalog.flatMap(c=>c.review?.variant===undefined?[]:[c.review.variant]));
+  const items:Candidate[]=[];
+  for(const variant of variants){
     if(signal.aborted)return;
     const controller=new AbortController(),stop=()=>controller.abort();
     signal.addEventListener('abort',stop,{once:true});
     const timer=setTimeout(stop,7500);
-    let limited=false;
-    try{items.push(...await fetchCandidates(variant,controller.signal));}
-    catch(error){failed++;limited=error instanceof RateLimit;}
+    try{
+      const batch=await fetchCandidates(variant,controller.signal);
+      if(signal.aborted)return;
+      for(const c of batch)if(c.preview&&wanted.delete(c.id))items.push(c);
+      progress([...items]);
+      if(!wanted.size)return;
+    }catch(error){if(error instanceof RateLimit)return;}
     finally{clearTimeout(timer);signal.removeEventListener('abort',stop);}
-    if(signal.aborted)return;
-    progress([...items],++done,failed);
-    if(limited||failed===3&&failed===done)return;
   }
 }
 class RateLimit extends Error{}
@@ -134,9 +115,10 @@ export function parseReviewedCatalog(data:unknown):Candidate[]{
     return [{...card,review:{at:r.at,note,variant}}];
   });
 }
-export function reviewedMatches(catalog:Candidate[],live:Candidate[],feedback:Feedback){
+export function reviewedMatches(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[]){
   const byId=new Map(live.map(c=>[c.id,c]));
-  return rankCandidates(catalog.filter(c=>c.review).map(c=>({...c,preview:byId.get(c.id)?.preview})),feedback);
+  const reviewed=catalog.filter(c=>c.review&&c.duration&&c.review.at>=0&&c.review.at<c.duration&&c.review.note.trim());
+  return rankCandidates(reviewed.map(c=>({...c,preview:byId.get(c.id)?.preview})),feedback,[],archive);
 }
 export async function loadCatalog(signal:AbortSignal):Promise<Candidate[]>{
   const data=await json(`${import.meta.env?.BASE_URL??'/hitori-cut/'}discovery/metro.json`,signal);

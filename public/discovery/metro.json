@@ -5,12 +5,26 @@
     "title": "地铁逃生夏普子弹追踪带你快速清图 @快手热点(O40300129) #地铁逃生 #sharp",
     "author": "饭醉分子",
     "duration": 136.516,
-    "tags": ["PUBG Mobile", "Metro Royale", "ESP", "Бой в помещении"],
+    "tags": ["PUBG Mobile", "Metro Royale", "ESP", "Красная рамка и дистанция"],
     "review": {
       "kind": "visible-enemy-overlay",
       "at": 14,
       "variant": 7,
       "note": "В зале, правее прицела: за тёмным укрытием видна красная рамка с фигурой, именем и дистанцией 29 м. Луч указывает на цель ещё до выстрела."
+    }
+  },
+  {
+    "id": "3xp3u9gz4jspq92",
+    "url": "https://www.kuaishou.com/short-video/3xp3u9gz4jspq92",
+    "title": "IOS PANDA 嘎嘎稳定。#地铁逃生 #绝地求生 #过年啦",
+    "author": "PUBG·地铁逃生",
+    "duration": 29.6,
+    "tags": ["PUBG Mobile", "ESP", "Красный контур и зелёный скелет"],
+    "review": {
+      "kind": "visible-enemy-overlay",
+      "at": 12.5,
+      "variant": 6,
+      "note": "Слева внизу на фоне пола виден красный контур с подписью. В 00:15 в центре кадра — зелёный скелет с отметкой 16 м. PUBG Mobile, режим Metro Royale не подтверждён."
     }
   },
   {

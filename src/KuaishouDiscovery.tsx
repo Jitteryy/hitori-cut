@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {loadCatalog,loadFeedback,saveFeedback,searchFeeds,topPicks,matchReason,VARIANT_COUNT,type ArchiveSample,type Candidate,type Feedback} from './discovery';
+import {loadCatalog,loadFeedback,saveFeedback,searchFeeds,topPicks,type ArchiveSample,type Candidate,type Feedback} from './discovery';
 import {listVideos} from './video-archive';
 import {clock} from './project';
 import './kuaishou-discovery.css';
@@ -17,12 +17,11 @@ export default function KuaishouDiscovery({active,disabled,onQueue}:Props){
   const [catalog,setCatalog]=useState<Candidate[]>([]),[live,setLive]=useState<Candidate[]>([]);
   const [archive,setArchive]=useState<ArchiveSample[]>([]),[notice,setNotice]=useState('');
   const [loading,setLoading]=useState(false),[searched,setSearched]=useState(false);
-  const [done,setDone]=useState(0),[failed,setFailed]=useState(0),[catalogError,setCatalogError]=useState(false);
-  const [verifiedOnly,setVerifiedOnly]=useState(false),[shortOnly,setShortOnly]=useState(false);
+  const [catalogError,setCatalogError]=useState(false);
+  const [shortOnly,setShortOnly]=useState(false);
   const [open,setOpen]=useState('');
   const request=useRef<AbortController|null>(null);
-  const picks=topPicks(catalog,live,feedback,archive,verifiedOnly,shortOnly);
-  const checked=picks.filter(c=>c.review).length;
+  const picks=topPicks(catalog,live,feedback,archive,shortOnly);
   useEffect(()=>{
     if(!active){setLoading(false);setOpen('');}
     return ()=>{request.current?.abort();request.current=null;};
@@ -36,18 +35,18 @@ export default function KuaishouDiscovery({active,disabled,onQueue}:Props){
     if(request.current)return;
     const controller=new AbortController();request.current=controller;
     const {signal}=controller;
-    setLoading(true);setSearched(true);setDone(0);setFailed(0);setCatalogError(false);
+    setLoading(true);setSearched(true);setCatalogError(false);setCatalog([]);
     setOpen('');setNotice('');setLive([]);
     // Never send archive metadata or the user's votes to the search service.
     void listVideos().then(rows=>{if(request.current===controller)setArchive(rows);}).catch(()=>{});
     const timer=setTimeout(()=>controller.abort(),30000);
     try{
-      await Promise.all([
-        loadCatalog(signal).then(items=>{if(!signal.aborted)setCatalog(items);})
-          .catch(()=>{if(request.current===controller)setCatalogError(true);}),
-        searchFeeds(signal,(rows,count,errors)=>{setLive(rows);setDone(count);setFailed(errors);})
-      ]);
-    }finally{
+      const items=await loadCatalog(signal);
+      if(signal.aborted)return;
+      setCatalog(items);
+      await searchFeeds(signal,setLive,items);
+    }catch{if(request.current===controller&&!signal.aborted)setCatalogError(true);}
+    finally{
       clearTimeout(timer);
       if(request.current===controller){request.current=null;setLoading(false);}
     }
@@ -58,33 +57,32 @@ export default function KuaishouDiscovery({active,disabled,onQueue}:Props){
   }
   return <section className="ks-discovery" aria-labelledby="ks-discovery-title">
     <header className="ks-discovery-intro">
-      <div><h2 id="ks-discovery-title">Топ-10 для тебя</h2>
-        <p>Metro Royale · Сначала ролики с проверенным таймкодом, затем совпадения по названиям и тегам.</p>
-        <p>Учитываю твои одобрения, прошлые импорты, названия и длину роликов из «Моих видео». Всё это остаётся в браузере.</p>
+      <div><h2 id="ks-discovery-title">Подсветка в кадре</h2>
+        <p>Только проверенные вручную эпизоды PUBG Mobile. Открой строку, чтобы увидеть таймкод и описание подсветки.</p>
+        <p>Оверлей виден на видео, но он мог быть добавлен при монтаже.</p>
       </div>
-      {loading?<button onClick={()=>request.current?.abort()}>Остановить поиск</button>:<button className="ks-search" onClick={()=>void search()}>{searched?'Обновить топ':'Найти топ-10'}</button>}
+      {loading?<button onClick={()=>request.current?.abort()}>Остановить поиск</button>:<button className="ks-search" onClick={()=>void search()}>{searched?'Обновить подборку':'Показать проверенные'}</button>}
     </header>
     {searched&&<>
       <div className="ks-toolbar">
-        <button aria-pressed={verifiedOnly} onClick={()=>setVerifiedOnly(!verifiedOnly)}>Только проверенные</button>
         <button aria-pressed={shortOnly} onClick={()=>setShortOnly(!shortOnly)}>До 1 минуты</button>
-        <span role="status">{loading?`Ищу · ${done} из ${VARIANT_COUNT}`:`В топе: ${picks.length} · Проверено по кадрам: ${checked}`}</span>
+        <span role="status">{loading&&!catalog.length?'Загружаю подборку…':`Проверено по кадрам: ${picks.length}${loading?' · Загружаю превью…':''}`}</span>
       </div>
-      {!loading&&(done-failed<VARIANT_COUNT||catalogError)&&<p className="ks-warning">{catalogError?'Не удалось обновить проверенные ролики. ':''}Доступно направлений: {done-failed} из {VARIANT_COUNT}. Попробуй обновить топ позже.</p>}
-      {!loading&&!picks.length&&<p>{shortOnly||verifiedOnly?'Нет новых совпадений. Отключи фильтры или обнови топ позже.':'Новых подходящих роликов пока нет. Одобренные и уже импортированные не повторяются.'}</p>}
+      {catalogError&&<p className="ks-warning">Не удалось загрузить подборку. Попробуй ещё раз.</p>}
+      {!catalogError&&!loading&&!picks.length&&<p>{shortOnly?'Нет новых коротких роликов. Отключи фильтр длительности.':'Новых проверенных эпизодов нет. Одобренные, отклонённые и уже импортированные не повторяются.'}</p>}
       <ol className="ks-chart">{picks.map((item,index)=>{
         const expanded=open===item.id;
         return <li key={item.id}>
           <button className="ks-row" aria-expanded={expanded} onClick={()=>setOpen(expanded?'':item.id)}>
             <span className="ks-number">{index+1}</span>
-            <span className="ks-topic"><strong>{matchReason(item)}</strong><small dir="auto">{item.author?item.author+' · ':''}{item.title}</small></span>
-            <span className={item.review?'ks-checked':''}>{item.review?`Проверено · ${clock(item.review.at,true)}`:'По описанию'}</span>
+            <span className="ks-topic"><strong>{item.tags?.at(-1)??'Подсветка за укрытием'}</strong><small dir="auto">{item.author?item.author+' · ':''}{item.title}</small></span>
+            <span className="ks-checked">Смотри с {clock(item.review!.at,true)}</span>
             <span>{item.duration?clock(item.duration):'—'}</span><span aria-hidden="true">{expanded?'−':'+'}</span>
           </button>
           {expanded&&<div className="ks-detail">
             {active&&<InlinePreview key={item.preview??item.id} item={item}/>}
             <div><h3 dir="auto">{item.title}</h3>
-              <p>{item.review?item.review.note:'Совпадение по описанию. Наличие подсветки в кадре не проверено.'}</p>
+              <p>{item.review!.note}</p>
               <a href={item.url} target="_blank" rel="noopener noreferrer">Смотреть в Kuaishou</a>
               <div className="ks-vote"><button onClick={()=>decide(item,true)}>Одобрить</button><button onClick={()=>decide(item,false)}>Отклонить</button>
                 <button disabled={disabled} onClick={()=>setNotice(onQueue(item.url))}>В поле импорта</button></div>

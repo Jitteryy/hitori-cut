@@ -133,14 +133,14 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
       updateSource(next);return 'Ссылка добавлена. Открой «По ссылке», чтобы начать загрузку.';
     }catch(e){return messageOf(e);}
   }
-  async function loadPick(item:Candidate,report:(message:string,canStop:boolean)=>void,edit:boolean,local?:File){
+  async function loadPick(item:Candidate,report:(message:string,canStop:boolean,progress?:number)=>void,edit:boolean,local?:File){
     const abort=begin();
     if(!abort)throw new Error('Дождись завершения текущей операции.');
     try{
       const retained=retainedBytes(items.current,ownSound?.file);
       if(retained>=MAX_RETAINED_BYTES)throw new Error('Убери готовые ролики, чтобы освободить память.');
       const {file,metadata}=local?{file:local,metadata:await getVideoMetadata(local,abort.signal)}:await importFromKuaishou(item.url,abort.signal,job=>{
-        if(!abort.signal.aborted)report(`${job.message} · ${Math.round(job.progress*100)}%`,true);
+        if(!abort.signal.aborted)report(`${job.message} · ${Math.round(job.progress*100)}%`,true,job.progress);
       });
       check(abort);
       if(retained+file.size>MAX_RETAINED_BYTES)throw new Error('Не хватает памяти. Убери готовые ролики и повтори.');
@@ -261,12 +261,12 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
           </div>
         </div>
         <textarea ref={source} id="kuaishou-links" aria-describedby="import-links-note ks-entry-feedback" aria-invalid={!!issue} value={text} onChange={event=>updateSource(event.target.value)} disabled={blocked} placeholder="https://v.kuaishou.com/…" rows={3} spellCheck={false} autoCapitalize="off" autoCorrect="off"/>
-        <p id="ks-entry-feedback" role="status" className="ks-entry-hint" data-invalid={!!(issue||pasteIssue)}>
+        <p id="ks-entry-feedback" role="status" className="ks-entry-hint" data-recognized={links.length>0} data-invalid={!!(issue||pasteIssue)}>
           {pasteIssue||issue||(links.length?`Распознано ссылок: ${links.length} из 10. Повторы не учитываются.`:'Каждую ссылку вставляй с новой строки.')}
         </p>
       </section>
       <details className="ks-audio-options" ref={audioOptions}>
-        <summary>Настроить звук<small>{ownSound?.name||`Оригинал ${Math.round(audio.originalVolume*100)}%`}</small></summary>
+        <summary><svg className="ks-cue" style={{display:'var(--ks-cues, none)'}} aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-8v6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>Настроить звук<small>{ownSound?.name||`Оригинал ${Math.round(audio.originalVolume*100)}%`}</small></summary>
         <div className="import-audio-layout"><div className="import-audio-settings">
           <SimpleAudioControls value={audio} onChange={setAudio} disabled={blocked} hasSound={!!ownSound} soundDuration={ownSound?.duration}/>
           {ownSound&&<div className="import-sound-selected"><div><span>Выбранный звук</span><strong>{ownSound.name}</strong></div><button className="text-button" disabled={blocked} onClick={()=>{setOwnSound(null);setAudio(current=>({...current,addedStart:0}));}}>Убрать звук</button></div>}

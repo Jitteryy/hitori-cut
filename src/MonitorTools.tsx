@@ -14,8 +14,8 @@ export function useMonitorTools(vertical:boolean,showZones=false){
     </svg></>}
   </div>;
   const buttons=<div className="monitor-guides" role="group" aria-label="Направляющие предпросмотра">
-    <button type="button" aria-pressed={grid} onClick={()=>setGrid(!grid)}><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M5 1v14M11 1v14M1 5h14M1 11h14"/></svg>Сетка</button>
-    {vertical&&<button type="button" aria-pressed={social} onClick={()=>setSocial(!social)}><svg aria-hidden="true" viewBox="0 0 16 16"><rect x="3" y="1" width="10" height="14" rx="2"/><path d="M6 12h4"/></svg>Зоны TikTok</button>}
+    <button type="button" aria-pressed={grid} title={grid?'Скрыть сетку':'Показать сетку третей'} onClick={()=>setGrid(!grid)}><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="1.5" y="1.5" width="17" height="17" rx="3"/><path d="M7 2v16M13 2v16M2 7h16M2 13h16"/></svg>Сетка</button>
+    {vertical&&<button type="button" aria-pressed={social} title={social?'Скрыть зоны TikTok':'Показать, где кнопки и подпись могут закрыть кадр'} onClick={()=>setSocial(!social)}><svg aria-hidden="true" viewBox="0 0 16 16"><rect x="3" y="1" width="10" height="14" rx="2"/><path d="M6 12h4"/></svg>Зоны TikTok</button>}
   </div>;
   const hint=(grid||safe)&&<p className="guide-hint" role="status">{safe?'Затемнённые края могут закрыть кнопки и подпись. Это примерная разметка. ':''}Направляющие не попадут в MP4.</p>;
   return {buttons,overlay,hint};

@@ -1,0 +1,248 @@
+/* A single, full-width editing table. Keep the ruler and monitor in reach. */
+#desk>.editing-table {grid-area:timeline;display:block;order:2;min-width:0;width:100%}
+#desk .player-cut-dock {--splice-bg:#fff;--splice-fg:#1a2639;--splice-active:#2055c9;--splice-on:white;--splice-face:#eef2f9;--splice-hover:#e2eafa;--splice-line:#dce4f0;--splice-danger:#ab2c3c;--splice-highlight:#8ce6cd;display:block;min-width:0;margin:0;width:100%;padding:14px 18px;grid-area:timeline;order:2;border-radius:16px;background:var(--splice-bg);color:var(--splice-fg);border:1px solid var(--splice-line)}
+:root[data-theme=night] #desk .player-cut-dock {--splice-bg:var(--n-panel);--splice-fg:var(--n-text);--splice-active:var(--n-accent);--splice-on:var(--n-on);--splice-face:var(--n-raised);--splice-hover:#373548;--splice-line:#282b36;--splice-danger:#ff99a8;--splice-highlight:#bca9ff}
+#desk .cut-dock {margin:0;padding:0;border:0}
+#desk .cut-video-lane .cut-track {cursor:pointer}
+#desk .cut-piece {border-radius:6px;box-shadow:inset 0 0 0 1px #141720;box-sizing:border-box}
+#desk .cut-piece+.cut-piece {border-left:2px solid var(--splice-bg)}
+#desk .cut-piece[data-selected=true] span {padding-inline-start:17px}
+#desk .cut-video-lane .cut-rail {height:clamp(58px,7.5vh,88px)}
+#desk .cut-track:has(.clip-border) {box-shadow:0 0 0 1px var(--splice-line)}
+.clip-border,.clip-edge {position:absolute;top:0;bottom:0;z-index:3;border-radius:6px}
+.clip-border {box-shadow:inset 0 0 0 2px var(--splice-highlight);pointer-events:none;background:#c8b5ff12}
+.clip-edge {z-index:6;display:grid;place-items:center;width:12px;touch-action:none;cursor:ew-resize;background:var(--splice-highlight)}
+.clip-edge::after {content:'';width:2px;height:17px;border-radius:2px;background:#272135}
+.clip-edge::before {content:'';position:absolute;inset:-3px -5px}
+.edge-left {border-radius:5px 0 0 5px}
+.edge-right {transform:translateX(-100%);border-radius:0 5px 5px 0}
+.clip-edge:hover {background:white}
+#desk .cut-playhead {z-index:7;pointer-events:none}
+.splice-tools,.clip-jumps {display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+#desk .splice-tools button,#desk .clip-jumps button,#desk .splice-play {display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;min-width:34px;line-height:1.25;padding:6px 12px;border:1px solid transparent;color:var(--splice-fg);background:var(--splice-face);font-weight:650;font-size:13px;border-radius:8px}
+#desk .splice-tools button:disabled,#desk .clip-jumps button:disabled {opacity:.57}
+#desk .splice-tools button:hover:enabled,#desk .clip-jumps button:hover:enabled,#desk .splice-play:hover:enabled {background:var(--splice-hover)}
+#desk .splice-tools button.splice-main:enabled,#desk .splice-tools button[aria-pressed=true] {background:var(--splice-active);color:var(--splice-on)}
+#desk .splice-tools .splice-remove:enabled {color:var(--splice-danger)}
+#desk .splice-tools button.splice-main:enabled:hover {filter:brightness(1.08)}
+#desk .clip-jumps button {font-size:21px;padding:2px 8px}
+#desk .splice-play {padding:5px}
+#desk .cut-tools .cut-time {gap:6px;margin:0}
+#desk .cut-tools .cut-time strong {font-variant-numeric:tabular-nums}
+#desk .cut-editor {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;row-gap:4px;column-gap:16px}
+#desk .cut-editor>:not(.splice-tools,.cut-time) {grid-column:1/-1;min-width:0}
+#desk .cut-editor .cut-time {grid-column:2}
+#desk .cut-editor .cut-time:first-child {grid-column:1/-1}
+#desk .cut-header {margin:0 0 8px;padding:0;display:flex;align-items:center;justify-content:space-between;gap:10px}
+#desk .cut-header>div {display:flex;gap:6px}
+#desk .cut-header h2 {font-size:16px;margin:0}
+#desk .cut-header button {display:grid;place-items:center;min-height:34px;min-width:37px;font-size:13px;padding:6px}
+#desk .cut-header button svg {display:block}
+#desk .cut-tools .cut-lane-heading {min-height:27px}
+#desk .cut-tools .cut-lane {padding:0;min-width:0}
+#desk .cut-tools .cut-lane-name {min-height:28px;padding-block:3px}
+#desk .cut-key-guide {display:none}
+#desk .cut-tools .cut-selection-info {margin-block:8px 3px}
+#desk .cut-tools .cut-selection-info p {line-height:1.45}
+#desk .cut-controls:not([hidden]) {margin-top:10px}
+#desk .cut-tools .cut-exact {margin-top:4px}
+#desk .cut-tools .cut-exact summary {padding:5px 0}
+#desk .cut-publish-check {margin-top:7px}
+.cut-workspace-open .monitor-focus>.editing-table {margin-top:12px}
+#desk .preview-expand-control {width:auto;margin:0;display:flex;align-items:center}
+#desk .preview-expand-control .preview-expand {width:36px;min-height:34px;min-width:36px;padding:4px;gap:0;font-size:0}
+#desk .preview-panel>.micro-note:not([role]),#desk .preview-buttons:empty {display:none}
+#desk .editing-table .editor-export-dock {position:static;margin-top:10px}
+#desk .editing-table .opening-review {margin:10px 0}
+#desk .cut-controls[hidden]{display:none!important}
+:root[data-theme=night] .editing-table :is(.opening-review summary,.editor-export-dock strong) {color:var(--n-text)}
+:root[data-theme=night] .editing-table :is(.opening-review p,.editor-export-dock p,.editor-export-dock span,.editor-export-dock small) {color:var(--n-muted)}
+#desk .editing-table .cut-tools .cut-video-lane .cut-rail {align-items:stretch}
+#desk .editing-table .cut-track {isolation:isolate}
+@media(max-width:900px){
+  #edit-panel #desk .preview-panel:has(.monitor-tools) .panel-title {margin-bottom:5px;flex-wrap:nowrap;gap:6px}
+  #edit-panel #desk .preview-panel .panel-title h2 {font-size:15px;line-height:1.2}
+  #edit-panel #desk .preview-panel .panel-title>span {display:none}
+  #edit-panel #desk .preview-panel .focus-toggle {font-size:12px;padding-inline:8px;min-height:36px}
+  #edit-panel #desk .preview-stage:not(:fullscreen) {--picture-height:clamp(154px,calc(100svh - 548px),405px)}
+  #edit-panel #desk .montage-transport {margin:7px 0 0}
+  #edit-panel #desk .monitor-tools {margin:0 0 6px}
+  #edit-panel #desk .monitor-tools .frame-step button {min-height:36px}
+  #edit-panel #desk .cut-header {position:absolute;right:12px;top:9px;z-index:1}
+  #edit-panel #desk .cut-header button {min-width:32px;min-height:36px;padding:3px}
+  #edit-panel #desk .cut-header>div {gap:3px}
+  #edit-panel #desk .cut-header h2 {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #edit-panel #desk .player-cut-dock {position:relative}
+  #edit-panel #desk .cut-editor .cut-time {order:-1;padding-right:74px;flex-wrap:wrap;min-height:36px}
+  #edit-panel #desk .cut-editor .cut-time .clip-jumps {display:none}
+  #edit-panel #desk .cut-zoom {flex:none;gap:0;width:auto}
+  #edit-panel #desk .cut-zoom button {flex:none}
+  #edit-panel #desk .cut-tools .cut-time {justify-content:space-between}
+  #edit-panel #desk .cut-time .cut-zoom {margin-inline-start:0}
+  #edit-panel #desk .cut-time button {min-height:36px}
+  #edit-panel #desk .cut-time .cut-zoom button {height:36px}
+  #edit-panel #desk .cut-dock .cut-ruler {min-height:26px}
+  #edit-panel #desk .cut-time .cut-zoom button {min-width:30px;padding-inline:3px}
+  #edit-panel #desk .cut-time .cut-zoom button:nth-child(2) {min-width:31px}
+  #edit-panel #desk .cut-editor .cut-time .splice-play {display:none}
+  #edit-panel #desk .cut-time>button:not(.splice-play) {min-width:36px;padding-inline:2px;font-size:11px}
+  #edit-panel #desk .cut-time strong {font-size:13px;letter-spacing:0;min-width:6.5ch}
+  #edit-panel #desk .cut-editor .cut-ruler {height:26px}
+  #edit-panel #desk .cut-tools .cut-lane-name {min-height:28px}
+  #edit-panel #desk .cut-lane-heading {min-height:28px}
+  #edit-panel #desk .cut-editor {gap:3px}
+  #edit-panel .desk-links {min-height:45px;padding-block:2px}
+  #edit-panel .desk-links button {min-height:43px}
+}
+@media(max-width:390px){
+  #edit-panel #desk .cut-time .cut-zoom button {min-width:26px;padding-inline:1px}
+  #edit-panel #desk .cut-time .cut-zoom button:nth-child(2) {min-width:28px}
+  #edit-panel #desk .cut-time>button:not(.splice-play) {min-width:31px;font-size:10px}
+  #edit-panel #desk .cut-time {gap:2px}
+  #edit-panel #desk .cut-header {right:8px}
+}
+@media(max-width:359px){
+  #edit-panel #desk .cut-editor .cut-time {padding-right:65px}
+  #edit-panel #desk .cut-time .cut-zoom button {min-width:23px;font-size:14px}
+  #edit-panel #desk .cut-time .cut-zoom button:nth-child(2) {min-width:25px;font-size:10px}
+  #edit-panel #desk .cut-time strong {font-size:11px}
+  #edit-panel #desk .cut-editor .cut-time .cut-zoom {margin-left:0}
+  #edit-panel #desk .cut-header button {min-width:27px;width:27px}
+  #edit-panel #desk .preview-panel .panel-title h2 {font-size:13px}
+  #edit-panel #desk .preview-panel .monitor-tools .monitor-guides {width:auto}
+  #edit-panel #desk .preview-panel .monitor-tools .monitor-guides button {padding:2px 6px;min-height:36px;min-width:33px;font-size:0;gap:0}
+  #edit-panel #desk .preview-panel .monitor-tools .monitor-guides svg {display:block}
+  #edit-panel #desk .preview-panel .monitor-tools .frame-step {width:auto}
+  #edit-panel #desk .preview-panel .monitor-tools {flex-wrap:nowrap}
+  #edit-panel #desk .preview-panel .monitor-tools .frame-step span {min-width:7ch;padding:0;font-size:11px}
+}
+@media(min-width:1001px) and (max-width:1200px){
+  #desk .cut-editor .splice-tools button span {display:none}
+  #desk:not(.monitor-focus)>.preview-panel .monitor-tools .monitor-guides button {font-size:0;gap:0;padding:6px 8px;min-width:36px}
+  #desk:not(.monitor-focus)>.preview-panel .monitor-tools .monitor-guides svg {display:block}
+  #desk:not(.monitor-focus)>.preview-panel .panel-title .focus-toggle {padding:5px 8px}
+  #desk:not(.monitor-focus)>.preview-panel .monitor-tools {padding-right:113px}
+}
+@media(min-width:1001px){
+  #edit-panel.cut-workspace-open>.alert.notice {padding:3px 12px;margin-bottom:8px;gap:10px;font-size:12px;line-height:1.4}
+  #edit-panel.cut-workspace-open>.alert.notice .icon-button {min-height:32px;height:32px;width:32px}
+  #edit-panel.cut-workspace-open #desk:not(.monitor-focus) {
+    --monitor-height:clamp(325px,calc(100svh - 410px - var(--notice-space,0px)),640px);--desk-gap:10px;
+    display:grid;gap:var(--desk-gap);grid-template-columns:clamp(248px,21vw,340px) minmax(0,1fr) clamp(244px,20.5vw,326px);
+    grid-template-rows:calc(var(--monitor-height)*.48) calc(var(--monitor-height)*.52 - var(--desk-gap)) auto;grid-template-areas:'sources preview settings' 'sounds preview settings' 'timeline timeline timeline';
+  }
+  #edit-panel.cut-workspace-open>.alert.notice~#desk {--notice-space:40px}
+  #desk:not(.monitor-focus)>.source-bin {min-height:0;height:100%;overflow:auto}
+  #desk:not(.monitor-focus)>.source-bin .panel-title {margin-bottom:7px}
+  #desk:not(.monitor-focus)>.source-bin .dropzone {min-height:36px}
+  #desk:not(.monitor-focus)>.source-bin .source-list {margin-top:7px}
+  #desk:not(.monitor-focus)>.source-bin,#desk:not(.monitor-focus)>.settings-panel,#desk:not(.monitor-focus)>.audio-shelf {padding:12px 14px}
+  #desk:not(.monitor-focus)>.preview-panel .monitor-tools {margin:0 0 6px}
+  #desk:not(.monitor-focus)>.preview-panel .montage-transport {margin:6px 0 0}
+  #desk:not(.monitor-focus)>.preview-panel .panel-title {margin:0 0 4px}
+  #desk:not(.monitor-focus)>.preview-panel .guide-hint {margin:0 0 5px;font-size:11px;line-height:1.25}
+  #desk:not(.monitor-focus)>.preview-panel .micro-note[role=status] {position:absolute;bottom:48px;left:50%;transform:translateX(-50%);background:#0d0e18e8;border-radius:8px;color:white;font-size:12px;padding:7px;z-index:3;width:max-content;max-width:90%}
+  #desk:not(.monitor-focus)>.audio-shelf {max-height:100%;height:0;min-height:100%;overflow:auto;align-self:stretch}
+  #desk:not(.monitor-focus)>.settings-panel {height:0;min-height:100%;align-self:stretch;overflow:auto}
+  #desk:not(.monitor-focus)>:is(.audio-shelf,.source-bin,.settings-panel) {scrollbar-width:thin;margin:0;overscroll-behavior:auto}
+  #desk:not(.monitor-focus)>.preview-panel {position:relative;margin:0;padding:9px 14px;min-height:var(--monitor-height);height:100%;overflow:auto}
+  #edit-panel #desk:not(.monitor-focus)>.preview-panel:has(.monitor-tools) .panel-title {position:absolute;right:12px;top:9px;z-index:2}
+  #desk:not(.monitor-focus)>.preview-panel:has(.monitor-tools) .panel-title>span {display:none}
+  #desk:not(.monitor-focus)>.preview-panel:has(.monitor-tools) .panel-title h2 {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #desk:not(.monitor-focus)>.preview-panel .monitor-tools {padding-right:128px;min-height:40px}
+  #desk:not(.monitor-focus)>.preview-panel:has(.monitor-tools) .focus-toggle {margin:0}
+  #desk:not(.monitor-focus)>.preview-panel:has(.monitor-tools) .preview-stage:not(:fullscreen) {--picture-height:calc(var(--monitor-height) - 118px)}
+  #desk:not(.monitor-focus)>.preview-panel:has(.guide-hint) .preview-stage:not(:fullscreen) {--picture-height:calc(var(--monitor-height) - 154px)}
+  #desk:not(.monitor-focus) .preview-stage:not(:fullscreen) {--picture-height:calc(var(--monitor-height) - 155px)}
+  #desk .preview-panel .preview-caption,#desk .preview-panel .export-options-summary {display:none}
+  #desk .preview-panel .preview-buttons {margin:0}
+  #desk .preview-panel .panel-title {margin:0 0 5px}
+  #edit-panel.cut-workspace-open .desk-links {display:none}
+  #desk .player-cut-dock {padding-block:10px 12px}
+  #desk .cut-dock {position:relative}
+  #desk .cut-header {position:absolute;right:0;top:0;margin:0}
+  #desk .cut-header h2 {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  #desk .cut-editor .cut-time {padding-right:92px}
+  #desk .cut-tools .cut-lane-heading {min-height:25px}
+  #desk .cut-tools .cut-ruler {height:25px}
+  #desk .cut-track .cut-rail {margin-top:0}
+  #desk .cut-tools .cut-selection-info {min-height:21px;margin-block:5px 0}
+  #desk .cut-tools .cut-exact {margin:0}
+  #desk .cut-tools .cut-exact summary {padding-block:2px}
+  #desk .cut-editor .cut-time .cut-key-guide {display:none}
+  #desk .cut-editor {row-gap:1px}
+  #desk .cut-header button {width:35px}
+  #desk .cut-music-lane:not(:has(.cut-sound-piece)) .cut-rail {height:27px;min-height:27px}
+  #desk .cut-music-lane:not(:has(.cut-sound-piece)) .cut-no-sound {font-size:11px}
+  #desk .cut-dock .cut-time {flex-wrap:nowrap}
+  #desk .cut-dock .cut-time .clip-jumps {flex-wrap:nowrap}
+  #desk .cut-dock .cut-time button {min-width:33px}
+  #desk .cut-dock .cut-time .clip-jumps button {min-width:28px}
+  #desk .cut-dock .cut-time .cut-zoom button {min-width:33px}
+  #desk .cut-dock .cut-time .cut-zoom button:nth-child(2) {min-width:36px}
+  #desk .cut-dock .cut-time .cut-zoom {margin-left:auto}
+  #desk .cut-dock .cut-time strong {white-space:nowrap}
+  #desk .cut-dock .cut-time>button {white-space:nowrap}
+  #desk .cut-editor .splice-tools {flex-wrap:nowrap}
+  #desk .cut-editor .splice-tools button {padding-inline:9px}
+  #desk .cut-editor .splice-tools button svg {flex-shrink:0}
+  #desk .cut-editor .splice-tools button span {white-space:nowrap}
+}
+@media(min-width:901px){
+  #edit-panel #desk.monitor-focus .preview-stage:not(:fullscreen) {--picture-height:clamp(205px,calc(100svh - 410px),790px)}
+  #desk.monitor-focus .preview-panel {padding-block:10px}
+  #desk.monitor-focus .preview-panel .montage-transport {margin:6px 0 0}
+}
+@media(min-width:901px) and (max-width:1000px){
+  #edit-panel.cut-workspace-open #desk:not(.monitor-focus) {grid-template-areas:'sources preview' 'timeline timeline' 'sounds settings';grid-template-rows:auto auto auto;gap:12px}
+  #edit-panel #desk .preview-stage:not(:fullscreen) {--picture-height:clamp(190px,calc(100svh - 510px),480px)}
+  #desk .preview-panel .preview-caption,#desk .preview-panel .export-options-summary {display:none}
+  #desk .preview-panel {padding:12px}
+  #desk .preview-panel .montage-transport {margin:6px 0 0}
+  #desk .source-bin {max-height:clamp(330px,calc(100svh - 360px),630px);overflow-y:auto}
+  #desk .cut-tools .cut-time {flex-wrap:wrap}
+}
+@media(max-width:1090px){
+  #desk .splice-tools button span {display:none}
+  #desk .splice-tools button {padding-inline:9px}
+  #desk .cut-editor {column-gap:8px}
+}
+@media(max-width:900px){
+  #desk .player-cut-dock {grid-area:auto;padding:10px 12px}
+  #edit-panel.cut-workspace-open #desk:not(.monitor-focus) {display:flex;flex-direction:column;gap:10px}
+  #desk:not(.monitor-focus)>:is(.preview-panel,.audio-shelf,.source-bin,.settings-panel) {width:100%;margin:0}
+  #desk:not(.monitor-focus)>.preview-panel {order:1;padding:10px 12px}
+  #desk:not(.monitor-focus)>.source-bin {order:3}
+  #desk:not(.monitor-focus)>.audio-shelf {order:4}
+  #desk:not(.monitor-focus)>.settings-panel {order:5}
+  #desk .cut-editor {display:flex;flex-direction:column;align-items:stretch;gap:5px}
+  #desk .cut-tools .cut-time {flex-wrap:nowrap}
+  #desk .preview-panel .preview-caption,#desk .preview-panel .export-options-summary {display:none}
+  #desk .splice-tools button {flex:1;min-height:40px}
+  #desk .splice-tools button span {display:inline}
+  #desk .cut-header {margin:0 0 5px}
+}
+@media(max-width:620px){
+  #desk .splice-tools button span {display:none}
+  #desk .splice-tools button {padding:4px;min-width:30px;font-size:12px;gap:4px}
+  #desk .splice-tools button svg {width:16px;height:16px}
+  #desk .splice-tools :is(.splice-main,.splice-remove) {flex:1 0 auto}
+  #desk .cut-tools .cut-time button {min-height:36px;min-width:29px;padding-inline:3px}
+  #desk .cut-tools .cut-time {gap:3px}
+  #desk .cut-tools .cut-time strong {min-width:6.7ch;font-size:13px}
+  #desk .clip-jumps {gap:1px}
+  #desk .cut-tools .cut-time .clip-jumps button {min-width:24px}
+  .clip-edge {width:16px}
+}
+@media(max-width:440px){
+  #desk .clip-jumps {display:none}
+  #desk .cut-tools .cut-time>button:not(.splice-play) {font-size:11px;min-width:36px}
+  #desk .cut-header h2 {font-size:14px}
+}
+@media(max-width:355px){
+  #desk .player-cut-dock {padding-inline:8px}
+  #desk .splice-tools {gap:3px}
+  #desk .splice-tools :is(.splice-main,.splice-remove) svg {display:none}
+  #desk .cut-tools .cut-time button {min-width:25px;padding-inline:1px}
+  #desk .cut-tools .cut-time .cut-zoom button {min-width:27px}
+}

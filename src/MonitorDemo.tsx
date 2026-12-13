@@ -24,6 +24,10 @@ export function MonitorDemo({busy}:{busy:boolean}){
               <mask id="study-eclipse"><circle cx="90" cy="114" r="56" fill="white"/><circle cx={-22+frame*112/60} cy="107" r="56"/></mask>
             </defs>
             <rect width="180" height="320" fill="url(#study-sky)"/>
+            <g className="study-stars" display="none" fill="#e9ddff">
+              <path d="M28 38h1v1h-1zM137 24h1v1h-1zM151 66h1v1h-1zM89 29h1v1h-1zM32 48h1v1h-1zM51 22h1v1h-1zM41 78h1v1h-1zM117 46h1v1h-1zM67 53h1v1h-1zM123 29h1v1h-1z"/>
+              <path d="m44 50 1 4 3 1-3 1-1 4-1-4-3-1 3-1zm108-16 .7 3 2.3.7-2.3.7-.7 3-.7-3-2.3-.7 2.3-.7z"/>
+            </g>
             <circle cx="90" cy="114" r="56" fill="#fff3ce" mask="url(#study-eclipse)"/>
             <path fill="#7487b8" d="M0 159l35 9 31-10 20 5 42-20 17 6 35-15V320H0Z"/>
             <path fill="#395683" d="M0 139l17 10 11-4 37 23 24 2 35 19 56-17V320H0Z"/>

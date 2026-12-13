@@ -80,7 +80,7 @@ function StudioDialog({title,trigger,disabled,children,kind,onOpen}:{title:strin
 }
 export function Shortcuts({disabled}:{disabled:boolean}){
   const cmd=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl';
-  const bindings=[['Пуск и пауза','Пробел'],['Перемотать на 5 секунд','← / →'],['Перейти на один кадр','Shift + ← / →'],['Начало и конец на дорожке','I / O'],['Просмотреть выделение','P'],['Масштаб дорожек','+ / − / 0'],['Снять выделение на дорожке','Esc'],['Отменить действие',cmd+' + Z'],['Вернуть действие',cmd+' + Shift + Z'],['Добавить видео',cmd+' + O'],['Сохранить проект',cmd+' + S'],['Сохранить MP4',cmd+' + Enter'],['Выйти из фокуса','Esc']];
+  const bindings=[['Пуск и пауза','Пробел'],['Перемотать на 5 секунд','← / →'],['Перейти на один кадр','Shift + ← / →'],['Разделить видео',cmd+' + B или S'],['Удалить фрагмент или интервал','Delete / Backspace'],['Выделить интервал на видео','Shift + протянуть'],['Обрезать слева / справа','Q / W'],['Предыдущий / следующий стык','↑ / ↓'],['Начало и конец на дорожке','I / O'],['Просмотреть выделение','P'],['Масштаб дорожек','+ / − / 0'],['Снять выделение на дорожке','Esc'],['Отменить действие',cmd+' + Z'],['Вернуть действие',cmd+' + Shift + Z'],['Добавить видео',cmd+' + O'],['Сохранить проект',cmd+' + S'],['Сохранить MP4',cmd+' + Enter'],['Выйти из фокуса','Esc']];
   return <StudioDialog title="Горячие клавиши" kind="shortcuts" trigger={<><ToolIcon name="keys"/>Горячие клавиши</>} disabled={disabled}>
     <dl>{bindings.map(([action,key])=><div key={action}><dt>{action}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl>
   </StudioDialog>;

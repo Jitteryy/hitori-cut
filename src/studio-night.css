@@ -1,0 +1,153 @@
+/* The two themes use the same controls, keyboard order and video geometry. */
+.header-actions .theme-switch {display:inline-grid;place-items:center;width:38px;height:38px;min-height:38px;padding:0;background:#edf2fc;color:#284477;border:0;border-radius:50%;flex:none}
+.header-actions .theme-switch:enabled:hover {color:#163565;background:#e1e9fc}
+@media(max-width:520px){
+  .app-header .header-actions {gap:4px}
+  .app-header .header-actions button.quiet {width:38px;height:38px;min-height:38px;padding:0;gap:0}
+  .app-header .header-actions .quiet span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .app-header .header-actions .quiet svg {display:block;width:19px;height:19px}
+  .app-header .header-actions .header-wide-label {display:none}
+}
+:root[data-theme=night] .app-header,:root[data-theme=night] .work-tabs {background:var(--n-bg);border-color:#252731}
+:root[data-theme=night] .app-header {min-height:72px}
+:root[data-theme=night] .wordmark,:root[data-theme=night] .wordmark b {color:var(--n-text)}
+:root[data-theme=night] .wordmark b {color:var(--n-accent)}
+:root[data-theme=night] .wordmark img {background:var(--n-accent);border-radius:10px}
+:root[data-theme=night] .header-actions :is(button.theme-switch,.quiet) {color:var(--n-muted);background:transparent}
+:root[data-theme=night] .header-actions .theme-switch {color:#d6c9ff;background:#252531}
+:root[data-theme=night] .header-actions button:hover:enabled {color:var(--n-text);background:#282a37}
+:root[data-theme=night] .work-tab-list button[role=tab] {color:var(--n-muted);background:transparent;min-height:40px;border-color:transparent}
+:root[data-theme=night] .work-tab-list button[role=tab][aria-selected=true] {color:#d8caff;background:transparent}
+:root[data-theme=night] .work-tab-list button[aria-selected=false]:hover:enabled {color:var(--n-text);background:#22242e}
+:root[data-theme=night] .work-tab-list::before {background:#302941;box-shadow:inset 0 0 0 1px #453c5d}
+:root[data-theme=night] .studio-start {max-width:1350px;margin-inline:auto}
+:root[data-theme=night] .new-montage {
+  padding:clamp(38px,4.8vw,75px) clamp(34px,4.2vw,65px);background:#181922;
+  border-radius:24px;box-shadow:0 20px 45px -24px #0008,inset 0 0 0 1px #ffffff0b;
+}
+:root[data-theme=night] .film-landscape {background:#191a25}
+:root[data-theme=night] .film-sky,:root[data-theme=night] .film-print {inset:-15px -20px -15px 19%;background-position:68% 48%}
+:root[data-theme=night] .film-sky {background-image:url('./dusk-city.webp')}
+:root[data-theme=night] .film-print {background-image:url('./dusk-wires.webp');filter:none}
+:root[data-theme=night] .film-landscape::after {
+  background:linear-gradient(97deg,#191a25 0%,#191a25 28%,#191a25f5 33%,#191a25ba 41%,#191a2533 55%,transparent 69%),linear-gradient(0deg,#1516208c,transparent 30%);
+  box-shadow:inset 0 0 0 1px #ffffff0b;border-radius:inherit;
+}
+:root[data-theme=night] .new-montage h1 {font-weight:750;font-size:clamp(44px,4.7vw,72px);letter-spacing:-.06em;color:#faf9ff}
+:root[data-theme=night] .new-montage>p {font-size:clamp(15px,1.2vw,18px);color:#c2c4d6;line-height:1.6;font-weight:500;margin:14px 0 28px}
+:root[data-theme=night] .start-actions button {height:52px;border-radius:12px;font-weight:750;gap:10px;box-shadow:none}
+:root[data-theme=night] .start-actions button:first-child {background:#c0adff;border-color:transparent;color:var(--n-on);box-shadow:0 5px 18px #8760fd1a,inset 0 1px 0 #ffffff36}
+:root[data-theme=night] .start-actions button:first-child:hover:enabled {background:#d1c3ff;box-shadow:0 7px 24px #9167f93b}
+:root[data-theme=night] .start-actions button+button {color:#e7e6f5;background:#282936f5;border-color:#3e4052}
+:root[data-theme=night] .start-actions button+button:hover:enabled {background:#343749;border-color:#5b5e74}
+:root[data-theme=night] .start-limits {color:#aaaec6;line-height:1.5;margin-top:12px}
+:root[data-theme=night] .start-links {gap:8px 22px;margin:20px 0 -6px}
+:root[data-theme=night] .start-links button {color:#d7d5e6;background:transparent;border:0;font-size:14px}
+:root[data-theme=night] .start-links button svg {color:#bfadff}
+:root[data-theme=night] .start-links button:hover:enabled {color:#cfbeff;text-decoration:none}
+:root[data-theme=night] .demo-trigger {background:#171828bd;backdrop-filter:blur(14px);border:1px solid #ffffff40;color:#fff;box-shadow:0 4px 12px #0003}
+:root[data-theme=night] .demo-trigger svg {color:#f0eaff}
+:root[data-theme=night] .demo-trigger:enabled:hover {background:#151622;color:white;border-color:#cdbeff}
+:root[data-theme=night] .new-montage.drag-target {outline-color:var(--n-accent)}
+:root[data-theme=night] .start-formats {padding-top:clamp(24px,2.7vw,40px);gap:18px}
+:root[data-theme=night] .start-formats h2 {font-weight:700;font-size:22px;letter-spacing:-.03em}
+:root[data-theme=night] .format-picker {gap:14px}
+:root[data-theme=night] .format-picker button {color:#ebeaf5;border:1px solid #30313d;background:#1a1b24;padding:20px;gap:16px;border-radius:16px}
+:root[data-theme=night] .format-picker button:hover:enabled {background:#212330;border-color:#57556c}
+:root[data-theme=night] .format-picker button[aria-pressed=true] {background:linear-gradient(115deg,#302940,#252235);border-color:#a58ae8;box-shadow:inset 0 0 0 1px #baa1ff15}
+:root[data-theme=night] .format-picker i {background:transparent;border-color:#565969}
+:root[data-theme=night] .format-picker [aria-pressed=true] i {background:#c4b1ff;border-color:transparent;color:#231734}
+:root[data-theme=night] .format-picker .format-sketch {width:44px;height:44px;padding:8px;box-sizing:content-box;background:#2d2b40;color:#b9a4fa;border-radius:12px}
+:root[data-theme=night] .format-picker button:nth-child(2) .format-sketch {color:#8fcaff;background:#213144}
+:root[data-theme=night] .format-picker button:nth-child(3) .format-sketch {color:#93dfc2;background:#1c3635}
+:root[data-theme=night] .format-picker .format-sketch rect {fill:transparent}
+:root[data-theme=night] .format-picker [aria-pressed=true] .format-sketch path {fill:currentColor}
+:root[data-theme=night] .format-picker strong {font-size:16px;font-weight:700}
+:root[data-theme=night] .format-picker small {color:#b4b6ca;font-size:13px}
+:root[data-theme=night] .format-picker [aria-pressed=true] .format-sketch {background:#ffffff09}
+:root[data-theme=night] .studio-status {color:var(--n-muted);font-weight:550;border-color:transparent}
+:root[data-theme=night] .studio-status>span svg {color:var(--n-good)}
+:root[data-theme=night] .studio-status>button {color:var(--n-muted);background:transparent}
+:root[data-theme=night] .studio-status>button:hover:enabled {color:var(--n-text);background:var(--n-panel)}
+:root[data-theme=night] :is(.workspace-help,.help-panel,.help-panel details) {background:transparent;color:var(--n-muted);border-color:var(--n-line)}
+:root[data-theme=night] :is(.workspace-help,.help-panel) :is(summary,h2,h3,strong) {color:#c1c4d8}
+:root[data-theme=night] :is(.workspace-help,.help-panel) :is(p,li,small) {color:var(--n-muted)}
+:root[data-theme=night] :is(.task-panel,.draft-offer,.removed-source-note,.cut-recovery,.app-recovery,.offline-status) {background:var(--n-panel);border:1px solid var(--n-line);color:var(--n-text)}
+:root[data-theme=night] .task-panel progress {accent-color:var(--n-accent)}
+:root[data-theme=night] #edit-panel>.alert.notice {color:#bddbd4;background:#1b302f;border-color:#244a43}
+:root[data-theme=night] #edit-panel>.alert.error {color:#ffb8bd;background:#37242e;border-color:#533340}
+:root[data-theme=night] .alert .icon-button {background:transparent;color:inherit}
+:root[data-theme=night] .app-footer {color:#9497ad;border-color:#272934}
+:root[data-theme=night] .app-footer a {color:#b7b9ca}
+/* Workspace chrome */
+:root[data-theme=night] .cut-workspace-open .desk-identity h1 {font-weight:750;letter-spacing:-.04em}
+:root[data-theme=night] .cut-workspace-open .studio-bar {background:transparent;border-color:transparent}
+:root[data-theme=night] .studio-presets button {background:transparent;border:1px solid var(--n-line);color:#c1c5d7}
+:root[data-theme=night] .studio-presets button:hover:enabled {color:white;border-color:#5d5677;background:#252537}
+:root[data-theme=night] .cut-workspace-open .studio-presets button[aria-pressed=true] {background:var(--n-tint);color:#d5c7ff;border-color:#594a7d}
+:root[data-theme=night] .cut-workspace-open .project-actions button.quiet {color:#d3d6e4;background:var(--n-panel);border:1px solid #30313f}
+:root[data-theme=night] .project-actions button.quiet:hover:enabled {background:var(--n-raised);color:#f6f6ff}
+:root[data-theme=night] .project-actions button.export-trigger {color:var(--n-on);background:var(--n-accent);box-shadow:0 3px 12px #8c6ef51a;border-color:transparent}
+:root[data-theme=night] .project-actions button.export-trigger:hover:enabled {background:#d2c4ff}
+:root[data-theme=night] .desk-links {background:#101116f5;backdrop-filter:blur(14px);border-color:#292a35}
+:root[data-theme=night] .desk-links button {color:var(--n-muted);background:transparent}
+:root[data-theme=night] .desk-links button:hover:enabled,:root[data-theme=night] .desk-links button:focus-visible {color:#d4c8ff;background:var(--n-tint)}
+:root[data-theme=night] :is(.preview-expand,.focus-toggle) {color:#d7daee;background:var(--n-raised)}
+:root[data-theme=night] .preview-panel .micro-note {color:var(--n-muted)}
+@media(min-width:1001px){
+  :root[data-theme=night] body:has(.cut-workspace-open:not([hidden])) {--gallery-inset:clamp(14px,1.5vw,30px)}
+  :root[data-theme=night] body:has(.cut-workspace-open:not([hidden])) .app-header {min-height:60px;padding-block:8px}
+  :root[data-theme=night] main:has(.cut-workspace-open:not([hidden])) {padding-top:12px;max-width:1840px}
+  :root[data-theme=night] .cut-workspace-open .page-title {margin-bottom:7px}
+  :root[data-theme=night] .cut-workspace-open .studio-bar {margin:0 0 10px}
+  :root[data-theme=night] .cut-workspace-open .studio-status {margin-bottom:10px}
+}
+@media(min-width:1080px) and (max-width:1200px){.app-header .header-actions button.quiet {padding-inline:6px;font-size:12px}}
+@media(max-width:1080px){
+  :root[data-theme=night] .new-montage {padding:36px 30px}
+  :root[data-theme=night] .format-picker button {padding:14px;gap:12px}
+  :root[data-theme=night] .format-picker .format-sketch {width:32px;height:32px}
+  :root[data-theme=night] .format-picker strong {font-size:14px}
+  :root[data-theme=night] .format-picker small {font-size:12px}
+}
+@media(min-width:701px) and (max-width:970px){
+  :root[data-theme=night] .new-montage h1 {font-size:38px}
+  :root[data-theme=night] .new-montage>p {max-width:305px}
+  :root[data-theme=night] .start-actions button {font-size:13px;padding-inline:14px}
+  :root[data-theme=night] .film-landscape::after {background:linear-gradient(96deg,#191a25 32%,#191a25de 45%,#191a2533 65%,transparent 86%)}
+  :root[data-theme=night] .film-sky,:root[data-theme=night] .film-print {left:30%;background-position:57% center}
+}
+@media(max-width:700px){
+  :root[data-theme=night] .app-header {min-height:58px;padding-block:9px}
+  :root[data-theme=night] .new-montage {padding:clamp(145px,43vw,238px) 19px 18px;border-radius:19px}
+  :root[data-theme=night] .film-landscape {height:clamp(148px,46vw,245px)}
+  :root[data-theme=night] .film-sky,:root[data-theme=night] .film-print {inset:-9px -10px -10px;background-position:center 41%}
+  :root[data-theme=night] .film-landscape::after {background:linear-gradient(0deg,#191a25 0%,transparent 32%)}
+  :root[data-theme=night] .new-montage h1 {font-size:clamp(30px,8.4vw,44px)}
+  :root[data-theme=night] .new-montage>p {font-size:14px;margin:8px 0 14px;line-height:1.5}
+  :root[data-theme=night] .start-limits {font-size:11px;margin-top:9px}
+  :root[data-theme=night] .start-links {gap:6px 14px;margin:6px 0 -7px}
+  :root[data-theme=night] .start-links button {font-size:13px}
+  :root[data-theme=night] .start-actions button {font-size:13px;padding-inline:6px;gap:5px;height:46px}
+  :root[data-theme=night] .start-formats {gap:12px;padding:22px 0 8px}
+  :root[data-theme=night] .start-formats h2 {font-size:19px}
+  :root[data-theme=night] .format-picker {gap:8px}
+  :root[data-theme=night] .format-picker button {border-radius:13px;padding:10px 12px}
+  :root[data-theme=night] .format-picker .format-sketch {width:29px;height:29px;padding:6px}
+  :root[data-theme=night] .format-picker i {width:18px;height:18px}
+  :root[data-theme=night] .cut-workspace-open .page-title {margin-bottom:7px}
+  :root[data-theme=night] .studio-presets .quick-settings-toggle {background:var(--n-panel)}
+}
+@media(max-width:380px){
+  :root[data-theme=night] .new-montage {padding-inline:14px}
+  :root[data-theme=night] .start-links button,:root[data-theme=night] .start-actions button {font-size:12px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .theme-switch svg {animation:rotate-light .4s var(--snap)}
+  :root[data-theme=night] .film-print {animation:approach .92s var(--settle)}
+  :root[data-theme=night] .film-sky {animation:pan-into-city 1.28s var(--settle)}
+  :root[data-theme=night] .start-actions button {transition:translate .32s var(--settle),box-shadow .26s,background .23s}
+}
+@keyframes rotate-light {from{rotate:-45deg;scale:.6;opacity:.4}}
+@keyframes approach {from{translate:2% 2%;opacity:0}}
+@keyframes pan-into-city {from{scale:1.045;opacity:.48}}

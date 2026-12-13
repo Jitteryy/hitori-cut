@@ -91,7 +91,14 @@ export default function ProjectShelf({mode,active,busy,starting,defaultName,sour
             <ul>{rows.map(row=><li key={row.id}><ProjectEntry row={row} disabled={locked} onClick={()=>open(row)}/>
               <button type="button" className="shelf-delete" title="Удалить локальную копию" aria-label={'Удалить проект: '+row.name} disabled={locked} onClick={()=>remove(row)}>
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7"/></svg>
-              </button></li>)}</ul></>:<p>{checking?'Открываю список…':'Сохрани монтаж с файлами, и он появится здесь. Или открой проект в формате JSON.'}</p>}
+              </button></li>)}</ul></>:<p className="shelf-empty">
+            <svg aria-hidden="true" display="none" viewBox="0 0 108 76" fill="none">
+              <path d="M13 60V20a5 5 0 0 1 5-5h23l9 8h37a5 5 0 0 1 5 5v32z" fill="#71619d"/>
+              <g transform="rotate(-9 55 36)"><rect x="27" y="9" width="55" height="45" rx="4" fill="#d2c3ff"/><rect x="31" y="13" width="47" height="37" rx="2" fill="#403665"/><path d="m50 20 12 7-12 7z" fill="#d2c3ff"/></g>
+              <path d="M10 39a5 5 0 0 1 5-6h77a5 5 0 0 1 5 6l-5 24a6 6 0 0 1-6 5H21a6 6 0 0 1-6-5z" fill="#a48bdc"/>
+              <path d="M46 42h15" stroke="#413563" strokeWidth="3" strokeLinecap="round"/>
+            </svg>
+            {checking?'Открываю список…':'Сохрани монтаж с файлами, и он появится здесь. Или открой проект в формате JSON.'}</p>}
           <div className="shelf-exchange"><button type="button" disabled={locked} onClick={onJson}><ToolIcon name="backup"/>Открыть JSON</button><span>Понадобятся исходные файлы.</span></div>
         </>}
         {operation&&<p role="status">{operation}</p>}

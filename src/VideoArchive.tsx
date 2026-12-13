@@ -138,6 +138,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
     });
   }
   const locked = Boolean(operation);
+  const used = (items ?? []).reduce((sum, item) => sum + item.size, 0);
   const visible = (items ?? []).filter(item => length === 'all' || (length === 'short' ? item.duration < 60 : item.duration >= 60));
   if (sort === 'old') visible.reverse();
   if (sort === 'name') visible.sort((a,b) => byName.compare(a.name, b.name));
@@ -161,6 +162,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
     <div className="va-status" role="status">{operation || notice}</div>
     {error && <div className="va-error"><p ref={alert} role="alert">{error}</p><button type="button" disabled={locked} onClick={() => void reload()}>Обновить список</button></div>}
     {items && (items.length === 0 ? <div className="va-start">
+      <span className="va-prints" aria-hidden="true" style={{display:'var(--va-art, none)'}}><i/><i/><i/></span>
       <h3>Здесь появится твой первый ролик</h3>
       <p>Сохрани MP4 в редакторе — копия появится здесь автоматически. Можно и просто добавить готовые видео с устройства.</p>
       <div>{addButton}{onOpenEditor && <button type="button" disabled={locked} onClick={onOpenEditor}><Icon name="cut"/>Открыть редактор</button>}</div>
@@ -168,7 +170,9 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
     </div> : <>
       <div className="va-toolbar">
         <div role="status"><strong>{length === 'all' ? `${items.length} видео` : `${visible.length} из ${items.length} видео`}</strong>
-          <span>{bytes(items.reduce((sum, item) => sum + item.size, 0))} из 4 ГиБ</span></div>
+          <span>{bytes(used)} из 4 ГиБ</span>
+          <span className="va-capacity" aria-hidden="true" style={{display:'var(--va-art, none)'}}><i style={{width:`${Math.min(100, 100 * used / (4 * 1024 ** 3))}%`}}/></span>
+        </div>
         <select aria-label="Фильтр по длительности" disabled={locked} value={length} onChange={event => { closePreview(); setLength(event.target.value); }}>
           <option value="all">Любая длина</option><option value="short">До минуты</option><option value="long">От минуты</option>
         </select>

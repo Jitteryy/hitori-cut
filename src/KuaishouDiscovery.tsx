@@ -7,6 +7,12 @@ import './kuaishou-discovery.css';
 const queues:Record<ReviewQueue,string>={fresh:'Новые',later:'На потом',skipped:'Пропущенные'};
 const queueKeys=Object.keys(queues) as ReviewQueue[];
 
+function CueIcon({path}:{path:string}){
+  return <svg className="ks-cue" aria-hidden="true" viewBox="0 0 24 24" style={{display:'var(--ks-cues, none)'}}>
+    <path d={path} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>;
+}
+
 function horizontalStep(event:KeyboardEvent){
   if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return 0;
   const step=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0;
@@ -17,18 +23,21 @@ function horizontalStep(event:KeyboardEvent){
 type Props={
   active:boolean;disabled:boolean;onQueue:(url:string)=>string;onStop:()=>void;
   visible:boolean;
-  onLoad:(item:Candidate,report:(message:string,canStop:boolean)=>void,edit:boolean,local?:File)=>Promise<File>;
+  onLoad:(item:Candidate,report:(message:string,canStop:boolean,progress?:number)=>void,edit:boolean,local?:File)=>Promise<File>;
 };
 
 function InlinePreview({item,loading,onPreview,disabled}:{item:Candidate;loading:boolean;onPreview:()=>void;disabled:boolean}){
   const [failed,setFailed]=useState(false);
+  const cue=item.review?clock(item.review.at,true):'';
   if(!item.preview||failed)return <div className="ks-source">
     {item.review&&item.duration&&<>
       <span>Подсветка с</span>
-      <strong>{clock(item.review.at,true)}</strong>
-      <div className="ks-ruler" aria-hidden="true"><i style={{left:`${100*item.review.at/item.duration}%`}}/></div>
+      <strong>{cue.slice(0,-2)}<span>{cue.slice(-2)}</span></strong>
+      <div className="ks-ruler" aria-hidden="true" data-duration={clock(item.duration)}>
+        <i style={{left:`${100*item.review.at/item.duration}%`}}/>
+      </div>
     </>}
-    <button disabled={disabled} onClick={onPreview}>▶ Загрузить для просмотра</button>
+    <button disabled={disabled} onClick={onPreview}><span className="ks-play">▶</span> Загрузить для просмотра</button>
     <small>{loading&&!failed?'Ищу превью… ':''}Загрузится весь ролик без одобрения.</small>
   </div>;
   return <video className="ks-inline-video" src={item.review?`${item.preview}#t=${item.review.at}`:item.preview} controls playsInline preload="metadata" aria-label={`Предпросмотр: ${item.title}`} onError={()=>setFailed(true)}/>;
@@ -39,7 +48,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   const [catalog,setCatalog]=useState<Candidate[]>([]),[live,setLive]=useState<Candidate[]>([]);
   const [archive,setArchive]=useState<ArchiveSample[]>([]),[notice,setNotice]=useState('');
   const [loading,setLoading]=useState(false),[catalogError,setCatalogError]=useState(false);
-  const [shortOnly,setShortOnly]=useState(false),[transfer,setTransfer]=useState<{message:string;canStop:boolean}|null>(null);
+  const [shortOnly,setShortOnly]=useState(false),[transfer,setTransfer]=useState<{message:string;canStop:boolean;progress?:number}|null>(null);
   const [failure,setFailure]=useState('');
   const [report,setReport]=useState<FeedReport|null>(null),[round,setRound]=useState(0);
   const [screen,setScreen]=useState<Candidate|null>(null);
@@ -161,7 +170,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     editing.current=true;setFailure('');setNotice('');
     setTransfer({message:'Загружаю ролик…',canStop:true});
     try{
-      const file=await onLoad(item,(message,canStop)=>setTransfer({message,canStop}),approve,approve&&cached?.id===item.id?cached.file:undefined);
+      const file=await onLoad(item,(message,canStop,progress)=>setTransfer({message,canStop,progress}),approve,approve&&cached?.id===item.id?cached.file:undefined);
       if(!approve){setLocal({id:item.id,file,url:URL.createObjectURL(file)});return;}
       if(screen?.id===item.id)setScreen(null);
       if(skipped?.item.id===item.id)setSkipped(null);
@@ -171,9 +180,11 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   }
   const transferStatus=transfer&&<div className="ks-transfer">
     <span role="status">{transfer.message}</span>
+    <progress aria-label="Загрузка ролика" value={transfer.progress} max={1} style={{display:'var(--ks-cues, none)'}}/>
     {transfer.canStop&&<button onClick={onStop}>Остановить</button>}
   </div>;
   return <section className="ks-discovery" aria-labelledby="ks-discovery-title">
+    <div className="ks-navigation" style={{display:'var(--ks-navigation, contents)'}}>
     <header className="ks-discovery-intro">
       <h2 id="ks-discovery-title">Подсветка в кадре</h2>
       <div className="ks-tools">
@@ -181,7 +192,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
           <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M7 3 2 8l5 5M2 8h10a5 5 0 0 1 0 10H9" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg>
           Отменить пропуск
         </button>}
-        {queue==='fresh'&&<button disabled={locked} aria-pressed={shortOnly} onClick={()=>{setShortOnly(!shortOnly);setScreen(null);setFailure('');setNotice('');}}>До 1 минуты</button>}
+        {queue==='fresh'&&<button className="ks-short" disabled={locked} aria-pressed={shortOnly} onClick={()=>{setShortOnly(!shortOnly);setScreen(null);setFailure('');setNotice('');}}><CueIcon path="M21 13a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM10 1h4m-2 7v5l3 2m3-9 2-2"/>До 1 минуты</button>}
       </div>
     </header>
     <div className="ks-queues" role="group" aria-label="Проверенные ролики">
@@ -190,11 +201,12 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
         {queues[key]} <span>{lists[key].length}</span>
       </button>)}
     </div>
+    </div>
     {current?<article className="ks-detail">
       {active&&visible&&!transfer&&preview?<InlinePreview key={preview.preview??preview.id} item={preview} loading={loading&&online} onPreview={()=>void edit(current,false)} disabled={locked||!online}/>:<div className="ks-source">
         {transferStatus}
       </div>}
-      <div>
+      <div className="ks-review">
         {queue!=='fresh'&&picks.length>1&&<div className="ks-pager" role="group" aria-label="Листать ролики" onKeyDown={e=>page(horizontalStep(e))}>
           <button disabled={locked} aria-label="Предыдущий ролик" onClick={()=>page(-1)}>‹</button>
           <span aria-live="polite">{position+1} из {picks.length}</span>
@@ -216,12 +228,12 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
           <a href={current.url} target="_blank" rel="noopener noreferrer">{current.preview?'Открыть оригинал ↗':'Смотреть в Kuaishou ↗'}</a>
         </div>
         {!transfer&&<div className="ks-vote">
-          <button className="ks-primary" disabled={locked||(!online&&!cached)} onClick={()=>void edit(current)}>Одобрить и в монтаж</button>
+          <button className="ks-primary" disabled={locked||(!online&&!cached)} onClick={()=>void edit(current)}><CueIcon path="m4 12 5 5L20 6"/>Одобрить и в монтаж</button>
           {current.review&&queue!=='later'&&<button className="ks-bookmark" disabled={locked} onClick={()=>decide('later')}>
             <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5h10a1 1 0 0 1 1 1v14l-6-4-6 4v-14a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"/></svg>
             Отложить
           </button>}
-          {queue==='fresh'?<button disabled={locked} onClick={()=>decide('skipped')} title="Отклонить и показать следующий ролик">Следующий</button>:
+          {queue==='fresh'?<button disabled={locked} onClick={()=>decide('skipped')} title="Отклонить и показать следующий ролик">Следующий<CueIcon path="m9 5 7 7-7 7"/></button>:
             <button disabled={locked} onClick={()=>decide('fresh')}>Вернуть в новые</button>}
           {!current.review&&<button disabled={locked} onClick={()=>{setScreen(null);setFailure('');}}>Закрыть просмотр</button>}
         </div>}
@@ -241,7 +253,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     </div>}
     <div className="ks-notice" role="status">{notice}</div>
     {storageWarning&&<p className="ks-warning" role="alert">Браузер не сохранил выбор. Ссылки доступны только в этой вкладке.</p>}
-    <div className="ks-search">
+    <div className="ks-search" data-state={!online?'offline':loading?'loading':unavailable||report?.limited?'limited':'done'}>
       <div role="status">
         {!online?'Нет сети. Продолжу поиск после подключения.':loading?`Ищу в Kuaishou… Направлений: ${report?.done??0} из ${VARIANT_COUNT}.`:
           report?.limited?'Kuaishou ограничил частоту запросов.':unavailable?'Поиск в Kuaishou недоступен.':report?`Поиск завершён. Доступно направлений: ${report.done-report.failed} из ${report.total}.`:null}
@@ -250,7 +262,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
         {catalogError&&online&&!!catalog.length&&<p className="ks-warning">Не удалось обновить проверенную подборку.</p>}
         {online&&exhausted&&report&&!locked&&<p>Повторю поиск через {retryMinutes===1?'минуту':'10 минут'}, если останешься в этом разделе.</p>}
       </div>
-      {online&&!loading&&<button disabled={locked} onClick={refresh}>Искать ещё</button>}
+      {online&&!loading&&<button disabled={locked} onClick={refresh}><CueIcon path="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/>Искать ещё</button>}
     </div>
     {failure&&<p role="alert" className="ks-warning">{failure}</p>}
     {feedback.approved.length>0&&<details className="ks-selects"><summary>Одобренные ссылки ({feedback.approved.length})</summary><ul>{[...feedback.approved].reverse().map(item=><li key={item.id}>

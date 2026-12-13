@@ -26,6 +26,7 @@ function Icon({kind}:{kind:'add'|'play'|'stop'|'check'|'search'}){
 export default function SoundLibrary({disabled,active,selectedId,currentName,selectionTools,onSelect,onLayer,layerIds=[],onRename,onBusyChange,onListen,idPrefix='sound-library',addLabel='Добавить звуки',selectionLabel='В монтаже',showRecorder=true}:Props){
   const [sounds,setSounds]=useState<SavedSound[]>([]),[ready,setReady]=useState(false);
   const [recordingBusy,setRecordingBusy]=useState(false);
+  const [dragging,setDragging]=useState(false);
   const [operation,setOperation]=useState<string|null>(null),[message,setMessage]=useState(''),[error,setError]=useState('');
   const [search,setSearch]=useState(''),[sort,setSort]=useState<SoundSort>('recent'),[listExpanded,setListExpanded]=useState(true);
   const [renameId,setRenameId]=useState<string|null>(null),[name,setName]=useState('');
@@ -126,9 +127,10 @@ export default function SoundLibrary({disabled,active,selectedId,currentName,sel
   return <section ref={shelf} className="sound-library" aria-labelledby={idPrefix+'-title'}>
     <div className="panel-title"><h2 id={idPrefix+'-title'}>Твои звуки</h2><span>{sounds.length} / {SOUND_LIBRARY_LIMITS.tracks}<span className="sr-only"> звуков</span></span></div>
     <input ref={input} id={idPrefix+'-input'} type="file" aria-label={addLabel} accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac" multiple hidden disabled={locked} onChange={event=>void upload(Array.from(event.target.files||[]))}/>
-    <button type="button" className="sound-add" disabled={locked} onClick={()=>input.current?.click()}
-      onDragOver={event=>{if(event.dataTransfer.types.includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked?'none':'copy';}}}
-      onDrop={event=>{event.preventDefault();if(!locked)void upload(Array.from(event.dataTransfer.files));}}>
+    <button type="button" className={'sound-add'+(dragging?' dragging':'')} disabled={locked} onClick={()=>input.current?.click()}
+      onDragOver={event=>{if(event.dataTransfer.types.includes('Files')){event.preventDefault();event.dataTransfer.dropEffect=locked?'none':'copy';setDragging(!locked);}}}
+      onDragLeave={()=>setDragging(false)}
+      onDrop={event=>{event.preventDefault();setDragging(false);if(!locked)void upload(Array.from(event.dataTransfer.files));}}>
       <span className="sound-add-icon"><Icon kind="add"/></span><span><strong>{addLabel}</strong><small>Выбери или перетащи аудио</small></span>
     </button>
     <p className="sound-storage-note">До 150 МБ на файл · 500 МБ всего</p>

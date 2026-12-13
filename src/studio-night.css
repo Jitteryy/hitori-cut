@@ -73,6 +73,7 @@
 :root[data-theme=night] :is(.workspace-help,.help-panel) :is(summary,h2,h3,strong) {color:#c1c4d8}
 :root[data-theme=night] :is(.workspace-help,.help-panel) :is(p,li,small) {color:var(--n-muted)}
 :root[data-theme=night] :is(.task-panel,.draft-offer,.removed-source-note,.cut-recovery,.app-recovery,.offline-status) {background:var(--n-panel);border:1px solid var(--n-line);color:var(--n-text)}
+:root[data-theme=night] :is(.draft-offer,.task-panel,.cut-recovery) {--ge-muted:var(--n-muted)}
 :root[data-theme=night] .task-panel progress {accent-color:var(--n-accent)}
 :root[data-theme=night] #edit-panel>.alert.notice {color:#bddbd4;background:#1b302f;border-color:#244a43}
 :root[data-theme=night] #edit-panel>.alert.error {color:#ffb8bd;background:#37242e;border-color:#533340}

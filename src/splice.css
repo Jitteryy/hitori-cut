@@ -64,7 +64,8 @@
   #edit-panel #desk .preview-panel .panel-title h2 {font-size:15px;line-height:1.2}
   #edit-panel #desk .preview-panel .panel-title>span {display:none}
   #edit-panel #desk .preview-panel .focus-toggle {font-size:12px;padding-inline:8px;min-height:36px}
-  #edit-panel #desk .preview-stage:not(:fullscreen) {--picture-height:clamp(154px,calc(100svh - 548px),405px)}
+  #edit-panel #desk .preview-stage:not(:fullscreen) {--picture-height:clamp(180px,calc(100svh - 360px),540px)}
+  #edit-panel #desk.monitor-focus .preview-stage:not(:fullscreen) {--picture-height:max(180px,calc(100svh - 240px))}
   #edit-panel #desk .montage-transport {margin:7px 0 0}
   #edit-panel #desk .monitor-tools {margin:0 0 6px}
   #edit-panel #desk .monitor-tools .frame-step button {min-height:36px}
@@ -127,11 +128,10 @@
   #edit-panel.cut-workspace-open>.alert.notice {padding:3px 12px;margin-bottom:8px;gap:10px;font-size:12px;line-height:1.4}
   #edit-panel.cut-workspace-open>.alert.notice .icon-button {min-height:32px;height:32px;width:32px}
   #edit-panel.cut-workspace-open #desk:not(.monitor-focus) {
-    --monitor-height:clamp(325px,calc(100svh - 410px - var(--notice-space,0px)),640px);--desk-gap:10px;
+    --monitor-height:clamp(325px,calc(100svh - 196px),900px);--desk-gap:10px;
     display:grid;gap:var(--desk-gap);grid-template-columns:clamp(248px,21vw,340px) minmax(0,1fr) clamp(244px,20.5vw,326px);
     grid-template-rows:calc(var(--monitor-height)*.48) calc(var(--monitor-height)*.52 - var(--desk-gap)) auto;grid-template-areas:'sources preview settings' 'sounds preview settings' 'timeline timeline timeline';
   }
-  #edit-panel.cut-workspace-open>.alert.notice~#desk {--notice-space:40px}
   #desk:not(.monitor-focus)>.source-bin {min-height:0;height:100%;overflow:auto}
   #desk:not(.monitor-focus)>.source-bin .panel-title {margin-bottom:7px}
   #desk:not(.monitor-focus)>.source-bin .dropzone {min-height:36px}
@@ -144,6 +144,7 @@
   #desk:not(.monitor-focus)>.preview-panel .micro-note[role=status] {position:absolute;bottom:48px;left:50%;transform:translateX(-50%);background:#0d0e18e8;border-radius:8px;color:white;font-size:12px;padding:7px;z-index:3;width:max-content;max-width:90%}
   #desk:not(.monitor-focus)>.audio-shelf {max-height:100%;height:0;min-height:100%;overflow:auto;align-self:stretch}
   #desk:not(.monitor-focus)>.settings-panel {height:0;min-height:100%;align-self:stretch;overflow:auto}
+  #desk:not(.monitor-focus)>.settings-panel .settings-fields {display:block}
   #desk:not(.monitor-focus)>:is(.audio-shelf,.source-bin,.settings-panel) {scrollbar-width:thin;margin:0;overscroll-behavior:auto}
   #desk:not(.monitor-focus)>.preview-panel {position:relative;margin:0;padding:9px 14px;min-height:var(--monitor-height);height:100%;overflow:auto}
   #edit-panel #desk:not(.monitor-focus)>.preview-panel:has(.monitor-tools) .panel-title {position:absolute;right:12px;top:9px;z-index:2}
@@ -189,18 +190,56 @@
   #desk .cut-editor .splice-tools button span {white-space:nowrap}
 }
 @media(min-width:901px){
-  #edit-panel #desk.monitor-focus .preview-stage:not(:fullscreen) {--picture-height:clamp(205px,calc(100svh - 410px),790px)}
+  #edit-panel #desk.monitor-focus .preview-stage:not(:fullscreen) {--picture-height:max(240px,calc(100svh - 186px))}
   #desk.monitor-focus .preview-panel {padding-block:10px}
   #desk.monitor-focus .preview-panel .montage-transport {margin:6px 0 0}
 }
 @media(min-width:901px) and (max-width:1000px){
   #edit-panel.cut-workspace-open #desk:not(.monitor-focus) {grid-template-areas:'sources preview' 'timeline timeline' 'sounds settings';grid-template-rows:auto auto auto;gap:12px}
-  #edit-panel #desk .preview-stage:not(:fullscreen) {--picture-height:clamp(190px,calc(100svh - 510px),480px)}
+  #edit-panel #desk .preview-stage:not(:fullscreen) {--picture-height:clamp(230px,calc(100svh - 310px),720px)}
   #desk .preview-panel .preview-caption,#desk .preview-panel .export-options-summary {display:none}
   #desk .preview-panel {padding:12px}
   #desk .preview-panel .montage-transport {margin:6px 0 0}
   #desk .source-bin {max-height:clamp(330px,calc(100svh - 360px),630px);overflow-y:auto}
   #desk .cut-tools .cut-time {flex-wrap:wrap}
+}
+/* Tall footage: put the filmstrip beside the monitor so they don't compete for height. */
+@media(min-width:1001px){
+  #edit-panel.cut-workspace-open #desk:has(.video-screen.vertical video):has(.montage-transport) {
+    --portrait-width:clamp(360px,calc(56.25svh - 42px),39%);
+    --library-height:clamp(320px,calc(100svh - 355px),680px);
+    display:grid;gap:10px;
+    grid-template-columns:var(--portrait-width) minmax(0,1fr) minmax(0,1fr);
+    grid-template-rows:calc(var(--library-height)*.49) calc(var(--library-height)*.51 - 10px) auto;
+    grid-template-areas:'preview sources settings' 'preview sounds settings' 'preview timeline timeline';
+
+    &.monitor-focus {
+      grid-template-columns:var(--portrait-width) minmax(0,1fr);
+      grid-template-rows:auto;grid-template-areas:'preview timeline';
+      --monitor-actions:170px;
+    }
+    &>.editing-table {container-name:portrait-tracks;container-type:inline-size;margin:0}
+    &>.preview-panel {
+      position:sticky;top:8px;scroll-margin-top:8px;align-self:start;grid-area:preview;
+      margin:0;height:calc(100svh - 16px);min-height:0;padding:8px;overflow:auto;
+      display:flex;flex-direction:column;gap:6px;
+    }
+    &>.preview-panel .panel-title {position:absolute;right:8px;top:8px;margin:0;gap:5px}
+    &>.preview-panel .panel-title :is(h2,span:not([role])) {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    & .focus-toggle {min-height:36px;padding:4px 8px;font-size:13px}
+    & .monitor-tools {margin:0;min-height:36px;padding-right:var(--monitor-actions,110px);flex-wrap:nowrap}
+    & .monitor-guides button {font-size:0;gap:0;padding:4px;min-width:34px;justify-content:center}
+    & .monitor-guides svg {display:block}
+    & .frame-step span {display:none}
+    & .preview-stage:not(:fullscreen) {flex:1;min-height:160px;container-type:size;padding:0}
+    & .preview-stage:not(:fullscreen) .video-screen {width:min(100%,56.25cqh)}
+    & .montage-transport {margin:0}
+  }
+  @container portrait-tracks (max-width:1080px){
+    #desk .cut-editor {grid-template-columns:minmax(0,1fr);row-gap:5px}
+    #desk .cut-editor .cut-time {grid-column:1;padding:0;flex-wrap:wrap}
+    #desk .cut-editor .splice-tools {padding-right:88px;flex-wrap:wrap}
+  }
 }
 @media(max-width:1090px){
   #desk .splice-tools button span {display:none}

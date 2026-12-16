@@ -128,7 +128,7 @@ function App(){
   const starting=!sources.length&&!pending;
   const hasFootage=!!sources.length;
   useEffect(()=>{
-    if(!hasFootage||pending||tab!=='edit'||!matchMedia('(max-width:1000px)').matches)return;
+    if(!hasFootage||pending||tab!=='edit')return;
     const frame=requestAnimationFrame(()=>document.querySelector('#desk .preview-panel')?.scrollIntoView({block:'start'}));
     return()=>cancelAnimationFrame(frame);
   },[hasFootage,tab,pending]);

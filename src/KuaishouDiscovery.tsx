@@ -1,5 +1,5 @@
 import {useEffect,useEffectEvent,useMemo,useRef,useState,type KeyboardEvent} from 'react';
-import {feedQueues,loadCatalog,loadFeedback,mergeFeed,moveReview,saveFeedback,searchFeeds,undoSkip,type ArchiveSample,type Candidate,type Feedback,type FeedReport,type ReviewQueue} from './discovery';
+import {feedQueues,loadCatalog,loadFeedback,mergeFeed,moveReview,saveFeedback,fetchFeed,rememberWatched,unseenFirst,undoSkip,type ArchiveSample,type Candidate,type Feedback,type ReviewQueue} from './discovery';
 import {listVideos} from './video-archive';
 import {clock} from './project';
 import './kuaishou-discovery.css';
@@ -96,7 +96,9 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   const [loading,setLoading]=useState(true),[catalogError,setCatalogError]=useState(false);
   const [shortOnly,setShortOnly]=useState(false),[transfer,setTransfer]=useState<{message:string;canStop:boolean;progress?:number}|null>(null);
   const [failure,setFailure]=useState('');
-  const [report,setReport]=useState<FeedReport|null>(null),[round,setRound]=useState(0);
+  const [unavailable,setUnavailable]=useState(false),[round,setRound]=useState(0);
+  const [arrivals,setArrivals]=useState<string[]>([]);
+  const revision=useRef(0);
   const [skipped,setSkipped]=useState<{item:Candidate;shortOnly:boolean}|null>(null);
   const [pin,setPin]=useState<string|null>(null);
   const [queue,setQueue]=useState<ReviewQueue>('fresh');
@@ -106,14 +108,16 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   const [local,setLocal]=useState<{id:string;file:File;url:string}|null>(null);
   const lists=useMemo(()=>feedQueues(catalog,live,feedback,archive,shortOnly),[catalog,live,feedback,archive,shortOnly]);
   const picks=lists[queue],position=Math.max(0,picks.findIndex(c=>c.id===pin));
-  const firstBatch=loading&&online&&!report&&!live.length&&queue==='fresh';
+  const firstBatch=loading&&online&&!live.length&&queue==='fresh';
   const current=firstBatch?undefined:picks[position],locked=disabled||!!transfer,open=active&&visible;
-  const exhausted=queue==='fresh'&&!current&&!loading;
-  const unavailable=report&&report.failed===report.done;
+  const added=lists.fresh.filter(c=>arrivals.includes(c.id)&&c.id!==current?.id);
   const cached=local&&local.id===current?.id?local:null;
   const next=picks.length>1?picks[(position+1)%picks.length]:undefined;
   const article=useFeedNavigation(open&&!locked&&!!current&&picks.length>1,page);
-  useEffect(()=>{if(current?.preview)setPin(current.id);},[current?.id,current?.preview]);
+  useEffect(()=>{
+    if(current?.preview)setPin(current.id);
+    if(current)setArrivals(ids=>ids.includes(current.id)?ids.filter(id=>id!==current.id):ids);
+  },[current?.id,current?.preview]);
   // Never persist a local preview or retain skipped footage.
   useEffect(()=>()=>{if(local)URL.revokeObjectURL(local.url);},[local]);
   useEffect(()=>{if(!open||local?.id!==current?.id)setLocal(null);},[open,current?.id,local]);
@@ -122,43 +126,54 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     window.addEventListener('online',update);window.addEventListener('offline',update);
     return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};
   },[]);
-  const retryMinutes=report?.limited||unavailable?1:10;
   const refresh=()=>setRound(n=>n+1);
 
   function persist(value:Feedback){
     setFeedback(value);
     try{saveFeedback(value);setStorageWarning(false);}catch{setStorageWarning(true);}
   }
-  const publish=useEffectEvent((rows:Candidate[],items:Candidate[])=>{
-    setLive(previous=>mergeFeed(previous,rows,items,feedback,archive));
+  const publish=useEffectEvent((rows:Candidate[])=>{
+    if(!rows.length)return;
+    const known=new Set(live.map(c=>c.id));
+    const merged=mergeFeed(live,rows,catalog,feedback,archive);
+    if(!live.length){setLive(unseenFirst(merged));return;}
+    const incoming=merged.filter(c=>!known.has(c.id)).map(c=>c.id);
+    if(incoming.length)setArrivals(ids=>[...ids,...incoming]);
+    setLive(merged);
   });
   useEffect(()=>{
     if(!open)return;
-    const controller=new AbortController(),{signal}=controller;
-    const catalogRequest=new AbortController();
-    const timer=setTimeout(()=>catalogRequest.abort(),8000);
-    setLoading(true);setCatalogError(false);setReport(null);
-    async function search(){
-      let items:Candidate[]=[];
-      try{items=await loadCatalog(catalogRequest.signal);if(!signal.aborted)setCatalog(items);}
-      catch{if(!signal.aborted)setCatalogError(true);}
-      finally{clearTimeout(timer);}
-      if(signal.aborted)return;
-      if(online)await searchFeeds(signal,(rows,state)=>{
-        if(signal.aborted)return;
-        if(rows.length)publish(rows,items);
-        setReport(state);
-      },items,true);
-      if(!signal.aborted)setLoading(false);
-    }
-    void search();
-    return ()=>{clearTimeout(timer);controller.abort();catalogRequest.abort();};
+    const request=new AbortController();
+    const timer=setTimeout(()=>request.abort(),8000);
+    let disposed=false;
+    void loadCatalog(request.signal).then(items=>{
+      if(!disposed){setCatalog(items);setCatalogError(false);}
+    }).catch(()=>{if(!disposed)setCatalogError(true);}).finally(()=>clearTimeout(timer));
+    return ()=>{disposed=true;clearTimeout(timer);request.abort();};
+  },[open,online]);
+  // The server keeps collecting while the browser is closed. Poll only for
+  // changes and keep the current player mounted across updates and outages.
+  useEffect(()=>{
+    if(!open||!online){setLoading(false);return;}
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),12000);
+    let disposed=false;
+    setLoading(true);
+    void fetchFeed(controller.signal,revision.current).then(result=>{
+      if(disposed)return;
+      publish(result.items);
+      revision.current=result.revision;
+      setUnavailable(result.age===null||result.age>300);
+    }).catch(()=>{if(!disposed)setUnavailable(true);}).finally(()=>{
+      clearTimeout(timer);if(!disposed)setLoading(false);
+    });
+    return ()=>{disposed=true;clearTimeout(timer);controller.abort();};
   },[open,round,online]);
   useEffect(()=>{
-    if(!open||!online||!report||loading||locked)return;
-    const timer=setTimeout(refresh,retryMinutes*60000);
+    if(!open||!online||loading)return;
+    const timer=setTimeout(refresh,30000);
     return ()=>clearTimeout(timer);
-  },[open,online,report,loading,locked,retryMinutes]);
+  },[open,online,loading]);
   useEffect(()=>{
     if(!active)return;
     let cancelled=false;
@@ -178,6 +193,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   }
   function page(step:number){
     if(locked||picks.length<2)return;
+    if(queue==='fresh'&&current)rememberWatched(current.id);
     browse(queue,picks[(position+step+picks.length)%picks.length].id);
   }
   function decide(to:ReviewQueue){
@@ -283,15 +299,14 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     </div>}
     <div className="ks-notice" role="status">{notice}</div>
     {storageWarning&&<p className="ks-warning" role="alert">Браузер не сохранил выбор. Ссылки доступны только в этой вкладке.</p>}
-    <div className="ks-search" data-state={!online?'offline':loading?'loading':unavailable||report?.limited?'limited':'done'}>
+    <div className="ks-search" data-state={!online?'offline':loading?'loading':unavailable?'limited':'done'}>
       <div role="status">
-        {!online?'Нет сети. Продолжу поиск после подключения.':loading?'Ищу ролики в Kuaishou…':
-          report?.limited?'Kuaishou ограничил частоту запросов.':unavailable?'Поиск в Kuaishou недоступен.':report?.failed?'Часть источников недоступна.':'Поиск завершён.'}
-        {online&&loading&&<progress aria-label="Поиск в Kuaishou" value={report?.done} max={report?.total}/>}
+        {!online?'Нет сети. Продолжу после подключения.':unavailable?'Обновление задерживается. Повторю через 30 секунд.':
+          firstBatch?'Загружаю ленту…':'Лента обновляется автоматически каждые 30 секунд.'}
         {catalogError&&online&&<p className="ks-warning">Не удалось обновить проверенную подборку.</p>}
-        {online&&exhausted&&report&&!locked&&<p>Повторю поиск через {retryMinutes===1?'минуту':'10 минут'}.</p>}
       </div>
-      {online&&!loading&&<button disabled={locked} onClick={refresh}><CueIcon path="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/>Искать ещё</button>}
+      {added.length>0&&<button disabled={locked} onClick={()=>browse('fresh',added[0].id)}>К новым роликам · {added.length}</button>}
+      {online&&<button disabled={locked||loading} onClick={refresh}><CueIcon path="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/>Обновить</button>}
     </div>
     {failure&&<p role="alert" className="ks-warning">{failure}</p>}
     {feedback.approved.length>0&&<details className="ks-selects"><summary>Одобренные ссылки ({feedback.approved.length})</summary><ul>{[...feedback.approved].reverse().map(item=><li key={item.id}>

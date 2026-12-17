@@ -30,6 +30,14 @@ The public hostname is an ingress concern, not an allowed backend Host header.
 ## API
 
 - `GET /health` → `200 {"ok":true}`
+- `GET /api/kuaishou/discover?feed=1&since=0` returns a snapshot of up to 600 unique
+  public cards, a numeric `revision` and `age` (seconds since last successful search,
+  or null during startup). Pass that revision as `since` to receive just new and
+  refreshed cards. No upstream request is made by this endpoint. The service runs
+  one collector thread even without browsers connected; it rotates 104 fixed searches,
+  waits 5 seconds between requests during warmup (under 80 cards), then 30 seconds,
+  backing off to 10 minutes on repeated source failures. The rolling feed lives only
+  in memory, expires cards after six hours without sightings and warms up on restart.
 - `GET /api/kuaishou/discover?variant=0` → `200 {"items":[...]}`. Variants `0..7`
   select fixed PUBG Mobile / Metro Royale Chinese search terms (default `0`). Each
   item has `id`, canonical `https://www.kuaishou.com/short-video/<id>` URL, `title`,
@@ -94,10 +102,10 @@ unavailable/changed/restricted page fails safely. MP4 MIME and the opening ISO B
 
 ## Bounds and security
 
-- Discovery: eight fixed HTTPS request URLs, no redirects, existing public-only DNS
+- Discovery: fixed HTTPS request URLs, no redirects, existing public-only DNS
   checks and pinned TLS transport, 15s absolute network deadline, 512 KiB uncompressed
   HTML, up to 12 items per variant. At most one discovery fetch globally at once;
-  10-minute in-memory successful cache, one attempt per variant per minute even on
+  10-minute successful cache for the eight legacy variants, at most one attempt per variant per minute even on
   failure. Discovery does not consume job quotas or write video files.
 - One download worker; queue capacity two. A conservative 250 MiB reservation for
   each pending job can reject admission before the queue fills.

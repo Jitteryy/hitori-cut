@@ -154,6 +154,28 @@ export function feedQueues(catalog:Candidate[],live:Candidate[],feedback:Feedbac
   available.sort((a,b)=>Number(!!b.preview)-Number(!!a.preview));
   return splitQueues(available,feedback,shortOnly);
 }
+// Scrolling changes only the starting order on the next visit, never the votes.
+const WATCHED='hitori-cut:feed-seen:v1';
+function watchedIds():string[]{
+  const rows=read(WATCHED);
+  return Array.isArray(rows)?rows.slice(-1500).filter(id=>typeof id==='string'&&videoId.test(id)):[];
+}
+export function rememberWatched(id:string){
+  try{localStorage.setItem(WATCHED,JSON.stringify([...watchedIds().filter(x=>x!==id),id].slice(-1500)));}catch{/* Session-only browsing. */}
+}
+export function unseenFirst(items:Candidate[]){
+  const seen=new Set(watchedIds());
+  return [...items].sort((a,b)=>Number(seen.has(a.id))-Number(seen.has(b.id)));
+}
+
+export async function fetchFeed(signal:AbortSignal,since=0){
+  if(!Number.isSafeInteger(since)||since<0)throw new Error('Неверная версия ленты.');
+  const data=object(await json(`${IMPORT_API}/api/kuaishou/discover?feed=1&since=${since}`,signal));
+  const {revision,age}=data;
+  if(!Array.isArray(data.items)||typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<=0||
+    !(age===null||typeof age==='number'&&Number.isFinite(age)&&age>=0))throw new Error('Источник вернул неверную ленту.');
+  return {items:parseCandidates(data.items,600),revision,age};
+}
 export type FeedReport={done:number;failed:number;total:number;limited:boolean};
 // The server accepts a single uncached query at a time. Keep useful partial
 // results and respect rate limits, timeouts and tab cancellation.

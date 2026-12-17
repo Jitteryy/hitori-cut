@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseCandidates,parseReviewedCatalog,reviewedMatches,rankCandidates,saveFeedback,loadFeedback,moveReview,recordImported,reviewQueues,feedQueues,mergeFeed,screeningPicks,topPicks,fetchCandidates} from '../src/discovery';
+import {parseCandidates,parseReviewedCatalog,reviewedMatches,rankCandidates,saveFeedback,loadFeedback,moveReview,recordImported,reviewQueues,feedQueues,mergeFeed,fetchFeed,rememberWatched,unseenFirst,screeningPicks,topPicks,fetchCandidates} from '../src/discovery';
 const make=(id:string,title:string,author?:string)=>({id,url:`https://www.kuaishou.com/short-video/${id}`,title,author});
 const a=make('3xsample01','PUBGM 地铁逃生 击杀集锦','A'),b=make('3xsample02','PUBGM 地铁逃生 击杀集锦','B');
 const empty=()=>({approved:[],rejected:[]});
@@ -116,5 +116,29 @@ test('live bookmarks survive rotation by canonical ID; skipping and approving ar
   const skipped=moveReview(saved,a,'skipped');
   assert.deepEqual(feedQueues([],[a],skipped).skipped.map(c=>c.id),[a.id]);
   assert.deepEqual(feedQueues([],[a],moveReview(skipped,a,'approved')),{fresh:[],skipped:[],later:[]});
+});
+test('background feed accepts a full snapshot and requests only updates afterwards',async t=>{
+  const requests:string[]=[];
+  const items=Array.from({length:300},(_,i)=>({...make(`3xpublic${i}`,'clip'),review:{at:1,note:'not trusted'}}));
+  t.mock.method(globalThis,'fetch',async(url:string)=>{
+    requests.push(new URL(url).search);
+    return Response.json({items:requests.length===1?items:[items[0]],revision:1797551351755090,age:20});
+  });
+  const signal=new AbortController().signal;
+  const first=await fetchFeed(signal);
+  assert.equal(first.items.length,300);assert.equal(first.items[0].review,undefined);
+  assert.equal((await fetchFeed(signal,first.revision)).items.length,1);
+  await assert.rejects(()=>fetchFeed(signal,-1));
+  assert.deepEqual(requests,['?feed=1&since=0','?feed=1&since=1797551351755090']);
+});
+test('returning visitors get unseen IDs first without an implicit skip or stored media',()=>{
+  const store=new Map<string,string>();
+  Object.defineProperty(globalThis,'localStorage',{value:{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v)},configurable:true});
+  try{
+    rememberWatched(a.id);rememberWatched(a.id);
+    assert.deepEqual(unseenFirst([a,b]),[b,a]);
+    assert.deepEqual(loadFeedback().rejected,[]);
+    assert.deepEqual([...store.values()],[JSON.stringify([a.id])]);
+  }finally{Reflect.deleteProperty(globalThis,'localStorage');}
 });
 test('invalid variant never makes a request',async()=>{await assert.rejects(()=>fetchCandidates(-1,new AbortController().signal));});

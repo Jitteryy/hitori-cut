@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import OrderedDict
 import concurrent.futures
 import hashlib
 import html
@@ -250,11 +251,22 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
         super().close()
 
 
-# Fixed public search landing pages; neither the query nor any destination comes from clients.
+# The first eight variants remain stable for older clients and catalog references.
+# Only the server rotates the additional fixed searches, never user input.
+BASE_TOPICS = ('PUBG地铁逃生科技击杀集锦', '国际服地铁逃生锁头打图', 'pubg地铁逃生科技打架集锦',
+               'pubg地铁逃生开科技实战一穿四', 'PUBG地铁逃生透视自瞄素材', 'pubg地铁逃生m4击杀秀',
+               'PUBG地铁逃生自瞄实战', '地铁逃生科技追踪反馈稳定外挂打图')
+EXTRA_TOPICS = tuple(prefix + action
+                     for action in ('透视实战', '一穿四', '科技打图', '击杀集锦', '第一视角', '追踪锁头',
+                                    '骨骼绘制', '高光时刻', '自瞄集锦', '灭队', '近战腰射', '反杀',
+                                    'M416实战', 'MK14击杀', '狙击集锦', 'P90一穿四', '辐射区打架', '单人四排',
+                                    '极限操作', '雪地打架', '实战素材', '对枪集锦', '仓库打架', '新赛季实战')
+                     for prefix in ('PUBG国际服地铁逃生', '地铁逃生', 'PUBGM地铁逃生', '和平精英地铁逃生'))
 DISCOVER_URLS = tuple('https://semlp-partner.kuaishou.com/dynamic?query=' + quote(topic)
-                      for topic in ('PUBG地铁逃生科技击杀集锦', '国际服地铁逃生锁头打图', 'pubg地铁逃生科技打架集锦',
-                                    'pubg地铁逃生开科技实战一穿四', 'PUBG地铁逃生透视自瞄素材', 'pubg地铁逃生m4击杀秀',
-                                    'PUBG地铁逃生自瞄实战', '地铁逃生科技追踪反馈稳定外挂打图'))
+                      for topic in BASE_TOPICS + EXTRA_TOPICS)
+FEED_CAPACITY = 600
+FEED_TTL = 6 * 3600
+FEED_INTERVAL = 30
 DISCOVER_LIMIT = 512 * 1024
 
 
@@ -338,6 +350,54 @@ class Discovery:
         self.cache = {}
         self.retry = {}
         self.active = False
+        # First discovery order is independent of refresh order. No signed URL
+        # or media is stored on disk; cursors are unique across process restarts.
+        self.feed = OrderedDict()
+        self.revision = time.time_ns() // 1000
+        self.updated = None
+
+    def _expire(self, now):
+        for key in [key for key, (_, seen, _) in self.feed.items() if now - seen >= FEED_TTL]:
+            del self.feed[key]
+
+    def _publish(self, items, now):
+        self._expire(now)
+        self.revision += 1
+        self.updated = now
+        for item in items:
+            previous = self.feed.get(item['id'])
+            if previous and previous[2].get('preview') and not item.get('preview'):
+                continue
+            self.feed[item['id']] = (self.revision, now, item)
+        while len(self.feed) > FEED_CAPACITY:
+            self.feed.popitem(last=False)
+
+    def snapshot(self, since):
+        with self.lock:
+            now = time.monotonic()
+            self._expire(now)
+            if since > self.revision:
+                since = 0
+            return {'items': [item for rev, _, item in reversed(self.feed.values()) if rev > since],
+                    'revision': self.revision,
+                    'age': int(now - self.updated) if self.updated is not None else None}
+
+    def collect(self, network, stop):
+        variant = failures = 0
+        while not stop.is_set():
+            try:
+                self.get(variant, network)
+                failures = 0
+                delay = 5 if len(self.feed) < 80 else FEED_INTERVAL
+            except AdmissionFailure:
+                delay = FEED_INTERVAL
+            except Exception:
+                # A broken upstream must not kill the only collector or flood it
+                # with retries. Never log source bodies, captions or signed URLs.
+                failures = min(5, failures + 1)
+                delay = min(600, FEED_INTERVAL * 2 ** (failures - 1))
+            variant = (variant + 1) % len(DISCOVER_URLS)
+            stop.wait(delay)
 
     def get(self, variant, network):
         now = time.monotonic()
@@ -352,7 +412,10 @@ class Discovery:
         try:
             items = discovery_items(network.discovery_page(variant, now + 15))
             with self.lock:
-                self.cache[variant] = (time.monotonic() + 600, items)
+                finished = time.monotonic()
+                if variant < len(BASE_TOPICS):
+                    self.cache[variant] = (finished + 600, items)
+                self._publish(items, finished)
             return items
         finally:
             with self.lock:
@@ -1178,6 +1241,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self._guard():
             return
         if self.path.partition('?')[0] == '/api/kuaishou/discover':
+            feed = re.fullmatch(r'/api/kuaishou/discover\?feed=1(?:&since=([0-9]{1,16}))?', self.path)
+            if feed:
+                self._json(200, self.server.discovery.snapshot(int(feed[1] or '0')))
+                return
             variant = re.fullmatch(r'/api/kuaishou/discover(?:\?variant=([0-7]))?', self.path)
             if not variant:
                 self._json(400, {'error': 'Параметр variant должен быть целым от 0 до 7.'})
@@ -1260,7 +1327,15 @@ def main():
     store = Store(args.data_dir)
     try:
         with Server((args.bind, args.port), store) as server:
-            server.serve_forever(poll_interval=.5)
+            stop = threading.Event()
+            collector = threading.Thread(target=server.discovery.collect, args=(store.network, stop),
+                                         daemon=True, name='discovery')
+            collector.start()
+            try:
+                server.serve_forever(poll_interval=.5)
+            finally:
+                stop.set()
+                collector.join(timeout=1)
     except KeyboardInterrupt:
         pass
     finally:

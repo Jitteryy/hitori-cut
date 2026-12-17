@@ -77,6 +77,30 @@ class DiscoveryTests(unittest.TestCase):
             with self.assertRaises(ks.ImportFailure):
                 ks.validate_url(ks.DISCOVER_URLS[0])
 
+    def test_feed_rotates_without_a_client_and_recovers_from_bad_results(self):
+        cache, net, stop = ks.Discovery(), Mock(), Mock()
+        stop.is_set.side_effect = [False] * 10 + [True]
+        net.discovery_page.side_effect = ['unavailable'] + [page([CARD])] * 9
+        cache.collect(net, stop)
+        self.assertEqual([c.args[0] for c in net.discovery_page.call_args_list], list(range(10)))
+        self.assertEqual(stop.wait.call_count, 10)
+        self.assertEqual(cache.snapshot(0)['items'], ks.discovery_items(page([CARD])))
+        self.assertEqual(len(set(ks.DISCOVER_URLS)), len(ks.DISCOVER_URLS))
+
+    def test_feed_delta_deduplicates_bounds_and_expires(self):
+        cache = ks.Discovery()
+        with patch.object(ks.time, 'monotonic', return_value=100) as clock, patch.object(ks, 'FEED_CAPACITY', 2):
+            cache._publish([{'id': 'a', 'preview': '1'}, {'id': 'b'}], 100)
+            before = cache.snapshot(0)
+            self.assertEqual([x['id'] for x in before['items']], ['b', 'a'])
+            self.assertEqual(cache.snapshot(before['revision'])['items'], [])
+            cache._publish([{'id': 'a', 'preview': '2'}], 100)
+            self.assertEqual(cache.snapshot(before['revision'])['items'], [{'id': 'a', 'preview': '2'}])
+            cache._publish([{'id': 'c'}], 100)
+            self.assertEqual(cache.snapshot(0)['items'], [{'id': 'c'}, {'id': 'b'}])
+            clock.return_value += ks.FEED_TTL
+            self.assertEqual(cache.snapshot(0)['items'], [])
+
     def test_loopback_http_contract(self):
         net = Mock()
         net.discovery_page.return_value = page([CARD])
@@ -96,8 +120,16 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(get('?variant=0', {'Origin': 'https://elsewhere.test'})[0], 403)
         for bad in ('?variant=8', '?variant=-1', '?variant=0&variant=1', '?url=https://elsewhere.test'):
             self.assertEqual(get(bad)[0], 400)
+        for bad in ('?feed=1&since=-1', '?feed=1&since=0&variant=1', '?feed=1&url=x'):
+            self.assertEqual(get(bad)[0], 400)
+        self.assertEqual(get('?feed=1')[1]['items'], [])
         net.discovery_page.assert_not_called()
         self.assertEqual(get('?variant=7'), (200, {'items': ks.discovery_items(page([CARD]))}))
+        status, feed = get('?feed=1')
+        self.assertEqual(status, 200)
+        self.assertEqual(feed['items'], ks.discovery_items(page([CARD])))
+        self.assertEqual(get('?feed=1&since=' + str(feed['revision']))[1]['items'], [])
+        self.assertEqual(net.discovery_page.call_count, 1)
         net.discovery_page.return_value = ''
         self.assertEqual(get('?variant=3')[0], 502)
         self.assertEqual(get('?variant=3')[0], 429)

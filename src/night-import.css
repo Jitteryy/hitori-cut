@@ -45,7 +45,7 @@
   & .ks-detail,.ks-empty,.ks-manual .import-form,.import-results .import-result {
     background:var(--n-panel);border-radius:22px;border:none;min-width:0;
   }
-  & .ks-detail {margin-top:12px;gap:0;grid-template-columns:minmax(0,1.04fr) minmax(0,1fr);padding:10px}
+  & .ks-detail {margin-top:12px;gap:0;grid-template-columns:minmax(0,1fr) clamp(360px,35%,460px);padding:10px}
   & .ks-review {padding:clamp(12px,1.6vw,26px) var(--ks-pad);min-width:0}
   & .ks-review .ks-checked,.ks-review .ks-warning {color:var(--n-good);font-size:14px;line-height:1.5;margin:0;font-weight:650}
   & .ks-review .ks-checked::before {background:currentColor;box-shadow:0 0 0 4px #76ddbe18}
@@ -60,7 +60,7 @@
   & .ks-pager button {color:var(--n-text);font-size:24px}
 
   /* Registration corners, lens rings and a measured ruler, never a simulated video. */
-  & .ks-inline-video,.ks-source {aspect-ratio:16/9;border-radius:15px;max-height:440px;min-width:0}
+  & .ks-inline-video,.ks-source {border-radius:15px;min-width:0}
   & .ks-inline-video {background:#08090d;display:block}
   & .ks-source {
     position:relative;isolation:isolate;overflow:hidden;text-align:center;
@@ -104,7 +104,7 @@
   & .ks-transfer [role=status] {color:var(--n-text);font-size:15px}
   & .ks-empty {padding:clamp(24px,3vw,44px);margin-top:12px}
   & .ks-empty h3 {margin-top:0}
-  & .ks-screening,.ks-selects,.ks-selects li {border-color:var(--n-line)}
+  & .ks-selects,.ks-selects li {border-color:var(--n-line)}
   & .ks-search {margin:16px 0 0;gap:14px;padding:0 4px}
   & .ks-search [role=status],.ks-search p,.ks-notice {color:var(--n-muted);font-size:14px;line-height:1.6}
   & .ks-search p {margin:3px 0 0}
@@ -188,7 +188,7 @@
     & .ks-queues {grid-column:2;grid-row:1;margin:0}
   }
 }
-@container (min-width:791px) and (max-width:1090px) {
+@container (min-width:791px) {
   :root[data-theme="night"] .ks-discovery .ks-vote button {flex:auto}
   :root[data-theme="night"] .ks-discovery .ks-vote .ks-primary {flex-basis:100%}
 }
@@ -211,7 +211,8 @@
     & .ks-queues {justify-content:space-between;gap:5px}
     & .ks-queues span {line-height:20px;min-width:19px;font-size:11px}
     & .ks-detail {margin-top:7px;padding:6px;border-radius:18px}
-    & .ks-review {padding:16px 10px 10px}
+    & .ks-review {padding:10px}
+    & .ks-pager {margin-bottom:8px}
     & .ks-discovery h3 {font-size:21px}
     & .ks-discovery .ks-checked {font-size:13px}
     & .ks-source {min-height:218px;gap:6px;padding:18px 10px;border-radius:13px}

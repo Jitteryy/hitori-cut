@@ -53,7 +53,7 @@ export function loadFeedback():Feedback{return normalizeFeedback(object(read(VOT
 // Let the view distinguish durable decisions from session-only decisions (quota/private browsing).
 export function saveFeedback(value:Feedback):void{localStorage.setItem(VOTES,JSON.stringify(normalizeFeedback(value)));}
 export function moveReview(value:Feedback,item:Candidate,to:ReviewQueue|'approved'):Feedback{
-  if((to==='later'&&!item.review)||value.approved.some(c=>c.id===item.id))return value;
+  if(value.approved.some(c=>c.id===item.id))return value;
   const later=(value.later??[]).filter(id=>id!==item.id),rejected=value.rejected.filter(id=>id!==item.id);
   if(to==='later')later.push(item.id);
   if(to==='skipped')rejected.push(item.id);
@@ -96,7 +96,10 @@ export function rankCandidates(items:Candidate[],feedback:Feedback,exclude:strin
 // and approvals stay excluded even when those decisions came from another view.
 export function reviewQueues(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[],shortOnly=false){
   const reviewed=reviewedMatches(catalog,live,{approved:feedback.approved,rejected:[]},archive);
-  const byId=new Map(reviewed.map(c=>[c.id,c]));
+  return splitQueues(reviewed,feedback,shortOnly);
+}
+function splitQueues(items:Candidate[],feedback:Feedback,shortOnly:boolean){
+  const byId=new Map(items.map(c=>[c.id,c]));
   function take(ids:string[]){
     const cards:Candidate[]=[];
     for(let i=ids.length-1;i>=0;i--){
@@ -114,14 +117,42 @@ export function topPicks(catalog:Candidate[],live:Candidate[],feedback:Feedback,
   return reviewQueues(catalog,live,feedback,archive,shortOnly).fresh.slice(0,10);
 }
 
-// Separate opt-in screening queue. Live metadata cannot certify a clip, even if
-// an upstream source includes a forged review or copies a catalog title.
+// Caption hints are useful for ordering a batch, not for certifying or hiding clips.
 export function screeningPicks(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[],shortOnly=false){
   const excluded=catalog.map(c=>c.id);
   const pool=live.filter(c=>c.preview&&c.duration&&c.duration<=(shortOnly?60:300)&&overlayHint.test(caption(c))
     && !/巡查|举报|反外挂|封禁|教学|技巧|穿墙教学|anti.?cheat/i.test(caption(c)))
     .map(({review:_,...card})=>card);
   return rankCandidates(pool,feedback,excluded,archive);
+}
+// Keep the order of already published clips while later batches arrive. Refresh
+// signed media URLs in memory without losing earlier results on partial failure.
+export function mergeFeed(previous:Candidate[],batch:Candidate[],catalog:Candidate[],feedback:Feedback,archive:ArchiveSample[]){
+  const items=new Map(previous.map(c=>[c.id,c]));
+  const hints=screeningPicks(catalog,batch,feedback,archive);
+  const ranked=rankCandidates(batch,feedback,[],archive);
+  for(const c of [...hints,...ranked,...batch]){
+    if(c.preview||!items.get(c.id)?.preview)items.set(c.id,c);
+  }
+  return [...items.values()];
+}
+
+export function feedQueues(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[],shortOnly=false){
+  const hidden=new Set([...feedback.approved.map(c=>c.id),...loadReferences().map(r=>r.id)]);
+  const verified=reviewedMatches(catalog,live,{approved:[],rejected:[]},archive);
+  const byId=new Map(verified.map(c=>[c.id,c]));
+  // Only a catalog match by ID can supply a timestamp or a review badge.
+  const cards=live.map(({review:_,...c})=>byId.get(c.id)??c);
+  const seen=new Set(live.map(c=>c.id));
+  for(const card of verified)if(!seen.has(card.id))cards.push(card);
+  // A bookmark outlives the public search result. Rebuild just its canonical
+  // link, never persist or resurrect a CDN URL from local storage.
+  for(const id of feedback.later??[]){
+    if(videoId.test(id)&&!seen.has(id)&&!byId.has(id))cards.push({id,url:`https://www.kuaishou.com/short-video/${id}`,title:'Ролик Kuaishou'});
+  }
+  const available=cards.filter(c=>!hidden.has(c.id));
+  available.sort((a,b)=>Number(!!b.preview)-Number(!!a.preview));
+  return splitQueues(available,feedback,shortOnly);
 }
 export type FeedReport={done:number;failed:number;total:number;limited:boolean};
 // The server accepts a single uncached query at a time. Keep useful partial

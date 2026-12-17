@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseCandidates,parseReviewedCatalog,reviewedMatches,rankCandidates,saveFeedback,loadFeedback,moveReview,recordImported,reviewQueues,screeningPicks,topPicks,fetchCandidates} from '../src/discovery';
+import {parseCandidates,parseReviewedCatalog,reviewedMatches,rankCandidates,saveFeedback,loadFeedback,moveReview,recordImported,reviewQueues,feedQueues,mergeFeed,screeningPicks,topPicks,fetchCandidates} from '../src/discovery';
 const make=(id:string,title:string,author?:string)=>({id,url:`https://www.kuaishou.com/short-video/${id}`,title,author});
 const a=make('3xsample01','PUBGM 地铁逃生 击杀集锦','A'),b=make('3xsample02','PUBGM 地铁逃生 击杀集锦','B');
 const empty=()=>({approved:[],rejected:[]});
@@ -77,11 +77,44 @@ test('revisiting a skip never restores it implicitly; moving to later, restoring
 });
 test('a bookmarked or skipped ID cannot certify a live result or return through screening',()=>{
   const live=[a,b].map(c=>({...reviewed(c),title:'Metro Royale ESP',preview:`https://media.kwimgs.com/upic/a.mp4?clientCacheKey=${c.id}.mp4`}));
-  assert.deepEqual(moveReview(empty(),a,'later'),empty());
+  assert.deepEqual(moveReview(empty(),a,'later').later,[a.id]);
   const feedback={approved:[],rejected:[a.id],later:[b.id]};
   assert.deepEqual(reviewQueues([],live,feedback),{fresh:[],later:[],skipped:[]});
   assert.deepEqual(screeningPicks([],live,feedback),[]);
   const {later}=reviewQueues([reviewed(b)],live,feedback);
   assert.equal(later[0].title,b.title);assert.equal(later[0].preview,live[1].preview);
+});
+test('an exhausted reviewed catalog and zero caption matches still yield a playable feed',()=>{
+  const catalog=[reviewed(a),reviewed(b)];
+  const live=Array.from({length:39},(_,i)=>{
+    const c=make(`3xother${100+i}`,'Untitled');
+    return {...reviewed(c,i===1?800:35),preview:`https://media.kwimgs.com/upic/a.mp4?clientCacheKey=${c.id}.mp4`};
+  });
+  const votes={approved:[a],rejected:[b.id]};
+  assert.deepEqual(screeningPicks(catalog,live,votes),[]);
+  const lists=feedQueues(catalog,live,votes);
+  assert.equal(lists.fresh.length,39);
+  assert.ok(lists.fresh.every(c=>c.preview&&!c.review));
+  assert.deepEqual(lists.skipped.map(c=>c.id),[b.id]);
+  assert.equal(feedQueues(catalog,live,votes,[],true).fresh.length,38);
+});
+test('refresh appends new IDs without losing earlier previews or promoting forged reviews',()=>{
+  const preview='https://media.kwimgs.com/upic/a.mp4?clientCacheKey='+a.id+'.mp4';
+  const first=mergeFeed([],[{...a,preview}],[],empty(),[]);
+  const refreshed=mergeFeed(first,[b,a,b],[],empty(),[]);
+  assert.deepEqual(refreshed.map(x=>x.id),[a.id,b.id]);
+  assert.equal(refreshed[0].preview,preview);
+  const catalog=[reviewed(b,50)];
+  const {fresh}=feedQueues(catalog,refreshed,empty());
+  assert.deepEqual(fresh.map(c=>[c.id,c.review?.at]),[[a.id,undefined],[b.id,14]]);
+  assert.deepEqual(feedQueues(catalog,refreshed,empty(),[],true).fresh.map(c=>c.id),[b.id]);
+});
+test('live bookmarks survive rotation by canonical ID; skipping and approving are exclusive',()=>{
+  const saved=moveReview(empty(),a,'later');
+  assert.equal(feedQueues([],[],saved).later[0].url,a.url);
+  assert.deepEqual(feedQueues([],[a,b],saved).fresh.map(c=>c.id),[b.id]);
+  const skipped=moveReview(saved,a,'skipped');
+  assert.deepEqual(feedQueues([],[a],skipped).skipped.map(c=>c.id),[a.id]);
+  assert.deepEqual(feedQueues([],[a],moveReview(skipped,a,'approved')),{fresh:[],skipped:[],later:[]});
 });
 test('invalid variant never makes a request',async()=>{await assert.rejects(()=>fetchCandidates(-1,new AbortController().signal));});

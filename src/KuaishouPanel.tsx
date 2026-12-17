@@ -235,7 +235,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
       <h1 id="kuaishou-title">Kuaishou</h1>
       <div className="ks-mode" role="group" aria-label="Способ импорта">
         <button aria-controls="ks-search" aria-pressed={!manual} disabled={blocked} onClick={()=>setManual(false)}>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Поиск
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="m10 9 5 3-5 3zM7 2h10M7 22h10"/></svg>Лента
         </button>
         <button aria-controls="ks-manual" aria-pressed={manual} disabled={blocked} onClick={showSource}>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 14a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M15 10a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg>По ссылке

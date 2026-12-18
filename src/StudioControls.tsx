@@ -108,7 +108,7 @@ export function ExportMenu({disabled,settings,valid,tiktokValid,videoLength,outp
     return <button className="render-option" type="button" disabled={disabled||!(tiktok?tiktokValid:valid)} onClick={event=>{event.currentTarget.closest('dialog')?.close();onExport(mode);}}>
       <ExportFrame vertical={vertical}/>
       <span>
-        <strong>{tiktok?'Сохранить для TikTok':'Сохранить MP4'}</strong>
+        <strong>{tiktok?'Копия для TikTok':'Сохранить MP4 как в предпросмотре'}</strong>
         <small className="export-spec">{vertical?'9:16':'16:9'} · {width}×{height} · {clock(duration,true)}</small>
         <small>{framing[output.fit]}</small>
         {hold&&<small>{tiktok?'Музыка обрежется по длине видео':'Последний кадр останется до конца музыки'}</small>}

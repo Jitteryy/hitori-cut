@@ -257,7 +257,10 @@ BASE_TOPICS = ('PUBG地铁逃生科技击杀集锦', '国际服地铁逃生锁�
                'pubg地铁逃生开科技实战一穿四', 'PUBG地铁逃生透视自瞄素材', 'pubg地铁逃生m4击杀秀',
                'PUBG地铁逃生自瞄实战', '地铁逃生科技追踪反馈稳定外挂打图')
 # Target footage with visible player markers rather than ordinary kill montages.
-EXTRA_TOPICS = ('地铁逃生透视自瞄第一视角', '地铁逃生科技打图', '和平精英地铁逃生科技打图',
+EXTRA_TOPICS = ('地铁逃生iOS绘制实战', '地铁逃生ios内核实战', '地铁逃生文件上色击杀',
+                '地铁逃生ios改文件实战', 'PUBG地铁逃生改文件高风险', '地铁逃生VN实战',
+                'pubg地铁逃生绘制直装实战', '地铁逃生内核黄体', 'PUBG地铁逃生白体实战',
+                '地铁逃生透视自瞄第一视角', '地铁逃生科技打图', '和平精英地铁逃生科技打图',
                 'PUBG地铁逃生辅助骨骼透视实战', '地铁逃生VN文件战神', '地铁逃生模拟器宙斯',
                 '地铁逃生夏普追踪实战', '地铁逃生绘制追踪实战素材', '地铁逃生枭东ios免越狱',
                 '地铁逃生直装绘制实战', '和平精英地铁逃生辅助透视红骨骼',
@@ -268,7 +271,12 @@ EXTRA_TOPICS = ('地铁逃生透视自瞄第一视角', '地铁逃生科技打�
                    '人物染色透视', '方框骨骼实战', '辅助绘制击杀', '天线透视实战', '骨骼射线追踪',
                    'ESP实战', '人物上色绘制', '科技透视实战素材', '全图透视击杀', '科技方框绘制',
                    '红色透视实战', '子弹追踪绘制', '透视自瞄实战视频', '绘制骨骼距离', '追踪透视打图')
-    for prefix in ('PUBG地铁逃生', '地铁逃生', 'PUBG国际服地铁逃生', '和平精英地铁逃生'))
+    for prefix in ('PUBG地铁逃生', '地铁逃生', 'PUBG国际服地铁逃生', '和平精英地铁逃生')) + tuple(
+    prefix + action
+    for action in ('改文件打架', '改文件红体', 'ios上色实战', '改文件白体', '宙斯实战',
+                   'ios追踪反馈', '直装打图', '人物发光实战', '美化上色击杀', 'vn打图',
+                   '夏普打架', '魔改文件实战', '白体范围实战', 'ios绘制击杀', '黄体打图')
+    for prefix in ('地铁逃生', 'PUBG地铁逃生'))
 DISCOVER_URLS = tuple('https://semlp-partner.kuaishou.com/dynamic?query=' + quote(topic)
                       for topic in BASE_TOPICS + EXTRA_TOPICS)
 FEED_CAPACITY = 600

@@ -155,14 +155,47 @@ export function feedQueues(catalog:Candidate[],live:Candidate[],feedback:Feedbac
   available.sort((a,b)=>Number(!!b.preview)-Number(!!a.preview));
   return splitQueues(available,feedback,shortOnly);
 }
+// Only the separately published frame index can supply automatic evidence.
+// It contains no playable URLs, arbitrary captions or user-provided fields.
+const labels={glow:'Подсветка в прицеле',box:'Рамка и дистанция',radar:'Рамка и радар'};
+export type FrameIndex={updated:number;checked:number;pending:number;failed:number;matches:Map<string,Candidate>};
+export function parseFrameIndex(value:unknown):FrameIndex{
+  const {version,updated,checked,pending,failed,matches}=object(value);
+  if(version!==1||typeof updated!=='number'||!Number.isSafeInteger(updated)||updated<=0||!Array.isArray(checked)||checked.length>3000||
+    typeof pending!=='number'||!Number.isInteger(pending)||pending<0||pending>600||typeof failed!=='number'||!Number.isInteger(failed)||failed<0||failed>36||
+    !matches||typeof matches!=='object'||Array.isArray(matches))throw new Error('Неверный ответ автопоиска.');
+  const found=new Map<string,Candidate>();
+  for(const [id,entry] of Object.entries(matches).slice(-300)){
+    if(!/^3x[a-z0-9]{13}$/.test(id)||!Array.isArray(entry))continue;
+    const [kind,at,duration]=entry;
+    if(typeof kind!=='string'||!Object.hasOwn(labels,kind)||typeof duration!=='number'||!(duration>5&&duration<=300)||
+      typeof at!=='number'||!(at>=0&&at<duration&&at<22))continue;
+    found.set(id,{id,url:`https://www.kuaishou.com/short-video/${id}`,title:labels[kind as keyof typeof labels],duration,detectedAt:at});
+  }
+  return {updated,checked:checked.length,pending,failed,matches:found};
+}
+export async function fetchFrameIndex(signal:AbortSignal){
+  return parseFrameIndex(await json('https://raw.githubusercontent.com/Jitteryy/hitori-cut/metro-index/index.json',signal));
+}
+// Keep canonical links usable even after the signed preview leaves the rolling pool.
+export function withIndexedLinks(live:Candidate[],index:FrameIndex|undefined){
+  if(!index)return live;
+  const known=new Set(live.map(c=>c.id));
+  return live.concat([...index.matches.values()].filter(c=>!known.has(c.id)));
+}
 // Apply the same gate to every visible queue, including old local decisions.
 // The general feed is a private search pool, never a fallback for an empty tab.
-export function metroQueues(pool:ReturnType<typeof feedQueues>,detections:ReadonlyMap<string,number>){
+export function metroQueues(pool:ReturnType<typeof feedQueues>,detections:ReadonlyMap<string,number>,index?:FrameIndex){
   function eligible(cards:Candidate[]){
     const result:Candidate[]=[];
     for(const card of cards){
       if(card.review){
         if(card.review.metroCombat)result.push(card);
+        continue;
+      }
+      const match=index?.matches.get(card.id);
+      if(match){
+        if(!card.duration||Math.abs(card.duration-match.duration!)<1)result.push({...match,author:card.author,preview:card.preview});
         continue;
       }
       const at=detections.get(card.id);

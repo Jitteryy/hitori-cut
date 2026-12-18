@@ -1,6 +1,6 @@
 import {useEffect,useEffectEvent,useMemo,useRef,useState,type KeyboardEvent} from 'react';
 import {scanCandidate,scanPreview} from './overlay-scan';
-import {feedQueues,metroQueues,loadCatalog,loadFeedback,mergeFeed,moveReview,saveFeedback,fetchFeed,rememberWatched,unseenFirst,undoSkip,type ArchiveSample,type Candidate,type Feedback,type ReviewQueue} from './discovery';
+import {feedQueues,metroQueues,fetchFrameIndex,withIndexedLinks,type FrameIndex,loadCatalog,loadFeedback,mergeFeed,moveReview,saveFeedback,fetchFeed,rememberWatched,unseenFirst,undoSkip,type ArchiveSample,type Candidate,type Feedback,type ReviewQueue} from './discovery';
 import {listVideos} from './video-archive';
 import {clock} from './project';
 import './kuaishou-discovery.css';
@@ -112,9 +112,12 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   const [online,setOnline]=useState(()=>globalThis.navigator?.onLine!==false);
   const editing=useRef(false);
   const [local,setLocal]=useState<{id:string;file:File;url:string}|null>(null);
-  const pool=useMemo(()=>feedQueues(catalog,live,feedback,archive,shortOnly),[catalog,live,feedback,archive,shortOnly]);
-  const lists=useMemo(()=>metroQueues(pool,detections),[pool,detections]);
-  const approved=feedback.approved.filter(item=>catalog.some(c=>c.id===item.id&&c.review?.metroCombat)||detections.has(item.id));
+  const [index,setIndex]=useState<FrameIndex>();
+  const [indexError,setIndexError]=useState(false);
+  const pool=useMemo(()=>feedQueues(catalog,withIndexedLinks(live,index),feedback,archive,shortOnly),[catalog,live,index,feedback,archive,shortOnly]);
+  const lists=useMemo(()=>metroQueues(pool,detections,index),[pool,detections,index]);
+  const approved=feedback.approved.filter(item=>catalog.some(c=>c.id===item.id&&c.review?.metroCombat)||detections.has(item.id)||index?.matches.has(item.id));
+  const delayed=indexError||!!index&&Date.now()/1000-index.updated>3*3600;
   const picks=lists[queue],position=Math.max(0,picks.findIndex(c=>c.id===pin));
   const firstBatch=loading&&online&&!live.length&&browsing;
   const current=firstBatch?undefined:picks[position],locked=disabled||!!transfer,open=active&&visible;
@@ -159,6 +162,23 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     }).catch(()=>{if(!disposed)setCatalogError(true);}).finally(()=>clearTimeout(timer));
     return ()=>{disposed=true;clearTimeout(timer);request.abort();};
   },[open,online]);
+  const publishIndex=useEffectEvent((result:FrameIndex)=>{
+    setIndexError(false);
+    if(index&&index.updated>=result.updated)return;
+    if(index)setArrivals(ids=>[...new Set([...ids,...[...result.matches.keys()].filter(id=>!index.matches.has(id))])]);
+    setIndex(result);
+  });
+  // Index and live previews update independently. Preserve the last successful
+  // index during an outage, and never wait for the next scan to show a match.
+  useEffect(()=>{
+    if(!open||!online)return;
+    const request=new AbortController();
+    const timer=setTimeout(()=>request.abort(),12000);
+    let disposed=false;
+    void fetchFrameIndex(request.signal).then(result=>{if(!disposed)publishIndex(result);})
+      .catch(()=>{if(!disposed)setIndexError(true);}).finally(()=>clearTimeout(timer));
+    return ()=>{disposed=true;clearTimeout(timer);request.abort();};
+  },[open,online,round]);
   // The server keeps collecting while the browser is closed. Poll only for
   // changes and keep the current player mounted across updates and outages.
   useEffect(()=>{
@@ -189,7 +209,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     return ()=>{cancelled=true;};
   },[active]);
 
-  const nextScan=useEffectEvent(()=>[...pool.later,...pool.fresh,...pool.skipped].find(c=>!scanned.current.has(c.id)&&scanCandidate(c)));
+  const nextScan=useEffectEvent(()=>[...pool.later,...pool.fresh,...pool.skipped].find(c=>!index?.matches.has(c.id)&&!scanned.current.has(c.id)&&scanCandidate(c)));
   useEffect(()=>{
     const connection=(navigator as Navigator&{connection?:{saveData?:boolean}}).connection;
     if(!open||locked||!online||!catalog.length||!live.length||connection?.saveData)return;
@@ -303,7 +323,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
             <h3>{current.tags?.at(-1)??'Подсветка за укрытием'}</h3>
             <p>{current.review.note}</p>
           </>:<>
-            {current.detectedAt!==undefined&&<p className="ks-warning">Автопоиск · Рамка с лучом на {clock(current.detectedAt,true)}</p>}
+            {current.detectedAt!==undefined&&<p className="ks-warning">Автопоиск · {clock(current.detectedAt,true)}</p>}
             <h3 dir="auto">{current.author||'Kuaishou'}</h3>
             <p className="ks-caption" dir="auto" title={current.title}>{current.title}</p>
           </>}
@@ -325,7 +345,8 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     </article>:<div className="ks-empty">
       {transferStatus}
       <h3 role="status">{queue==='later'?'Нет отложенных роликов':queue==='skipped'?'Нет пропущенных роликов':
-        loading?'Ищу ролики…':shortOnly?'Нет роликов до минуты':!online?'Нет подключения к сети':unavailable?'Не удалось загрузить ленту':'Новых боёв Metro Royale с ESP пока нет'}</h3>
+        !online?'Нет подключения к сети':firstBatch||!index&&!indexError?'Ищу ролики…':shortOnly?'Нет роликов до минуты':unavailable?'Не удалось загрузить ленту':delayed?'Проверка кадров задерживается':'Новых боёв с ESP пока нет'}</h3>
+      {browsing&&index&&online&&!shortOnly&&!delayed&&<p>Поиск работает и с закрытой вкладкой. Новые совпадения появятся здесь автоматически.</p>}
       {queue==='later'&&<p>Нажми «Отложить» под роликом, чтобы вернуться к нему позже.</p>}
       {queue==='skipped'&&<p>Здесь появятся ролики, для которых ты выберешь «Пропустить».</p>}
       {browsing&&!loading&&(shortOnly?<button disabled={locked} onClick={()=>setShortOnly(false)}>Показать все длительности</button>:
@@ -333,10 +354,12 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     </div>}
     <div className="ks-notice" role="status">{notice}</div>
     {storageWarning&&<p className="ks-warning" role="alert">Браузер не сохранил выбор. Ссылки доступны только в этой вкладке.</p>}
-    <div className="ks-search" data-state={!online?'offline':loading?'loading':unavailable?'limited':'done'}>
+    <div className="ks-search" data-state={!online?'offline':unavailable||delayed?'limited':loading?'loading':'done'}>
       <div role="status">
         {!online?'Нет сети. Продолжу после подключения.':unavailable?'Обновление задерживается. Повторю через 30 секунд.':
-          firstBatch?'Загружаю ленту…':scanning?'Проверяю кадры Metro Royale…':'Проверяю обновления каждые 30 секунд.'}
+          firstBatch?'Загружаю ленту…':scanning?'Проверяю кадры Metro Royale…':delayed?'Не удалось обновить проверку кадров. Повторю автоматически.':index?
+            `Автопоиск · Проверено роликов: ${index.checked} · Найдено: ${index.matches.size} · Обновлено ${new Date(index.updated*1000).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}`:'Загружаю результаты автопоиска…'}
+        {online&&index&&!!(index.pending+index.failed)&&<p>В очереди на проверку: {index.pending+index.failed} · Проверка по расписанию раз в час</p>}
         {catalogError&&online&&<p className="ks-warning">Не удалось обновить проверенную подборку.</p>}
       </div>
       {added.length>0&&<button disabled={locked} onClick={()=>browse(queue,added[0].id)}>К новым роликам · {added.length}</button>}
@@ -345,7 +368,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     {failure&&<p role="alert" className="ks-warning">{failure}</p>}
     {approved.length>0&&<details className="ks-selects"><summary>Одобренные ссылки ({approved.length})</summary><ul>{[...approved].reverse().map(item=><li key={item.id}>
       <a href={item.url} target="_blank" rel="noopener noreferrer" dir="auto">{item.title}</a><div>
-        <button disabled={locked||!online} onClick={()=>void edit(catalog.find(c=>c.id===item.id)??item)}>В монтаж</button>
+        <button disabled={locked||!online} onClick={()=>void edit(catalog.find(c=>c.id===item.id)??index?.matches.get(item.id)??item)}>В монтаж</button>
         <button disabled={locked} onClick={()=>setNotice(onQueue(item.url))}>В поле импорта</button>
         <button disabled={locked} onClick={()=>{persist({...feedback,approved:feedback.approved.filter(x=>x.id!==item.id),rejected:[...feedback.rejected,item.id]});setNotice('Ссылка убрана из одобренных.');}}>Убрать</button>
       </div>

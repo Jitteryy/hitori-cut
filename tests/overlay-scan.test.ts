@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {feedQueues,metroQueues,parseReviewedCatalog,type Candidate} from '../src/discovery';
+import {feedQueues,metroQueues,parseFrameIndex,withIndexedLinks,parseReviewedCatalog,type Candidate} from '../src/discovery';
 import {tracedBox,scanCandidate} from '../src/overlay-scan';
 
 function clip(id:string):Candidate{
@@ -20,6 +20,25 @@ test('all queues require Metro combat and visual evidence even for previously sa
   assert.deepEqual(result.fresh,[]);assert.deepEqual(result.later,[]);
   assert.deepEqual(result.skipped.map(c=>c.id),[verified.id]);
   assert.deepEqual(metroQueues(pool,new Map([[fake.id,4],[gameplay.id,2]])).fresh.map(c=>[c.id,c.review?.at,c.detectedAt]),[[verified.id,8,undefined],[fake.id,undefined,4]]);
+});
+test('the background index repopulates an exhausted queue and survives preview expiry',()=>{
+  const catalog=parseReviewedCatalog(JSON.parse(readFileSync(new URL('../public/discovery/metro.json',import.meta.url),'utf8')));
+  const feedback={approved:[catalog[0]],later:[catalog[1].id],rejected:catalog.slice(2).map(c=>c.id)};
+  const card={...clip('3x1111111111111'),title:'#地铁逃生 #地铁逃生ios改文件'};
+  const data={version:1,updated:123,checked:[card.id],pending:0,failed:0,matches:{[card.id]:['glow',1.25,30]}};
+  const index=parseFrameIndex(data);
+  const pool=feedQueues(catalog,[card],feedback);
+  assert.deepEqual(metroQueues(pool,new Map()).fresh,[]);
+  const found=metroQueues(pool,new Map(),index);
+  assert.deepEqual(found.fresh.map(c=>[c.id,c.detectedAt,c.preview]),[[card.id,1.25,card.preview]]);
+  assert.equal(found.later.length,1);assert.equal(found.skipped.length,catalog.length-2);
+  const after=feedQueues(catalog,withIndexedLinks([],index),{...feedback,later:[...feedback.later,card.id]},[],true);
+  assert.equal(metroQueues(after,new Map(),index).later[0].detectedAt,1.25);
+  assert.deepEqual(metroQueues(after,new Map(),index).fresh,[]);
+  for(const bad of [['training',3,30],['box',-1,30],['box',8,8],['glow','2',30],['__proto__',1,30]]){
+    assert.equal(parseFrameIndex({...data,matches:{[card.id]:bad}}).matches.size,0);
+  }
+  assert.throws(()=>parseFrameIndex({...data,version:2}));
 });
 test('older mixed catalogs, replay and training entries never qualify',()=>{
   const data=JSON.parse(readFileSync(new URL('../public/discovery/metro.json',import.meta.url),'utf8'));

@@ -34,7 +34,7 @@ The public hostname is an ingress concern, not an allowed backend Host header.
   public cards, a numeric `revision` and `age` (seconds since last successful search,
   or null during startup). Pass that revision as `since` to receive just new and
   refreshed cards. No upstream request is made by this endpoint. The service runs
-  one collector thread even without browsers connected; it rotates 104 fixed searches,
+  one collector thread even without browsers connected; it rotates 143 fixed searches,
   waits 5 seconds between requests during warmup (under 80 cards), then 30 seconds,
   backing off to 10 minutes on repeated source failures. The rolling feed lives only
   in memory, expires cards after six hours without sightings and warms up on restart.
@@ -45,7 +45,7 @@ The public hostname is an ingress concern, not an allowed backend Host header.
   video metadata from `https://semlp-partner.kuaishou.com/dynamic` — not links to
   search pages, paid search, a seed catalog, or a promise of availability/quality.
   No API key, cookies or JS execution. The poster and video on the same SSR card must
-  agree on the public token. `preview` is a temporary browser-only MP4 URL from that
+  agree on the public token. `preview` is a temporary MP4 URL from that
   same card: exact matching `clientCacheKey`, HTTPS, no credentials/port/fragment,
   `/upic/` path, subdomains only of `kwimgs.com`, `yximgs.com`, `kwaicdn.com`, or
   `kwai.net`. Discovery never fetches or logs this URL. Do not persist previews;
@@ -141,7 +141,7 @@ unavailable/changed/restricted page fails safely. MP4 MIME and the opening ISO B
   link-local, reserved, multicast and transition-address destinations are denied.
 - No redirects to arbitrary login/API/CDN domains, no environment proxies, no
   cookie jar, no Referer spoofing, no signed-URL output from import jobs and no persistent
-  user-data logs. The optional discovery preview described above is browser-only.
+  user-data logs. The VPS does not decode discovery previews. The browser and a separate scheduled frame-index build may sample bounded prefixes of these public previews.
 - Streaming uses 64 KiB chunks, no whole-video buffering. Eight simultaneous local
   HTTP connections maximum; slow local streams have bounded socket/total waits.
   Each job token permits only two started file transfers across all clients/IPs,

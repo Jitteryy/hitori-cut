@@ -1,4 +1,5 @@
 """Build the public frame index on an isolated runner, never on the media VPS."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -37,7 +38,7 @@ def priority(card):
             or not discovery_preview([{'url': card.get('preview')}], key)):
         return 0
     # Captions decide the order and cost of decoding, not the verdict.
-    return 2 * bool(MOD.search(text)) + bool(ACTION.search(text))
+    return 1 + 2 * bool(MOD.search(text)) + bool(ACTION.search(text))
 
 
 def regions(mask):
@@ -103,13 +104,23 @@ def detect(samples):
     return None
 
 
+def gameplay_frame(frame):
+    # Portrait reposts often center a horizontal game recording between bars.
+    height, width = frame.shape[:2]
+    if height > width:
+        half = round(width * 9 / 32)
+        frame = frame[height//2-half:height//2+half]
+    return cv2.resize(frame, (768, 400))
+
+
 def scan(path):
     cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
     try:
         fps = cap.get(cv2.CAP_PROP_FPS)
         if not 5 <= fps <= 120:
             raise ValueError('bad frame rate')
-        if not 160 <= cap.get(cv2.CAP_PROP_FRAME_HEIGHT) <= cap.get(cv2.CAP_PROP_FRAME_WIDTH) <= 4096:
+        width, height = (cap.get(prop) for prop in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT))
+        if min(width, height) < 160 or max(width, height) > 4096:
             return None
 
         def samples():
@@ -121,7 +132,7 @@ def scan(path):
                     ok, frame = cap.retrieve()
                     if not ok:
                         break
-                    yield round(i/fps, 2), cv2.resize(frame, (768, 400))
+                    yield round(i/fps, 2), gameplay_frame(frame)
                     next_frame += fps/4
         return detect(samples())
     finally:
@@ -146,21 +157,27 @@ def build(cards, previous, reviewed, sample=fetch_scan):
     hits = dict(previous.get('matches', {}))
     checked = dict.fromkeys(previous.get('checked', []))
     queue = sorted((c for c in cards if c['id'] not in reviewed and priority(c)), key=priority, reverse=True)
+    # Older scans skipped portrait videos before reading a single frame.
+    if previous.get('scanner') != 2:
+        checked = dict.fromkeys(hits)
     todo = [c for c in queue if c['id'] not in checked and c['id'] not in hits]
     failed = []
-    for card in todo[:36]:
-        key = card['id']
-        try:
-            match = sample(card)
-        except (ValueError, OSError, subprocess.SubprocessError):
-            failed.append(key)
-            continue
-        if match:
-            hits[key] = [*match, card['duration']]
-        checked[key] = None
+    # Bound network and decoder concurrency, keeping publication order stable.
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        jobs = [(card, workers.submit(sample, card)) for card in todo[:36]]
+        for card, job in jobs:
+            key = card['id']
+            try:
+                match = job.result()
+            except (ValueError, OSError, subprocess.SubprocessError):
+                failed.append(key)
+                continue
+            if match:
+                hits[key] = [*match, card['duration']]
+            checked[key] = None
     if todo and len(failed) == min(36, len(todo)):
         raise RuntimeError('No previews decoded; preserving previous index')
-    return {'version': 1, 'updated': int(time.time()), 'matches': dict(list(hits.items())[-300:]),
+    return {'version': 1, 'scanner': 2, 'updated': int(time.time()), 'matches': dict(list(hits.items())[-300:]),
             'checked': list(checked)[-3000:], 'candidates': len(queue),
             'pending': max(0, len(todo)-36), 'failed': len(failed)}
 

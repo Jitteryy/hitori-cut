@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {feedQueues,metroQueues,parseFrameIndex,withIndexedLinks,parseReviewedCatalog,type Candidate} from '../src/discovery';
-import {tracedBox,scanCandidate} from '../src/overlay-scan';
+import {tracedBox,scanBatch,scanCandidate} from '../src/overlay-scan';
 
 function clip(id:string):Candidate{
   return {id,title:'PUBG Metro Royale ESP gameplay',duration:30,url:`https://www.kuaishou.com/short-video/${id}`,preview:`https://media.kwimgs.com/upic/a.mp4?clientCacheKey=${id}.mp4`};
@@ -56,6 +56,17 @@ test('automatic candidates need all three signals, not an author or a general PU
   for(const title of ['PUBG ESP gameplay','地铁逃生 #外挂','Metro Royale gameplay','Metro Royale ESP','地铁逃生透视实战 巡查员','地铁逃生透视实战 后期ps','Metro Royale ESP gameplay training','Metro Royale gameplay ESP replay']){
     assert.equal(scanCandidate({...card,title,author:'Metro Royale ESP gameplay'}),false);
   }
+});
+test('manual search samples fresh Metro clips without treating captions as visual matches',()=>{
+  const cards=Array.from({length:10},(_,i)=>({...clip('3xmanual'+i),title:'地铁逃生 改文件'}));
+  const strong=clip('3xstrong1');
+  const rows=[{...clip('3xnotplay'),title:'Metro Royale ESP gameplay training'},...cards,strong];
+  const scanned=new Set([cards[0].id]);
+  const batch=scanBatch(rows,scanned,new Map([[cards[1].id,cards[1]]]));
+  assert.deepEqual(batch,[strong,...cards.slice(2,6)]);
+  const pool=feedQueues([],rows,votes);
+  assert.equal(metroQueues(pool,new Map()).fresh.length,0);
+  assert.deepEqual(metroQueues(pool,new Map([[cards[2].id,3]])).fresh.map(c=>c.id),[cards[2].id]);
 });
 test('plain silhouettes and HUD boxes without a tracer do not qualify',()=>{
   const pixels=new Uint8ClampedArray(640*360*4);

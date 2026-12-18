@@ -199,7 +199,7 @@ export function metroQueues(pool:ReturnType<typeof feedQueues>,detections:Readon
         continue;
       }
       const at=detections.get(card.id);
-      if(at!==undefined&&at>=0&&card.duration&&at<card.duration&&scanCandidate(card))result.push({...card,detectedAt:at});
+      if(at!==undefined&&at>=0&&card.duration&&at<card.duration&&scanCandidate(card,true))result.push({...card,detectedAt:at});
     }
     return result;
   }

@@ -1,13 +1,19 @@
 import type {Candidate} from './discovery';
 
 // Cheap preselection for local sampling. Captions never establish a match.
-export function scanCandidate(c:Candidate){
+export function scanCandidate(c:Candidate,expanded=false){
   const text=c.title.normalize('NFKC').replace(/@[^\s]+/g,' ');
+  const combat=/实战|打架|打图|击杀|灭队|反杀|一穿四|乱杀|清图|1v[234]|gameplay|kills?|геймплей|килл/i.test(text);
+  const overlay=/透视|透視|骨骼|绘制|方框|射线|子弹追踪|\besp\b|wallhack|подсветк/i.test(text);
   return !!c.preview&&!c.review&&!!c.duration&&c.duration>5&&c.duration<=300&&
     /地铁逃生|地鐵逃生|metro\s*royale|метро\s*роял/i.test(text)&&
-    /实战|打架|打图|击杀|灭队|反杀|一穿四|乱杀|清图|1v[234]|gameplay|kills?|геймплей|килл/i.test(text)&&
-    /透视|透視|骨骼|绘制|方框|射线|子弹追踪|\besp\b|wallhack|подсветк/i.test(text)&&
-    !/训练|靶场|特训|练枪|教程|教学|技巧|下载|安装|开箱|灵敏度|bug|招募|设置|滤镜|讲解|巡查|举报|反外挂|封禁|猎鹰系统|后期|剪辑|演示|回放|观战|热成像|射击场|training|replay|spectat|tutorial|edited|полигон|повтор|монтаж/i.test(text+' '+(c.author??''));
+    (expanded?overlay||combat||/改文件|上色|染色|内核|免越狱|追踪|直装|科技/.test(text):overlay&&combat)&&
+    !/训练|靶场|特训|练枪|教程|教学|技巧|下载|安装|开箱|灵敏度|bug|招募|设置|滤镜|讲解|巡查|举报|反外挂|封禁|猎鹰系统|后期|剪辑|演示|回放|观战|热成像|射击场|创游世界|解说|training|replay|spectat|tutorial|edited|полигон|повтор|монтаж/i.test(text+' '+(c.author??''));
+}
+
+export function scanBatch(cards:Candidate[],scanned:ReadonlySet<string>,matches?:ReadonlyMap<string,Candidate>){
+  return cards.filter(c=>!scanned.has(c.id)&&!matches?.has(c.id)&&scanCandidate(c,true))
+    .sort((a,b)=>Number(scanCandidate(b))-Number(scanCandidate(a))).slice(0,5);
 }
 
 // Bright silhouettes alone also occur on training dummies. Require a hollow
@@ -61,11 +67,11 @@ function waitVideo(player:HTMLVideoElement,event:string,signal:AbortSignal){
 // Decode only a bounded public preview prefix; never use the import service,
 // persist media, or trust a timestamp supplied by the search result.
 export async function scanPreview(c:Candidate,signal:AbortSignal){
-  if(!c.preview||!scanCandidate(c))return;
+  if(!c.preview||!scanCandidate(c,true))return;
   const limit=4*1024*1024;
   const res=await fetch(c.preview,{signal,headers:{Range:`bytes=0-${limit-1}`},credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
   const bytes=Number(res.headers.get('Content-Length'));
-  if(!res.ok||!(bytes>0&&bytes<=limit)||res.headers.has('content-encoding')){await res.body?.cancel();return;}
+  if(!res.ok||!(bytes>0&&bytes<=limit)||res.headers.has('content-encoding')){await res.body?.cancel();throw new Error('Preview unavailable');}
   const blob=await res.blob();signal.throwIfAborted();
   const player=document.createElement('video'),canvas=document.createElement('canvas');
   canvas.width=width;canvas.height=height;
@@ -74,14 +80,15 @@ export async function scanPreview(c:Candidate,signal:AbortSignal){
   try{
     player.muted=true;player.preload='auto';player.src=url;
     await waitVideo(player,'loadedmetadata',signal);
-    if(player.videoWidth<player.videoHeight)return;
+    const w=player.videoWidth,h=player.videoHeight;
+    const pictureHeight=w<h?w*9/16:h;
     let match:{x:number;y:number;at:number}|undefined;
     for(const at of [2,3,5,7,8,10,12,14,16,18]){
       if(at>=player.duration||at>=c.duration!)break;
       player.currentTime=at;
       await waitVideo(player,'seeked',signal);
       if(player.readyState<2||Math.abs(player.currentTime-at)>.25)break;
-      ctx.drawImage(player,0,0,width,height);
+      ctx.drawImage(player,0,(h-pictureHeight)/2,w,pictureHeight,0,0,width,height);
       const box=tracedBox(ctx.getImageData(0,0,width,height).data);
       if(!box)continue;
       if(match&&Math.hypot(box.x-match.x,box.y-match.y)>12)return match.at;

@@ -1,5 +1,5 @@
 import {useEffect,useEffectEvent,useMemo,useRef,useState,type KeyboardEvent} from 'react';
-import {scanCandidate,scanPreview} from './overlay-scan';
+import {scanBatch,scanCandidate,scanPreview} from './overlay-scan';
 import {feedQueues,metroQueues,fetchFrameIndex,withIndexedLinks,type FrameIndex,loadCatalog,loadFeedback,mergeFeed,moveReview,saveFeedback,fetchFeed,rememberWatched,unseenFirst,undoSkip,type ArchiveSample,type Candidate,type Feedback,type ReviewQueue} from './discovery';
 import {listVideos} from './video-archive';
 import {clock} from './project';
@@ -106,7 +106,10 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   const [queue,setQueue]=useState<ReviewQueue>('fresh');
   const [detections,setDetections]=useState(new Map<string,number>());
   const scanned=useRef(new Set<string>());
+  const retryAfter=useRef(new Map<string,number>());
   const [scanning,setScanning]=useState(false);
+  const [manual,setManual]=useState(false),[progress,setProgress]=useState('');
+  const saveData=(navigator as Navigator&{connection?:{saveData?:boolean}}).connection?.saveData;
   const browsing=queue==='fresh';
   const selectedQueue=useRef<HTMLButtonElement>(null);
   const [online,setOnline]=useState(()=>globalThis.navigator?.onLine!==false);
@@ -198,10 +201,10 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     return ()=>{disposed=true;clearTimeout(timer);controller.abort();};
   },[open,round,online]);
   useEffect(()=>{
-    if(!open||!online||loading)return;
+    if(!open||!online||loading||manual)return;
     const timer=setTimeout(refresh,30000);
     return ()=>clearTimeout(timer);
-  },[open,online,loading]);
+  },[open,online,loading,manual]);
   useEffect(()=>{
     if(!active)return;
     let cancelled=false;
@@ -209,10 +212,49 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     return ()=>{cancelled=true;};
   },[active]);
 
-  const nextScan=useEffectEvent(()=>[...pool.later,...pool.fresh,...pool.skipped].find(c=>!index?.matches.has(c.id)&&!scanned.current.has(c.id)&&scanCandidate(c)));
+  const ready=(c:Candidate)=>(retryAfter.current.get(c.id)??0)<=Date.now();
+  const nextScan=useEffectEvent(()=>pool.fresh.find(c=>ready(c)&&!index?.matches.has(c.id)&&!scanned.current.has(c.id)&&scanCandidate(c)));
+  const batch=useEffectEvent(()=>scanBatch(pool.fresh.filter(ready),scanned.current,index?.matches));
+  function search(){
+    browse('fresh');setProgress('');setManual(true);setLoading(true);refresh();
+  }
+  async function check(card:Candidate,signal:AbortSignal){
+    let at:number|undefined;
+    try{at=await scanPreview(card,AbortSignal.any([signal,AbortSignal.timeout(16000)]));}
+    catch(error){
+      if(!signal.aborted)retryAfter.current.set(card.id,Date.now()+300000);
+      throw error;
+    }
+    signal.throwIfAborted();
+    retryAfter.current.delete(card.id);
+    scanned.current.add(card.id);
+    if(at===undefined)return false;
+    setDetections(prev=>new Map(prev).set(card.id,at));
+    setArrivals(ids=>[...ids,card.id]);
+    return true;
+  }
   useEffect(()=>{
-    const connection=(navigator as Navigator&{connection?:{saveData?:boolean}}).connection;
-    if(!open||locked||!online||!catalog.length||!live.length||connection?.saveData)return;
+    if(!manual)return;
+    if(!open||locked||!online||saveData){setManual(false);return;}
+    if(loading)return;
+    const stop=new AbortController(),cards=batch();
+    async function run(){
+      let found=0,failed=0;
+      for(const [i,card] of cards.entries()){
+        setProgress(`Проверяю кадры · ${i+1} из ${cards.length}`);
+        try{if(await check(card,stop.signal))found++;}
+        catch{if(stop.signal.aborted)return;failed++;}
+      }
+      if(stop.signal.aborted)return;
+      setProgress(!cards.length?(unavailable?'Не удалось обновить ленту. Попробуй ещё раз позже.':'Новых роликов для проверки пока нет.'):
+        `Проверено сейчас: ${cards.length-failed} · Совпадений: ${found}`+(failed?` · Не удалось открыть: ${failed}`:''));
+      setManual(false);
+    }
+    void run();
+    return ()=>stop.abort();
+  },[manual,open,locked,online,loading,saveData,unavailable]);
+  useEffect(()=>{
+    if(manual||!open||locked||!online||!live.length||saveData)return;
     const stop=new AbortController();
     let timer:number;
     async function sample(){
@@ -220,21 +262,15 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
       const card=!document.hidden&&nextScan();
       if(card){
         setScanning(true);
-        try{
-          const at=await scanPreview(card,AbortSignal.any([stop.signal,AbortSignal.timeout(16000)]));
-          if(!stop.signal.aborted&&at!==undefined){
-            setDetections(prev=>new Map(prev).set(card.id,at));
-            setArrivals(ids=>[...ids,card.id]);
-          }
-        }catch{/* CORS, truncated media or failed detection cannot qualify a clip. */}
+        try{await check(card,stop.signal);}catch{/* Retry inaccessible previews on a future search. */}
         if(stop.signal.aborted)return;
-        scanned.current.add(card.id);setScanning(false);
+        setScanning(false);
       }
       timer=window.setTimeout(sample,30000);
     }
     void sample();
     return ()=>{stop.abort();clearTimeout(timer);setScanning(false);};
-  },[open,locked,online,!!catalog.length,!!live.length]);
+  },[open,locked,online,!!live.length,manual,saveData]);
 
   function browse(to:ReviewQueue,id:string|null=null){
     setQueue(to);setPin(id);setFailure('');setNotice('');
@@ -349,21 +385,26 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
       {browsing&&index&&online&&!shortOnly&&!delayed&&<p>Поиск работает и с закрытой вкладкой. Новые совпадения появятся здесь автоматически.</p>}
       {queue==='later'&&<p>Нажми «Отложить» под роликом, чтобы вернуться к нему позже.</p>}
       {queue==='skipped'&&<p>Здесь появятся ролики, для которых ты выберешь «Пропустить».</p>}
+      {!browsing&&!!lists.fresh.length&&<button disabled={locked} onClick={()=>browse('fresh')}>Смотреть найденные · {lists.fresh.length}</button>}
       {browsing&&!loading&&(shortOnly?<button disabled={locked} onClick={()=>setShortOnly(false)}>Показать все длительности</button>:
         !!lists.skipped.length&&<button disabled={locked} onClick={()=>browse('skipped')}>Смотреть пропущенные</button>)}
     </div>}
     <div className="ks-notice" role="status">{notice}</div>
     {storageWarning&&<p className="ks-warning" role="alert">Браузер не сохранил выбор. Ссылки доступны только в этой вкладке.</p>}
-    <div className="ks-search" data-state={!online?'offline':unavailable||delayed?'limited':loading?'loading':'done'}>
+    <div className="ks-search" data-state={!online?'offline':loading||manual?'loading':unavailable||delayed?'limited':'done'}>
       <div role="status">
+        {manual?(loading?'Запрашиваю новые ролики…':progress):<>
         {!online?'Нет сети. Продолжу после подключения.':unavailable?'Обновление задерживается. Повторю через 30 секунд.':
           firstBatch?'Загружаю ленту…':scanning?'Проверяю кадры Metro Royale…':delayed?'Не удалось обновить проверку кадров. Повторю автоматически.':index?
-            `Автопоиск · Проверено роликов: ${index.checked} · Найдено: ${index.matches.size} · Обновлено ${new Date(index.updated*1000).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}`:'Загружаю результаты автопоиска…'}
+            `В «Бои с ESP»: ${lists.fresh.length} · Автопоиск проверил: ${index.checked} · ${new Date(index.updated*1000).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}`:'Загружаю результаты автопоиска…'}
+        {progress&&<p>{progress}</p>}
+        </>}
         {online&&index&&!!(index.pending+index.failed)&&<p>В очереди на проверку: {index.pending+index.failed} · Проверка по расписанию раз в час</p>}
         {catalogError&&online&&<p className="ks-warning">Не удалось обновить проверенную подборку.</p>}
       </div>
       {added.length>0&&<button disabled={locked} onClick={()=>browse(queue,added[0].id)}>К новым роликам · {added.length}</button>}
-      {online&&<button disabled={locked||loading} onClick={refresh}><CueIcon path="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/>Обновить</button>}
+      {online&&(manual?<button onClick={()=>{setManual(false);setProgress('Поиск остановлен.');}}>Остановить поиск</button>:
+        <button disabled={locked||loading} onClick={search}><CueIcon path="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/>{saveData?'Обновить':'Искать ещё'}</button>)}
     </div>
     {failure&&<p role="alert" className="ks-warning">{failure}</p>}
     {approved.length>0&&<details className="ks-selects"><summary>Одобренные ссылки ({approved.length})</summary><ul>{[...approved].reverse().map(item=><li key={item.id}>

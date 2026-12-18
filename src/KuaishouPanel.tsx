@@ -146,7 +146,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
       if(retained+file.size>MAX_RETAINED_BYTES)throw new Error('Не хватает памяти. Убери готовые ролики и повтори.');
       if(edit){
         report('Открываю монтаж…',false);
-        const at=item.review?.at??0;
+        const at=item.review?.at??item.detectedAt??0;
         await onUseInEditor([file],undefined,metadata&&at<metadata.duration?at:0);
         recordImported(item.url,item.title);
       }

@@ -180,7 +180,7 @@
 }
 :root[data-theme="night"] #workspace .kuaishou-panel :is(.ks-vote .ks-primary,.import-submit .primary):enabled:hover,
 :root[data-theme="night"] .kuaishou-panel .import-result-actions .export-button:hover {background:#cab9ff;color:var(--n-on);border-color:transparent}
-@container (min-width:920px) {
+@container (min-width:1080px) {
   :root[data-theme="night"] .ks-discovery {
     & .ks-navigation {--ks-navigation:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:clamp(22px,4cqw,52px)}
     & .ks-discovery-intro {display:contents}

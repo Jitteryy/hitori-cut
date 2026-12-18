@@ -256,12 +256,19 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
 BASE_TOPICS = ('PUBG地铁逃生科技击杀集锦', '国际服地铁逃生锁头打图', 'pubg地铁逃生科技打架集锦',
                'pubg地铁逃生开科技实战一穿四', 'PUBG地铁逃生透视自瞄素材', 'pubg地铁逃生m4击杀秀',
                'PUBG地铁逃生自瞄实战', '地铁逃生科技追踪反馈稳定外挂打图')
-EXTRA_TOPICS = tuple(prefix + action
-                     for action in ('透视实战', '一穿四', '科技打图', '击杀集锦', '第一视角', '追踪锁头',
-                                    '骨骼绘制', '高光时刻', '自瞄集锦', '灭队', '近战腰射', '反杀',
-                                    'M416实战', 'MK14击杀', '狙击集锦', 'P90一穿四', '辐射区打架', '单人四排',
-                                    '极限操作', '雪地打架', '实战素材', '对枪集锦', '仓库打架', '新赛季实战')
-                     for prefix in ('PUBG国际服地铁逃生', '地铁逃生', 'PUBGM地铁逃生', '和平精英地铁逃生'))
+# Target footage with visible player markers rather than ordinary kill montages.
+EXTRA_TOPICS = ('地铁逃生透视自瞄第一视角', '地铁逃生科技打图', '和平精英地铁逃生科技打图',
+                'PUBG地铁逃生辅助骨骼透视实战', '地铁逃生VN文件战神', '地铁逃生模拟器宙斯',
+                '地铁逃生夏普追踪实战', '地铁逃生绘制追踪实战素材', '地铁逃生枭东ios免越狱',
+                '地铁逃生直装绘制实战', '和平精英地铁逃生辅助透视红骨骼',
+                'PUBG地铁逃生红色骨骼透视', 'PUBG国际服地铁逃生全图绘制追踪',
+                '和平精英地铁逃生骨骼绘制', 'PUBG地铁逃生人物黄体实战', '地铁逃生绿体实战') + tuple(
+    prefix + action
+    for action in ('人物绘制实战', '透视方框射线', '骨骼标记实战', '方框射线实战', '巡查员人物透视',
+                   '人物染色透视', '方框骨骼实战', '辅助绘制击杀', '天线透视实战', '骨骼射线追踪',
+                   'ESP实战', '人物上色绘制', '科技透视实战素材', '全图透视击杀', '科技方框绘制',
+                   '红色透视实战', '子弹追踪绘制', '透视自瞄实战视频', '绘制骨骼距离', '追踪透视打图')
+    for prefix in ('PUBG地铁逃生', '地铁逃生', 'PUBG国际服地铁逃生', '和平精英地铁逃生'))
 DISCOVER_URLS = tuple('https://semlp-partner.kuaishou.com/dynamic?query=' + quote(topic)
                       for topic in BASE_TOPICS + EXTRA_TOPICS)
 FEED_CAPACITY = 600
@@ -383,7 +390,8 @@ class Discovery:
                     'age': int(now - self.updated) if self.updated is not None else None}
 
     def collect(self, network, stop):
-        variant = failures = 0
+        # Warm the overlay-specific searches before the legacy montage queries.
+        variant, failures = len(BASE_TOPICS), 0
         while not stop.is_set():
             try:
                 self.get(variant, network)

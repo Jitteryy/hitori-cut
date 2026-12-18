@@ -1,5 +1,83 @@
 [
   {
+    "id": "3xuzebcjd2degxy",
+    "url": "https://www.kuaishou.com/short-video/3xuzebcjd2degxy",
+    "title": "小小优lua骨骼 lua绘制 #和平精英 #改文件 #筱聆 #lua",
+    "author": "筱聆（从头再来）",
+    "duration": 18.333,
+    "tags": ["和平精英", "ESP", "Четыре скелета за стеной"],
+    "review": {
+      "kind": "visible-enemy-overlay",
+      "at": 12,
+      "note": "На синей стене видно четыре фигуры: головы отмечены красным, суставы — цветными точками. Демонстрация на полигоне."
+    }
+  },
+  {
+    "id": "3xs9rimtktycu9e",
+    "url": "https://www.kuaishou.com/short-video/3xs9rimtktycu9e",
+    "title": "#iOS免越狱 #iOS三级头 #地铁逃生 遥遥领先",
+    "author": "约翰·斯威特",
+    "duration": 43.883,
+    "tags": ["PUBG Mobile", "ESP", "Зелёные скелеты и радар"],
+    "review": {
+      "kind": "visible-enemy-overlay",
+      "at": 30,
+      "note": "На четырёх мишенях видны зелёные линии скелета, имена и дистанции. Слева вверху — круг радара. Демонстрация на полигоне."
+    }
+  },
+  {
+    "id": "3xz6wsbpy8w4je4",
+    "url": "https://www.kuaishou.com/short-video/3xz6wsbpy8w4je4",
+    "title": "巡查到开加速的科技仔 #和平精英地铁逃生 #和平精英巡查员",
+    "author": "猎鹰巡查员陌俗",
+    "duration": 74.08,
+    "tags": ["Metro Royale", "Replay", "Три силуэта за стеной"],
+    "review": {
+      "kind": "visible-enemy-overlay",
+      "at": 8,
+      "note": "Слева за стеной видны жёлтые фигуры в бирюзовых рамках с расстояниями 7, 10 и 11 м. Это запись из режима проверки матчей."
+    }
+  },
+  {
+    "id": "3xtb6jwn8aeyrzs",
+    "url": "https://www.kuaishou.com/short-video/3xtb6jwn8aeyrzs",
+    "title": "动力机甲被科技仔瞬秒 #和平精英地铁逃生 #和平精英巡查员",
+    "author": "猎鹰巡查员陌俗",
+    "duration": 71.84,
+    "tags": ["Metro Royale", "Replay", "Подсветка в прицеле на 200 м"],
+    "review": {
+      "kind": "visible-enemy-overlay",
+      "at": 8,
+      "note": "В оптике слева от перекрестия — жёлтая фигура среди листвы, угловая рамка и отметка 200 м. Режим проверки матчей."
+    }
+  },
+  {
+    "id": "3xga5wbsuvfxsb2",
+    "url": "https://www.kuaishou.com/short-video/3xga5wbsuvfxsb2",
+    "title": "地铁逃生开科技的玩家#和平精英地铁逃生 #科技玩家 #和平精英巡查员",
+    "author": "猎鹰巡查员陌俗",
+    "duration": 63.56,
+    "tags": ["Metro Royale", "Replay", "Метки за склоном и деревом"],
+    "review": {
+      "kind": "visible-enemy-overlay",
+      "at": 8,
+      "note": "У дерева слева виден жёлтый силуэт. По центру сквозь склон видна фигура в рамке с отметкой 98 м. Режим проверки матчей."
+    }
+  },
+  {
+    "id": "3xnec27f4dngup6",
+    "url": "https://www.kuaishou.com/short-video/3xnec27f4dngup6",
+    "title": "科技哥落地两分钟死两次…… #和平精英解说 #和平精英巡查员 #李有种",
+    "author": "李有种",
+    "duration": 72,
+    "tags": ["和平精英", "Replay", "Пять меток вдоль склона"],
+    "review": {
+      "kind": "visible-enemy-overlay",
+      "at": 14,
+      "note": "Над склоном и за ним видны жёлтые силуэты, рамки и расстояния от 47 до 83 м. Запись проверки матча, режим Metro не подтверждён."
+    }
+  },
+  {
     "id": "3xiddnzqivn2fzc",
     "url": "https://www.kuaishou.com/short-video/3xiddnzqivn2fzc",
     "title": "地铁逃生夏普子弹追踪带你快速清图 @快手热点(O40300129) #地铁逃生 #sharp",

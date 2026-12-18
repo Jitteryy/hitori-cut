@@ -1,6 +1,6 @@
 import {IMPORT_API} from './import-contracts';
 
-export type Candidate = {id:string;url:string;title:string;author?:string;duration?:number;tags?:string[];preview?:string;review?:{at:number;note:string;variant?:number}};
+export type Candidate = {id:string;url:string;title:string;author?:string;duration?:number;tags?:string[];preview?:string;detectedAt?:number;review?:{at:number;note:string;variant?:number}};
 export type Feedback = {approved:Candidate[];rejected:string[];later?:string[]};
 export type ReviewQueue = 'fresh'|'later'|'skipped';
 export const VARIANT_COUNT = 8;
@@ -142,7 +142,7 @@ export function feedQueues(catalog:Candidate[],live:Candidate[],feedback:Feedbac
   const verified=reviewedMatches(catalog,live,{approved:[],rejected:[]},archive);
   const byId=new Map(verified.map(c=>[c.id,c]));
   // Only a catalog match by ID can supply a timestamp or a review badge.
-  const cards=live.map(({review:_,...c})=>byId.get(c.id)??c);
+  const cards=live.map(({review:_,detectedAt:__,...c})=>byId.get(c.id)??c);
   const seen=new Set(live.map(c=>c.id));
   for(const card of verified)if(!seen.has(card.id))cards.push(card);
   // A bookmark outlives the public search result. Rebuild just its canonical
@@ -153,6 +153,20 @@ export function feedQueues(catalog:Candidate[],live:Candidate[],feedback:Feedbac
   const available=cards.filter(c=>!hidden.has(c.id));
   available.sort((a,b)=>Number(!!b.preview)-Number(!!a.preview));
   return splitQueues(available,feedback,shortOnly);
+}
+// Never fall back to an ordinary montage when all visible markers were skipped.
+// Automatic local findings stay distinct from human observations.
+export function overlayPicks(fresh:Candidate[],detections:ReadonlyMap<string,number>){
+  const picks:Candidate[]=[];
+  for(const card of fresh){
+    if(card.review){
+      if(!card.tags?.includes('Replay'))picks.push(card);
+      continue;
+    }
+    const at=detections.get(card.id);
+    if(card.preview&&card.duration&&at!==undefined&&at>=0&&at<card.duration)picks.push({...card,detectedAt:at});
+  }
+  return picks.sort((a,b)=>Number(!!b.preview)-Number(!!a.preview)||Number(!!b.review)-Number(!!a.review));
 }
 // Scrolling changes only the starting order on the next visit, never the votes.
 const WATCHED='hitori-cut:feed-seen:v1';
@@ -230,7 +244,11 @@ export function parseReviewedCatalog(data:unknown):Candidate[]{
 export function reviewedMatches(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[]){
   const byId=new Map(live.map(c=>[c.id,c]));
   const reviewed=catalog.filter(c=>c.review&&c.duration&&c.review.at>=0&&c.review.at<c.duration&&c.review.note.trim());
-  return rankCandidates(reviewed.map(c=>({...c,preview:byId.get(c.id)?.preview})),feedback,[],archive);
+  // A visual review overrides caption exclusions (e.g. a replay with no Metro tag).
+  const hidden=new Set([...feedback.approved.map(c=>c.id),...feedback.rejected,...(feedback.later??[]),...loadReferences().map(c=>c.id)]);
+  const available=reviewed.filter(c=>!hidden.has(c.id)).map(c=>({...c,preview:byId.get(c.id)?.preview}));
+  const ranked=rankCandidates(available,feedback,[],archive);
+  return [...new Map([...ranked,...available].map(c=>[c.id,c])).values()];
 }
 export async function loadCatalog(signal:AbortSignal):Promise<Candidate[]>{
   const data=await json(`${import.meta.env?.BASE_URL??'/hitori-cut/'}discovery/metro.json`,signal);

@@ -82,7 +82,8 @@ class DiscoveryTests(unittest.TestCase):
         stop.is_set.side_effect = [False] * 10 + [True]
         net.discovery_page.side_effect = ['unavailable'] + [page([CARD])] * 9
         cache.collect(net, stop)
-        self.assertEqual([c.args[0] for c in net.discovery_page.call_args_list], list(range(10)))
+        start = len(ks.BASE_TOPICS)
+        self.assertEqual([c.args[0] for c in net.discovery_page.call_args_list], list(range(start, start + 10)))
         self.assertEqual(stop.wait.call_count, 10)
         self.assertEqual(cache.snapshot(0)['items'], ks.discovery_items(page([CARD])))
         self.assertEqual(len(set(ks.DISCOVER_URLS)), len(ks.DISCOVER_URLS))

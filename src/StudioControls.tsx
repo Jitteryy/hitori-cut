@@ -1,10 +1,6 @@
 import {useLayoutEffect,useRef,type KeyboardEvent,type ReactNode} from 'react';
 import type {EditSettings} from './contracts';
-import {tiktokExportSettings,type ExportMode} from './editor-ui';
-import {getOutputDimensions} from './render';
-import './export-menu.css';
 import {PRESETS,type PresetId} from './montage-tools';
-import {clock} from './project';
 
 const icons={
   edit:'M3 5h18v14H3z M8 5v14 M16 5v14 M3 10h5 M16 10h5 M3 14h5 M16 14h5',
@@ -67,10 +63,10 @@ export function FormatPicker({settings,disabled,onPick}:{settings:EditSettings;d
   </div>;
 }
 
-function StudioDialog({title,trigger,disabled,children,kind,onOpen}:{title:string;trigger:ReactNode;disabled:boolean;children:ReactNode;kind:string;onOpen?:()=>void}){
+function StudioDialog({title,trigger,disabled,children,kind}:{title:string;trigger:ReactNode;disabled:boolean;children:ReactNode;kind:string}){
   const ref=useRef<HTMLDialogElement>(null);
   return <>
-    <button type="button" className={kind+'-trigger'} aria-haspopup="dialog" disabled={disabled} onClick={()=>{onOpen?.();ref.current?.showModal();}}>{trigger}</button>
+    <button type="button" className={kind+'-trigger'} aria-haspopup="dialog" disabled={disabled} onClick={()=>ref.current?.showModal()}>{trigger}</button>
     <dialog className={'studio-dialog '+kind+'-dialog'} ref={ref} aria-label={title} onKeyDown={e=>e.stopPropagation()} onClick={e=>{if(e.target===e.currentTarget)ref.current?.close();}}>
       <div><header><h2>{title}</h2><button type="button" className="dismiss-tool" aria-label="Закрыть" onClick={()=>ref.current?.close()}><ToolIcon name="close"/></button></header>
         {children}
@@ -80,62 +76,11 @@ function StudioDialog({title,trigger,disabled,children,kind,onOpen}:{title:strin
 }
 export function Shortcuts({disabled}:{disabled:boolean}){
   const cmd=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl';
-  const bindings=[['Пуск и пауза','Пробел'],['Перемотать на 5 секунд','← / →'],['Перейти на один кадр','Shift + ← / →'],['Разделить видео',cmd+' + B или S'],['Удалить фрагмент или интервал','Delete / Backspace'],['Выделить интервал на видео','Shift + протянуть'],['Обрезать слева / справа','Q / W'],['Предыдущий / следующий стык','↑ / ↓'],['Начало и конец на дорожке','I / O'],['Просмотреть выделение','P'],['Масштаб дорожек','+ / − / 0'],['Снять выделение на дорожке','Esc'],['Отменить действие',cmd+' + Z'],['Вернуть действие',cmd+' + Shift + Z'],['Добавить видео',cmd+' + O'],['Сохранить проект',cmd+' + S'],['Сохранить MP4',cmd+' + Enter'],['Выйти из фокуса','Esc']];
+  const bindings=[['Пуск и пауза','Пробел'],['Перемотать на 5 секунд','← / →'],['Перейти на один кадр','Shift + ← / →'],['Разделить видео',cmd+' + B или S'],['Удалить фрагмент или интервал','Delete / Backspace'],['Выделить интервал на видео','Shift + протянуть'],['Обрезать слева / справа','Q / W'],['Предыдущий / следующий стык','↑ / ↓'],['Начало и конец на дорожке','I / O'],['Просмотреть выделение','P'],['Масштаб дорожек','+ / − / 0'],['Снять выделение на дорожке','Esc'],['Отменить действие',cmd+' + Z'],['Вернуть действие',cmd+' + Shift + Z'],['Добавить видео',cmd+' + O'],['Сохранить проект',cmd+' + S'],['Скачать MP4',cmd+' + Enter'],['Выйти из фокуса','Esc']];
   return <StudioDialog title="Горячие клавиши" kind="shortcuts" trigger={<><ToolIcon name="keys"/>Горячие клавиши</>} disabled={disabled}>
     <dl>{bindings.map(([action,key])=><div key={action}><dt>{action}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl>
   </StudioDialog>;
 }
-function ExportFrame({vertical}:{vertical:boolean}){
-  return <svg className="export-frame" viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">
-    <path d="M2 9V2h7m30 0h7v7m0 30v7h-7M9 46H2v-7" fill="none" stroke="currentColor" strokeWidth="1.5" opacity=".4"/>
-    <rect x={vertical?12.75:4} y={vertical?4:12.75} width={vertical?22.5:40} height={vertical?40:22.5} rx="3"/>
-    <path d="M21 18.5 30 24l-9 5.5z" fill="white"/>
-  </svg>;
-}
-
-export function ExportMenu({disabled,settings,valid,tiktokValid,videoLength,outputLength,onExport,onOpen,onQuality,problem}:{
-  disabled:boolean;settings:EditSettings;valid:boolean;tiktokValid:boolean;videoLength:number;outputLength:number;
-  onExport:(mode:ExportMode)=>void;onOpen:()=>void;onQuality?:(patch:Partial<EditSettings>)=>void;problem?:string;
-}){
-  const hold=outputLength>videoLength;
-  const framing={blur:'Весь кадр, размытый фон',contain:'Весь кадр, чёрные поля',crop:`Обрезка краёв, центр ${Math.round(settings.cropX*100)}%`};
-  function option(mode:ExportMode){
-    const tiktok=mode==='tiktok';
-    const output=tiktok?tiktokExportSettings(settings):settings;
-    const vertical=output.format==='vertical';
-    const {width,height}=getOutputDimensions(output);
-    const duration=tiktok?videoLength:outputLength;
-    return <button className="render-option" type="button" disabled={disabled||!(tiktok?tiktokValid:valid)} onClick={event=>{event.currentTarget.closest('dialog')?.close();onExport(mode);}}>
-      <ExportFrame vertical={vertical}/>
-      <span>
-        <strong>{tiktok?'Копия для TikTok':'Сохранить MP4 как в предпросмотре'}</strong>
-        <small className="export-spec">{vertical?'9:16':'16:9'} · {width}×{height} · {clock(duration,true)}</small>
-        <small>{framing[output.fit]}</small>
-        {hold&&<small>{tiktok?'Музыка обрежется по длине видео':'Последний кадр останется до конца музыки'}</small>}
-      </span>
-      <ToolIcon name="arrow"/>
-    </button>;
-  }
-  return <StudioDialog title="Экспорт видео" kind="export" trigger={<><ToolIcon name="exports"/>Экспорт</>} disabled={disabled} onOpen={onOpen}>
-    {onQuality?<>
-      <div className="export-quality">
-        <div><strong>Разрешение</strong><div role="group" aria-label="Разрешение">
-          {([720,1080] as const).map(resolution=><button key={resolution} type="button" aria-pressed={settings.resolution===resolution} disabled={disabled} onClick={()=>{if(settings.resolution!==resolution)onQuality({resolution});}}>{resolution}p</button>)}
-        </div></div>
-        <div><strong>Плавность</strong><div role="group" aria-label="Плавность">
-          {([30,60] as const).map(fps=><button key={fps} type="button" aria-pressed={settings.fps===fps} disabled={disabled} onClick={()=>{if(settings.fps!==fps)onQuality({fps});}}>{fps} fps</button>)}
-        </div></div>
-      </div>
-      <p>Это настройки проекта. Для быстрого экспорта — 720p и 30 fps.</p>
-    </>:<p>{settings.resolution}p · {settings.fps} fps</p>}
-    <p className="export-logo">{settings.logoOpacity?`Логотип hsoftt · заметность ${Math.round(settings.logoOpacity*100)}%`:'Логотип hsoftt не добавится'}</p>
-    {option('standard')}
-    {option('tiktok')}
-    {(!valid||!tiktokValid)&&<p role="alert">{problem||'Перед сохранением проверь замечания под дорожками.'}</p>}
-    <p>{settings.format==='vertical'&&!hold?'Кадр и длительность одинаковы в обоих вариантах. ':''}Видео соберётся на устройстве. Не закрывай вкладку до завершения.</p>
-  </StudioDialog>;
-}
-
 const tools=[['edit','Видео','preview-panel'],['cut','Монтаж','player-cut-dock'],['videos','Файлы','source-bin'],['sound','Звук','audio-shelf'],['adjust','Кадр','settings-panel']] as const;
 export function DeskLinks({focusMode,restore}:{focusMode:boolean;restore:()=>void}){
   return <nav className="desk-links" aria-label="К инструментам монтажа">

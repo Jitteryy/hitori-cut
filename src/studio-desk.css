@@ -68,8 +68,6 @@ main:has(.cut-workspace-open:not([hidden])) {padding-top:15px}
 .desk-identity span {font-variant-numeric:tabular-nums;font-size:12px;color:var(--studio-muted);font-weight:600}
 .cut-workspace-open .project-actions {align-items:center;flex-wrap:wrap;gap:6px}
 .cut-workspace-open .project-actions button {min-height:40px;padding:8px 14px;font-size:13px;font-weight:650;border-radius:8px}
-.project-actions .export-trigger,.project-actions .export-trigger:hover:enabled {background:var(--studio-blue);border-color:var(--studio-blue);color:white}
-.project-actions .export-trigger:hover:enabled {background:#123f99}
 .cut-workspace-open .studio-bar {margin:0;float:left}
 .cut-workspace-open .studio-status {min-height:40px;justify-content:flex-end}
 .cut-workspace-open .studio-status>span {flex:0 1 auto;min-width:0}
@@ -122,11 +120,6 @@ main:has(.cut-workspace-open:not([hidden])) {padding-top:15px}
 .cut-workspace-open .studio-status:has(.draft-warning) {display:flex;clear:both}
 .cut-workspace-open .studio-status .draft-warning {color:#904211;display:flex}
 .studio-start .workspace-grid {margin-bottom:20px}
-.studio-dialog .render-option {width:100%;margin-bottom:10px;align-items:center;justify-content:space-between;padding:14px 16px;text-align:start;background:#fff;border:1px solid var(--studio-line);color:var(--studio-ink)}
-.studio-dialog .render-option:hover:enabled {border-color:var(--studio-blue);color:var(--studio-blue);background:var(--studio-soft)}
-.studio-dialog .render-option:disabled {color:#707786;background:#f4f4f4}
-.render-option small {display:block;font-size:13px;font-weight:500;margin-top:4px}
-.render-option strong {font-size:16px}
 @media(max-width:1240px){
   .desk-links {display:flex;align-items:stretch;gap:4px;position:sticky;top:0;background:#fff;z-index:8;border-block:1px solid var(--studio-line);padding:5px 0;margin-bottom:10px;clear:both}
   .desk-links button {flex:1;min-width:0;padding:6px 4px;background:transparent;border:0;font-size:13px;gap:6px}
@@ -183,7 +176,7 @@ main:has(.cut-workspace-open:not([hidden])) {padding-top:15px}
   .cut-workspace-open .page-title {display:grid;grid-template-columns:1fr auto;margin:0 0 8px;gap:7px}
   .cut-workspace-open .project-actions {display:contents}
   .cut-workspace-open .project-actions>button {font-size:12px;min-height:40px;padding:6px 10px;gap:7px}
-  .cut-workspace-open .project-actions .export-trigger {grid-area:1/2}
+  .cut-workspace-open .desk-identity {grid-column:1/-1}
   .cut-workspace-open .project-actions .scissors {display:none}
   .cut-workspace-open .studio-presets .quick-settings-toggle {min-height:42px}
   .desk-links {gap:2px;padding-block:4px;margin-bottom:8px}

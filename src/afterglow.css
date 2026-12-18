@@ -86,7 +86,6 @@
 .cut-workspace-open .source-row.selected {border-color:#a7bff2;background:#edf3ff}
 .cut-workspace-open .dropzone:hover:enabled {background:var(--studio-soft);border-color:#7797dd;color:var(--studio-blue)}
 .cut-selection-info {margin-block:6px}
-.project-actions .export-trigger {box-shadow:0 3px 9px #2055c91c}
 :is(.studio-dialog,.monitor-demo,.project-shelf)::backdrop {background:#09163399;backdrop-filter:blur(5px)}
 @media(max-width:1000px) and (min-width:701px){
   .film-sky,.film-print {left:35%;background-position:54% center}
@@ -143,7 +142,7 @@
   .task-panel progress::-moz-progress-bar {transition:transform .25s ease-out}
   @media(hover:hover) and (pointer:fine){
     .wordmark:hover img {transform:rotate(-7deg)}
-    .start-actions button:hover:enabled,.demo-trigger:hover:enabled,.project-actions .export-trigger:hover:enabled {translate:0 -2px;box-shadow:0 7px 17px #162d5d29}
+    .start-actions button:hover:enabled,.demo-trigger:hover:enabled {translate:0 -2px;box-shadow:0 7px 17px #162d5d29}
     .start-actions button:first-child:hover:enabled svg {transform:rotate(90deg)}
     .start-links button:hover:enabled svg,.ks-bookmark:hover:enabled svg {transform:translateY(-2px) rotate(-8deg)}
     .demo-trigger:hover:enabled svg {transform:translateX(2px)}

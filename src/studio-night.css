@@ -88,8 +88,6 @@
 :root[data-theme=night] .cut-workspace-open .studio-presets button[aria-pressed=true] {background:var(--n-tint);color:#d5c7ff;border-color:#594a7d}
 :root[data-theme=night] .cut-workspace-open .project-actions button.quiet {color:#d3d6e4;background:var(--n-panel);border:1px solid #30313f}
 :root[data-theme=night] .project-actions button.quiet:hover:enabled {background:var(--n-raised);color:#f6f6ff}
-:root[data-theme=night] .project-actions button.export-trigger {color:var(--n-on);background:var(--n-accent);box-shadow:0 3px 12px #8c6ef51a;border-color:transparent}
-:root[data-theme=night] .project-actions button.export-trigger:hover:enabled {background:#d2c4ff}
 :root[data-theme=night] .desk-links {background:#101116f5;backdrop-filter:blur(14px);border-color:#292a35}
 :root[data-theme=night] .desk-links button {color:var(--n-muted);background:transparent}
 :root[data-theme=night] .desk-links button:hover:enabled,:root[data-theme=night] .desk-links button:focus-visible {color:#d4c8ff;background:var(--n-tint)}

@@ -95,23 +95,7 @@
     border:1px solid #404353;border-bottom-width:2px;border-radius:6px;
     color:#d2c6ff;background:var(--n-raised);box-shadow:none;
   }
-  & .studio-dialog.export-dialog {width:min(514px,94vw)}
-  & .studio-dialog.export-dialog>div>p {color:var(--n-muted);line-height:1.55}
-  & .studio-dialog.export-dialog>div>.export-logo {color:var(--n-text);margin:8px 0 18px}
-  & .studio-dialog.export-dialog>div>p[role=alert], & :is(.project-shelf,.recent-edits) [role=alert] {color:#ffb3b0}
-  & .export-dialog .export-quality [role=group] {background:var(--n-bg);padding:4px;border-radius:12px}
-  & .export-dialog .export-quality button {border-radius:9px;color:var(--n-muted);background:none}
-  & .export-dialog .export-quality button:hover:enabled {border-color:var(--n-line);background:var(--n-raised);color:var(--n-text)}
-  & .export-dialog .export-quality button[aria-pressed=true] {background:var(--n-tint);color:#d5c6ff;border-color:#66548e}
-  & .studio-dialog.export-dialog .render-option {background:var(--n-raised);border-color:transparent;color:var(--n-text);border-radius:14px;margin-bottom:10px}
-  & .export-dialog .render-option small {color:var(--n-muted)}
-  & .export-dialog .render-option .export-spec {color:#dbdeec}
-  & .export-dialog .render-option>svg {color:var(--n-accent)}
-  & .export-dialog .render-option .export-frame path:last-child {fill:var(--n-on)}
-  & .export-dialog .render-option:first-of-type:enabled {background:var(--n-tint)}
-  & .studio-dialog.export-dialog .render-option:hover:enabled {background:#40355e;border-color:#846fb4;color:var(--n-text)}
-  & .studio-dialog.export-dialog .render-option:disabled {background:#1e2029;color:var(--n-muted);border:1px dashed var(--n-line)}
-  & .export-dialog .render-option:disabled .export-spec {color:var(--n-muted)}
+  & :is(.project-shelf,.recent-edits) [role=alert] {color:#ffb3b0}
 
   & .recent-edits {margin-block:30px 12px}
   & .recent-edits>div {margin-top:12px;gap:16px}
@@ -213,7 +197,5 @@
     & .va-prints i:last-child {animation-delay:.12s}
     & .va-screen .va-play svg, & .va-tools button {transition:color .15s,background-color .16s}
   }
-  :root[data-theme="night"] .export-dialog .render-option>svg:last-child {transition:translate .2s var(--settle)}
-  :root[data-theme="night"] .export-dialog .render-option:hover:enabled>svg:last-child {translate:3px 0}
 }
 @keyframes va-contact-print {from {opacity:0;translate:5% 7%;rotate:6deg}}

@@ -129,7 +129,8 @@
   #edit-panel.cut-workspace-open>.alert.notice .icon-button {min-height:32px;height:32px;width:32px}
   #edit-panel.cut-workspace-open #desk:not(.monitor-focus) {
     --monitor-height:clamp(325px,calc(100svh - 196px),900px);--desk-gap:10px;
-    display:grid;gap:var(--desk-gap);grid-template-columns:clamp(248px,21vw,340px) minmax(0,1fr) clamp(244px,20.5vw,326px);
+    --side-width:clamp(248px,21vw,340px);
+    display:grid;gap:var(--desk-gap);grid-template-columns:var(--side-width) minmax(0,1fr) var(--side-width);
     grid-template-rows:calc(var(--monitor-height)*.48) calc(var(--monitor-height)*.52 - var(--desk-gap)) auto;grid-template-areas:'sources preview settings' 'sounds preview settings' 'timeline timeline timeline';
   }
   #desk:not(.monitor-focus)>.source-bin {min-height:0;height:100%;overflow:auto}
@@ -195,7 +196,7 @@
   #desk.monitor-focus .preview-panel .montage-transport {margin:6px 0 0}
 }
 @media(min-width:901px) and (max-width:1000px){
-  #edit-panel.cut-workspace-open #desk:not(.monitor-focus) {grid-template-areas:'sources preview' 'timeline timeline' 'sounds settings';grid-template-rows:auto auto auto;gap:12px}
+  #edit-panel.cut-workspace-open #desk:not(.monitor-focus) {grid-template-areas:'preview preview' 'timeline timeline' 'sources settings' 'sounds settings';grid-template-rows:auto auto auto auto;gap:12px}
   #edit-panel #desk .preview-stage:not(:fullscreen) {--picture-height:clamp(230px,calc(100svh - 310px),720px)}
   #desk .preview-panel .preview-caption,#desk .preview-panel .export-options-summary {display:none}
   #desk .preview-panel {padding:12px}
@@ -203,25 +204,18 @@
   #desk .source-bin {max-height:clamp(330px,calc(100svh - 360px),630px);overflow-y:auto}
   #desk .cut-tools .cut-time {flex-wrap:wrap}
 }
-/* Tall footage: put the filmstrip beside the monitor so they don't compete for height. */
+/* Keep portrait footage in the center column, with the tracks below it. */
 @media(min-width:1001px){
   #edit-panel.cut-workspace-open #desk:has(.video-screen.vertical video):has(.montage-transport) {
-    --portrait-width:clamp(360px,calc(56.25svh - 42px),39%);
-    --library-height:clamp(320px,calc(100svh - 355px),680px);
-    display:grid;gap:10px;
-    grid-template-columns:var(--portrait-width) minmax(0,1fr) minmax(0,1fr);
-    grid-template-rows:calc(var(--library-height)*.49) calc(var(--library-height)*.51 - 10px) auto;
-    grid-template-areas:'preview sources settings' 'preview sounds settings' 'preview timeline timeline';
-
+    --monitor-height:clamp(325px,calc(100svh - 254px),1100px);
     &.monitor-focus {
-      grid-template-columns:var(--portrait-width) minmax(0,1fr);
-      grid-template-rows:auto;grid-template-areas:'preview timeline';
+      --monitor-height:calc(100svh - 16px);
       --monitor-actions:170px;
     }
     &>.editing-table {container-name:portrait-tracks;container-type:inline-size;margin:0}
     &>.preview-panel {
-      position:sticky;top:8px;scroll-margin-top:8px;align-self:start;grid-area:preview;
-      margin:0;height:calc(100svh - 16px);min-height:0;padding:8px;overflow:auto;
+      position:relative;scroll-margin-top:8px;
+      margin:0;height:var(--monitor-height);min-height:0;padding:8px;overflow:auto;
       display:flex;flex-direction:column;gap:6px;
     }
     &>.preview-panel .panel-title {position:absolute;right:8px;top:8px;margin:0;gap:5px}

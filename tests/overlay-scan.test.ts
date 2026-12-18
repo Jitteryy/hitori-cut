@@ -1,38 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {feedQueues,overlayPicks,type Candidate} from '../src/discovery';
-import {hasSilhouettes,scanCandidate} from '../src/overlay-scan';
+import {readFileSync} from 'node:fs';
+import {feedQueues,metroQueues,parseReviewedCatalog,type Candidate} from '../src/discovery';
+import {tracedBox,scanCandidate} from '../src/overlay-scan';
 
 function clip(id:string):Candidate{
-  return {id,title:'PUBG Metro Royale ESP wallhack 骨骼',duration:30,url:`https://www.kuaishou.com/short-video/${id}`,preview:`https://media.kwimgs.com/upic/a.mp4?clientCacheKey=${id}.mp4`};
+  return {id,title:'PUBG Metro Royale ESP gameplay',duration:30,url:`https://www.kuaishou.com/short-video/${id}`,preview:`https://media.kwimgs.com/upic/a.mp4?clientCacheKey=${id}.mp4`};
 }
 const votes={approved:[],rejected:[]};
-test('the ESP tab never fills with caption claims, forged timestamps or plain gameplay',()=>{
+test('all queues require Metro combat and visual evidence even for previously saved IDs',()=>{
   const gameplay={...clip('3xplain01'),title:'PUBG Metro Royale highlights'};
-  const fake={...clip('3xfake001'),review:{at:5,note:'fake'},detectedAt:2};
-  const verified={...clip('3xknown01'),title:'Review replay',review:{at:8,note:'Three silhouettes'}};
+  const fake={...clip('3xfake001'),review:{at:5,note:'fake',metroCombat:true},detectedAt:2};
+  const verified={...clip('3xknown01'),review:{at:8,note:'Tracer',metroCombat:true}};
   const rows=[gameplay,fake,verified];
-  const {fresh}=feedQueues([verified],rows,votes);
-  assert.equal(fresh.length,3);
-  assert.deepEqual(overlayPicks(fresh,new Map()).map(c=>c.id),[verified.id]);
-  assert.deepEqual(overlayPicks(feedQueues([verified],rows,{...votes,rejected:[verified.id]}).fresh,new Map()),[]);
-  assert.equal(scanCandidate(gameplay),false);
-  assert.equal(scanCandidate(fresh[1]),true);
-  assert.equal(scanCandidate(verified),false);
-  assert.equal(scanCandidate({...gameplay,title:'地铁逃生开透视 #和平精英巡查员'}),false);
-  assert.deepEqual(overlayPicks([{...verified,tags:['Replay']}],new Map()),[]);
-  const hits=overlayPicks(fresh,new Map([[fake.id,4],[gameplay.id,100]]));
-  assert.deepEqual(hits.map(c=>[c.id,c.review?.at,c.detectedAt]),[[verified.id,8,undefined],[fake.id,undefined,4]]);
+  const pool=feedQueues([verified],rows,votes);
+  assert.deepEqual(metroQueues(pool,new Map()).fresh.map(c=>c.id),[verified.id]);
+  const exhausted=feedQueues([verified],rows,{...votes,rejected:[verified.id,gameplay.id],later:[fake.id]});
+  const result=metroQueues(exhausted,new Map());
+  assert.deepEqual(result.fresh,[]);assert.deepEqual(result.later,[]);
+  assert.deepEqual(result.skipped.map(c=>c.id),[verified.id]);
+  assert.deepEqual(metroQueues(pool,new Map([[fake.id,4],[gameplay.id,2]])).fresh.map(c=>[c.id,c.review?.at,c.detectedAt]),[[verified.id,8,undefined],[fake.id,undefined,4]]);
 });
-test('a single bright figure, rectangular UI and border elements are insufficient',()=>{
-  const pixels=new Uint8ClampedArray(640*360*4);
-  function figure(x:number,y:number,solid=false){
-    for(let j=0;j<32;j++)for(let i=0;i<14;i++){
-      if(solid||j<16||i<4||i>9)pixels.set([250,250,0,255],((y+j)*640+x+i)*4);
-    }
+test('older mixed catalogs, replay and training entries never qualify',()=>{
+  const data=JSON.parse(readFileSync(new URL('../public/discovery/metro.json',import.meta.url),'utf8'));
+  const catalog=parseReviewedCatalog(data);
+  assert.ok(catalog.length>0&&catalog.every(c=>c.review?.metroCombat));
+  const legacy={...data[0],review:{...data[0].review,kind:'visible-enemy-overlay'}};
+  for(const row of [legacy,{...data[0],tags:['ESP']},...['Replay','Training','Edited'].map(tag=>({...data[0],tags:[...data[0].tags,tag]}))]){
+    assert.deepEqual(metroQueues(feedQueues(parseReviewedCatalog([row]),[],votes),new Map()).fresh,[]);
   }
-  figure(14,140);figure(490,100,true);figure(220,120);
-  assert.equal(hasSilhouettes(pixels),false);
-  figure(411,141);
-  assert.equal(hasSilhouettes(pixels),true);
+});
+test('automatic candidates need all three signals, not an author or a general PUBG tag',()=>{
+  const card=clip('3xtest001');
+  assert.equal(scanCandidate(card),true);
+  assert.equal(scanCandidate({...card,title:'地铁逃生透视实战'}),true);
+  for(const title of ['PUBG ESP gameplay','地铁逃生 #外挂','Metro Royale gameplay','Metro Royale ESP','地铁逃生透视实战 巡查员','地铁逃生透视实战 后期ps','Metro Royale ESP gameplay training','Metro Royale gameplay ESP replay']){
+    assert.equal(scanCandidate({...card,title,author:'Metro Royale ESP gameplay'}),false);
+  }
+});
+test('plain silhouettes and HUD boxes without a tracer do not qualify',()=>{
+  const pixels=new Uint8ClampedArray(640*360*4);
+  const paint=(x:number,y:number)=>pixels.set([250,10,0,255],(y*640+x)*4);
+  for(let y=140;y<180;y++)for(let x=410;x<=430;x++){
+    if(x===410||x===430||y===140||y===179)paint(x,y);
+    paint(x-180,y);
+  }
+  assert.equal(tracedBox(pixels),undefined);
+  for(let y=0;y<139;y++)paint(Math.round(320+100*y/140),y);
+  assert.deepEqual(tracedBox(pixels),{x:420,y:140});
 });

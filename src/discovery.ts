@@ -1,6 +1,7 @@
 import {IMPORT_API} from './import-contracts';
+import {scanCandidate} from './overlay-scan';
 
-export type Candidate = {id:string;url:string;title:string;author?:string;duration?:number;tags?:string[];preview?:string;detectedAt?:number;review?:{at:number;note:string;variant?:number}};
+export type Candidate = {id:string;url:string;title:string;author?:string;duration?:number;tags?:string[];preview?:string;detectedAt?:number;review?:{at:number;note:string;variant?:number;metroCombat?:boolean}};
 export type Feedback = {approved:Candidate[];rejected:string[];later?:string[]};
 export type ReviewQueue = 'fresh'|'later'|'skipped';
 export const VARIANT_COUNT = 8;
@@ -154,19 +155,23 @@ export function feedQueues(catalog:Candidate[],live:Candidate[],feedback:Feedbac
   available.sort((a,b)=>Number(!!b.preview)-Number(!!a.preview));
   return splitQueues(available,feedback,shortOnly);
 }
-// Never fall back to an ordinary montage when all visible markers were skipped.
-// Automatic local findings stay distinct from human observations.
-export function overlayPicks(fresh:Candidate[],detections:ReadonlyMap<string,number>){
-  const picks:Candidate[]=[];
-  for(const card of fresh){
-    if(card.review){
-      if(!card.tags?.includes('Replay'))picks.push(card);
-      continue;
+// Apply the same gate to every visible queue, including old local decisions.
+// The general feed is a private search pool, never a fallback for an empty tab.
+export function metroQueues(pool:ReturnType<typeof feedQueues>,detections:ReadonlyMap<string,number>){
+  function eligible(cards:Candidate[]){
+    const result:Candidate[]=[];
+    for(const card of cards){
+      if(card.review){
+        if(card.review.metroCombat)result.push(card);
+        continue;
+      }
+      const at=detections.get(card.id);
+      if(at!==undefined&&at>=0&&card.duration&&at<card.duration&&scanCandidate(card))result.push({...card,detectedAt:at});
     }
-    const at=detections.get(card.id);
-    if(card.preview&&card.duration&&at!==undefined&&at>=0&&at<card.duration)picks.push({...card,detectedAt:at});
+    return result;
   }
-  return picks.sort((a,b)=>Number(!!b.preview)-Number(!!a.preview)||Number(!!b.review)-Number(!!a.review));
+  const fresh=eligible(pool.fresh).sort((a,b)=>Number(!!b.preview)-Number(!!a.preview)||Number(!!b.review)-Number(!!a.review));
+  return {fresh,later:eligible(pool.later),skipped:eligible(pool.skipped)};
 }
 // Scrolling changes only the starting order on the next visit, never the votes.
 const WATCHED='hitori-cut:feed-seen:v1';
@@ -236,9 +241,12 @@ export function parseReviewedCatalog(data:unknown):Candidate[]{
   if(!Array.isArray(data))return [];
   return data.slice(0,200).flatMap(row=>{
     const card=parseCandidates([row])[0],r=object(object(row).review),note=clean(r.note,300);
-    if(!card||r.kind!=='visible-enemy-overlay'||!card.duration||typeof r.at!=='number'||!Number.isFinite(r.at)||r.at<0||r.at>=card.duration||!note)return [];
+    if(!card||!card.duration||typeof r.at!=='number'||!Number.isFinite(r.at)||r.at<0||r.at>=card.duration||!note)return [];
+    const metroCombat=r.kind==='metro-combat-esp'&&card.tags?.includes('Metro Royale')&&card.tags.includes('ESP')&&
+      !card.tags.some(tag=>/^(replay|training|edited)$/i.test(tag));
+    if(!metroCombat&&r.kind!=='visible-enemy-overlay')return [];
     const variant=typeof r.variant==='number'&&Number.isInteger(r.variant)&&r.variant>=0&&r.variant<VARIANT_COUNT?r.variant:undefined;
-    return [{...card,review:{at:r.at,note,variant}}];
+    return [{...card,review:{at:r.at,note,variant,metroCombat}}];
   });
 }
 export function reviewedMatches(catalog:Candidate[],live:Candidate[],feedback:Feedback,archive:ArchiveSample[]=[]){

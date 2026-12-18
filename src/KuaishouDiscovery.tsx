@@ -1,13 +1,12 @@
 import {useEffect,useEffectEvent,useMemo,useRef,useState,type KeyboardEvent} from 'react';
 import {scanCandidate,scanPreview} from './overlay-scan';
-import {feedQueues,overlayPicks,loadCatalog,loadFeedback,mergeFeed,moveReview,saveFeedback,fetchFeed,rememberWatched,unseenFirst,undoSkip,type ArchiveSample,type Candidate,type Feedback,type ReviewQueue} from './discovery';
+import {feedQueues,metroQueues,loadCatalog,loadFeedback,mergeFeed,moveReview,saveFeedback,fetchFeed,rememberWatched,unseenFirst,undoSkip,type ArchiveSample,type Candidate,type Feedback,type ReviewQueue} from './discovery';
 import {listVideos} from './video-archive';
 import {clock} from './project';
 import './kuaishou-discovery.css';
 
-const queues={esp:'ESP в кадре',fresh:'Все',later:'На потом',skipped:'Пропущенные'};
-type FeedTab=keyof typeof queues;
-const queueKeys=Object.keys(queues) as FeedTab[];
+const queues:Record<ReviewQueue,string>={fresh:'Бои с ESP',later:'На потом',skipped:'Пропущенные'};
+const queueKeys=Object.keys(queues) as ReviewQueue[];
 
 function CueIcon({path}:{path:string}){
   return <svg className="ks-cue" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18">
@@ -104,19 +103,18 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   const revision=useRef(0);
   const [skipped,setSkipped]=useState<{item:Candidate;shortOnly:boolean}|null>(null);
   const [pin,setPin]=useState<string|null>(null);
-  const [queue,setQueue]=useState<FeedTab>('esp');
+  const [queue,setQueue]=useState<ReviewQueue>('fresh');
   const [detections,setDetections]=useState(new Map<string,number>());
   const scanned=useRef(new Set<string>());
   const [scanning,setScanning]=useState(false);
-  const browsing=queue==='esp'||queue==='fresh';
+  const browsing=queue==='fresh';
   const selectedQueue=useRef<HTMLButtonElement>(null);
   const [online,setOnline]=useState(()=>globalThis.navigator?.onLine!==false);
   const editing=useRef(false);
   const [local,setLocal]=useState<{id:string;file:File;url:string}|null>(null);
-  const lists=useMemo(()=>{
-    const all=feedQueues(catalog,live,feedback,archive,shortOnly);
-    return {...all,esp:overlayPicks(all.fresh,detections)};
-  },[catalog,live,feedback,archive,shortOnly,detections]);
+  const pool=useMemo(()=>feedQueues(catalog,live,feedback,archive,shortOnly),[catalog,live,feedback,archive,shortOnly]);
+  const lists=useMemo(()=>metroQueues(pool,detections),[pool,detections]);
+  const approved=feedback.approved.filter(item=>catalog.some(c=>c.id===item.id&&c.review?.metroCombat)||detections.has(item.id));
   const picks=lists[queue],position=Math.max(0,picks.findIndex(c=>c.id===pin));
   const firstBatch=loading&&online&&!live.length&&browsing;
   const current=firstBatch?undefined:picks[position],locked=disabled||!!transfer,open=active&&visible;
@@ -166,7 +164,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   useEffect(()=>{
     if(!open||!online){setLoading(false);return;}
     const controller=new AbortController();
-    const timer=setTimeout(()=>controller.abort(),12000);
+    const timer=setTimeout(()=>controller.abort(),30000);
     let disposed=false;
     setLoading(true);
     void fetchFeed(controller.signal,revision.current).then(result=>{
@@ -191,10 +189,10 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     return ()=>{cancelled=true;};
   },[active]);
 
-  const nextScan=useEffectEvent(()=>lists.fresh.find(c=>!scanned.current.has(c.id)&&scanCandidate(c)));
+  const nextScan=useEffectEvent(()=>[...pool.later,...pool.fresh,...pool.skipped].find(c=>!scanned.current.has(c.id)&&scanCandidate(c)));
   useEffect(()=>{
     const connection=(navigator as Navigator&{connection?:{saveData?:boolean}}).connection;
-    if(!open||queue!=='esp'||locked||!online||!catalog.length||!live.length||connection?.saveData)return;
+    if(!open||locked||!online||!catalog.length||!live.length||connection?.saveData)return;
     const stop=new AbortController();
     let timer:number;
     async function sample(){
@@ -216,12 +214,12 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     }
     void sample();
     return ()=>{stop.abort();clearTimeout(timer);setScanning(false);};
-  },[open,queue,locked,online,!!catalog.length,!!live.length]);
+  },[open,locked,online,!!catalog.length,!!live.length]);
 
-  function browse(to:FeedTab,id:string|null=null){
+  function browse(to:ReviewQueue,id:string|null=null){
     setQueue(to);setPin(id);setFailure('');setNotice('');
   }
-  function stepQueue(event:KeyboardEvent,key:FeedTab){
+  function stepQueue(event:KeyboardEvent,key:ReviewQueue){
     if(locked||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
     const step=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0;
     if(!step)return;
@@ -235,14 +233,12 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   }
   function decide(to:ReviewQueue){
     if(!current||locked||editing.current)return;
-    // Keep a restored ID-only bookmark accessible even if its feed rotated.
-    if(queue==='later'&&!current.review&&!live.some(c=>c.id===current.id))setLive(rows=>[...rows,current]);
     persist(moveReview(feedback,current,to));
     if(to==='skipped')setSkipped({item:current,shortOnly});
     else if(skipped?.item.id===current.id)setSkipped(null);
     if(to==='fresh'){
       if(!current.duration||current.duration>60)setShortOnly(false);
-      browse(overlayPicks([current],detections).length?'esp':'fresh',current.id);
+      browse('fresh',current.id);
     }else browse(queue,next?.id);
     if(to==='later')setNotice('Ролик добавлен в «На потом».');
     if(to==='fresh'||!next)requestAnimationFrame(()=>selectedQueue.current?.focus());
@@ -251,7 +247,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     if(!skipped||locked||editing.current)return;
     const {item}=skipped;
     persist(undoSkip(feedback,item.id));setShortOnly(skipped.shortOnly);
-    browse(overlayPicks([item],detections).length?'esp':'fresh',item.id);setSkipped(null);requestAnimationFrame(()=>selectedQueue.current?.focus());
+    browse('fresh',item.id);setSkipped(null);requestAnimationFrame(()=>selectedQueue.current?.focus());
   }
   async function edit(item:Candidate,approve=true){
     if(locked||editing.current)return;
@@ -274,7 +270,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
   return <section className="ks-discovery" aria-labelledby="ks-discovery-title">
     <div className="ks-navigation" style={{display:'var(--ks-navigation, contents)'}}>
       <header className="ks-discovery-intro">
-        <h2 id="ks-discovery-title">PUBG Mobile</h2>
+        <h2 id="ks-discovery-title">Metro Royale</h2>
         <div className="ks-tools">
           {skipped&&<button className="ks-undo" disabled={locked} onClick={undo}>
             <CueIcon path="M8 4 2 10l6 6M3 10h12a5 5 0 0 1 0 10h-3"/>Отменить пропуск
@@ -307,7 +303,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
             <h3>{current.tags?.at(-1)??'Подсветка за укрытием'}</h3>
             <p>{current.review.note}</p>
           </>:<>
-            {current.detectedAt!==undefined&&<p className="ks-warning">Автопоиск · Возможная подсветка с {clock(current.detectedAt,true)}</p>}
+            {current.detectedAt!==undefined&&<p className="ks-warning">Автопоиск · Рамка с лучом на {clock(current.detectedAt,true)}</p>}
             <h3 dir="auto">{current.author||'Kuaishou'}</h3>
             <p className="ks-caption" dir="auto" title={current.title}>{current.title}</p>
           </>}
@@ -329,10 +325,9 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     </article>:<div className="ks-empty">
       {transferStatus}
       <h3 role="status">{queue==='later'?'Нет отложенных роликов':queue==='skipped'?'Нет пропущенных роликов':
-        loading?'Ищу ролики…':shortOnly?'Нет роликов до минуты':!online?'Нет подключения к сети':unavailable?'Не удалось загрузить ленту':queue==='esp'?'Новых роликов с подсветкой пока нет':'Новых роликов пока нет'}</h3>
+        loading?'Ищу ролики…':shortOnly?'Нет роликов до минуты':!online?'Нет подключения к сети':unavailable?'Не удалось загрузить ленту':'Новых боёв Metro Royale с ESP пока нет'}</h3>
       {queue==='later'&&<p>Нажми «Отложить» под роликом, чтобы вернуться к нему позже.</p>}
       {queue==='skipped'&&<p>Здесь появятся ролики, для которых ты выберешь «Пропустить».</p>}
-      {queue==='esp'&&!shortOnly&&!loading&&<p>Продолжаю искать подсветку. Обычные ролики доступны во вкладке «Все».</p>}
       {browsing&&!loading&&(shortOnly?<button disabled={locked} onClick={()=>setShortOnly(false)}>Показать все длительности</button>:
         !!lists.skipped.length&&<button disabled={locked} onClick={()=>browse('skipped')}>Смотреть пропущенные</button>)}
     </div>}
@@ -341,14 +336,14 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
     <div className="ks-search" data-state={!online?'offline':loading?'loading':unavailable?'limited':'done'}>
       <div role="status">
         {!online?'Нет сети. Продолжу после подключения.':unavailable?'Обновление задерживается. Повторю через 30 секунд.':
-          firstBatch?'Загружаю ленту…':scanning?'Ищу цветные силуэты в кадрах…':'Лента обновляется автоматически каждые 30 секунд.'}
+          firstBatch?'Загружаю ленту…':scanning?'Проверяю кадры Metro Royale…':'Проверяю обновления каждые 30 секунд.'}
         {catalogError&&online&&<p className="ks-warning">Не удалось обновить проверенную подборку.</p>}
       </div>
       {added.length>0&&<button disabled={locked} onClick={()=>browse(queue,added[0].id)}>К новым роликам · {added.length}</button>}
       {online&&<button disabled={locked||loading} onClick={refresh}><CueIcon path="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/>Обновить</button>}
     </div>
     {failure&&<p role="alert" className="ks-warning">{failure}</p>}
-    {feedback.approved.length>0&&<details className="ks-selects"><summary>Одобренные ссылки ({feedback.approved.length})</summary><ul>{[...feedback.approved].reverse().map(item=><li key={item.id}>
+    {approved.length>0&&<details className="ks-selects"><summary>Одобренные ссылки ({approved.length})</summary><ul>{[...approved].reverse().map(item=><li key={item.id}>
       <a href={item.url} target="_blank" rel="noopener noreferrer" dir="auto">{item.title}</a><div>
         <button disabled={locked||!online} onClick={()=>void edit(catalog.find(c=>c.id===item.id)??item)}>В монтаж</button>
         <button disabled={locked} onClick={()=>setNotice(onQueue(item.url))}>В поле импорта</button>

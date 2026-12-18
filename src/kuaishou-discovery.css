@@ -101,11 +101,7 @@
   .ks-discovery .ks-queues button[aria-pressed] {gap:4px;font-size:13px}
   .ks-vote .ks-primary {flex-basis:100%}
 }
-@container (max-width:460px){
-  .ks-queues {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;row-gap:2px}
-  .ks-discovery .ks-queues button[aria-pressed] {justify-content:space-between}
-}
-@container (max-width:330px){
+@container (max-width:365px){
   .ks-discovery .ks-queues button[aria-pressed] {flex-direction:column;min-width:44px;gap:2px;font-size:12px}
   .ks-vote button {flex-shrink:1}
   .ks-wheel-hint,.ks-touch-hint {display:none}

@@ -2,40 +2,46 @@ import type {Candidate} from './discovery';
 
 // Cheap preselection for local sampling. Captions never establish a match.
 export function scanCandidate(c:Candidate){
-  const text=c.title+' '+(c.author??'');
+  const text=c.title.normalize('NFKC').replace(/@[^\s]+/g,' ');
   return !!c.preview&&!c.review&&!!c.duration&&c.duration>5&&c.duration<=300&&
-    /地铁逃生|和平精英|pubg|metro royale/i.test(text)&&
-    /透视|骨骼|绘制|上色|染色|[黄红绿蓝白]体|方框|射线|追踪|外挂|科技|esp\b|wallhack/i.test(text)&&
-    !/教程|技巧|下载|安装|开箱|灵敏度|bug|招募|设置|滤镜|讲解|巡查|举报|反外挂|封禁|猎鹰系统/i.test(text);
+    /地铁逃生|地鐵逃生|metro\s*royale|метро\s*роял/i.test(text)&&
+    /实战|打架|打图|击杀|灭队|反杀|一穿四|乱杀|清图|1v[234]|gameplay|kills?|геймплей|килл/i.test(text)&&
+    /透视|透視|骨骼|绘制|方框|射线|子弹追踪|\besp\b|wallhack|подсветк/i.test(text)&&
+    !/训练|靶场|特训|练枪|教程|教学|技巧|下载|安装|开箱|灵敏度|bug|招募|设置|滤镜|讲解|巡查|举报|反外挂|封禁|猎鹰系统|后期|剪辑|演示|回放|观战|热成像|射击场|training|replay|spectat|tutorial|edited|полигон|повтор|монтаж/i.test(text+' '+(c.author??''));
 }
 
-// Look for separated, vertically elongated groups of unusually saturated
-// pixels in the play area. Reject border HUD, captions and solid UI rectangles.
+// Bright silhouettes alone also occur on training dummies. Require a hollow
+// player-sized rectangle with a thin tracer coming from the upper centre.
 const width=640,height=360;
-export function hasSilhouettes(rgba:Uint8ClampedArray){
+export function tracedBox(rgba:Uint8ClampedArray){
   const mask=new Uint8Array(width*height);
-  for(let y=66;y<270;y++)for(let x=64;x<576;x++){
-    const i=y*width+x,p=i*4,r=rgba[p],g=rgba[p+1],b=rgba[p+2];
-    if((g>204&&r>187&&b<110)||(g>205&&b<117&&r<113)||(r>193&&g<70&&b<80))mask[i]=1;
-  }
-  const stack=new Int32Array(mask.length),centers:number[]=[];
-  const offsets=[-641,-640,-639,-1,1,639,640,641];
   for(let i=0;i<mask.length;i++){
-    if(!mask[i])continue;
-    let left=width,right=0,top=height,bottom=0,n=0,size=1;
-    stack[0]=i;mask[i]=0;
-    while(size){
-      const pos=stack[--size],x=pos%width,y=Math.floor(pos/width);
-      left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);n++;
-      for(const d of offsets)if(mask[pos+d]){mask[pos+d]=0;stack[size++]=pos+d;}
-    }
-    const w=right-left+1,h=bottom-top+1,fill=n/(w*h);
-    if(w<5||w>70||h<13||h>122||h<1.3*w||h>5*w||fill<.31||fill>.85)continue;
-    const center=(left+right)/2;
-    if(centers.some(x=>Math.abs(x-center)>32))return true;
-    centers.push(center);
+    const p=i*4,r=rgba[p],g=rgba[p+1],b=rgba[p+2];
+    if(Math.max(r,g,b)>145&&Math.max(r,g,b)-Math.min(r,g,b)>87)mask[i]=1;
   }
-  return false;
+  function line(start:number,stride:number,count:number){
+    let hits=0;
+    for(let j=0;j<count;j++)hits+=mask[start+j*stride];
+    return hits/count;
+  }
+  for(let y=80;y<246;y++)for(let x=72;x<536;x++){
+    const i=y*width+x;
+    if(!mask[i]||mask[i-1]||mask[i-width])continue;
+    let w=1,h=1;
+    while(w<=54&&mask[i+w])w++;
+    if(w<8||w>54)continue;
+    while(h<=104&&mask[i+h*width])h++;
+    if(h<1.35*w||h>Math.min(104,3.7*w)||y+h>290)continue;
+    if(line(i+w-1,width,h)<.8||line(i+(h-1)*width,1,w)<.8)continue;
+    if(line(i+2*width+2,1,w-4)>.35||line(i+2*width+2,width,h-4)>.35)continue;
+    const center=x+Math.floor(w/2);
+    let hits=0;
+    for(let row=24;row<y-4;row++){
+      const pos=row*width+Math.round(width/2+(center-width/2)*row/y);
+      if((mask[pos]||mask[pos-1]||mask[pos+1])&&!mask[pos-4]&&!mask[pos+4])hits++;
+    }
+    if(hits>.68*(y-28))return {x:center,y};
+  }
 }
 
 function waitVideo(player:HTMLVideoElement,event:string,signal:AbortSignal){
@@ -69,16 +75,17 @@ export async function scanPreview(c:Candidate,signal:AbortSignal){
     player.muted=true;player.preload='auto';player.src=url;
     await waitVideo(player,'loadedmetadata',signal);
     if(player.videoWidth<player.videoHeight)return;
-    let match:number|undefined;
+    let match:{x:number;y:number;at:number}|undefined;
     for(const at of [2,3,5,7,8,10,12,14,16,18]){
       if(at>=player.duration||at>=c.duration!)break;
       player.currentTime=at;
       await waitVideo(player,'seeked',signal);
       if(player.readyState<2||Math.abs(player.currentTime-at)>.25)break;
       ctx.drawImage(player,0,0,width,height);
-      if(!hasSilhouettes(ctx.getImageData(0,0,width,height).data))continue;
-      if(match!==undefined)return match;
-      match=at;
+      const box=tracedBox(ctx.getImageData(0,0,width,height).data);
+      if(!box)continue;
+      if(match&&Math.hypot(box.x-match.x,box.y-match.y)>12)return match.at;
+      match={...box,at};
     }
   }finally{player.removeAttribute('src');player.load();URL.revokeObjectURL(url);}
 }

@@ -2,6 +2,8 @@
 export type Observed = {
   /** Eliminations the game itself confirmed on screen. */
   eliminations: number;
+  /** No other elimination is in doubt, so the number can be said aloud: viewers count along. */
+  exact: boolean;
   /** Two confirmed ones within one continuous scene. */
   double: boolean;
   knocks: number;
@@ -15,8 +17,8 @@ type Phrase = { text: string; when?: (seen: Observed) => boolean };
 
 const metro = (seen: Observed) => seen.metro, overlay = (seen: Observed) => seen.overlay;
 const PHRASES: readonly Phrase[] = [
-  { text: 'Минус {число} за {секунды}', when: seen => seen.eliminations >= 4 },
-  { text: 'Считай вместе со мной: {киллы}', when: seen => seen.eliminations >= 3 },
+  { text: 'Минус {число} за {секунды}', when: seen => seen.exact && seen.eliminations >= 4 },
+  { text: 'Считай вместе со мной: {киллы}', when: seen => seen.exact && seen.eliminations >= 3 },
   { text: 'Парой пришли, парой легли', when: seen => seen.double },
   { text: 'Двое в одном прицеле', when: seen => seen.double },
   { text: 'Сначала нок, потом вопросы', when: seen => seen.knocks > 0 },
@@ -68,10 +70,10 @@ export function titleLines(text: string): string {
   return lines < 2 ? words.join(' ') : split(0, lines).lines.join('\n');
 }
 
-/** The person's own lines count as true, but a line with a number still needs confirmed kills. */
+/** The person's own lines count as true, but a line with a number still needs confirmed kills and no doubtful ones. */
 export function phraseFits(text: string, seen: Observed): boolean {
   const known = PHRASES.find(p => p.text === text);
-  return known ? !known.when || known.when(seen) : !NUMBERS.test(text) || seen.eliminations >= 2;
+  return known ? !known.when || known.when(seen) : !NUMBERS.test(text) || seen.exact && seen.eliminations >= 2;
 }
 /** One phrase a line, as typed in the settings. Empty input returns the original list. */
 export function parsePhrases(text: string): string[] {

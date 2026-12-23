@@ -200,6 +200,17 @@ export function sameText(a: Uint8Array | null, b: Uint8Array | null): number {
   return first && second ? both / Math.sqrt(first * second) : 0;
 }
 
+/** One of the two readings may be partly hidden: the letters seen in both still agree, on the left and on the right. */
+export function sameLetters(a: Uint8Array, b: Uint8Array): boolean {
+  const least = Math.max(...a, ...b) / 4, sides = [{ apart: 0, all: 0, columns: 0 }, { apart: 0, all: 0, columns: 0 }];
+  for (let i = 0; i < a.length; i++) if (a[i] > least && b[i] > least) {
+    const side = sides[i % TEXT_COLUMNS < TEXT_COLUMNS / 2 ? 0 : 1];
+    side.apart += Math.abs(a[i] - b[i]); side.all += Math.max(a[i], b[i]); side.columns++;
+  }
+  const seen = sides.filter(side => side.columns >= 7);
+  return seen.length > 0 && seen.every(side => side.apart <= side.all * .27);
+}
+
 export function readPlates(crop: Crop): PlateReading {
   const kind = classify(crop), { width, height } = crop;
   const reward = findReward(crop, kind), notice = findNotice(crop, kind, reward);

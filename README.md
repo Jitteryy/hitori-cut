@@ -35,13 +35,13 @@ The narration, checked words, title phrases, logo strength, framing and mix are 
 
 Everything runs in the browser. A worker decodes the recording and reads the place where the game itself reports a result: the reward row, the notice line with its squad badge and the red kill counter. Gunfire in the sound track shows where the fight begins.
 
-- An **elimination** needs the reward row; the line, badge, counter and shots only make it more certain. The notice line without a reward is a **knock** and is never called a kill. Lines that name a squad mate are ignored. A notice that stays on screen is counted once.
-- Sound or movement alone gives a guess, used only in a labelled draft. The screen shows confirmed kills, knocks and doubtful moments separately, and the title counts only confirmed kills.
+- An **elimination** needs the reward row; the line, badge, counter and shots only make it more certain. The notice line without a reward is a **knock** and is never called a kill. Lines that name a squad mate are ignored. A notice that stays on screen is counted once, also when somebody runs in front of it. The game writes the reward at once and its own line up to 0.4 seconds later, so an old line under a new reward is not one more kill.
+- Sound or movement alone gives a guess, used only in a labelled draft. The screen shows confirmed kills, knocks and doubtful moments separately, and the title counts only confirmed kills. It names a number only when no kill in the video is in doubt.
 - Cuts already present in the recording are found first, and a piece never crosses one. When the whole picture changes at once, the mini-map tells whether it was a cut or only a scope: the map is the part of the corner that hardly moves from frame to frame and still differs over the whole recording.
 - A piece does not begin or end with a scrap of another picture. If a cut, a scope or a flash lies within 0.3 seconds of its edge, the edges of all pieces move a little and the length stays the same. Neighbouring pieces cannot overlap, so nothing is shown twice.
 - The opening pays off within 1.5 seconds, a strong moment closes the video, and four to seven scenes are preferred. The last kill gets one small push into the picture, which can be turned off.
 
-It reads the game's own HUD. Recordings with a hidden, covered or very small HUD give nothing. Two kills within about 0.4 seconds may be counted as one.
+It reads the game's own HUD. Recordings with a hidden, covered or very small HUD give nothing. When kills follow each other so fast that a line cannot be read, that kill is marked as doubtful.
 
 ### What a complaint changes
 

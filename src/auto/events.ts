@@ -1,4 +1,4 @@
-import { sameText, type Badge, type Box, type PlateReading } from './plates';
+import { sameLetters, sameText, type Badge, type Box, type PlateReading } from './plates';
 import { median, type Range } from './shots';
 
 /** What the game itself reported at one moment, about ten times a second. */
@@ -21,43 +21,91 @@ export type FightEvent = {
   area: Area | null;
 };
 
-type Episode = { from: number; to: number; seen: number; rewards: number; text: Uint8Array | null; names: Uint8Array[]; badges: Badge[]; counters: number[]; rewardBoxes: number[]; boxes: Box[] };
+type Episode = {
+  from: number; to: number; seen: number; rewards: number;
+  /** The last reading of the line, the one with the most letters, and all of them. */
+  text: Uint8Array | null; whole: Uint8Array | null; lines: Uint8Array[];
+  /** Where the line begins and ends when nothing hides it. */
+  ends: [number, number] | null;
+  names: Uint8Array[]; badges: Badge[]; counters: number[]; rewardBoxes: number[]; boxes: Box[];
+  /** The line of a knock that still stood there when the reward came, and the sample that showed it last. */
+  old: Uint8Array | null; over: number;
+  /** The next line came at once, and this one could not be read or stood there before the reward: perhaps no kill of its own. */
+  blind: boolean;
+};
 
+const ink = (text: Uint8Array): number => text.reduce((sum, column) => sum + column, 0);
+const same = (a: Uint8Array | null | undefined, b: Uint8Array | null): boolean => !a || !b || sameText(a, b) >= .82;
+/**
+ * Somebody runs in front of the line: it looks different from one reading to the next, but one end stays where it was
+ * and so do the letters that are not hidden. A new name fades in after a moment without any text, or it moves the centred line.
+ */
+function covered({ text, notice }: PlateReading, last: PlateReading, { ends, whole }: Episode): boolean {
+  return !!text && !!notice && !!last.text && !!ends && (sameLetters(text, last.text) || !!whole && sameLetters(text, whole))
+    && Math.min(Math.abs(notice.x - ends[0]), Math.abs(notice.x + notice.width - ends[1])) <= notice.height * .4;
+}
+
+/** The game writes the reward at once and its own line a little later: at most this long the old line stands under the new reward. */
+const SLIDE = .38;
 /** Groups readings into separate notices. A notice that stays on screen is counted once; a new name is a new event. */
 export function noticeEpisodes(samples: readonly Sample[]): Episode[] {
   const list: Episode[] = [];
   let open: Episode | null = null, changed = 0;
-  const begin = (i: number): Episode => { const e: Episode = { from: i, to: i, seen: 0, rewards: 0, text: null, names: [], badges: [], counters: [], rewardBoxes: [], boxes: [] }; list.push(e); changed = 0; return e; };
+  const begin = (i: number): Episode => { const e: Episode = { from: i, to: i, seen: 0, rewards: 0, text: null, whole: null, lines: [], ends: null, names: [], badges: [], counters: [], rewardBoxes: [], boxes: [], old: null, over: i, blind: false }; list.push(e); changed = 0; return e; };
   for (let i = 0; i < samples.length; i++) {
     const { notice, text, name, badge, counter } = samples[i].plates;
     // A single frame with an orange spot is muzzle fire, not a reward.
     const reward = samples[i].plates.reward && (samples[i - 1]?.plates.reward || samples[i + 1]?.plates.reward) ? samples[i].plates.reward : null;
     if (!reward && !notice) continue;
     const now = samples[i].time;
+    let hidden = false, own = true;
     if (!open || now - samples[open.to].time > .62) open = begin(i);
-    else {
-      const same = (a: PlateReading, b: Episode) => !a.text || !b.text || sameText(a.text, b.text) >= .82;
-      if (!same(samples[i].plates, open)) {
+    else if (open.old && same(text, open.old)) {
+      if (text) open.over = i;
+      own = false;
+    } else if (open.old) {
+      // The first look at the line that belongs to the reward. If nothing could be read for longer than a line needs to change, another one was missed.
+      if (now - samples[open.over].time > SLIDE) { open.blind = true; open = begin(i); }
+      open.old = null;
+    } else {
+      const next = samples.slice(i + 1, i + 4).find(s => s.plates.text)?.plates.text;
+      // The very first look at a line is often half drawn. The second one counts, unless the third does not agree with it.
+      if (open.lines.length === 1 && text && samples[i - 1].plates.text && !changed && same(next, text)) { open.text = null; open.whole = null; }
+      hidden = !changed && !same(text, open.text) && covered(samples[i].plates, samples[i - 1].plates, open);
+      if (!same(text, open.text) && !hidden) {
         changed++;
-        // One odd frame is a half drawn or covered line. Two in a row that agree with each other are another name.
-        const next = samples[i + 1]?.plates;
-        if (changed >= 2 || (next?.text && sameText(next.text, text) > .88 && !same(next, open))) open = begin(i);
+        // One odd reading is a half drawn line. Two that agree with each other are another name, even when a frame between them could not be read.
+        if (changed >= 2 || (next && sameText(next, text) > .88 && !same(next, open.text))) {
+          if (reward && open.rewards && !samples[open.from].plates.reward) open.blind = true;
+          open = begin(i);
+        }
       } else {
         changed = 0;
-        // The same name again, now with a reward: the knocked enemy was finished.
-        if (reward && !open.rewards && open.seen >= 3 && samples[i + 1]?.plates.reward) open = begin(i);
+        // The same name again, now with a reward: the knocked enemy was finished, or the whole squad with it.
+        if (reward && !open.rewards && open.seen >= 3 && samples[i + 1]?.plates.reward) {
+          const knock: Episode = open;
+          open = begin(i); open.old = knock.text; open.over = text ? i : knock.to; own = false;
+          open.names.push(...knock.names.slice(-1)); open.badges.push(...knock.badges.slice(-1));
+        }
       }
     }
     open.to = i; open.seen++;
     if (reward) { open.rewards++; open.rewardBoxes.push(reward.x, reward.y); open.boxes.push(reward); }
     if (notice) open.boxes.push(notice);
-    if (text && (!open.text || changed === 0)) open.text = text;
+    if (text && notice && own && !changed) {
+      const left = notice.x, right = notice.x + notice.width;
+      open.lines.push(text);
+      if (!hidden) { open.text = text; if (!open.whole || ink(text) > ink(open.whole)) open.whole = text; }
+      open.ends = open.ends ? [Math.min(open.ends[0], left), Math.max(open.ends[1], right)] : [left, right];
+    }
     if (name) open.names.push(name);
     if (badge) open.badges.push(badge);
     open.counters.push(counter);
   }
   return list;
 }
+/** Read at least twice with the same result. */
+const clear = (e: Episode): boolean => e.lines.some((line, i) => e.lines.slice(i + 1).some(other => sameText(line, other) > .9));
 
 function commonest<T>(values: readonly T[]): T | null {
   const counts = new Map<T, number>();
@@ -81,7 +129,7 @@ function typical(names: readonly Uint8Array[]): Uint8Array | null {
 }
 
 export type Notice = { time: number; until: number; kind: 'elimination' | 'knock'; badge: Badge | null; counter: boolean; own: boolean; name: Uint8Array | null; box: Box | null;
-  /** False when the line was replaced at once: a second kill, or the same enemy pushed aside by another label. */
+  /** False when the line went before it could be read, so it may not be a kill of its own. */
   certain: boolean };
 /** Two readings of one name; other names stay clearly below. */
 export const SAME_NAME = .8;
@@ -98,12 +146,15 @@ export function readNotices(samples: readonly Sample[], cuts: readonly number[] 
       if (next && next.from - e.to <= 1 && next.seen >= need && !e.rewards === !next.rewards) next.from = Math.min(next.from, e.from);
       continue;
     }
-    const rewarded = e.rewards >= Math.min(need, e.seen * .6);
+    // A line cut off right after it came, with a reward that went out too early, is a kill in doubt.
+    const short = e.rewards >= 2 && e.seen < need * 2 && !!before?.rewards && e.from - before.to <= 1;
+    const rewarded = e.rewards >= Math.min(need, e.seen * .6) || short;
     if (e.rewards && !rewarded && e.badges.length < e.seen * .5) continue;
     if (rewarded) {
       // The tag is glued to the screen. An orange object in the world moves.
       const xs = e.rewardBoxes.filter((_, i) => i % 2 === 0), ys = e.rewardBoxes.filter((_, i) => i % 2 === 1);
-      const steady = ys.filter(y => Math.abs(y - median(ys)) <= 3).length >= ys.length * .7 && xs.filter(x => Math.abs(x - median(xs)) <= 9).length >= xs.length * .6;
+      // With a readable line under it the last frames may already shake in somebody's transition.
+      const steady = ys.filter(y => Math.abs(y - median(ys)) <= 3).length >= ys.length * (clear(e) && e.badges.length >= 3 ? .6 : .7) && xs.filter(x => Math.abs(x - median(xs)) <= 9).length >= xs.length * .6;
       if (!steady) continue;
     } else if (e.badges.length < Math.max(2, e.seen * .4)) continue;
     const time = samples[e.from].time, follows = before && time - samples[before.to].time <= step * 1.6;
@@ -113,10 +164,10 @@ export function readNotices(samples: readonly Sample[], cuts: readonly number[] 
     if (!e.badges.length && !counter && samples[e.to].time - time < 1.2) continue;
     // Already on screen when the shot begins: the result belongs to footage that was cut off.
     if (breaks.some(cut => time - cut >= -step * .5 && time - cut <= .4)) continue;
-    // A line that fades out with the picture looks like another name for a moment.
-    if (follows && cuts.some(cut => cut > time && cut - time < .5)) continue;
+    // A line that fades out with the picture may look like another name for a moment. A real one can be read twice.
+    if (follows && !clear(e) && cuts.some(cut => cut > time && cut - time < .5)) continue;
     kept.push({ time, until: samples[e.to].time, kind: rewarded ? 'elimination' : 'knock', badge: commonest(e.badges), counter, own: true, name: typical(e.names), box: around(e.boxes),
-      certain: !(rewarded && e.seen * step < .5 && next && samples[next.from].time - samples[e.to].time <= step * 1.6) });
+      certain: !(rewarded && (e.blind || e.rewards < Math.min(need, e.seen * .6) || e.seen * step < .5 && next && samples[next.from].time - samples[e.to].time <= step * 1.6 && !(clear(e) && clear(next) && next.rewards))) });
   }
   // The recording belongs to whoever appears most; the personal counter weighs more than a plain line.
   // Names decide, because the squad number changes from match to match.

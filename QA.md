@@ -15,10 +15,10 @@ Checked in desktop Chrome on Windows with a private narration and public clips. 
 
 | | marked | found | missed | extra |
 | --- | --- | --- | --- | --- |
-| Eliminations | 50 | 48 | 2 | 2 |
+| Eliminations | 52 | 52 | 0 | 1 |
 | Knocks | 23 | 21 | 2 | 0 |
 
-Both missed eliminations were double kills within 0.3 seconds. The recordings show the usual Metro Royale HUD; other modes and languages were not measured.
+The extra one is a knock that stood there when the reward of the next kill came; it is shown as doubtful. Before rewards were paired with their own lines, kills within half a second were joined and 48 were found. A kill whose line cannot be read in time is marked as doubtful, and then the title names no number. The recordings show the usual Metro Royale HUD; other modes and languages were not measured.
 
 **Foreign cuts**, 20 recordings, 65 cuts marked by eye: 64 found, and 2 of 169 scopes, flashes and fast turns were taken for a cut. The rule before it found 22. In the best edits of 14 recordings the pieces that began or ended with a scrap of another picture (under 0.26 s) went from 27 to 3.
 

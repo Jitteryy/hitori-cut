@@ -136,7 +136,7 @@ test('only what the game confirmed is counted aloud',()=>{
   assert.equal(confirmed(event(1,'knock')),false);
 });
 
-const seen=(extra:Partial<Observed>={}):Observed=>({eliminations:5,double:false,knocks:0,seconds:18.47,metro:true,overlay:true,...extra});
+const seen=(extra:Partial<Observed>={}):Observed=>({eliminations:5,exact:true,double:false,knocks:0,seconds:18.47,metro:true,overlay:true,...extra});
 test('titles say only what the edit shows and do not repeat',()=>{
   assert.equal(phraseFits('Парой пришли, парой легли',seen()),false);
   assert.equal(phraseFits('Минус {число} за {секунды}',seen({eliminations:3})),false);
@@ -146,6 +146,8 @@ test('titles say only what the edit shows and do not repeat',()=>{
   for(let i=0;i<12;i++){const {phrase,title}=chooseTitle(BUILT_IN_PHRASES,seen(),used,i);assert.ok(!used.includes(phrase));assert.ok(!/[{}]/.test(title));used.push(phrase);}
   assert.equal(chooseTitle(['Минус {число} за {секунды}'],seen(),[]).title,'Минус 5 за 18 секунд');
   assert.equal(chooseTitle(['Считай: {киллы}'],seen({eliminations:3}),[]).title,'Считай: 3 килла');
+  // Viewers count along: with a doubtful kill in the video no number is named, not even in the person's own line.
+  for(const text of ['Минус {число} за {секунды}','Считай вместе со мной: {киллы}','Моих тут {число}'])assert.deepEqual([phraseFits(text,seen()),phraseFits(text,seen({exact:false}))],[true,false]);
   // Nothing fits: a neutral question instead of an untrue claim.
   assert.ok(!/\d/.test(chooseTitle(['Минус {число} за {секунды}'],seen({eliminations:0}),[]).title));
   assert.deepEqual([1,2,5,11,21].map(n=>plural(n,'килл','килла','киллов')),['килл','килла','киллов','киллов','килл']);

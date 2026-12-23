@@ -68,6 +68,7 @@ export function observe(edit: AutoEdit, material: readonly Material[], length: n
   const clips = new Map(material.map(m => [m.source.id, m.clip]));
   return {
     eliminations: edit.scenes.flatMap(s => s.events).filter(confirmed).length,
+    exact: edit.scenes.every(s => s.events.every(e => e.kind !== 'elimination' || confirmed(e))),
     double: edit.scenes.some(s => { const kills = s.events.filter(confirmed); return kills.some((e, i) => i > 0 && e.result - kills[i - 1].result <= 3); }),
     knocks: edit.scenes.flatMap(s => s.events).filter(e => e.kind === 'knock').length,
     seconds: length,

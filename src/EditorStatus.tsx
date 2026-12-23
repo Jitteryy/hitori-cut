@@ -6,7 +6,7 @@ import {FilmLandscape} from './FilmLandscape';
 import {elapsedLabel,progressLabel} from './editor-ui';
 import {ToolIcon} from './StudioControls';
 
-export function NewMontage({busy,onAdd,onOpen,onImport,onArchive}:{busy:boolean;onAdd:()=>void;onOpen:()=>void;onImport:()=>void;onArchive:()=>void}){
+export function NewMontage({busy,onAuto,onAdd,onOpen,onImport,onArchive}:{busy:boolean;onAuto:()=>void;onAdd:()=>void;onOpen:()=>void;onImport:()=>void;onArchive:()=>void}){
   const [over,setOver]=useState(false);
   return <section className={'new-montage'+(over?' drag-target':'')} aria-labelledby="new-title"
     onDragOver={e=>{if(!busy&&e.dataTransfer.types.includes('Files'))setOver(true);}}
@@ -16,6 +16,7 @@ export function NewMontage({busy,onAdd,onOpen,onImport,onArchive}:{busy:boolean;
     <h1 id="new-title">Новый монтаж</h1>
     <p>{over?'Отпусти файлы, чтобы открыть их в редакторе.':'Перетащи видео сюда или выбери на устройстве.'}</p>
     <div className="start-actions">
+      <button type="button" disabled={busy} title="Сам найду ролик, вырежу киллы и наложу твою озвучку" onClick={onAuto}><ToolIcon name="auto" size={20}/>Автомонтаж</button>
       <button type="button" disabled={busy} onClick={onAdd}>
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>Добавить видео
       </button>

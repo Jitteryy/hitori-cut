@@ -1,0 +1,49 @@
+import type { FightEvent } from './events';
+import type { Loudness } from './gunfire';
+import type { Range } from './shots';
+
+/** What one recording contains. Plain data: it can be cached and sent between threads. */
+export type Scan = {
+  duration: number; width: number; height: number;
+  /** Real frames a second, counted, not read from a header. */
+  fps: number;
+  sound: Loudness | null;
+  /** Stretches without a transition, and the transitions somebody already made. */
+  shots: Range[]; cuts: number[];
+  events: FightEvent[];
+};
+export type ScanTrouble = 'codec' | 'damaged' | 'empty' | 'browser';
+export type ScanMessage = { type: 'progress'; progress: number } | { type: 'done'; scan: Scan } | { type: 'problem'; kind: ScanTrouble; codec?: string; detail?: string };
+
+export class ScanProblem extends Error {
+  constructor(readonly kind: ScanTrouble, codec?: string) {
+    super(kind === 'codec' ? `Браузер не читает видео в формате ${codec ? codec.toUpperCase() : 'этого файла'}. Пересохрани ролик в H.264 (обычный MP4) или выбери другой.`
+      : kind === 'browser' ? 'Этот браузер не умеет разбирать видео. Открой сайт в свежем Chrome или Edge на компьютере.'
+        : kind === 'empty' ? 'В этом файле нет видео.' : 'Файл повреждён или скачался не полностью. Попробуй ещё раз или выбери другой ролик.');
+    this.name = 'ScanProblem';
+  }
+}
+
+const abortError = () => new DOMException('Разбор остановлен.', 'AbortError');
+/** Runs in its own thread, so the page stays quick; stopping kills the thread at once. */
+export function scanVideo(file: File, id: string, signal: AbortSignal, onProgress: (progress: number) => void): Promise<Scan> {
+  if (signal.aborted) return Promise.reject(abortError());
+  if (typeof VideoDecoder === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') return Promise.reject(new ScanProblem('browser'));
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' });
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
+    const stop = () => finish(() => reject(abortError()));
+    // A decoder can hang on a broken file without an error.
+    const watch = () => { clearTimeout(timer); timer = setTimeout(() => finish(() => reject(new ScanProblem('damaged'))), 45_000); };
+    signal.addEventListener('abort', stop, { once: true });
+    worker.onmessage = ({ data }: MessageEvent<ScanMessage>) => {
+      if (data.type === 'progress') { watch(); onProgress(data.progress); }
+      else if (data.type === 'done') finish(() => resolve(data.scan));
+      else { if (data.detail) console.warn('Разбор видео:', data.detail); finish(() => reject(new ScanProblem(data.kind, data.codec))); }
+    };
+    worker.onerror = event => { console.warn('Разбор видео:', event.message); finish(() => reject(new ScanProblem('damaged'))); };
+    watch();
+    worker.postMessage({ file, id });
+  });
+}

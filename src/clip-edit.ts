@@ -12,7 +12,7 @@ export function continuousFootage(segments:readonly Segment[]):Segment[]{
   const result:Segment[]=[];
   for(const piece of segments){
     const prev=result.at(-1);
-    if(prev&&prev.sourceId===piece.sourceId&&Math.abs(prev.start+prev.duration-piece.start)<1e-10){
+    if(prev&&prev.sourceId===piece.sourceId&&Math.abs(prev.start+prev.duration-piece.start)<1e-10&&prev.punch?.at===piece.punch?.at&&prev.punch?.scale===piece.punch?.scale){
       result[result.length-1]={...prev,duration:piece.start+piece.duration-prev.start};
     }else result.push(piece);
   }
@@ -86,11 +86,16 @@ export function removeClip(sources:readonly Source[],segments:readonly Segment[]
 export function trimLimits(sources:readonly Source[],segments:readonly Segment[],id:string){
   const span=clipSpans(segments).find(s=>s.clip.id===id);
   if(!span)throw new Error('Выбери фрагмент на дорожке.');
-  const {clip,index,start,end}=span,prev=segments[index-1],next=segments[index+1];
+  const {clip,start,end}=span;
   const source=sources.find(s=>s.id===clip.sourceId);
   if(!source)throw new Error('Подключи исходное видео.');
-  const min=prev?.sourceId===clip.sourceId?prev.start+prev.duration:0;
-  const max=next?.sourceId===clip.sourceId?next.start:source.duration;
+  // Neighbours in the recording, not on the track: pieces may be arranged in any order.
+  let min=0,max=source.duration;
+  for(const other of segments){
+    if(other===clip||other.sourceId!==clip.sourceId)continue;
+    if(other.start<clip.start)min=Math.max(min,other.start+other.duration);
+    else max=Math.min(max,other.start);
+  }
   return {...span,left:start+min-clip.start,right:end+max-(clip.start+clip.duration)};
 }
 export function trimClip(sources:readonly Source[],segments:readonly Segment[],id:string,edge:Edge,at:number):ClipEdit {

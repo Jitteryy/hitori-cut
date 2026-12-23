@@ -7,8 +7,10 @@ import { nativeEncodeVideo, nativeFrameCount,NATIVE_RENDER_INPUT_LIMIT } from '.
 import { prepareSubtitleLayer, type SubtitleLayer } from './subtitle-export';
 import {brandGeometry,loadBrandBytes,logoOpacity} from './branding';
 import {activeIntroText,INTRO_TITLE_FADE_SECONDS,INTRO_TITLE_SECONDS,introTitlePng,introTitleStrip,parseIntroTitle} from './intro-title';
+import {parseCaptionStyle} from './subtitles';
+import {parsePunch,pictureRatio,PUNCH_SECONDS} from './picture';
 import type {
-  EditSettings, ExportRequest, ExportResult, ProgressCallback, Segment, VideoSource,
+  EditSettings, ExportRequest, ExportResult, ProgressCallback, Punch, Segment, VideoSource,
 } from './contracts';
 
 // WORKERFS reads slices of the original Blob in the worker. Never copy a large
@@ -40,6 +42,8 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
   const dimensions = getOutputDimensions(settings);
   logoOpacity(settings.logoOpacity);
   if(settings.introTitle!==undefined)parseIntroTitle(settings.introTitle);
+  if(settings.captions!==undefined)parseCaptionStyle(settings.captions);
+  if(settings.pictureShape!==undefined)bounded(settings.pictureShape,.4,4,'Picture shape');
   if (settings.fps !== 30 && settings.fps !== 60) throw new Error('Output FPS must be 30 or 60.');
   if (!['blur', 'contain', 'crop'].includes(settings.fit)) throw new Error('Invalid fit mode.');
   const full = settings.keepFullVideo === true;
@@ -104,6 +108,7 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
     bounded(segment.score, 0, Number.MAX_SAFE_INTEGER, 'Cut score');
     if (!['audio', 'motion', 'manual', 'fallback'].includes(segment.reason)) throw new Error('Invalid cut reason.');
     if (segment.start + segment.duration > source.duration + EPSILON) throw new Error('A cut extends beyond its recording.');
+    if (segment.punch !== undefined) parsePunch(segment.punch);
     elapsed += segment.duration;
     // Round cumulative boundaries, not each duration independently: many cuts
     // must not accumulate seconds of drift relative to music/the requested end.
@@ -131,8 +136,17 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
   return { ...dimensions, duration: full ? previousFrame / settings.fps : Math.min(30, previousFrame / settings.fps), clips };
 }
 
-/** Entire sharp image stays visible in blur/contain; only crop discards pixels. */
-export function buildVideoFilter(settings: EditSettings, frames: number, contentFrames = frames): string {
+/** The same window and push as pictureWindow()/punchScale(), written for FFmpeg. */
+function closeUp(width: number, height: number, ratio: number, cropX: number, push?: Punch & { from: number }): string {
+  const w = 2 * Math.round(Math.min(width, height * ratio) / 2), h = 2 * Math.round(Math.min(height, width / ratio) / 2);
+  const zoom = push ? `(1+${number(push.scale - 1)}*(1-pow(1-clip((t-${number(push.at - push.from)})/${number(PUNCH_SECONDS)}\\,0\\,1)\\,3)))` : '1';
+  return `crop=w=min(iw\\,ih*${number(ratio)}):h=min(ih\\,iw/${number(ratio)}):x=(iw-ow)*${number(cropX)}:y=(ih-oh)/2,` +
+    `scale=w=2*trunc(${w}*${zoom}/2):h=2*trunc(${h}*${zoom}/2):eval=frame:flags=lanczos,crop=${w}:${h},setsar=1`;
+}
+
+/** Entire sharp image stays visible in blur/contain; only crop, a narrower shape and a push discard pixels. */
+export function buildVideoFilter(settings: EditSettings, frames: number, contentFrames = frames,
+  close?: { sourceRatio: number; from: number; punch?: Punch }): string {
   const { width: w, height: h } = getOutputDimensions(settings);
   const duration = number(frames / settings.fps);
   const head = `[0:v:0]setpts=PTS-STARTPTS,scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,` +
@@ -141,6 +155,16 @@ export function buildVideoFilter(settings: EditSettings, frames: number, content
     `trim=end_frame=${frames},setpts=N/(${settings.fps}*TB)`;
   const contain = `scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos`;
   const cover = `scale=${w}:${h}:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos`;
+  const shaped = close && (close.punch || (settings.fit === 'blur' && settings.pictureShape !== undefined));
+  if (shaped) {
+    const push = close.punch && { ...close.punch, from: close.from };
+    const ratio = settings.fit === 'crop' ? w / h : pictureRatio(w, h, close.sourceRatio, 1, settings.fit === 'blur' ? settings.pictureShape : undefined);
+    const picture = closeUp(w, h, ratio, settings.cropX, push);
+    if (settings.fit === 'crop') return `${head},${picture},format=yuv420p,setsar=1[v]`;
+    if (settings.fit === 'contain') return `${head},${picture},pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p,setsar=1[v]`;
+    return `${head},split=2[bg][fg];[bg]${cover},crop=${w}:${h},gblur=sigma=24:steps=2[fill];` +
+      `[fg]${picture}[sharp];[fill][sharp]overlay=(W-w)/2:(H-h)/2:shortest=1,format=yuv420p,setsar=1[v]`;
+  }
   if (settings.fit === 'blur') {
     return `${head},split=2[bg][fg];[bg]${cover},crop=${w}:${h},gblur=sigma=24:steps=2[fill];` +
       `[fg]${contain}[sharp];[fill][sharp]overlay=(W-w)/2:(H-h)/2:shortest=1,format=yuv420p,setsar=1[v]`;
@@ -155,7 +179,7 @@ type IntroLayer = {path:string;firstFrame:number};
 
 /** Fade on the global clock first, then take the portion belonging to this clip. */
 function addIntroLayer(args:string[],video:string,layer:IntroLayer,settings:EditSettings,index:number):string {
-  const {fps}=settings,{height}=getOutputDimensions(settings),{y}=introTitleStrip(height);
+  const {fps}=settings,{height}=getOutputDimensions(settings),{y}=introTitleStrip(height,settings.introTitle?.y);
   const end=INTRO_TITLE_SECONDS*fps,fade=INTRO_TITLE_FADE_SECONDS*fps;
   args.push('-loop','1','-framerate',String(fps),'-i',layer.path);
   return video.replace(/\[v\]$/,'[beforeIntro]')+`;[${index}:v:0]format=rgba,`+
@@ -169,7 +193,17 @@ export type ClipCommandOptions = {
   originalAudioPath?: string;
   subtitleLayer?: SubtitleLayer;
   introLayer?: IntroLayer;
+  /** Width / height of the recording, needed only for a shaped or pushed picture. */
+  sourceRatio?: number;
+  /** Milliseconds of fade that keep a hard cut in the game sound from clicking. */
+  edges?: { start: boolean; end: boolean };
 };
+
+const EDGE_SECONDS = .01;
+function edgeFades(edges: ClipCommandOptions['edges'], seconds: number): string {
+  if (!edges || seconds < EDGE_SECONDS * 4) return '';
+  return (edges.start ? `,afade=t=in:st=0:d=${EDGE_SECONDS}` : '') + (edges.end ? `,afade=t=out:st=${number(seconds - EDGE_SECONDS)}:d=${EDGE_SECONDS}` : '');
+}
 
 export function buildClipCommand(options: ClipCommandOptions): string[] {
   const { inputPath, outputPath, segment, settings, frames, hasAudio } = options;
@@ -182,8 +216,8 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
   const full = settings.keepFullVideo === true;
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
   const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]aresample=48000,` +
-    `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}[a]`;
-  let video=buildVideoFilter(settings,frames,options.contentFrames);
+    `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`;
+  let video=buildVideoFilter(settings,frames,options.contentFrames,options.sourceRatio===undefined?undefined:{sourceRatio:options.sourceRatio,from:segment.start,punch:segment.punch});
   if(opacity>0){
     const {width,height}=getOutputDimensions(settings),box=brandGeometry(width,height);
     const index=hasAudio?1:2;
@@ -225,7 +259,7 @@ export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoB
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push('-filter_complex_threads', '1', '-filter_complex',
     `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]aresample=48000,aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,` +
-    `asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}[a]`,
+    `asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`,
     '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2',
     '-t', duration, '-map_metadata', '-1', outputPath);
   return args;
@@ -297,7 +331,7 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers
     audio += ';[game]anull[a]';
   }
   args.push('-filter_complex_threads', '1', '-filter_complex', audio, '-map', '0:v:0', '-map', '[a]',
-    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', settings.keepFullVideo === true && outputDuration <= 60 ? '256k' : '192k', '-ar', '48000', '-ac', '2',
     '-t', end, '-movflags', '+faststart', '-use_editlist', '1', '-map_metadata', '-1', outputPath);
   return args;
 }
@@ -475,6 +509,13 @@ async function verifyFullVideoTrack(blob: Blob, plan: RenderPlan, job: Job): Pro
   }
 }
 
+/** Pieces that continue each other must not get a dip; only real jumps are softened. */
+export function soundEdges(clips: readonly Pick<PlannedClip, 'segment'>[], index: number) {
+  const joined = (a?: Segment, b?: Segment) => !!a && !!b && a.sourceId === b.sourceId && Math.abs(a.start + a.duration - b.start) < 1e-6;
+  const own = clips[index].segment;
+  return { start: !joined(clips[index - 1]?.segment, own), end: !joined(own, clips[index + 1]?.segment) };
+}
+
 export async function exportVideo(request: ExportRequest): Promise<ExportResult> {
   const plan = validateExportRequest(request);
   return exclusive(request.signal, async (job) => {
@@ -561,7 +602,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       const introPath=`${root}/intro-title.png`;
       async function prepareIntroLayer(firstFrame:number):Promise<IntroLayer>{
         if(!files.has(introPath)){
-          const png=await introTitlePng(introText,plan.width,plan.height);
+          const png=await introTitlePng(introText,plan.width,plan.height,request.settings.introTitle?.y);
           checkJob(job);files.add(introPath);await ff.writeFile(introPath,png);
         }
         return {path:introPath,firstFrame};
@@ -593,10 +634,10 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           // remain visible rather than silently restarting an expensive encode.
           native = await nativeEncodeVideo(clip.source.file, {
             width: plan.width, height: plan.height, duration: clip.segment.duration, fps: request.settings.fps,
-            framing: { fit: request.settings.fit, cropX: request.settings.cropX }, videoBitrate,
+            framing: { fit: request.settings.fit, cropX: request.settings.cropX, shape: request.settings.pictureShape }, videoBitrate, punch: clip.segment.punch,
             cut: nativeCut ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
             logoOpacity:request.settings.logoOpacity, subtitles: request.subtitles, firstOutputFrame: outputFrame,
-            introText,
+            introText, introY: request.settings.introTitle?.y, captions: request.settings.captions,
             signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
           });
           checkJob(job);
@@ -615,11 +656,12 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
             checkJob(job);
             files.add(path); clipAssets.push(path);
             await ff.writeFile(path, data);
-          }, job.controller.signal);
+          }, job.controller.signal, request.settings.captions);
         const introLayer=!native&&introText&&outputFrame<INTRO_TITLE_SECONDS*request.settings.fps
           ?await prepareIntroLayer(outputFrame):undefined;
         const options = { subtitleLayer, introLayer, inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
+          sourceRatio: clip.source.width / clip.source.height, edges: edited ? soundEdges(plan.clips, i) : undefined,
           originalAudioPath: nativeCut && native && hasAudio ? `${inputDir}/original` : undefined };
         const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
           job, clip.duration, fraction => onClipProgress(native ? 0.9 + fraction * 0.1 : fraction));

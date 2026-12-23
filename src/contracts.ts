@@ -1,4 +1,4 @@
-import type {SubtitleWord, VoiceSubtitles} from './subtitles';
+import type {CaptionStyle, SubtitleWord, VoiceSubtitles} from './subtitles';
 import type {IntroTitle} from './intro-title';
 export type FitMode = 'blur' | 'crop' | 'contain';
 export type OutputFormat = 'vertical' | 'landscape';
@@ -17,7 +17,9 @@ export type VideoSource = {
 };
 export type MusicAnalysis = { bpm: number | null; confidence: number; beats: number[]; waveform: number[]; duration: number };
 export type MusicSource = { file: File; url: string; name: string; duration: number; analysis: MusicAnalysis | null };
-export type Segment = { id: string; sourceId: string; start: number; duration: number; score: number; reason: Candidate['reason'] };
+/** A short push towards the middle of the picture. `at` is a source time, so splitting or trimming the piece keeps it in place. */
+export type Punch = { at: number; scale: number };
+export type Segment = { id: string; sourceId: string; start: number; duration: number; score: number; reason: Candidate['reason']; punch?: Punch };
 export type AudioRange = { start: number; duration: number };
 export type SoundLayer = { soundId: string; name: string; start: number; volume: number };
 export type ExportSoundLayer = Omit<SoundLayer, 'name'> & { file: File };
@@ -32,6 +34,10 @@ export type EditSettings = {
   voiceSubtitles?: VoiceSubtitles;
   /** Optional title burned into the center of the opening two seconds. */
   introTitle?: IntroTitle;
+  /** Height and motion of the captions. Absent keeps the original look. */
+  captions?: CaptionStyle;
+  /** Width / height of the sharp picture over the blurred fill. Absent shows the whole frame. */
+  pictureShape?: number;
   /** Zero disables the supplied transparent hsoftt corner branding. */
   logoOpacity?: number;
   duration: number;

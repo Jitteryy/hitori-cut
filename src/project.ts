@@ -1,9 +1,10 @@
 import type { Candidate, EditSettings, Segment, VideoSource } from './contracts';
 import {MAX_VIDEO_PIECES, validateEditedVideo, validateFullVideo} from './full-video';
 import {cloneAudioRanges} from './audio-timeline';
-import {parseVoiceSubtitles} from './subtitles';
+import {parseCaptionStyle,parseVoiceSubtitles} from './subtitles';
 import {DEFAULT_LOGO_OPACITY} from './branding';
 import {parseIntroTitle} from './intro-title';
+import {parsePunch} from './picture';
 export const DEFAULT_SETTINGS: EditSettings = {keepFullVideo:true,logoOpacity:DEFAULT_LOGO_OPACITY,duration:25,format:'vertical',fit:'blur',cropX:.5,resolution:1080,fps:60,musicStart:0,musicVolume:.8,gameVolume:.2,bpm:null};
 export type SavedSource = {id:string;name:string;size:number;lastModified:number;duration:number;candidates:Candidate[]};
 export type Project = {version:1;settings:EditSettings;sources:SavedSource[];segments:Segment[];musicName:string|null};
@@ -65,7 +66,7 @@ export function parseProject(text:string):Project {
     const source=sources.find(source=>source.id===raw.sourceId)!;
     if(raw.start+raw.duration>source.duration+.05)throw new Error('Фрагмент выходит за границы записи.');
     segmentIds.add(raw.id);
-    return {id:raw.id,sourceId:raw.sourceId,start:raw.start,duration:raw.duration,score:raw.score,reason:raw.reason as Candidate['reason']};
+    return {id:raw.id,sourceId:raw.sourceId,start:raw.start,duration:raw.duration,score:raw.score,reason:raw.reason as Candidate['reason'],...(raw.punch===undefined?{}:{punch:parsePunch(raw.punch)})};
   });
   if(full){const issue=sources.length?(edited?validateEditedVideo:validateFullVideo)(sources,segments,3010):segments.length?'В проекте нет исходников.':null;if(issue)throw new Error(issue);}
   else if(segments.reduce((sum,item)=>sum+item.duration,0)>30.05)throw new Error('Ролик в проекте длиннее 30 секунд.');
@@ -73,8 +74,10 @@ export function parseProject(text:string):Project {
   const captions=s.voiceSubtitles===undefined?{}:{voiceSubtitles:parseVoiceSubtitles(s.voiceSubtitles)};
   const layers=s.soundLayers===undefined?{}:{soundLayers:cloneSoundLayers(s.soundLayers)};
   const intro=s.introTitle===undefined?{}:{introTitle:parseIntroTitle(s.introTitle)};
+  if(s.pictureShape!==undefined&&!finite(s.pictureShape,.4,4))throw new Error('В проекте недопустимая форма кадра.');
+  const look={...(s.captions===undefined?{}:{captions:parseCaptionStyle(s.captions)}),...(s.pictureShape===undefined?{}:{pictureShape:s.pictureShape})};
   // Old projects can open normally; their removed Douyin finishing pass is ignored.
-  const settings:EditSettings={...intro,...layers,...captions,...retainedMusic,keepFullVideo:full,...(s.videoCuts===undefined?{}:{videoCuts:edited}),logoOpacity:s.logoOpacity===undefined?DEFAULT_LOGO_OPACITY:s.logoOpacity,duration:s.duration,format:s.format as EditSettings['format'],fit:s.fit as EditSettings['fit'],cropX:s.cropX,resolution:s.resolution as 720|1080,fps:s.fps as 30|60,musicStart:s.musicStart,musicVolume:s.musicVolume,gameVolume:s.gameVolume,bpm:s.bpm};
+  const settings:EditSettings={...intro,...look,...layers,...captions,...retainedMusic,keepFullVideo:full,...(s.videoCuts===undefined?{}:{videoCuts:edited}),logoOpacity:s.logoOpacity===undefined?DEFAULT_LOGO_OPACITY:s.logoOpacity,duration:s.duration,format:s.format as EditSettings['format'],fit:s.fit as EditSettings['fit'],cropX:s.cropX,resolution:s.resolution as 720|1080,fps:s.fps as 30|60,musicStart:s.musicStart,musicVolume:s.musicVolume,gameVolume:s.gameVolume,bpm:s.bpm};
   return {version:1,settings,sources,segments,musicName:typeof value.musicName==='string'?value.musicName.slice(0,512):null};
 }
 export function clock(seconds:number,precise=false) {

@@ -1,4 +1,5 @@
-export type IntroTitle = {enabled:boolean; text:string};
+/** y is the middle of the title as a share of the frame height; the middle of the frame when absent. */
+export type IntroTitle = {enabled:boolean; text:string; y?:number};
 export const MAX_INTRO_TITLE_LENGTH = 300;
 export const INTRO_TITLE_SECONDS = 2;
 export const INTRO_TITLE_FADE_SECONDS = 0.5;
@@ -8,7 +9,8 @@ export function parseIntroTitle(value:unknown):IntroTitle {
   if(!title||typeof title!=='object'||typeof title.enabled!=='boolean'||typeof title.text!=='string'||title.text.length>MAX_INTRO_TITLE_LENGTH){
     throw new Error('В проекте недопустимая надпись в начале видео.');
   }
-  return {enabled:title.enabled,text:title.text};
+  if(title.y!==undefined&&(typeof title.y!=='number'||!Number.isFinite(title.y)||title.y<.1||title.y>.9))throw new Error('В проекте недопустимая высота надписи.');
+  return {enabled:title.enabled,text:title.text,...(title.y===undefined?{}:{y:title.y})};
 }
 
 export function activeIntroText(title?:IntroTitle):string {
@@ -20,9 +22,10 @@ export function introTitleOpacity(time:number):number {
 }
 
 // A strip saves memory in both encoders. Keep its origin chroma-aligned for FFmpeg.
-export function introTitleStrip(height:number){
-  const y=2*Math.floor(height*.18/2);
-  return {y,height:height-2*y};
+export function introTitleStrip(height:number,centre=.5){
+  const half=Math.min(.32,centre-.02,.98-centre);
+  const y=2*Math.floor(height*(centre-half)/2);
+  return centre===.5?{y,height:height-2*y}:{y,height:2*Math.floor(height*half)};
 }
 
 export function wrapIntroTitle(text:string,maxWidth:number,measure:(line:string)=>number):string[] {
@@ -47,8 +50,8 @@ export function wrapIntroTitle(text:string,maxWidth:number,measure:(line:string)
 }
 
 /** Paint once, then fade the whole raster as a group (including its outline). */
-export function paintIntroTitle(canvas:HTMLCanvasElement,text:string,width:number,height:number){
-  const strip=introTitleStrip(height);
+export function paintIntroTitle(canvas:HTMLCanvasElement,text:string,width:number,height:number,centre?:number){
+  const strip=introTitleStrip(height,centre);
   canvas.width=width;canvas.height=strip.height;
   const ctx=canvas.getContext('2d');
   if(!ctx)throw new Error('Не удалось создать слой надписи.');
@@ -72,10 +75,10 @@ export function paintIntroTitle(canvas:HTMLCanvasElement,text:string,width:numbe
   }
 }
 
-export async function introTitlePng(text:string,width:number,height:number):Promise<Uint8Array<ArrayBuffer>> {
+export async function introTitlePng(text:string,width:number,height:number,centre?:number):Promise<Uint8Array<ArrayBuffer>> {
   const canvas=document.createElement('canvas');
   try{
-    paintIntroTitle(canvas,text,width,height);
+    paintIntroTitle(canvas,text,width,height,centre);
     const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>{
       if(value)resolve(value);else reject(new Error('Не удалось сохранить слой надписи.'));
     },'image/png'));

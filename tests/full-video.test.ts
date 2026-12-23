@@ -17,7 +17,7 @@ test('cut across an existing split and an entire source in output time', () => {
   assert.deepEqual(original, fullVideoSegments(sources));
 });
 
-test('edited validation enforces source order, unique IDs, disjoint source bounds and budget', () => {
+test('edited validation enforces unique IDs, disjoint source bounds and budget', () => {
   const sources = [source('a',200), source('b',200)];
   const clips = fullVideoSegments(sources), [a,b] = clips;
   assert.ok(validateEditedVideo(sources,clips));
@@ -25,7 +25,19 @@ test('edited validation enforces source order, unique IDs, disjoint source bound
   assert.equal(validateEditedVideo(sources,[b]),null);
   const first = {...a,duration:2}, second = {...a,id:'next',start:2,duration:.2};
   assert.equal(validateEditedVideo(sources,[first,second]),null);
-  for(const seq of [[],[b,first],[first,{...second,start:2-1e-12}],[{...first,start:199}],[first,{...second,id:first.id}],[{...first,duration:.2-1e-12}],[{...first,start:NaN}]]) assert.ok(validateEditedVideo(sources,seq));
+  for(const seq of [[],[first,{...second,start:2-1e-12}],[{...second,start:1.9},first],[{...first,start:199}],[first,{...second,id:first.id}],[{...first,duration:.2-1e-12}],[{...first,start:NaN}]]) assert.ok(validateEditedVideo(sources,seq));
+});
+
+test('pieces may be arranged in any order as long as no footage repeats', () => {
+  const sources = [source('a',100), source('b',50)];
+  const piece = (id: string, sourceId: string, start: number, duration: number) => ({ id, sourceId, start, duration, score: 1, reason: 'manual' as const });
+  const best = piece('best','a',60,3), early = piece('early','a',5,4), other = piece('other','b',1,2);
+  assert.equal(validateEditedVideo(sources,[best,other,early]),null);
+  assert.equal(validateEditedVideo(sources,[best,early,piece('next','a',9,2)]),null);
+  assert.match(validateEditedVideo(sources,[best,other,piece('again','a',62.9,1)])!,/не должны пересекаться/);
+  assert.match(validateEditedVideo(sources,[best,piece('lost','c',0,1)])!,/нет в проекте/);
+  const cut = cutVideoRange([best,other,early],1,4);
+  assert.deepEqual(cut.map(s=>[s.sourceId,s.start,s.duration]),[['a',60,1],['b',2,1],['a',5,4]]);
 });
 
 test('decimal selection at a source seam does not leave a microscopic fragment', () => {

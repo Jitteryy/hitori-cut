@@ -6,6 +6,8 @@ import type {SimpleAudioSettings} from './simple-audio';
 import SimpleAudioControls from './SimpleAudioControls';
 import KuaishouDiscovery from './KuaishouDiscovery';
 import {recordImported,type Candidate} from './discovery';
+import type {Clip} from './metro-feed';
+import type {Chosen} from './auto/runner';
 import SoundLibrary from './SoundLibrary';
 import type {SavedSound} from './sound-library';
 import {clock,sizeLabel} from './project';
@@ -20,7 +22,7 @@ type Downloaded={
   audioApplied:boolean;appliedSound:AppliedSound|null;audioSettings:SimpleAudioSettings;audioDraft:SimpleAudioSettings;
   warning:string;quality:string;duration:number;
 };
-type Props={active?:boolean;onUseInEditor:(files:File[],separate?:SeparateTrack,reviewAt?:number)=>Promise<void>;onBusyChange:(busy:boolean)=>void};
+type Props={active?:boolean;/** The whole edit in one go, from this exact video. */onAuto:(chosen:Chosen)=>void;onUseInEditor:(files:File[],separate?:SeparateTrack,reviewAt?:number)=>Promise<void>;onBusyChange:(busy:boolean)=>void};
 const MAX_RETAINED_BYTES=600*1024**2;
 const messageOf=(error:unknown)=>error instanceof Error?error.message:String(error);
 function inspectLinks(text:string){
@@ -40,7 +42,7 @@ function simpleStatus(message:string){
 function audioNote(settings:SimpleAudioSettings,soundName:string|null){
   return `Исходный звук: ${Math.round(settings.originalVolume*100)}%. ${soundName?`Свой звук: «${soundName}», ${Math.round(settings.addedVolume*100)}%.`:'Без добавленной дорожки.'} Нейроочистка и разделение звука не используются.`;
 }
-export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:Props){
+export default function KuaishouPanel({active=true,onAuto,onUseInEditor,onBusyChange}:Props){
   const [text,setText]=useState(''),[manual,setManual]=useState(false),[pasteIssue,setPasteIssue]=useState('');
   const source=useRef<HTMLTextAreaElement>(null),discovery=useRef<HTMLDivElement>(null),audioOptions=useRef<HTMLDetailsElement>(null);
   const {links,issue}=inspectLinks(text);
@@ -239,7 +241,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
       </div>
     </div>
     <div id="ks-search" ref={discovery} hidden={manual}>
-      <KuaishouDiscovery active={active} visible={!manual} disabled={blocked} onQueue={queueDiscoveryLink} onLoad={loadPick} onStop={stop}/>
+      <KuaishouDiscovery active={active} visible={!manual} disabled={blocked} onQueue={queueDiscoveryLink} onAuto={(clip:Clip)=>onAuto({clip})} onLoad={loadPick} onStop={stop}/>
     </div>
     <div id="ks-manual" className="ks-manual" hidden={!manual}>
     <div className="import-form">
@@ -291,7 +293,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
           <div className="import-result-badges"><span className="import-result-badge original">Картинка без перекодирования</span><span className={'import-result-badge '+(item.audioApplied?'processed':'original')}>{item.audioApplied?item.appliedSound?'Добавлен свой звук':'Громкость настроена':'Звук не изменён'}</span></div>
           <h3 title={item.file.name}>{item.file.name}</h3><div className="import-file-facts"><span>{item.quality}</span><span>{clock(item.duration)} · целиком</span><span>{sizeLabel(item.file.size)}</span></div><p className="audio-applied">{item.warning}</p>
           <details className="result-simple-audio"><summary>Изменить звук этого ролика</summary><div className="result-audio-content"><p className="result-audio-selection">{ownSound?<>После применения: <strong>{ownSound.name}</strong></>:'После применения: без добавленной дорожки.'}</p><button className="text-button" disabled={blocked} onClick={()=>openSoundLibrary(item.id)}>{ownSound?'Сменить звук в библиотеке':'Выбрать звук в библиотеке'}</button><SimpleAudioControls value={item.audioDraft} hasSound={!!ownSound} soundDuration={ownSound?.duration} disabled={blocked} onChange={value=>setResults(current=>current.map(other=>other.id===item.id?{...other,audioDraft:value}:other))}/><button className="result-audio-apply" disabled={blocked} onClick={()=>void applyAudio(item)}>Применить только к этому ролику</button><p>Звук берётся из оригинала. Картинка не меняется.</p></div></details>
-          <div className="import-result-actions"><a className="export-button" href={item.url} download={item.file.name}>Скачать MP4</a><button disabled={blocked||archivedVersions.current.has(item.file)} onClick={()=>void keepResult(item)}>{archivedVersions.current.has(item.file)?'В «Моих видео»':'В «Мои видео»'}</button><button disabled={blocked} onClick={()=>void openEditor([item])}>Открыть в редакторе</button></div>
+          <div className="import-result-actions"><a className="export-button" href={item.url} download={item.file.name}>Скачать MP4</a><button disabled={blocked||archivedVersions.current.has(item.file)} onClick={()=>void keepResult(item)}>{archivedVersions.current.has(item.file)?'В «Моих видео»':'В «Мои видео»'}</button><button disabled={blocked} title="Готовый ролик с твоей озвучкой одной кнопкой" onClick={()=>onAuto({file:item.original})}>Смонтировать</button><button disabled={blocked} onClick={()=>void openEditor([item])}>Открыть в редакторе</button></div>
           <div className="import-result-secondary">{item.audioApplied&&<a className="text-link" href={item.originalUrl} download={item.original.name}>Скачать оригинал без изменений</a>}<button className="text-button import-remove" disabled={blocked} onClick={()=>remove(item.id)}>Убрать из вкладки</button></div>
         </div></article>;
       })}

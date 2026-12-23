@@ -20,10 +20,52 @@ Defaults remain 1080p, 60 fps, vertical 9:16 with the entire sharp frame over a 
 
 Autosave remains a separate lightweight draft. If its source files still match a saved project, **Восстановить** reconnects them automatically. Saving a named version remains explicit; removing a snapshot does not delete exported MP4s.
 
+## Automatic edit
+
+Open [Автомонтаж](https://jitteryy.github.io/hitori-cut/#auto) and choose a narration once. After that one press makes a finished vertical video of about the narration's length: the narration once and uncut, one-word captions, a short opening title and the logo.
+
+- **Автомонтаж** (later **Найти другой**) takes a fresh clip from the feed below, checks it for fights and edits it. Several originals may be tried; the first clear one that carries the whole narration wins.
+- **Смонтировать** next to the feed clip or at an imported link, **Смонтировать свой файл**, and **Автомонтаж** above an open montage make the same edit from exactly that footage. The choice is never replaced. If the usual rules find too little, the result is labelled as a draft; if there is no fight, it says so and makes nothing.
+- **Переделать** changes the selection: another opening, and at least a quarter of the scenes are different. If the footage has no other good selection, it says so.
+- **Править вручную** opens the reel as an ordinary project with the same pieces, words, title and mix. The montage that was open is saved as its own project first.
+
+The narration, checked words, title phrases, logo strength, framing and mix are kept in this browser. If the site data was cleared, the screen names the file to choose again. Words are recognised on the device (GigaAM, 225 MB, first use only) and can be corrected; **Сохранить слова в файл** writes them to a small file that restores them without the model.
+
+### How moments are found
+
+Everything runs in the browser. A worker decodes the recording and reads the place where the game itself reports a result: the reward row, the notice line with its squad badge and the red kill counter. Gunfire in the sound track shows where the fight begins.
+
+- An **elimination** needs the reward row; the line, badge, counter and shots only make it more certain. The notice line without a reward is a **knock** and is never called a kill. Lines that name a squad mate are ignored. A notice that stays on screen is counted once.
+- Sound or movement alone gives a guess, used only in a labelled draft. The screen shows confirmed kills, knocks and doubtful moments separately, and the title counts only confirmed kills.
+- Cuts already present in the recording are found first, so a piece never contains a foreign transition. Neighbouring pieces cannot overlap, so nothing is shown twice.
+- The opening pays off within 1.5 seconds, a strong moment closes the video, and four to seven scenes are preferred. The last kill gets one small push into the picture, which can be turned off.
+
+It reads the game's own HUD. Recordings with a hidden, covered or very small HUD give nothing. Two kills within about 0.4 seconds may be counted as one.
+
+### What a complaint changes
+
+Under a finished video, up to four remarks can be marked. They are plain numbers in this browser, not model training, and **Сбросить оценки** puts them back.
+
+| Remark | 1st | 2nd | 3rd |
+| --- | --- | --- | --- |
+| Слабые киллы: least confidence | 0.7 | 0.8, no knocks | |
+| Есть паузы: longest lead-in (2.6 s) | 2.1 s | 1.75 s | 1.5 s |
+| Плохая картинка: least share of sharp frames in a feed clip (50%) | 80% | 90% | 95% |
+| Много эффектов | no push | no coloured words | |
+
+### What needs the network
+
+Only the automatic choice and feed clips: the list comes from the `metro-index` branch, the originals from the public Kuaishou servers. Some of these servers give a few dozen kilobytes a second per connection, so a slow file is finished in parts. While one clip is examined the next one is downloaded. Used clips and reposts of the same fights are not taken again; votes in the feed are read but never changed. Own files work without a network. Nothing is uploaded and nothing is published automatically.
+
+### Picture
+
+The output is 1080×1920 H.264 High with AAC 48 kHz. 60 fps is written only when the recording has it. Most originals are 720p: they are scaled, not restored, and the screen states the source size. Denoising, sharpening and deblocking were compared with plain scaling on dark, moving, distant and 60 fps scenes; the difference was not visible, so the simpler way stays. There is one lossy encode, at up to 12 Mbit/s.
+
 ## Find footage with visible overlays
 
 Open [Kuaishou](https://jitteryy.github.io/hitori-cut/#kuaishou) for an endless vertical feed of PUBG Mobile Metro Royale fights in which cheat overlays are visible on screen. The clip plays in the centre and opens just before the first visible overlay. Clips with a large overlay and a look close to the owner's own edits come first. Scroll, swipe, use ↑ / ↓ or the arrows.
 
+- **Смонтировать** makes the finished video from this clip, see *Automatic edit*.
 - **В монтаж** sends the clip to the editor with one click and opens it at the first moment with a visible overlay. It takes the public file the feed is already playing, which is also what the importer returns, so a clip that was watched opens almost at once. If this fails or takes longer than 20 seconds, the importer joins and the first complete file wins.
 - **Не то** removes a clip and shows the next one immediately; **Отменить** brings it back. **На потом** saves it. Both votes, clips sent to the editor and earlier imports change the order of everything that follows and of the personal **Топ-10**.
 - When unseen clips run out, the best ones repeat and are marked **Повтор**. Unrelated videos are never used as a filler. New finds appear after the current clip without a reload.
@@ -151,7 +193,7 @@ The static editor and local volume/music processing can work from the portable l
 
 ## Important limitations
 
-- Normal export does not recognize kills or select highlights: it retains all input footage. Legacy heuristic planner source/tests are retained for compatibility, not invoked by the whole-video interface.
+- Normal export does not recognize kills or select highlights: it retains all input footage. Only **Автомонтаж** selects moments, and it reads them from the game's HUD. Legacy heuristic planner source/tests are retained for compatibility, not invoked by the whole-video interface.
 - Full browser audio decoding is deliberately capped at 24 MiB / 90 seconds for a video, and 24 MiB / 180 seconds for music. Longer/larger recordings use bounded visual sampling instead. Music can still be used in the export when automatic tempo detection is unavailable.
 - Visual analysis samples at most 60 frames per recording. Short events can be missed. Automatic tempo and beat alignment are approximate, not perfect music understanding.
 - Short music is padded with silence after it ends, not silently repeated. Choose a long enough music section.

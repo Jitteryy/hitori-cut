@@ -121,21 +121,88 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
   }
 }
 
+/**
+ * Reads a file of known size. The network gives some of these files at a few dozen kilobytes a second per connection
+ * and others at full speed. When the rest would take long, helpers fetch it in parts from the end until they meet
+ * the first connection. If parts are not supported, the first connection simply goes on alone.
+ */
+export async function readInParts(url:string,response:Response,total:number,signal:AbortSignal,grown:(bytes:number)=>void,{part=1024**2,helpers=5,glance=1500,/** Bytes a second. */slow=1024**2,/** Seconds. */patience=8}={}):Promise<Uint8Array<ArrayBuffer>>{
+  const data=new Uint8Array(total),FREE=0,TAKEN=1,READY=2,parts=new Uint8Array(Math.ceil(total/part));
+  const over=new AbortController(),running=AbortSignal.any([signal,over.signal]),reader=response.body!.getReader();
+  let front=0,side=0,seen=0,finish=()=>{};
+  const complete=new Promise<null>(resolve=>{finish=()=>resolve(null);});
+  const whole=()=>parts.every(state=>state===READY),ready=(i:number)=>{parts[i]=READY;if(whole())finish();};
+  const here=()=>Math.floor(front/part),show=()=>grown(Math.min(total,front+side));
+  async function help(){
+    for(let faults=0;faults<3&&!running.aborted;){
+      const i=parts.lastIndexOf(FREE),from=i*part,to=Math.min(total,from+part);let at=from;
+      if(i<0)return;
+      parts[i]=TAKEN;
+      try{
+        const piece=await fetch(url,{headers:{Range:`bytes=${from}-${to-1}`},signal:running,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+        if(piece.status!==206||!piece.body){void piece.body?.cancel().catch(()=>{});faults=3;throw new Error('Без частей.');}
+        const stream=piece.body.getReader();
+        for(let step=await stream.read();!step.done;step=await stream.read()){
+          if(at+step.value.length>to)throw new Error('Лишние данные.');
+          data.set(step.value,at);at+=step.value.length;side+=step.value.length;show();
+        }
+        if(at<to)throw new Error('Часть не дошла.');
+        ready(i);
+      }catch{side-=at-from;faults++;if(parts[i]===TAKEN)parts[i]=FREE;}
+    }
+  }
+  let team:Promise<void>[]=[];
+  const watch=setInterval(()=>{
+    const speed=(front+side-seen)/glance*1000;seen=front+side;
+    if(!team.length&&speed<slow&&(total-front)/Math.max(1,speed)>patience)team=Array.from({length:helpers},help);
+  },glance);
+  try{
+    for(let entered=true;entered;){
+      const step=await Promise.race([reader.read(),complete]);
+      if(!step)break;
+      if(step.done)throw new Error('Kuaishou не отдал файл целиком. Попробуй ещё раз.');
+      const before=here(),bytes=step.value.subarray(0,total-front);
+      data.set(bytes,front);front+=bytes.length;show();
+      for(let i=before;i<(front===total?parts.length:here());i++)ready(i);
+      // It ends where a helper already is.
+      entered=front<total&&(here()===before||parts[here()]===FREE);
+    }
+    if(!whole())await Promise.race([Promise.all(team),complete]);
+    signal.throwIfAborted();
+    if(!whole())throw new Error('Kuaishou не отдал файл целиком. Попробуй ещё раз.');
+    return data;
+  }finally{clearInterval(watch);over.abort();await reader.cancel().catch(()=>{});}
+}
 async function downloadPreview(url:string,name:string,signal:AbortSignal,report:(message:string,progress?:number)=>void):Promise<File>{
   const response=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
   const announced=Number(response.headers.get('content-length'))||0;
   if(!response.ok||!response.body||announced>MAX_IMPORT_BYTES){await response.body?.cancel();throw new Error('Kuaishou больше не отдаёт этот ролик. Выбери следующий.');}
-  const chunks:Uint8Array<ArrayBuffer>[]=[],reader=response.body.getReader();let bytes=0;
-  try{
-    for(let part=await reader.read();!part.done;part=await reader.read()){
-      chunks.push(part.value as Uint8Array<ArrayBuffer>);bytes+=part.value.byteLength;
-      if(bytes>MAX_IMPORT_BYTES)throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');
-      report(`Загружаю ролик: ${Math.round(bytes/1024**2)} МБ`,announced?bytes/announced:undefined);
-    }
-  }finally{await reader.cancel().catch(()=>{});}
+  const chunks:Uint8Array<ArrayBuffer>[]=[],size=(bytes:number)=>Math.round(bytes/1024**2);
+  if(announced)chunks.push(await readInParts(url,response,announced,signal,bytes=>report(`Загружаю ролик: ${size(bytes)} из ${Math.max(1,size(announced))} МБ`,bytes/announced)));
+  else{
+    const reader=response.body.getReader();let bytes=0;
+    try{
+      for(let part=await reader.read();!part.done;part=await reader.read()){
+        chunks.push(part.value as Uint8Array<ArrayBuffer>);bytes+=part.value.byteLength;
+        if(bytes>MAX_IMPORT_BYTES)throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');
+        report(`Загружаю ролик: ${size(bytes)} МБ`);
+      }
+    }finally{await reader.cancel().catch(()=>{});}
+  }
   const blob=new Blob(chunks,{type:'video/mp4'});
   await validateVideoBlob(blob,announced);
   return new File([blob],name,{type:'video/mp4'});
+}
+const clipFileName=(url:string)=>`kuaishou-${/3x[a-z0-9]{13}/.exec(url)?.[0]??Date.now().toString(36)}.mp4`;
+/**
+ * The automatic edit takes the public file only: when it fails, the next clip is a better use of time than the importer's queue.
+ * A slow connection may take its time while the file keeps coming; one that stands still for `quiet` ms is dropped.
+ */
+export function downloadClip(item:{url:string;preview:string},signal:AbortSignal,report:(message:string,progress?:number)=>void,quiet=15_000):Promise<File>{
+  const still=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
+  const wait=()=>{clearTimeout(timer);timer=setTimeout(()=>still.abort(new Error('Ролик перестал скачиваться.')),quiet);};
+  wait();
+  return downloadPreview(item.preview,clipFileName(item.url),AbortSignal.any([signal,still.signal,AbortSignal.timeout(300_000)]),(message,progress)=>{wait();report(message,progress);}).finally(()=>clearTimeout(timer));
 }
 const HEAD_START=20_000;
 /**
@@ -152,7 +219,7 @@ export async function importClip(item:{url:string;preview?:string},signal:AbortS
     return {file,duration:metadata!.duration};
   };
   const copy=async(preview:string)=>{
-    const name=`kuaishou-${/3x[a-z0-9]{13}/.exec(item.url)?.[0]??Date.now().toString(36)}.mp4`,file=await downloadPreview(preview,name,running,show);
+    const file=await downloadPreview(preview,clipFileName(item.url),running,show);
     return {file,duration:(await getVideoMetadata(file,running)).duration};
   };
   try{

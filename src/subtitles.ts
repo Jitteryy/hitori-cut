@@ -1,7 +1,14 @@
 import type {AudioRange} from './contracts';
 
 /** Source seconds until mapped through the selected audio's retained ranges. */
-export type SubtitleWord = {start:number; end:number; text:string; recognizedText?:string; manual?:true};
+export type SubtitleWord = {start:number; end:number; text:string; recognizedText?:string; manual?:true; accent?:true};
+/** Optional caption look: the baseline as a share of the frame height, and a small settling motion instead of the swipe. */
+export type CaptionStyle = Readonly<{y:number}>;
+export function parseCaptionStyle(value:unknown):CaptionStyle {
+  const y=(value as Partial<CaptionStyle>|null)?.y;
+  if(typeof y!=='number'||!Number.isFinite(y)||y<.2||y>.95)throw new Error('Некорректная высота субтитров.');
+  return {y};
+}
 export type SubtitleReplacement = Readonly<{from:string; to:string}>;
 export const CURRENT_SUBTITLE_MODEL = 'gigaam-v3-ctc-int8' as const;
 export const MAX_SUBTITLE_REPLACEMENTS = 200;
@@ -40,10 +47,10 @@ export function parseVoiceSubtitles(value:unknown):VoiceSubtitles {
   let previousEnd=0;
   return {soundId,...(model===CURRENT_SUBTITLE_MODEL?{model}:{}),...(rules.length?{replacements:rules}:{}),words:words.map(w=>{
     if(!w||!Number.isFinite(w.start)||!Number.isFinite(w.end)||w.start<previousEnd||w.end<=w.start||w.end>3601||!isSubtitleToken(w.text))return fail();
-    const {start,end,text,recognizedText,manual}=w;
-    if(recognizedText!==undefined&&!isSubtitleToken(recognizedText)||manual!==undefined&&(manual!==true||recognizedText===undefined))return fail();
+    const {start,end,text,recognizedText,manual,accent}=w;
+    if(recognizedText!==undefined&&!isSubtitleToken(recognizedText)||manual!==undefined&&(manual!==true||recognizedText===undefined)||accent!==undefined&&accent!==true)return fail();
     previousEnd=end;
-    return {start,end,text,...(recognizedText!==undefined?{recognizedText}:{}),...(manual?{manual}:{})};
+    return {start,end,text,...(recognizedText!==undefined?{recognizedText}:{}),...(manual?{manual}:{}),...(accent?{accent}:{})};
   })};
 }
 
@@ -52,9 +59,9 @@ function withReplacements(track:VoiceSubtitles,replacements:readonly SubtitleRep
   const rules=new Map(replacements.map(({from,to})=>[wordKey(from),to]));
   return {...base,...(replacements.length?{replacements}:{}),words:track.words.map(word=>{
     if(word.manual)return word;
-    const {start,end}=word, original=recognizedSubtitleText(word);
+    const {start,end}=word, original=recognizedSubtitleText(word), accent=word.accent?{accent:word.accent}:{};
     const text=rules.get(wordKey(original))??original;
-    return text===original?{start,end,text}:{start,end,text,recognizedText:original};
+    return text===original?{start,end,text,...accent}:{start,end,text,recognizedText:original,...accent};
   })};
 }
 
@@ -68,7 +75,7 @@ export function editSubtitleWord(track:VoiceSubtitles,index:number,text:string):
 export function resetSubtitleWord(track:VoiceSubtitles,index:number):VoiceSubtitles {
   const word=track.words[index];
   if(!word?.manual)return track;
-  const original={start:word.start,end:word.end,text:recognizedSubtitleText(word)};
+  const original:SubtitleWord={start:word.start,end:word.end,text:recognizedSubtitleText(word),...(word.accent?{accent:word.accent}:{})};
   return withReplacements({...track,words:track.words.map((w,i)=>i===index?original:w)},track.replacements??[]);
 }
 
@@ -123,7 +130,7 @@ export function mapSubtitleWords(words:readonly SubtitleWord[],ranges:readonly A
     while(index<words.length&&words[index].end<=range.start)index++;
     for(let i=index;i<words.length&&words[i].start<end;i++){
       const w=words[i];
-      out.push({start:offset+(Math.max(range.start,w.start)-range.start),end:offset+(Math.min(end,w.end)-range.start),text:w.text});
+      out.push({start:offset+(Math.max(range.start,w.start)-range.start),end:offset+(Math.min(end,w.end)-range.start),text:w.text,...(w.accent?{accent:w.accent}:{})});
     }
     offset+=range.duration;
   }
@@ -140,46 +147,58 @@ export function subtitleAt(words:readonly SubtitleWord[],time:number):string {
   return activeSubtitle(words,time)?.text??'';
 }
 
-export type SubtitlePose = Readonly<{text:string;phase:number}>;
+export type SubtitlePose = Readonly<{text:string;phase:number;accent?:true;settle?:true}>;
 const EMPTY_POSE:SubtitlePose={text:'',phase:0};
 const POSE_STEPS=3;
+export const samePose=(a:SubtitlePose|undefined,b:SubtitlePose)=>!!a&&a.text===b.text&&a.phase===b.phase&&a.accent===b.accent&&a.settle===b.settle;
+// 95% -> 103% -> 100% within about a seventh of a second, in steps both exporters can draw.
+const SETTLE=[.95,.985,1.015,1.03,1.02,1.008];
+const SETTLE_SECONDS=.15;
 
 /** One word on screen. Sample the eased edge motion on the edit clock so scrubbing
  * and either exporter see the same frame. Leave a steady center even for short words. */
-export function subtitlePoseAt(words:readonly SubtitleWord[],time:number):SubtitlePose {
+export function subtitlePoseAt(words:readonly SubtitleWord[],time:number,style?:CaptionStyle):SubtitlePose {
   const word=activeSubtitle(words,time);
   if(!word)return EMPTY_POSE;
-  const duration=word.end-word.start;
+  const duration=word.end-word.start,accent=word.accent?{accent:word.accent}:{};
+  if(style){
+    const step=Math.floor((time-word.start)/Math.min(SETTLE_SECONDS,duration*.6)*SETTLE.length+1e-7);
+    return {text:word.text,phase:step<SETTLE.length?step+1:0,settle:true,...accent};
+  }
   // A flash shorter than about 3 frames needs to stay legible on every frame.
-  if(duration<.1)return {text:word.text,phase:0};
+  if(duration<.1)return {text:word.text,phase:0,...accent};
   const enter=Math.min(.070,duration*.27),exit=Math.min(.045,duration*.20);
   const edge=(span:number,elapsed:number)=>Math.max(0,Math.ceil((1-elapsed/span)*POSE_STEPS-1e-7));
   const incoming=edge(enter,time-word.start),outgoing=edge(exit,word.end-time);
-  return {text:word.text,phase:incoming||(-outgoing||0)};
+  return {text:word.text,phase:incoming||(-outgoing||0),...accent};
 }
 
 const CAPTION_BASELINE=.88;
 /** Even bounds keep the FFmpeg transparent strip on its 4:2:0 chroma grid. */
-export function subtitleStrip(width:number,height:number) {
-  const short=Math.min(width,height),baseline=height*CAPTION_BASELINE;
+export function subtitleStrip(width:number,height:number,style?:CaptionStyle) {
+  const short=Math.min(width,height),baseline=height*(style?.y??CAPTION_BASELINE);
   const y=Math.max(0,2*Math.floor((baseline-.125*short)/2));
   const bottom=Math.min(height,2*Math.ceil((baseline+.075*short)/2));
   return {y,height:bottom-y};
 }
 
-export function drawSubtitle(ctx:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D,width:number,height:number,{text,phase}:SubtitlePose,rasterScale=1):void {
+const ACCENT='#5fe3ff';
+export function drawSubtitle(ctx:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D,width:number,height:number,{text,phase:pose,accent,settle}:SubtitlePose,rasterScale=1,style?:CaptionStyle):void {
   if(!text)return;
+  const phase=settle?0:pose,pop=settle&&pose>0?SETTLE[pose-1]:1;
   const size=Math.max(1,Math.round(Math.min(width,height)*.076));
   const edge=Math.abs(phase)/POSE_STEPS,motion=edge*edge;
-  const stretch=1+.16*motion,limit=width*.86/stretch;
+  const stretch=(1+.16*motion)*pop,limit=width*.86/stretch;
   ctx.save();
   try{
     ctx.filter='none';ctx.globalCompositeOperation='source-over';
-    ctx.translate(width*.5,height*CAPTION_BASELINE+Math.sign(phase)*.11*size*motion);
-    ctx.scale(stretch,1-.1*motion);
+    // The settling word grows around its own middle, not around the baseline.
+    ctx.translate(width*.5,height*(style?.y??CAPTION_BASELINE)+Math.sign(phase)*.11*size*motion+(pop-1)*size*.27);
+    ctx.scale(stretch,(1-.1*motion)*pop);
     ctx.font=`900 ${size}px "Unbounded Captions", "Arial Black", Arial, sans-serif`;
     ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.lineJoin='round';
-    ctx.lineWidth=size*.052;ctx.strokeStyle='rgba(19,18,23,.68)';ctx.fillStyle='#fff';
+    ctx.lineWidth=size*.052;ctx.strokeStyle=settle?'rgba(12,11,16,.9)':'rgba(19,18,23,.68)';ctx.fillStyle=accent?ACCENT:'#fff';
+    if(settle)ctx.lineWidth=size*.12;
     ctx.shadowColor='rgba(9,7,12,.83)';ctx.shadowBlur=size*.19*rasterScale;ctx.shadowOffsetY=size*.08*rasterScale;
     ctx.globalAlpha=1-.24*motion;
     ctx.strokeText(text,0,0,limit);

@@ -4,6 +4,7 @@ import {PRESETS,type PresetId} from './montage-tools';
 
 const icons={
   edit:'M3 5h18v14H3z M8 5v14 M16 5v14 M3 10h5 M16 10h5 M3 14h5 M16 14h5',
+  auto:'M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3z',
   videos:'M3 7h18v14H3z M6 3h12 M10 11l5 3-5 3z',
   import:'M10 13a5 5 0 007.5.5l3-3a5 5 0 00-7-7l-1.7 1.7 M14 11a5 5 0 00-7.5-.5l-3 3a5 5 0 007 7l1.7-1.7',
   backup:'M4 7h16v14H4z M2 3h20v4H2z M9 11h6',
@@ -20,7 +21,7 @@ const icons={
 export function ToolIcon({name,size=18}:{name:keyof typeof icons;size?:number}){
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]}/></svg>;
 }
-const tabs=['edit','videos','import'] as const;
+const tabs=['edit','auto','videos','import'] as const;
 type Tab=typeof tabs[number];
 export function WorkTabs({tab,select,disabled}:{tab:Tab;select:(tab:Tab)=>void;disabled:boolean}){
   const track=useRef<HTMLDivElement>(null);
@@ -43,7 +44,7 @@ export function WorkTabs({tab,select,disabled}:{tab:Tab;select:(tab:Tab)=>void;d
     event.preventDefault();select(tabs[next]);document.getElementById('tab-'+tabs[next])?.focus();
   }
   return <nav className="work-tabs" aria-label="Навигация по студии"><div ref={track} className="work-tab-list" role="tablist" aria-label="Инструменты" onKeyDown={move}>
-    {tabs.map((id,i)=><button key={id} id={'tab-'+id} role="tab" tabIndex={tab===id?0:-1} aria-selected={tab===id} aria-controls={id+'-panel'} disabled={disabled} onClick={()=>select(id)}><ToolIcon name={id}/>{['Видео','Мои видео','Kuaishou'][i]}</button>)}
+    {tabs.map((id,i)=><button key={id} id={'tab-'+id} role="tab" tabIndex={tab===id?0:-1} aria-selected={tab===id} aria-controls={id+'-panel'} disabled={disabled} onClick={()=>select(id)}><ToolIcon name={id}/>{['Видео','Автомонтаж','Мои видео','Kuaishou'][i]}</button>)}
   </div></nav>;
 }
 

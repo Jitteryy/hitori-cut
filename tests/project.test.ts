@@ -17,7 +17,7 @@ test('edited full projects round-trip repeated source subranges up to the new li
   const text=serializeProject([source],clips,settings,null);
   const project=parseProject(text);
   assert.deepEqual(project.segments,clips);assert.deepEqual(project.settings,settings);
-  for(const mutate of [(p:any)=>delete p.settings.videoCuts,(p:any)=>p.settings.videoCuts='yes',(p:any)=>p.settings.keepFullVideo=false,(p:any)=>p.segments.reverse(),(p:any)=>p.segments.push({...p.segments[99],start:50,id:'extra'})]){
+  for(const mutate of [(p:any)=>delete p.settings.videoCuts,(p:any)=>p.settings.videoCuts='yes',(p:any)=>p.settings.keepFullVideo=false,(p:any)=>p.segments[1].start=.1,(p:any)=>p.segments.push({...p.segments[99],start:50,id:'extra'})]){
     const copy=JSON.parse(text);mutate(copy);assert.throws(()=>parseProject(JSON.stringify(copy)));
   }
 });

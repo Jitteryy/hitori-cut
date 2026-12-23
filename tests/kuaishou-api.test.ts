@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {extractKuaishouLinks,importClip,parseImportJob,validateVideoBlob,importFromKuaishou} from '../src/kuaishou-api';
+import {downloadClip,extractKuaishouLinks,importClip,parseImportJob,validateVideoBlob,importFromKuaishou,readInParts} from '../src/kuaishou-api';
 
 test('extracts genuine public share links from prose, strips punctuation and deduplicates',()=>{
   assert.deepEqual(extractKuaishouLinks('快手：https://v.kuaishou.com/AbCd。 https://v.kuaishou.com/AbCd\nhttps://www.kuaishou.com/short-video/3xyz?x=1.'),['https://v.kuaishou.com/AbCd','https://www.kuaishou.com/short-video/3xyz?x=1']);
@@ -179,6 +179,53 @@ test('the importer joins a slow download, the first complete file wins and stopp
     const rejection=assert.rejects(both,{name:'AbortError'});stop.abort();await rejection;
     assert.deepEqual([direct?.aborted,transfer?.aborted],[true,true]);
   }finally{globalThis.fetch=original;restore();context.mock.timers.reset();}
+});
+test('a crawling file is finished in parts from the end, byte for byte',async()=>{
+  const original=globalThis.fetch,total=1003,data=Uint8Array.from({length:total},(_,i)=>i*7%251),pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+  /** The first connection: `step` bytes every `ms`. */
+  const first=(step:number,ms:number)=>new Response(new ReadableStream({async start(stream){try{for(let i=0;i<total;i+=step){if(ms)await pause(ms);stream.enqueue(data.slice(i,i+step));}stream.close();}catch{/* cancelled */}}}));
+  const ranges:string[]=[],seen:number[]=[],options={part:100,helpers:3,glance:20,patience:.3},never=new AbortController().signal;
+  const serve=(answer:(from:number,to:number,n:number)=>Response|Promise<Response>)=>{ranges.length=seen.length=0;globalThis.fetch=async(_input,init)=>{
+    const range=new Headers(init?.headers).get('range')!;ranges.push(range);init?.signal?.throwIfAborted();
+    const [,from,to]=/^bytes=(\d+)-(\d+)$/.exec(range)!.map(Number);return answer(from,to,ranges.length);
+  };};
+  const read=(response:Response,signal=never)=>readInParts('https://cdn.kwimgs.com/a.mp4',response,total,signal,bytes=>seen.push(bytes),options);
+  try{
+    const good=(from:number,to:number)=>new Response(data.slice(from,to+1),{status:206});
+    serve(good);assert.deepEqual(await read(first(200,0)),data);assert.deepEqual(ranges,[],'a quick file needs one request');assert.equal(seen.at(-1),total);
+    serve(good);const t=Date.now();assert.deepEqual(await read(first(5,8)),data);
+    assert.ok(ranges[0]==='bytes=1000-1002'&&ranges.length>=5&&ranges.length<=11&&new Set(ranges).size===ranges.length);assert.ok(Date.now()-t<900,'much quicker than 200 steps of 8 ms');assert.ok(seen.every(n=>n<=total));
+    // A failed, short or oversized part is asked for again.
+    serve((from,to,n)=>{if(n===1)throw new TypeError('network');return n===2?new Response(data.slice(from,to),{status:206}):n===3?new Response(data,{status:206}):good(from,to);});
+    assert.deepEqual(await read(first(5,8)),data);assert.ok(ranges.length>new Set(ranges).size);
+    // Without parts the first connection does everything, as before.
+    serve(()=>new Response(data,{status:200}));assert.deepEqual(await read(first(40,4)),data);assert.ok(ranges.length<=3);
+    // A file cut short is an error, and a stop ends every request.
+    serve(()=>new Response(null,{status:404}));await assert.rejects(readInParts('https://cdn.kwimgs.com/a.mp4',new Response(data.slice(0,500)),total,never,()=>{},options),/не отдал файл целиком/);
+    const stop=new AbortController();let open=0;serve(async()=>{open++;return new Promise<Response>((_,reject)=>stop.signal.addEventListener('abort',()=>{open--;reject(stop.signal.reason);},{once:true}));});
+    setTimeout(()=>stop.abort(),120);const body=first(5,8);await assert.rejects(readInParts('https://cdn.kwimgs.com/a.mp4',new Response(body.body!.pipeThrough(new TransformStream(),{signal:stop.signal})),total,stop.signal,()=>{},options));
+    assert.equal(open,0);assert.equal(ranges.length,3);
+  }finally{globalThis.fetch=original;}
+});
+test('the automatic download survives a slow connection and gives up on a silent one',async()=>{
+  const original=globalThis.fetch,data=transferFixture().data,bytes=new Uint8Array(await new Response(data).arrayBuffer()),pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+  let silent=false,closed=false;const said:string[]=[];
+  try{
+    globalThis.fetch=async(_input,init)=>new Response(new ReadableStream({
+      async start(stream){
+        init?.signal?.addEventListener('abort',()=>{closed=true;try{stream.error(init.signal!.reason);}catch{/* already read to the end */}},{once:true});
+        for(let i=0;i<bytes.length;i+=4){if(silent&&i>=8)return;await pause(12);stream.enqueue(bytes.slice(i,i+4));}
+        stream.close();
+      },
+    }),{headers:{'Content-Length':String(bytes.length)}});
+    // Six pieces, each quicker than the limit, together slower than it.
+    const file=await downloadClip(clip,new AbortController().signal,message=>said.push(message),60);
+    assert.equal(file.size,bytes.length);assert.equal(closed,false);assert.ok(said.length>=2);assert.match(said[0],/^Загружаю ролик: \d+ из \d+ МБ$/);
+    silent=true;
+    await assert.rejects(downloadClip(clip,new AbortController().signal,()=>{},60),/перестал скачиваться/);assert.equal(closed,true);
+    const stop=new AbortController();setTimeout(()=>stop.abort(),20);
+    await assert.rejects(downloadClip(clip,stop.signal,()=>{},5000),{name:'AbortError'});
+  }finally{globalThis.fetch=original;}
 });
 test('a damaged or missing public copy is reported instead of being imported',async()=>{
   const original=globalThis.fetch,restore=fakeVideoElement(21);

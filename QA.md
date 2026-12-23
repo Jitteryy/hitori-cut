@@ -7,6 +7,29 @@
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
 
+## Automatic edit (v1.18.0)
+
+Checked in desktop Chrome on Windows with a private narration and public clips. No media, transcript or finished video is in the repository; unit tests use fixtures drawn by code.
+
+**Detector against manual marks**, 10 recordings, 15–109 seconds, the site's own analysis:
+
+| | marked | found | missed | extra |
+| --- | --- | --- | --- | --- |
+| Eliminations | 50 | 48 | 2 | 2 |
+| Knocks | 23 | 21 | 2 | 0 |
+
+Both missed eliminations were double kills within 0.3 seconds. The recordings show the usual Metro Royale HUD; other modes and languages were not measured.
+
+**Paths**, each to a decoded, playable file: automatic choice (45 s to 1 min 50 s, mostly the download), a clip of the feed, an imported link, a local file (20–46 s), recordings open in the editor, a repeated run after a browser restart with another clip and title, a remake with another opening, manual changes of a reopened reel and a second export. The ordinary whole-video export still works.
+
+**Refusals and stops**: feed offline, media hosts unreachable, 403, a file cut short, MPEG-4 Part 2, a recording without fights, loud noise without fights, too few kills, deleted narration. Each has its own message, and the last good reel stays. A silent clip gives a normal reel. Stopping takes 0.1–0.2 seconds during analysis, rendering and a remake, and leaves the history unchanged.
+
+**Output**: 18.47 s for an 18.07 s narration, H.264 High yuv420p 1080×1920, 30 or 60 fps like the source, AAC 48 kHz about 260 kbit/s. Preview and MP4 compared at nine moments: mean difference 1.7–2.9 of 255. A 12 Mbit/s encode against a 60 Mbit/s one: PSNR 47.2 dB at 60 fps, 51.2 dB at 30 fps.
+
+**Fixed during the checks**: two close fights could overlap in the plan and stop the edit; a repeatable generator now checks thousands of plans. A crawling server held a download for minutes; the rest of such a file is now fetched in parts (0.06 → about 2 MB/s on the same clip).
+
+Not verified: phones, Firefox and Safari, sources above 1080p, recordings with a moved or hidden HUD.
+
 ## Real browser smoke tests
 
 Only synthetic test footage and a synthetic audio tone were used. No customer recordings or Telegram data were uploaded or included in the repository.

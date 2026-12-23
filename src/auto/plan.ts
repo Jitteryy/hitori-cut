@@ -1,0 +1,180 @@
+import type { Segment } from '../contracts';
+import type { FightEvent } from './events';
+import type { Range } from './shots';
+
+/** Everything the planner may use from one recording. */
+export type Footage = { sourceId: string; duration: number; events: readonly FightEvent[]; shots: readonly Range[]; /** Times with a clearly visible overlay, when the feed knows them. */ moments?: readonly number[] };
+/** Rules the ratings can move. They are plain numbers, not a trained model. */
+export type Taste = {
+  /** Longest lead-in before a result, in seconds. Shorter means fewer pauses. */
+  maxLead: number;
+  /** The same for the very first result, and the longest look after any result. */
+  maxOpening: number; maxTail: number;
+  minConfidence: number;
+  knocks: boolean;
+  /** One small push into the picture on the last kill. */
+  punch: boolean;
+};
+export const DEFAULT_TASTE: Taste = { maxLead: 2.6, maxOpening: 1.3, maxTail: 1.3, minConfidence: .6, knocks: true, punch: true };
+const DRAFT_TASTE: Taste = { ...DEFAULT_TASTE, maxLead: 4.6, punch: false }, LOOSE_TASTE: Taste = { ...DRAFT_TASTE, maxLead: 7, maxOpening: 2.6, maxTail: 2.6 };
+/**
+ * For a recording the person chose, when the usual rules give nothing: first longer lead-ins to real kills,
+ * only then moments known by their sound alone. The result is always labelled as a draft.
+ */
+export const DRAFT_TASTES: readonly Taste[] = [DRAFT_TASTE, LOOSE_TASTE, { ...DRAFT_TASTE, minConfidence: .25 }, { ...LOOSE_TASTE, minConfidence: .25 }];
+
+export type Scene = { key: string; sourceId: string; events: FightEvent[]; first: number; last: number; lead: number; tail: number; strength: number };
+export type AutoEdit = {
+  segments: Segment[]; scenes: Scene[];
+  /** Every elimination in the edit, sure and probable, and knocks counted separately. */
+  eliminations: number; knocks: number; guesses: number;
+  /** When the first result appears. */
+  payoff: number;
+  signature: string; score: number;
+};
+
+/** Sure enough to be counted aloud: the game itself showed it. */
+export const confirmed = (e: Pick<FightEvent, 'kind' | 'confidence'>): boolean => e.kind === 'elimination' && e.confidence >= .8;
+
+const TOGETHER = 3, LONGEST = 7, LEAD = .7, TAIL = .45, PUNCH = 1.07;
+/** Kept free at every border: a piece grows by up to one output frame when its length is rounded. */
+const EDGE = .04;
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+const worth = (e: FightEvent) => (e.kind === 'elimination' ? 1 : e.kind === 'knock' ? .7 : .3) * (.6 + .4 * e.confidence);
+
+/** Kills that follow each other at once stay one continuous scene. */
+export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scene[] {
+  const { sourceId, events, shots, moments } = footage, all = [...events].sort((a, b) => a.result - b.result);
+  const usable = (e: FightEvent) => e.own && e.confidence >= taste.minConfidence && (taste.knocks || e.kind !== 'knock');
+  const shotOf = (time: number) => shots.findIndex(s => time >= s.start - .05 && time <= s.end + .05);
+  const groups: FightEvent[][] = [];
+  for (const [i, event] of all.entries()) {
+    if (!usable(event)) continue;
+    const group = groups[groups.length - 1], before = group?.[group.length - 1];
+    if (before && all[i - 1] === before && event.result - before.result <= TOGETHER && shotOf(before.result) === shotOf(event.result)) group.push(event);
+    else groups.push([event]);
+  }
+  const split = (group: FightEvent[]): FightEvent[][] => {
+    if (group.length < 2 || group[group.length - 1].result - group[0].result <= LONGEST) return [group];
+    let at = 1;
+    for (let i = 2; i < group.length; i++) if (group[i].result - group[i - 1].result > group[at].result - group[at - 1].result) at = i;
+    // Without a pause long enough for an ending and a lead-in it stays one scene.
+    if (group[at].result - group[at - 1].result < LEAD + TAIL) return [group];
+    return [...split(group.slice(0, at)), ...split(group.slice(at))];
+  };
+  const parts = groups.flatMap(split);
+  // Neighbours share the time between them, so whichever of them are used no frame is shown twice.
+  const border = (a: FightEvent[], b: FightEvent[]) => { const end = a[a.length - 1].result; return end + clamp((b[0].result - end) * .35, TAIL, taste.maxTail); };
+  return parts.flatMap((group, i) => {
+    const shot = shots[shotOf(group[0].result)];
+    if (!shot) return [];
+    const first = group[0].result, last = group[group.length - 1].result, from = all.indexOf(group[0]), to = all.indexOf(group[group.length - 1]);
+    // An earlier result must not be shown twice, a later one must not be spoiled.
+    const floor = Math.max(shot.start + EDGE, all[from - 1] ? all[from - 1].result + .45 : 0, i ? border(parts[i - 1], group) + EDGE / 2 : 0);
+    const ceiling = Math.min(shot.end - EDGE, footage.duration - EDGE, all[to + 1] ? all[to + 1].result - .1 : Infinity, parts[i + 1] ? border(group, parts[i + 1]) - EDGE / 2 : Infinity);
+    const lead = first - floor, tail = ceiling - last;
+    if (lead < .6 || tail < .3) return [];
+    const values = group.map(worth).sort((a, b) => b - a);
+    let strength = values.reduce((sum, v, i) => sum + v * [1, .55, .4][Math.min(i, 2)], 0);
+    if (tail < TAIL) strength *= .7;
+    if (moments?.some(m => m > first - 2.5 && m < last + .6)) strength *= 1.12;
+    return [{ key: `${sourceId}:${first.toFixed(2)}`, sourceId, events: group, first, last, lead, tail, strength }];
+  });
+}
+
+type Limits = { lead: [number, number, number]; tail: [number, number, number] };
+/** Least, comfortable and longest time before and after the result. The opening pays off at once. */
+function limits(scene: Scene, taste: Taste, opening: boolean): Limits {
+  const max = Math.min(scene.lead, opening ? taste.maxOpening : taste.maxLead), wanted = scene.events[0].result - scene.events[0].start;
+  const min = Math.min(max, Math.max(LEAD, Math.min(1.2, scene.first - scene.events[0].action + .45)));
+  const top = Math.min(scene.tail, taste.maxTail), low = Math.min(scene.tail, TAIL);
+  return { lead: [min, clamp(opening ? 1.1 : clamp(wanted, 1.1, 2), min, max), max], tail: [low, clamp(.8, low, top), top] };
+}
+
+/** Exact lengths in output frames, or null when the footage cannot fill the time. */
+function measure(order: readonly Scene[], frames: number, fps: number, taste: Taste): { lead: number; tail: number }[] | null {
+  const spans = order.map((scene, i) => ({ body: scene.last - scene.first, ...limits(scene, taste, i === 0) }));
+  const parts = spans.map(s => ({ lead: s.lead[0], tail: s.tail[0] }));
+  let rest = frames / fps - spans.reduce((sum, s) => sum + s.body + s.lead[0] + s.tail[0], 0);
+  if (rest < -1e-9) return null;
+  const grow = (part: 'lead' | 'tail', level: 1 | 2) => {
+    const room = spans.map((s, i) => s[part][level] - parts[i][part]), sum = room.reduce((a, b) => a + b, 0);
+    if (sum <= 1e-9 || rest <= 0) return;
+    const share = Math.min(1, rest / sum);
+    room.forEach((r, i) => { parts[i][part] += r * share; });
+    rest -= sum * share;
+  };
+  grow('tail', 1); grow('lead', 1); grow('lead', 2); grow('tail', 2);
+  return rest > 1e-6 ? null : parts;
+}
+
+function build(order: readonly Scene[], frames: number, fps: number, taste: Taste, score: number): AutoEdit | null {
+  const parts = measure(order, frames, fps, taste);
+  if (!parts) return null;
+  // Whole output frames for every piece, so the picture cannot drift against the voice.
+  let edge = 0, used = 0;
+  const segments: Segment[] = order.map((scene, i) => {
+    edge += parts[i].lead + scene.last - scene.first + parts[i].tail;
+    const end = i === order.length - 1 ? frames : Math.round(edge * fps), count = end - used;
+    used = end;
+    const start = Math.max(0, scene.first - parts[i].lead);
+    return { id: `auto-${i + 1}`, sourceId: scene.sourceId, start: Math.round(start * 1e6) / 1e6, duration: count / fps, score: Math.round(scene.strength * 1000), reason: 'motion' };
+  });
+  const last = order[order.length - 1], final = segments[segments.length - 1], hit = last.events[last.events.length - 1];
+  if (taste.punch && order.length > 1 && hit.kind !== 'action') {
+    const at = Math.max(final.start + .2, Math.min(hit.action, hit.result - .06));
+    if (final.start + final.duration - at > .35) final.punch = { at: Math.round(at * 1e4) / 1e4, scale: PUNCH };
+  }
+  const events = order.flatMap(s => s.events), count = (kind: FightEvent['kind']) => events.filter(e => e.kind === kind).length;
+  return { segments, scenes: [...order], eliminations: count('elimination'), knocks: count('knock'), guesses: count('action'), payoff: parts[0].lead, signature: order.map(s => s.key).join('|'), score };
+}
+
+/** By the number of scenes. Four to seven leave time to see the aiming; an eighth has to be worth a whole kill. */
+const SIZES = [-9, -6, -2.2, -.7, 0, .25, .3, .15, -.9, -1.9];
+/** Different edits of the same footage, the best one first. Each differs in its opening and in what follows. */
+export function planEdits(footage: readonly Footage[], length: number, fps: 30 | 60, taste: Taste = DEFAULT_TASTE, limit = 6): AutoEdit[] {
+  const frames = Math.round(length * fps), order = new Map(footage.map((f, i) => [f.sourceId, i]));
+  const byTime = (a: Scene, b: Scene) => order.get(a.sourceId)! - order.get(b.sourceId)! || a.first - b.first;
+  const scenes = footage.flatMap(f => findScenes(f, taste)).sort((a, b) => b.strength - a.strength).slice(0, 13).sort(byTime);
+  const plain = scenes.map(s => { const l = limits(s, taste, false), body = s.last - s.first; return [0, 1, 2].map(i => body + l.lead[i] + l.tail[i]); });
+  const ahead = scenes.map(s => { const l = limits(s, taste, true), body = s.last - s.first; return [0, 1, 2].map(i => body + l.lead[i] + l.tail[i]); });
+  const found: { mask: number; opening: number; final: number; score: number }[] = [];
+  for (let mask = 1; mask < 1 << scenes.length; mask++) {
+    const members: number[] = [];
+    let least = 0, liked = 0, most = 0, strength = 0;
+    for (let i = 0; i < scenes.length; i++) if (mask & 1 << i) { members.push(i); least += plain[i][0]; liked += plain[i][1]; most += plain[i][2]; strength += scenes[i].strength; }
+    if (members.length > 9 || least > length + 1.5 || most < length) continue;
+    for (const opening of members) {
+      const low = least - plain[opening][0] + ahead[opening][0], wanted = liked - plain[opening][1] + ahead[opening][1], top = most - plain[opening][2] + ahead[opening][2];
+      if (low > length || top < length - 1e-6) continue;
+      // The strongest of the others closes the video.
+      const others = members.filter(i => i !== opening), final = others.length ? others.reduce((a, b) => scenes[b].strength >= scenes[a].strength ? b : a) : opening;
+      const pause = Math.max(0, length - wanted) / length, rush = Math.max(0, wanted - length) / length;
+      found.push({ mask, opening, final, score: strength + .9 * scenes[opening].strength + (others.length ? .6 * scenes[final].strength : 0) - 4.2 * pause - 1.6 * rush + SIZES[members.length] });
+    }
+  }
+  found.sort((a, b) => b.score - a.score || a.mask - b.mask || a.opening - b.opening);
+  const edits: AutoEdit[] = [];
+  for (const item of found) {
+    if (edits.length >= limit || edits.length && item.score < found[0].score * .55) break;
+    const middle = scenes.filter((_, i) => item.mask & 1 << i && i !== item.opening && i !== item.final);
+    const list = item.final === item.opening ? [scenes[item.opening]] : [scenes[item.opening], ...middle, scenes[item.final]];
+    if (edits.some(e => !differs(e.scenes, list))) continue;
+    const edit = build(list, frames, fps, taste, item.score);
+    if (edit) edits.push(edit);
+  }
+  return edits;
+}
+
+/** A remake has to be another video: it opens with another scene and at least a quarter of the scenes are not shared. */
+export function differs(a: readonly Pick<Scene, 'key'>[], b: readonly Pick<Scene, 'key'>[]): boolean {
+  if (a[0]?.key === b[0]?.key) return false;
+  const known = new Set(a.map(s => s.key)), shared = b.filter(s => known.has(s.key)).length;
+  return shared <= .75 * (a.length + b.length - shared);
+}
+
+/** Why no edit is possible: how many confirmed events there are and how much of the video they can fill. */
+export function shortage(footage: readonly Footage[], taste: Taste = DEFAULT_TASTE): { events: number; seconds: number } {
+  const scenes = footage.flatMap(f => findScenes(f, taste));
+  return { events: scenes.reduce((n, s) => n + s.events.length, 0), seconds: scenes.reduce((sum, s) => { const l = limits(s, taste, false); return sum + s.last - s.first + l.lead[2] + l.tail[2]; }, 0) };
+}

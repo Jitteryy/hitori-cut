@@ -1,11 +1,15 @@
 import type { Input, Output, VideoSample, VideoEncodingAdditionalOptions } from 'mediabunny';
-import { drawSubtitle, type SubtitlePose, type SubtitleWord } from './subtitles';
+import { drawSubtitle, samePose, type CaptionStyle, type SubtitlePose, type SubtitleWord } from './subtitles';
 import { loadSubtitleFont } from './subtitle-font';
 import { frameSubtitle } from './subtitle-export';
 import {drawBrandLogo,loadBrandBytes,logoOpacity} from './branding';
 import {introTitleOpacity,introTitleStrip,paintIntroTitle} from './intro-title';
+import {pictureWindow,punchScale} from './picture';
+import type {Punch} from './contracts';
 
-export type NativeFraming = { fit: 'blur' | 'contain' | 'crop'; cropX: number };
+export type NativeFraming = { fit: 'blur' | 'contain' | 'crop'; cropX: number;
+  /** Width / height of the sharp picture over the blurred fill; the whole frame when absent. */
+  shape?: number };
 export type NativeVideoOptions = {
   width: number; height: number; duration: number; fps: 30 | 60;
   /** Explicit renderer framing enables standard 720/1080 output and 30fps. Omission preserves the strict original converter. */
@@ -15,7 +19,12 @@ export type NativeVideoOptions = {
   videoBitrate?: number;
   logoOpacity?: number;
   subtitles?: readonly SubtitleWord[];
+  captions?: CaptionStyle;
   introText?: string;
+  /** Middle of the title as a share of the height. */
+  introY?: number;
+  /** One small push into the picture, at a time of the source. */
+  punch?: Punch;
   firstOutputFrame?: number;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
@@ -53,7 +62,7 @@ export function nativeFrameTiming(index: number, fps: 30 | 60 = FPS): { timestam
 export function validateNativeGeometry(width: number, height: number, framing?: NativeFraming): void {
   if (framing) {
     if (!['blur', 'contain', 'crop'].includes(framing.fit) || !Number.isFinite(framing.cropX)
-      || framing.cropX < 0 || framing.cropX > 1) throw new Error('Некорректное кадрирование.');
+      || framing.cropX < 0 || framing.cropX > 1 || (framing.shape !== undefined && !(framing.shape >= .4 && framing.shape <= 4))) throw new Error('Некорректное кадрирование.');
     if (![[720, 1280], [1280, 720], [1080, 1920], [1920, 1080]].some(([w, h]) => width === w && height === h)) {
       throw new Error('Ожидаются стандартные размеры 720p или 1080p.');
     }
@@ -82,7 +91,7 @@ export function nativeDrawRect(width: number, height: number, sourceWidth: numbe
 /** sample.draw, unlike drawImage(VideoFrame), preserves rotation, mirroring and sample aspect ratio. */
 export function drawNativeFrame(sample: Pick<VideoSample, 'draw'>,
   context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
-  width: number, height: number, sourceWidth: number, sourceHeight: number, framing?: NativeFraming): void {
+  width: number, height: number, sourceWidth: number, sourceHeight: number, framing?: NativeFraming, zoom = 1): void {
   const draw = (fit: 'contain' | 'crop', cropX = 0.5, expansion = 0) => {
     const rect = nativeDrawRect(width + expansion * 2, height + expansion * 2, sourceWidth, sourceHeight, fit, cropX);
     sample.draw(context, rect.x - expansion, rect.y - expansion, rect.width, rect.height);
@@ -98,7 +107,15 @@ export function drawNativeFrame(sample: Pick<VideoSample, 'draw'>,
       draw('crop', 0.5, 48); // Extend the background beyond the canvas so blur cannot reveal black edges.
       context.filter = 'none';
     }
-    draw(framing.fit === 'crop' ? 'crop' : 'contain', framing.cropX);
+    if (zoom === 1 && (framing.fit !== 'blur' || framing.shape === undefined)) draw(framing.fit === 'crop' ? 'crop' : 'contain', framing.cropX);
+    else {
+      // The window stays, the picture inside it moves closer.
+      const window = pictureWindow(width, height, sourceWidth, sourceHeight, framing.fit, framing.shape);
+      const rect = nativeDrawRect(window.width, window.height, sourceWidth, sourceHeight, 'crop', framing.cropX);
+      context.beginPath(); context.rect(window.x, window.y, window.width, window.height); context.clip();
+      const x = window.x + rect.x - (window.width / 2 - rect.x) * (zoom - 1), y = window.y + rect.y - (window.height / 2 - rect.y) * (zoom - 1);
+      sample.draw(context, x, y, rect.width * zoom, rect.height * zoom);
+    }
   } finally { context.restore(); }
 }
 
@@ -351,15 +368,15 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     upcoming = second.done ? undefined : second.value;
     if (options.subtitles?.length) await wait(loadSubtitleFont());
     const firstOutputFrame=options.firstOutputFrame??0;
-    const titleY=introTitleStrip(options.height).y;
+    const titleY=introTitleStrip(options.height,options.introY).y;
     let titleCanvas:HTMLCanvasElement|undefined;
     if(options.introText&&introTitleOpacity(firstOutputFrame/fps)>0){
       titleCanvas=document.createElement('canvas');
-      paintIntroTitle(titleCanvas,options.introText,options.width,options.height);
+      paintIntroTitle(titleCanvas,options.introText,options.width,options.height,options.introY);
     }
     let drawn: VideoSample | undefined;
     let drawnSubtitle: SubtitlePose | undefined;
-    let drawnTitleAlpha=0;
+    let drawnTitleAlpha=0,drawnZoom=1;
     const message = `Быстрый локальный H.264: ${options.width}×${options.height}, ${fps} fps, вся запись. Недостающие кадры повторяются.`;
     for (let index = 0; index < frameCount; index++) {
       check();
@@ -371,16 +388,18 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
         upcoming = next.done ? undefined : next.value;
       }
       const outputFrame=firstOutputFrame+index;
-      const caption = frameSubtitle(options.subtitles, outputFrame, fps);
+      const caption = frameSubtitle(options.subtitles, outputFrame, fps, options.captions);
+      const zoom = punchScale(options.punch, sourceTime);
       const titleAlpha=titleCanvas?introTitleOpacity(outputFrame/fps):0;
-      if (drawn !== current || drawnSubtitle?.text !== caption.text || drawnSubtitle.phase !== caption.phase || drawnTitleAlpha!==titleAlpha) {
-        drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing);
+      if (drawn !== current || !samePose(drawnSubtitle, caption) || drawnTitleAlpha!==titleAlpha || drawnZoom!==zoom) {
+        drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing, zoom);
+        drawnZoom=zoom;
         if(logo)drawBrandLogo(context,logo,options.width,options.height,opacity);
         if(titleCanvas&&titleAlpha>0){
           context.save();context.globalAlpha=titleAlpha;context.drawImage(titleCanvas,0,titleY);context.restore();
         }else if(titleCanvas){titleCanvas.width=titleCanvas.height=1;titleCanvas=undefined;}
         drawnTitleAlpha=titleAlpha;
-        drawSubtitle(context, options.width, options.height, caption);
+        drawSubtitle(context, options.width, options.height, caption, 1, options.captions);
         drawnSubtitle = caption;
         drawn = current;
       }

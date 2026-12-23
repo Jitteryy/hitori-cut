@@ -8,6 +8,7 @@ type Tab='feed'|'top'|'later'|'skipped';
 const tabs:Record<Tab,string>={feed:'Для тебя',top:'Топ-10',later:'На потом',skipped:'Отклонённые'};
 const tabKeys=Object.keys(tabs) as Tab[];
 const icons={
+  auto:'M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3z',
   edit:'M4 4h16v16H4zM4 9h16M9 4 7 9m8-5-2 5m-3 4 4 2-4 2z',
   later:'M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z',
   no:'M6 6l12 12M18 6 6 18',
@@ -32,10 +33,12 @@ const toSlots=(clips:Clip[]):Slot[]=>clips.map(clip=>({key:clip.id,clip,again:fa
 type Props={
   active:boolean;disabled:boolean;onQueue:(url:string)=>string;onStop:()=>void;
   visible:boolean;
+  /** One button: the whole edit from this very clip. */
+  onAuto:(clip:Clip)=>void;
   onLoad:(item:Candidate,report:(message:string,canStop:boolean,progress?:number)=>void)=>Promise<void>;
 };
 
-export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoad,onStop}:Props){
+export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAuto,onLoad,onStop}:Props){
   const [feedback,setFeedback]=useState(loadFeedback),[storageWarning,setStorageWarning]=useState(false);
   const [library,setLibrary]=useState<Library>(),[offline,setOffline]=useState(false),[round,setRound]=useState(0);
   const [tab,setTab]=useState<Tab>('feed'),[places,setPlaces]=useState<Record<Tab,number>>({feed:0,top:0,later:0,skipped:0});
@@ -166,7 +169,8 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onLoa
       {open?<ClipPlayer clip={clip} current={now} sound={sound} playing={playing&&!transfer&&!stalled} onPlaying={setPlaying} onMuted={()=>setSound(false)}
         onStart={()=>{failures.current=0;}} onBroken={()=>lose(clip)}/>:<div className="ks-frame" style={{'--ratio':clip.ratio} as CSSProperties}/>}
       <div className="ks-rail">
-        <button className="ks-primary" disabled={locked} onClick={()=>void edit(clip)}><Icon name="edit"/><span>В монтаж</span></button>
+        <button className="ks-primary" disabled={locked} title="Готовый ролик с твоей озвучкой одной кнопкой" onClick={()=>onAuto(clip)}><Icon name="auto"/><span>Смонтировать</span></button>
+        <button disabled={locked} title="Открыть ролик в редакторе целиком" onClick={()=>void edit(clip)}><Icon name="edit"/><span>В монтаж</span></button>
         {tab!=='later'&&<button disabled={locked} onClick={()=>decide('later')}><Icon name="later"/><span>На потом</span></button>}
         {tab==='feed'||tab==='top'?<button disabled={locked} onClick={()=>decide('skipped')}><Icon name="no"/><span>Не то</span></button>:
           <button disabled={locked} onClick={()=>decide('fresh')}><Icon name="back"/><span>Вернуть</span></button>}

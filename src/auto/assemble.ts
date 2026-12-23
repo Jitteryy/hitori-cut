@@ -1,0 +1,50 @@
+import type { EditSettings, ExportRequest, MusicSource, VideoSource } from '../contracts';
+import type { SubtitleWord } from '../subtitles';
+import { DEFAULT_SETTINGS } from '../project';
+import { loudnessBetween } from './gunfire';
+import { chooseLook, type FrameChoice } from './layout';
+import type { AutoEdit } from './plan';
+import type { Scan } from './scan';
+import { titleLines } from './titles';
+
+/** The narration plus a short live ending, in whole frames. */
+export function reelSeconds(voice: number, fps: 30 | 60): number { return Math.round((voice + .4) * fps) / fps; }
+/** Sixty frames only when the recording really has them; thirty otherwise, so no frame is shown twice to look smoother. */
+export const outputFps = (scans: readonly Pick<Scan, 'fps'>[]): 30 | 60 => Math.min(...scans.map(s => s.fps)) >= 50 ? 60 : 30;
+
+/** Game sound that stays under the voice whatever the recording's own level was. */
+export function gameVolume(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, voiceLevel: number): number {
+  let energy = 0, seconds = 0;
+  for (const piece of edit.segments) {
+    const level = loudnessBetween(scans.get(piece.sourceId)?.sound ?? null, piece.start, piece.start + piece.duration);
+    if (level > -90) { energy += 10 ** (level / 10) * piece.duration; seconds += piece.duration; }
+  }
+  if (!seconds || voiceLevel < -60) return .2;
+  const wanted = 10 ** ((voiceLevel - 15 - 10 * Math.log10(energy / seconds)) / 20);
+  return Math.round(Math.min(.3, Math.max(.12, wanted)) * 100) / 100;
+}
+
+export type Voice = { soundId: string; name: string; duration: number; words: SubtitleWord[]; /** Average level of the speech itself, in decibels. */ level: number };
+export type Style = { logoOpacity: number; frame: FrameChoice; volume: number | 'auto'; music?: { soundId: string; name: string; volume: number } | null };
+
+/** The settings of an ordinary project. The editor opens the same edit, so nothing here is special to this mode. */
+export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, voice: Voice, style: Style, title: string, fps: 30 | 60): EditSettings {
+  const used = [...new Set(edit.segments.map(s => s.sourceId))].map(id => scans.get(id)!);
+  const { titleY, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame);
+  return {
+    ...DEFAULT_SETTINGS, keepFullVideo: true, videoCuts: true, format: 'vertical', resolution: 1080, fps,
+    ...look, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: titleLines(title), y: titleY },
+    musicStart: 0, musicVolume: 1, gameVolume: style.volume === 'auto' ? gameVolume(edit, scans, voice.level) : style.volume, bpm: null,
+    voiceSubtitles: { soundId: voice.soundId, words: voice.words, model: 'gigaam-v3-ctc-int8' },
+    ...(style.music ? { soundLayers: [{ soundId: style.music.soundId, name: style.music.name, start: 0, volume: style.music.volume }] } : {}),
+  };
+}
+
+export function exportRequest(edit: AutoEdit, sources: VideoSource[], settings: EditSettings, voice: Voice, files: { voice: File; music?: File }): Omit<ExportRequest, 'signal' | 'onProgress'> {
+  const used = new Set(edit.segments.map(s => s.sourceId));
+  const music: MusicSource = { file: files.voice, url: '', name: voice.name, duration: voice.duration, analysis: null };
+  return {
+    sources: sources.filter(s => used.has(s.id)), segments: edit.segments, music, settings, subtitles: voice.words,
+    soundLayers: settings.soundLayers?.map(({ soundId, start, volume }) => ({ soundId, start, volume, file: files.music! })) ?? [],
+  };
+}

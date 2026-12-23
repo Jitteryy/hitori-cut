@@ -146,7 +146,8 @@ main:has(.cut-workspace-open:not([hidden])) {padding-top:15px}
   .wordmark img {height:30px;width:30px}
   .app-header {min-height:60px}
   .header-actions .quiet {padding-inline:6px;font-size:12px}
-  .work-tabs button {gap:5px;font-size:13px;padding-inline:4px}
+  /* Four names do not fit in one line beside their icons. */
+  .work-tabs button {flex:1 1 auto;flex-direction:column;gap:3px;min-height:52px;font-size:12px;line-height:1.2;padding:6px 2px;white-space:nowrap}
   .work-tabs button svg {width:16px}
   .studio-start .studio-status {justify-content:space-between;gap:4px;flex-wrap:wrap}
   .studio-status .shortcuts-trigger {display:none}

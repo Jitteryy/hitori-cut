@@ -5,14 +5,25 @@ import type { EditSettings, Segment } from './contracts';
 /** Editing decisions only: source Files, media bytes and object URLs never belong here. */
 export type EditSnapshot = { segments: Segment[]; settings: EditSettings; sourceOrder?:string[] };
 
+/** False when pieces of several recordings alternate, as in an automatic edit. */
+function grouped(sources:readonly {id:string}[],segments:readonly Segment[]){
+  const order=sources.flatMap(source=>segments.filter(clip=>clip.sourceId===source.id));
+  return order.length===segments.length&&order.every((clip,i)=>clip===segments[i]);
+}
+/** Pieces after the list of recordings changed. An arrangement made on purpose keeps its order, new footage goes last. */
+export function joinSources<T extends {id:string}>(before:readonly T[],next:readonly T[],segments:readonly Segment[],fresh:(source:T)=>readonly Segment[]):Segment[]{
+  const known=(id:string)=>before.some(source=>source.id===id);
+  if(grouped(before,segments))return next.flatMap(source=>known(source.id)?segments.filter(clip=>clip.sourceId===source.id):fresh(source));
+  return [...segments.filter(clip=>next.some(source=>source.id===clip.sourceId)),...next.filter(source=>!known(source.id)).flatMap(fresh)];
+}
+
 /** Move a recording with all its retained fragments, never reconstruct removed footage. */
 export function reorderSources<T extends {id:string}>(sources:readonly T[],segments:readonly Segment[],index:number,delta:-1|1){
   const next=index+delta;
-  if(!sources[index]||!sources[next])return null;
+  if(!sources[index]||!sources[next]||segments.some(clip=>!sources.some(source=>source.id===clip.sourceId)))return null;
   const ordered=sources.slice();
   [ordered[index],ordered[next]]=[ordered[next],ordered[index]];
-  const clips=ordered.flatMap(source=>segments.filter(clip=>clip.sourceId===source.id));
-  if(clips.length!==segments.length)return null;
+  const clips=grouped(sources,segments)?ordered.flatMap(source=>segments.filter(clip=>clip.sourceId===source.id)):segments.slice();
   const first=clips.findIndex(clip=>clip.sourceId===sources[index].id);
   return {sources:ordered,segments:clips,position:first<0?0:clips.slice(0,first).reduce((sum,clip)=>sum+clip.duration,0)};
 }
@@ -24,12 +35,15 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
     segments: snapshot.segments.map(segment => ({
       id: segment.id, sourceId: segment.sourceId, start: segment.start,
       duration: segment.duration, score: segment.score, reason: segment.reason,
+      ...(segment.punch===undefined?{}:{punch:{at:segment.punch.at,scale:segment.punch.scale}}),
     })),
     settings: {
       ...(s.keepFullVideo===undefined?{}:{keepFullVideo:s.keepFullVideo}),
       ...(s.videoCuts===undefined?{}:{videoCuts:s.videoCuts}),
       ...(s.logoOpacity===undefined?{}:{logoOpacity:s.logoOpacity}),
       ...(s.introTitle===undefined?{}:{introTitle:{...s.introTitle}}),
+      ...(s.captions===undefined?{}:{captions:{y:s.captions.y}}),
+      ...(s.pictureShape===undefined?{}:{pictureShape:s.pictureShape}),
       ...(s.voiceSubtitles===undefined?{}:{voiceSubtitles:{
         ...s.voiceSubtitles,
         words:s.voiceSubtitles.words.map(w=>({...w})),

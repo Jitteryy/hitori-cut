@@ -67,21 +67,23 @@ export function validateEditedVideo(sources: readonly SourceInfo[], segments: re
   if (issue) return issue;
   if (!segments.length || segments.length > MAX_VIDEO_PIECES) return `Оставьте от 1 до ${MAX_VIDEO_PIECES} фрагментов.`;
   const ids = new Set<string>();
-  let lastSource = -1, lastEnd = 0, total = 0;
+  let total = 0;
   for (const segment of segments) {
     const index = sources.findIndex(source => source.id === segment.sourceId);
-    if (index < 0 || index < lastSource || (index === lastSource && segment.start < lastEnd - slack(lastEnd))) {
-      return 'Фрагменты должны идти в исходном порядке без пересечений.';
-    }
+    if (index < 0) return 'Фрагмент ссылается на запись, которой нет в проекте.';
     if (typeof segment.id !== 'string' || !segment.id.trim() || ids.has(segment.id)) return 'Идентификаторы фрагментов должны быть непустыми и уникальными.';
     ids.add(segment.id);
     const end = segment.start + segment.duration;
     if (!Number.isFinite(segment.start) || segment.start < 0 || !Number.isFinite(segment.duration) || segment.duration < MIN_PIECE - slack(end) || end > sources[index].duration + slack(end)) {
       return 'Фрагмент должен находиться в пределах исходника и длиться не менее 0,2 секунды.';
     }
-    lastSource = index;
-    lastEnd = end;
     total += segment.duration;
+  }
+  // Any order is fine, but the same footage must not be shown twice.
+  const order = [...segments].sort((a, b) => a.sourceId === b.sourceId ? a.start - b.start : a.sourceId < b.sourceId ? -1 : 1);
+  for (let i = 1; i < order.length; i++) {
+    const before = order[i - 1], end = before.start + before.duration;
+    if (before.sourceId === order[i].sourceId && order[i].start < end - slack(end)) return 'Фрагменты одной записи не должны пересекаться.';
   }
   return total > maxSeconds + slack(total) ? `Длительность монтажа превышает ${maxSeconds} секунд.` : null;
 }

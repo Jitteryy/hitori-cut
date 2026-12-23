@@ -2,15 +2,15 @@ import {memo,useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'rea
 import {loadSubtitleFont} from './subtitle-font';
 import {forgetSubtitleReplacement,readSubtitleDictionary,rememberSubtitleReplacement} from './subtitle-dictionary';
 import {
-  canReplaceSubtitleWords,drawSubtitle,editSubtitleWord,isSubtitleToken,MAX_SUBTITLE_REPLACEMENTS,recognizedSubtitleText,
+  canReplaceSubtitleWords,drawSubtitle,editSubtitleWord,samePose,isSubtitleToken,MAX_SUBTITLE_REPLACEMENTS,recognizedSubtitleText,
   removeSubtitleReplacement,replaceSubtitleWords,resetSubtitleWord,subtitleReplacementMatches,subtitleTokenKey,
-  subtitlePoseAt,type SubtitlePose,type SubtitleReplacement,type SubtitleWord,type VoiceSubtitles,
+  subtitlePoseAt,type CaptionStyle,type SubtitlePose,type SubtitleReplacement,type SubtitleWord,type VoiceSubtitles,
 } from './subtitles';
 import {clock} from './project';
 import './subtitles.css';
 
-export const SubtitlePreview=memo(function SubtitlePreview({words,width,height,position,playing,time}:{
-  words:readonly SubtitleWord[];width:number;height:number;position:RefObject<number>;playing:boolean;time:number;
+export const SubtitlePreview=memo(function SubtitlePreview({words,width,height,position,playing,time,look}:{
+  words:readonly SubtitleWord[];width:number;height:number;position:RefObject<number>;playing:boolean;time:number;look?:CaptionStyle;
 }){
   const canvas=useRef<HTMLCanvasElement>(null);
   const [fontReady,setFontReady]=useState(false);
@@ -21,15 +21,15 @@ export const SubtitlePreview=memo(function SubtitlePreview({words,width,height,p
     const preference=matchMedia('(prefers-reduced-motion: reduce)');
     let frame=0,previous:SubtitlePose|undefined;
     const paint=()=>{
-      const pose=subtitlePoseAt(words,pausedTime??position.current);
-      const value=preference.matches?{text:pose.text,phase:0}:pose;
-      if(previous?.text!==value.text||previous.phase!==value.phase){
-        ctx.clearRect(0,0,width,height);drawSubtitle(ctx,width,height,value);previous=value;
+      const pose=subtitlePoseAt(words,pausedTime??position.current,look);
+      const value=preference.matches?{...pose,phase:0}:pose;
+      if(!samePose(previous,value)){
+        ctx.clearRect(0,0,width,height);drawSubtitle(ctx,width,height,value,1,look);previous=value;
       }
       if(playing)frame=requestAnimationFrame(paint);
     };
     paint();return()=>cancelAnimationFrame(frame);
-  },[words,width,height,position,pausedTime,playing,fontReady]);
+  },[words,width,height,position,pausedTime,playing,fontReady,look?.y]);
   return <canvas ref={canvas} width={width} height={height} className="voice-subtitle-preview" aria-hidden="true"/>;
 });
 
@@ -48,6 +48,7 @@ function SubtitleWordEdit({track,index,disabled,onChange}:SubtitleEditProps&{ind
       <button type="submit" disabled={disabled||!canEdit}>Только здесь</button>
       <button type="button" disabled={disabled||!canReplace} onClick={()=>onChange(replaceSubtitleWords(track,index,text))}>Во всей озвучке{canReplace&&` (${subtitleReplacementMatches(track,index)})`}</button>
     </div>
+    <label className="voice-subtitle-accent"><input type="checkbox" checked={!!word.accent} disabled={disabled} onChange={e=>{const accent=e.target.checked;onChange({...track,words:track.words.map((w,i)=>{if(i!==index)return w;const {accent:_old,...plain}=w;return accent?{...plain,accent}:plain;})});}}/>Выделить цветом</label>
     {word.manual&&<button type="button" className="text-button voice-subtitle-reset" disabled={disabled} onClick={()=>onChange(resetSubtitleWord(track,index))}>Сбросить правку слова</button>}
   </form>;
 }

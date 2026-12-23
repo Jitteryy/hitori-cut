@@ -2,11 +2,11 @@ import {useLayoutEffect,useRef,type RefObject} from 'react';
 import {introTitleOpacity,introTitleStrip,MAX_INTRO_TITLE_LENGTH,paintIntroTitle,type IntroTitle} from './intro-title';
 import './intro-title.css';
 
-export function IntroTitlePreview({text,width,height,position,playing,time}:{
-  text:string;width:number;height:number;position:RefObject<number>;playing:boolean;time:number;
+export function IntroTitlePreview({text,width,height,position,playing,time,y}:{
+  y?:number;text:string;width:number;height:number;position:RefObject<number>;playing:boolean;time:number;
 }){
-  const raster=useRef<HTMLCanvasElement>(null),strip=introTitleStrip(height);
-  useLayoutEffect(()=>{if(raster.current)paintIntroTitle(raster.current,text,width,height);},[text,width,height]);
+  const raster=useRef<HTMLCanvasElement>(null),strip=introTitleStrip(height,y);
+  useLayoutEffect(()=>{if(raster.current)paintIntroTitle(raster.current,text,width,height,y);},[text,width,height,y]);
   const pausedAt=playing?undefined:time;
   useLayoutEffect(()=>{
     const canvas=raster.current;if(!canvas)return;
@@ -26,11 +26,12 @@ export function IntroTitleControls({title,canPreview,onChange,onPreview}:{
 }){
   const {enabled=false,text=''}=title??{};
   return <div className="intro-title-controls">
-    <label className="intro-title-toggle"><input type="checkbox" checked={enabled} onChange={event=>onChange({enabled:event.target.checked,text})}/><span>Надпись в начале</span></label>
+    <label className="intro-title-toggle"><input type="checkbox" checked={enabled} onChange={event=>onChange({...title,enabled:event.target.checked,text})}/><span>Надпись в начале</span></label>
     {enabled&&<>
       <label className="sr-only" htmlFor="intro-title-text">Текст надписи</label>
-      <textarea id="intro-title-text" rows={2} maxLength={MAX_INTRO_TITLE_LENGTH} placeholder="Напиши свой текст" aria-describedby="intro-title-hint" value={text} onChange={event=>onChange({enabled,text:event.target.value})}/>
-      <p id="intro-title-hint">По центру кадра, первые 2 секунды. В конце плавно исчезает.</p>
+      <textarea id="intro-title-text" rows={2} maxLength={MAX_INTRO_TITLE_LENGTH} placeholder="Напиши свой текст" aria-describedby="intro-title-hint" value={text} onChange={event=>onChange({...title,enabled,text:event.target.value})}/>
+      <p id="intro-title-hint">{title?.y===undefined?'По центру кадра':'Чуть выше середины'}, первые 2 секунды. В конце плавно исчезает.</p>
+      {title?.y!==undefined&&<label className="slider-label">Высота надписи <span>{Math.round(title.y*100)}%</span><input type="range" min=".1" max=".9" step=".01" value={title.y} onChange={event=>onChange({...title,enabled,text,y:Number(event.target.value)})}/></label>}
       <button className="text-button" type="button" disabled={!canPreview||!text.trim()} onClick={onPreview}>Посмотреть с начала</button>
     </>}
   </div>;

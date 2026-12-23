@@ -1,0 +1,65 @@
+import { samePattern } from './reposts';
+
+/** What was made and what the person said about it. Everything stays in this browser. */
+export type Complaint = 'kills' | 'gaps' | 'quality' | 'effects';
+export type ReelRecord = {
+  id: string; at: number; title: string; phrase: string;
+  /** Feed clips inside, and the moments of the kills in every recording: a repost has the same pattern. */
+  clips: string[]; patterns: number[][];
+  signature: string; opening: string;
+  /** The copy in «Мои видео». */
+  video?: string; name: string; duration: number; draft?: true;
+  complaints: Complaint[];
+};
+/** 'file' is one bad download, 'busy' means that nothing could be downloaded at that time. */
+export type Unsuitable = { id: string; at: number; why: 'fights' | 'codec' | 'file' | 'busy' };
+export type Memory = { reels: ReelRecord[]; unsuitable: Unsuitable[]; /** Complaints made before this time no longer count. */ forgiven: number };
+export type MemoryStore = Pick<Storage, 'getItem' | 'setItem'>;
+
+const KEY = 'hitori-cut:auto-memory:v1', MAX_REELS = 150, MAX_UNSUITABLE = 400;
+const LASTS: Record<Unsuitable['why'], number> = { fights: Infinity, codec: Infinity, file: 86_400_000, busy: 600_000 };
+const COMPLAINTS: readonly Complaint[] = ['kills', 'gaps', 'quality', 'effects'];
+const text = (value: unknown, max: number) => typeof value === 'string' ? value.slice(0, max) : '';
+const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+const rows = (value: unknown, max: number) => Array.isArray(value) ? value.slice(-max) as Record<string, unknown>[] : [];
+
+export function readMemory(store: MemoryStore | undefined = globalThis.localStorage): Memory {
+  let raw: Record<string, unknown> = {};
+  try { const value = JSON.parse(store?.getItem(KEY) ?? '{}'); if (value && typeof value === 'object' && !Array.isArray(value)) raw = value; } catch { /* A damaged note starts over. */ }
+  return {
+    reels: rows(raw.reels, MAX_REELS).flatMap(r => r && text(r.id, 60) && time(r.at) ? [{
+      id: text(r.id, 60), at: time(r.at), title: text(r.title, 120), phrase: text(r.phrase, 120), name: text(r.name, 255), duration: time(r.duration),
+      clips: rows(r.clips, 10).flatMap(id => typeof id === 'string' ? [(id as string).slice(0, 64)] : []),
+      patterns: rows(r.patterns, 10).map(p => Array.isArray(p) ? (p as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) : []),
+      signature: text(r.signature, 600), opening: text(r.opening, 120), ...(text(r.video, 128) ? { video: text(r.video, 128) } : {}), ...(r.draft === true ? { draft: true as const } : {}),
+      complaints: COMPLAINTS.filter(c => Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
+    }] : []),
+    unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && Object.hasOwn(LASTS, String(r.why)) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'] }] : []),
+    forgiven: time(raw.forgiven),
+  };
+}
+/** Private browsing may refuse storage. The edit itself must not fail because of that. */
+export function writeMemory(memory: Memory, store: MemoryStore | undefined = globalThis.localStorage): boolean {
+  try { store?.setItem(KEY, JSON.stringify({ reels: memory.reels.slice(-MAX_REELS), unsuitable: memory.unsuitable.slice(-MAX_UNSUITABLE), forgiven: memory.forgiven })); return true; }
+  catch { return false; }
+}
+
+export const addReel = (memory: Memory, reel: ReelRecord): Memory => ({ ...memory, reels: [...memory.reels.filter(r => r.id !== reel.id), reel] });
+export const addUnsuitable = (memory: Memory, item: Unsuitable): Memory => ({ ...memory, unsuitable: [...memory.unsuitable.filter(u => u.id !== item.id), item] });
+/** Used clips never come back by themselves. A failed download may be tried again later. */
+export function avoidedClips(memory: Memory, now = Date.now()): Set<string> {
+  return new Set([...memory.reels.flatMap(r => r.clips), ...memory.unsuitable.filter(u => now - u.at < LASTS[u.why]).map(u => u.id)]);
+}
+export const alreadyUsed = (memory: Memory, pattern: readonly number[]): boolean => memory.reels.some(r => r.patterns.some(p => samePattern(p, pattern)));
+
+export function toggleComplaint(memory: Memory, id: string, complaint: Complaint): Memory {
+  return { ...memory, reels: memory.reels.map(r => r.id !== id ? r : { ...r, complaints: r.complaints.includes(complaint) ? r.complaints.filter(c => c !== complaint) : [...r.complaints, complaint] }) };
+}
+export type Ratings = Record<Complaint, number>;
+/** How often each complaint was made since the last reset. */
+export function countRatings(memory: Memory): Ratings {
+  const counts: Ratings = { kills: 0, gaps: 0, quality: 0, effects: 0 };
+  for (const reel of memory.reels) if (reel.at > memory.forgiven) for (const c of reel.complaints) counts[c]++;
+  return counts;
+}
+export const forgetRatings = (memory: Memory, now = Date.now()): Memory => ({ ...memory, forgiven: now });

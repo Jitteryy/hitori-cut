@@ -1,0 +1,358 @@
+import type { EditSettings, ExportRequest, ExportResult, VideoSource } from '../contracts';
+import type { Feedback } from '../discovery';
+import type { Clip } from '../metro-feed';
+import { serializeProject, sourceKey } from '../project';
+import { exportRequest, outputFps, reelSeconds, reelSettings, type Voice } from './assemble';
+import { steadyWords } from './captions';
+import { KitProblem, type Kit, type KitFiles, type VoiceKit } from './kit';
+import { addReel, addUnsuitable, alreadyUsed, avoidedClips, countRatings, forgetRatings, toggleComplaint, type Complaint, type Memory, type Unsuitable } from './memory';
+import { BATCHES, shortlist } from './pick';
+import { confirmed, differs, DRAFT_TASTES, planEdits, shortage, type AutoEdit, type Footage, type Taste } from './plan';
+import { rulesFrom, type Rules } from './ratings';
+import { ScanProblem, type Scan } from './scan';
+import { chooseTitle, plural, type Observed } from './titles';
+
+/** A recording the person chose, or a clip of the feed that still has to be downloaded. */
+export type Chosen = { file: File; clip?: Clip } | { file?: undefined; clip: Clip };
+export type Stage = 'search' | 'download' | 'scan' | 'render' | 'save';
+export type Job = { mode: 'auto' | 'chosen' | 'remake'; stage: Stage; note: string; /** Null while the size of the work is unknown. */ progress: number | null; startedAt: number };
+export type ProblemKind = 'setup' | 'offline' | 'empty' | 'fights' | 'download' | 'codec' | 'render' | 'same';
+export type Problem = { kind: ProblemKind; text: string };
+type Material = { source: VideoSource; scan: Scan; clip?: Clip };
+export type Reel = {
+  id: string; url: string; blob: Blob; name: string; title: string; width: number; height: number; fps: 30 | 60; duration: number;
+  edit: AutoEdit; settings: EditSettings; material: Material[]; voice: VoiceKit; files: { voice: File; music?: File };
+  /** Every edit already made from this footage. A remake must differ from all of them. */
+  made: AutoEdit[];
+  draft: boolean; saved: boolean; saveProblem?: string; seconds: number;
+};
+export type AutoState = { job: Job | null; reel: Reel | null; problem: Problem | null; notice: string; memory: Memory };
+
+export type Deps = {
+  kit(): Kit;
+  open(kit: Kit): Promise<KitFiles>;
+  library(signal: AbortSignal): Promise<Clip[]>;
+  feedback(): Feedback;
+  /** For the automatic search: the file or nothing. */
+  download(clip: Clip, signal: AbortSignal, report: (message: string, progress?: number) => void): Promise<File>;
+  /** For a clip the person chose: worth waiting for. */
+  fetch(clip: Clip, signal: AbortSignal, report: (message: string, progress?: number) => void): Promise<File>;
+  scan(file: File, id: string, signal: AbortSignal, progress: (value: number) => void): Promise<Scan>;
+  render(request: ExportRequest): Promise<ExportResult>;
+  stopRender(): void;
+  /** Opens the finished file the way a player would. */
+  verify(file: File, signal: AbortSignal): Promise<{ duration: number; width: number; height: number }>;
+  archive(blob: Blob, name: string, duration: number): Promise<{ id: string }>;
+  readMemory(): Memory; writeMemory(memory: Memory): boolean;
+  /** The person chose these clips and got a finished video from them. */
+  used?(clips: Clip[]): void;
+  url(blob: Blob): string; revoke(url: string): void;
+  now(): number;
+};
+/** Originals one press may download. The next press goes on from there. */
+export const MAX_ORIGINALS = 12;
+/** After this long a clear clip that carries the voice is taken as it is, without looking for a stronger one. */
+const PATIENCE = 60_000;
+
+class Stop extends Error { constructor(readonly problem: Problem) { super(problem.text); } }
+const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+const seconds = (n: number) => `${Math.round(n)} ${plural(Math.round(n), 'секунду', 'секунды', 'секунд')}`;
+export const strong = (edit: AutoEdit): boolean => edit.eliminations >= 4 && edit.payoff <= 1.5 && edit.scenes.length >= 3;
+/** Fewer lines or frames than this look soft and jerky on a full-height phone screen. */
+export const crisp = (scan: Pick<Scan, 'width' | 'height' | 'fps'>): boolean => Math.min(scan.width, scan.height) >= 680 && scan.fps >= 28;
+const footageOf = ({ source, scan, clip }: Material): Footage => ({ sourceId: source.id, duration: scan.duration, events: scan.events, shots: scan.shots, moments: clip?.moments });
+const patternOf = (scan: Scan) => scan.events.filter(e => e.kind !== 'action').map(e => Math.round(e.result * 100) / 100);
+
+/** What the chosen edit shows, for the title. Nothing here is a guess. */
+export function observe(edit: AutoEdit, material: readonly Material[], length: number): Observed {
+  const clips = new Map(material.map(m => [m.source.id, m.clip]));
+  return {
+    eliminations: edit.scenes.flatMap(s => s.events).filter(confirmed).length,
+    double: edit.scenes.some(s => { const kills = s.events.filter(confirmed); return kills.some((e, i) => i > 0 && e.result - kills[i - 1].result <= 3); }),
+    knocks: edit.scenes.flatMap(s => s.events).filter(e => e.kind === 'knock').length,
+    seconds: length,
+    metro: material.some(m => !!m.clip) || edit.scenes.some(s => s.events.some(e => e.evidence.includes('reward'))),
+    overlay: edit.segments.some(s => clips.get(s.sourceId)?.moments.some(m => m >= s.start && m <= s.start + s.duration)),
+  };
+}
+export function reelName(title: string, now: number): string {
+  const d = new Date(now), two = (n: number) => String(n).padStart(2, '0');
+  const clean = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim().slice(0, 80);
+  return `Автомонтаж ${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} ${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}${clean ? ' ' + clean : ''}.mp4`;
+}
+
+export function createRunner(deps: Deps) {
+  let state: AutoState = { job: null, reel: null, problem: null, notice: '', memory: deps.readMemory() };
+  let current: AbortController | null = null, serial = 0;
+  const listeners = new Set<() => void>(), scans = new Map<string, Scan>();
+  const set = (patch: Partial<AutoState>) => { state = { ...state, ...patch }; for (const tell of listeners) tell(); };
+  const stopped = () => state.reel ? 'Остановлено. Прошлый ролик на месте.' : 'Остановлено.';
+  const remember = (memory: Memory) => { deps.writeMemory(memory); set({ memory }); };
+
+  /** One job at a time. A stopped or finished job can no longer change anything. */
+  async function run(mode: Job['mode'], work: (signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void) => Promise<Reel>): Promise<boolean> {
+    if (state.job) return false;
+    const controller = new AbortController(), id = ++serial, startedAt = deps.now();
+    current = controller;
+    const live = () => id === serial && !controller.signal.aborted;
+    set({ job: { mode, stage: mode === 'auto' ? 'search' : 'scan', note: 'Начинаю…', progress: null, startedAt }, problem: null, notice: '' });
+    try {
+      const reel = await work(controller.signal, (stage, note, progress = null) => { if (live()) set({ job: { mode, stage, note, progress, startedAt } }); });
+      if (id !== serial) { deps.revoke(reel.url); return false; }
+      if (mode === 'chosen') deps.used?.(reel.material.flatMap(m => m.clip ?? []));
+      const old = state.reel;
+      set({ job: null, reel });
+      if (old && old.url !== reel.url) deps.revoke(old.url);
+      return true;
+    } catch (error) {
+      if (id !== serial) return false;
+      if (controller.signal.aborted) set({ job: null, notice: stopped() });
+      else set({ job: null, problem: error instanceof Stop ? error.problem : { kind: error instanceof KitProblem ? 'setup' : 'render', text: error instanceof KitProblem ? error.message : renderText(error) } });
+      return false;
+    } finally { if (id === serial) current = null; }
+  }
+
+  async function begin() {
+    const kit = deps.kit(), opened = await deps.open(kit), rules = rulesFrom(countRatings(state.memory), kit.effects);
+    return { kit, opened, rules };
+  }
+  type Setup = Awaited<ReturnType<typeof begin>>;
+
+  async function analyse(file: File, clip: Clip | undefined, signal: AbortSignal, step: (note: string, progress: number) => void, note: string): Promise<Material> {
+    const id = sourceKey(file);
+    let scan = scans.get(id);
+    if (!scan) {
+      step(note, 0);
+      scan = await deps.scan(file, id, signal, value => step(note, value));
+      scans.set(id, scan);
+      if (scans.size > 8) scans.delete(scans.keys().next().value!);
+    }
+    return { clip, scan, source: { id, file, url: '', name: file.name, duration: scan.duration, width: scan.width, height: scan.height, candidates: [], analyzed: true, audioAvailable: scan.sound !== null } };
+  }
+
+  function plans(material: readonly Material[], voice: VoiceKit, taste: Taste, limit = 6): AutoEdit[] {
+    const fps = outputFps(material.map(m => m.scan));
+    return planEdits(material.map(footageOf), reelSeconds(voice.duration, fps), fps, taste, limit);
+  }
+
+  async function make(setup: Setup, material: Material[], edit: AutoEdit, made: AutoEdit[], draft: boolean, startedAt: number, signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void): Promise<Reel> {
+    const { kit, opened, rules } = setup, fps = outputFps(material.map(m => m.scan)), length = reelSeconds(opened.voice.duration, fps);
+    const used = material.filter(m => edit.segments.some(s => s.sourceId === m.source.id)), seen = observe(edit, used, length);
+    const { phrase, title } = chooseTitle(kit.phrases, seen, state.memory.reels.map(r => r.phrase), state.memory.reels.length);
+    const words = steadyWords(opened.voice.words, opened.voice.duration).map(({ accent, ...word }) => accent && rules.accents ? { ...word, accent } : word);
+    const voice: Voice = { ...opened.voice, words };
+    const settings = reelSettings(edit, new Map(used.map(m => [m.source.id, m.scan])), voice, { logoOpacity: kit.logoOpacity, frame: kit.frame, volume: kit.gameVolume, music: kit.music }, title, fps);
+    const files = { voice: opened.voiceFile, music: opened.musicFile };
+    step('render', 'Собираю видео', 0);
+    signal.throwIfAborted();
+    const output = await deps.render({
+      ...exportRequest(edit, used.map(m => m.source), settings, voice, files), signal,
+      onProgress: ({ progress }) => step('render', 'Собираю видео', Math.min(1, Math.max(0, progress))),
+    });
+    signal.throwIfAborted();
+    step('save', 'Проверяю готовый файл');
+    const name = reelName(title, deps.now()), check = await deps.verify(new File([output.blob], name, { type: 'video/mp4' }), signal);
+    if (Math.abs(check.duration - length) > .12) throw new Error(`Готовое видео длится ${check.duration.toFixed(2)} с вместо ${length.toFixed(2)} с. Такой файл не выдаю, попробуй ещё раз.`);
+    signal.throwIfAborted();
+    step('save', 'Сохраняю в «Мои видео»');
+    let video: string | undefined, saveProblem: string | undefined;
+    // From here on the video is finished: a late stop must not throw it away.
+    try { video = (await deps.archive(output.blob, name, output.duration)).id; } catch (error) { saveProblem = messageOf(error); }
+    const id = `reel-${deps.now().toString(36)}-${serial}`;
+    // Only a finished, checked file counts as use of the clip.
+    remember(addReel(state.memory, {
+      id, at: deps.now(), title, phrase, name, duration: output.duration, clips: used.flatMap(m => m.clip ? [m.clip.id] : []), patterns: used.map(m => patternOf(m.scan)),
+      signature: edit.signature, opening: edit.scenes[0].key, video, complaints: [], ...(draft ? { draft: true as const } : {}),
+    }));
+    return {
+      id, url: deps.url(output.blob), blob: output.blob, name, title, width: output.width, height: output.height, fps, duration: output.duration,
+      edit, settings, material: used, voice: opened.voice, files, made: [...made, edit], draft, saved: !!video, saveProblem, seconds: (deps.now() - startedAt) / 1000,
+    };
+  }
+
+  /** The best clip of the feed that can carry the whole voice. */
+  async function search(setup: Setup, startedAt: number, signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void): Promise<{ material: Material[]; edits: AutoEdit[] }> {
+    const { opened, rules } = setup, tried = new Set<string>(), good: { material: Material[]; edits: AutoEdit[]; crisp: boolean; value: number }[] = [], short: Material[] = [];
+    const length = reelSeconds(opened.voice.duration, 30);
+    const count = { offline: 0, file: 0, codec: 0, fights: 0 };
+    const note = (item: Unsuitable) => remember(addUnsuitable(state.memory, item)), refused: string[] = [];
+    type Load = { clip: Clip; where: string; note: string; progress: number | null; arrival: Promise<{ file?: File; error?: unknown }> };
+    let received = false, batch = 0, queue: Clip[] = [], shown: Load | null = null, ahead: Load | null = null;
+    const rest = new AbortController(), running = AbortSignal.any([signal, rest.signal]);
+    const load = (): Load | null => {
+      const clip = tried.size < MAX_ORIGINALS ? queue.shift() : undefined;
+      if (!clip) return null;
+      tried.add(clip.id);
+      const where = `Ролик ${tried.size}`, item = { clip, where, note: `${where}: скачиваю`, progress: 0 } as Load;
+      item.arrival = deps.download(clip, running, (text, progress) => {
+        const size = /[\d, из]+МБ$/.exec(text)?.[0].trim();
+        item.note = `${where}: скачиваю${size ? `, ${size}` : ''}`; item.progress = progress ?? null;
+        if (shown === item) step('download', item.note, item.progress);
+      }).then(file => ({ file }), error => ({ error }));
+      return item;
+    };
+    const refill = async (): Promise<Load | null> => {
+      if (batch >= BATCHES || good.length || tried.size >= MAX_ORIGINALS) return null;
+      step('search', batch++ ? 'Беру следующие ролики' : 'Беру свежие ролики из ленты');
+      let clips: Clip[];
+      try { clips = await deps.library(signal); }
+      catch (error) { if (signal.aborted) throw error; if (tried.size) return null; throw new Stop({ kind: 'offline', text: 'Лента не отвечает. Проверь интернет и нажми ещё раз. Свой файл можно смонтировать и без сети.' }); }
+      queue = shortlist(clips, deps.feedback(), new Set([...avoidedClips(state.memory, deps.now()), ...tried]), rules, length);
+      return load();
+    };
+    try {
+      for (let item = await refill(); item; item = ahead ?? load() ?? await refill()) {
+        const { clip, where } = item;
+        ahead = null; shown = item;
+        step('download', item.note, item.progress);
+        // With a clear clip in hand a download is worth waiting for only so long, unless it is nearly there.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const left = Math.max(0, PATIENCE - (deps.now() - startedAt)), nearly = () => (item?.progress ?? 0) > .65;
+        const tired = new Promise<null>(done => { if (good.some(g => g.crisp)) timer = setTimeout(() => { if (nearly()) timer = setTimeout(() => done(null), 20_000); else done(null); }, left); });
+        const answer = await Promise.race([item.arrival, tired]);
+        clearTimeout(timer); shown = null;
+        if (!answer) break;
+        const { file, error } = answer;
+        if (!file) {
+          if (signal.aborted) throw error;
+          if (error instanceof TypeError) count.offline++; else { count.file++; refused.push(clip.id); }
+          // Several failures in a row without a single success: the source does not answer, more requests would not help.
+          if (count.offline + count.file >= 4 && !count.fights && !count.codec && !good.length) break;
+          continue;
+        }
+        received = true;
+        // The connection has nothing to do while this clip is examined, so the next one is already on its way.
+        ahead = load();
+        let found: Material;
+        try { found = await analyse(file, clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу бои`); }
+        catch (error) {
+          if (signal.aborted) throw error;
+          if (error instanceof ScanProblem && error.kind === 'browser') throw new Stop({ kind: 'codec', text: error.message });
+          if (error instanceof ScanProblem && error.kind === 'codec') { count.codec++; note({ id: clip.id, at: deps.now(), why: 'codec' }); }
+          else { count.file++; note({ id: clip.id, at: deps.now(), why: 'file' }); }
+          continue;
+        }
+        // The same fights under another ID were already used.
+        if (alreadyUsed(state.memory, patternOf(found.scan))) { count.fights++; note({ id: clip.id, at: deps.now(), why: 'fights' }); continue; }
+        const edits = plans([found], opened.voice, rules);
+        if (edits.length) {
+          good.push({ material: [found], edits, crisp: crisp(found.scan), value: edits[0].score + clip.clarity * .5 + (found.scan.height >= 1000 ? .5 : 0) });
+          if (crisp(found.scan) && (strong(edits[0]) || deps.now() - startedAt > PATIENCE) || good.length >= 3) break;
+        } else {
+          count.fights++; short.push(found);
+          if (!plans([found], opened.voice, rulesFrom({ kills: 0, gaps: 0, quality: 0, effects: 0 }), 1).length) note({ id: clip.id, at: deps.now(), why: 'fights' });
+        }
+      }
+    } finally { rest.abort(); }
+    for (const id of refused) note({ id, at: deps.now(), why: received ? 'file' : 'busy' });
+    // A soft picture wins only when nothing clear was found.
+    if (good.length) return good.sort((a, b) => Number(b.crisp) - Number(a.crisp) || b.value - a.value)[0];
+    // Two short recordings together may still carry the voice.
+    const rich = short.map(m => ({ m, ...shortage([footageOf(m)], rules) })).filter(r => r.events >= 2).sort((a, b) => b.seconds - a.seconds);
+    for (const pick of [rich.slice(0, 2), rich.slice(0, 3)]) if (pick.length > 1) {
+      const material = pick.map(r => r.m), edits = plans(material, opened.voice, rules);
+      if (edits.length) return { material, edits };
+    }
+    if (!tried.size) throw new Stop({ kind: 'empty', text: 'Новых подходящих роликов пока нет: всё найденное уже было в монтаже или отклонено. Поиск работает сам, загляни позже. Или смонтируй свой файл.' });
+    if (count.fights) throw new Stop({ kind: 'fights', text: `Проверено роликов: ${tried.size}. Ни в одном не хватило киллов на всю озвучку. Нажми ещё раз, и я проверю следующие.` });
+    if (count.codec) throw new Stop({ kind: 'codec', text: 'Браузер не читает видео в формате этих роликов. Открой сайт в свежем Chrome или Edge на компьютере.' });
+    throw new Stop({ kind: 'download', text: count.offline ? 'Ролики не скачались: нет связи с Kuaishou. Проверь интернет и нажми ещё раз. Или выбери свой файл.' : 'Ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже или выбери свой файл.' });
+  }
+
+  return {
+    get: () => state,
+    subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    /** One button: finds the clip itself. */
+    auto(): Promise<boolean> {
+      const startedAt = deps.now();
+      return run('auto', async (signal, step) => {
+        const setup = await begin();
+        const { material, edits } = await search(setup, startedAt, signal, step);
+        return make(setup, material, edits[0], [], false, startedAt, signal, step);
+      });
+    },
+    /** The same edit from what the person chose. The choice is never replaced by another clip. */
+    edit(chosen: readonly Chosen[]): Promise<boolean> {
+      const startedAt = deps.now();
+      return run('chosen', async (signal, step) => {
+        const setup = await begin(), material: Material[] = [];
+        for (const [i, item] of chosen.entries()) {
+          const part = chosen.length > 1 ? `Запись ${i + 1} из ${chosen.length}: ` : '';
+          let file = item.file;
+          if (!file) {
+            step('download', part ? part + 'скачиваю' : 'Скачиваю ролик', 0);
+            try { file = await deps.fetch(item.clip!, signal, (text, progress) => step('download', text, progress ?? null)); }
+            catch (error) { if (signal.aborted) throw error; throw new Stop({ kind: 'download', text: `Ролик не скачался. ${error instanceof TypeError ? 'Проверь интернет и попробуй ещё раз.' : messageOf(error)}` }); }
+          }
+          try { material.push(await analyse(file, item.clip, signal, (text, progress) => step('scan', text, progress), part ? part + 'ищу бои' : 'Ищу бои')); }
+          catch (error) { if (signal.aborted || !(error instanceof ScanProblem)) throw error; throw new Stop({ kind: 'codec', text: (chosen.length > 1 ? `«${file.name}»: ` : '') + error.message }); }
+        }
+        if (material.some(m => m.scan.duration > 301)) throw new Stop({ kind: 'fights', text: 'Запись длиннее 5 минут. Сначала вырежи из неё нужный кусок в редакторе.' });
+        let edits = plans(material, setup.opened.voice, setup.rules);
+        const draft = !edits.length;
+        for (const taste of DRAFT_TASTES) if (!edits.length) edits = plans(material, setup.opened.voice, taste);
+        if (!edits.length) {
+          const { events, seconds: enough } = shortage(material.map(footageOf), DRAFT_TASTES[1]);
+          throw new Stop({ kind: 'fights', text: events ? `Киллов здесь мало: ${events} ${plural(events, 'момент', 'момента', 'моментов')}, это примерно на ${seconds(enough)} из ${Math.round(reelSeconds(setup.opened.voice.duration, 30))}. Возьми запись подлиннее или несколько файлов сразу.` : 'В этой записи не нашлось киллов. Нужна запись боя, где игра показывает надпись о килле внизу экрана.' });
+        }
+        return make(setup, material, edits[0], [], draft, startedAt, signal, step);
+      });
+    },
+    /** Another edit of the same footage: a new opening and other moments. */
+    remake(): Promise<boolean> {
+      const reel = state.reel, startedAt = deps.now();
+      if (!reel || state.job) return Promise.resolve(false);
+      return run('remake', async (signal, step) => {
+        const setup = await begin();
+        const fresh = (taste: Taste) => plans(reel.material, setup.opened.voice, taste, 24).find(e => reel.made.every(m => differs(m.scenes, e.scenes)));
+        let edit: AutoEdit | undefined;
+        for (const taste of reel.draft ? DRAFT_TASTES : [setup.rules]) edit ??= fresh(taste);
+        if (!edit) throw new Stop({ kind: 'same', text: 'Другого варианта из этого ролика нет: остальные киллы слабее или повторяются. Нажми «Найти другой», и я возьму новый ролик.' });
+        return make(setup, reel.material, edit, reel.made, reel.draft, startedAt, signal, step);
+      });
+    },
+    cancel(): void {
+      if (!current || !state.job) return;
+      set({ job: { ...state.job, note: 'Останавливаю…', progress: null } });
+      const stage = state.job.stage, id = serial;
+      current.abort();
+      if (stage === 'render') deps.stopRender();
+      // A decoder that hangs must not keep the button locked.
+      const timer = setTimeout(() => { if (id === serial && state.job) { serial++; current = null; set({ job: null, notice: stopped() }); } }, 8000);
+      (timer as { unref?: () => void }).unref?.();
+    },
+    async keep(): Promise<void> {
+      const reel = state.reel;
+      if (!reel || reel.saved) return;
+      try {
+        const { id } = await deps.archive(reel.blob, reel.name, reel.duration);
+        if (state.reel?.id !== reel.id) return;
+        set({ reel: { ...reel, saved: true, saveProblem: undefined } });
+        remember({ ...state.memory, reels: state.memory.reels.map(r => r.id === reel.id ? { ...r, video: id } : r) });
+      } catch (error) { if (state.reel?.id === reel.id) set({ reel: { ...state.reel, saveProblem: messageOf(error) } }); }
+    },
+    rate(id: string, complaint: Complaint): void { remember(toggleComplaint(state.memory, id, complaint)); },
+    resetRatings(): void { remember(forgetRatings(state.memory, deps.now())); },
+    dismiss(): void { set({ problem: null, notice: '' }); },
+    /** An ordinary project with the same pieces and settings. */
+    project() {
+      const reel = state.reel;
+      if (!reel) return null;
+      const sources = reel.material.map(m => m.source);
+      return {
+        name: reel.title.slice(0, 80) || 'Автомонтаж', json: serializeProject(sources, reel.edit.segments, reel.settings, reel.voice.name), position: 0, videos: sources.map(s => s.file),
+        music: { file: reel.files.voice, id: reel.voice.soundId, duration: reel.voice.duration },
+        layers: reel.files.music && reel.settings.soundLayers?.[0] ? { [reel.settings.soundLayers[0].soundId]: reel.files.music } : {},
+      };
+    },
+  };
+}
+export type Runner = ReturnType<typeof createRunner>;
+export type { Rules };
+
+function renderText(error: unknown): string {
+  const text = messageOf(error);
+  if (/encoder is busy|already running/i.test(text)) return 'Сейчас собирается другое видео. Дождись его и нажми ещё раз.';
+  if (/out of memory|allocation|memory access/i.test(text)) return 'Не хватило памяти. Закрой тяжёлые вкладки и нажми ещё раз.';
+  return /[а-яё]/i.test(text) ? text : `Видео не собралось. Попробуй ещё раз. Подробности: ${text}`;
+}

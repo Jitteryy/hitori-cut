@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type {ExportRequest,ExportResult} from '../src/contracts';
+import type {FightEvent,FightKind} from '../src/auto/events';
+import {EMPTY_KIT,openKit,withVoice} from '../src/auto/kit';
+import {readMemory,writeMemory,type Memory} from '../src/auto/memory';
+import {createRunner,crisp,MAX_ORIGINALS,reelName,type Deps} from '../src/auto/runner';
+import {ScanProblem,type Scan} from '../src/auto/scan';
+import type {Clip} from '../src/metro-feed';
+import {parseProject} from '../src/project';
+
+const LENGTH=18.6,soundId='sound-'+'a'.repeat(64);
+const event=(result:number,kind:FightKind='elimination',confidence=.9):FightEvent=>({id:`${kind}-${result}`,sourceId:'a',kind,start:result-1.4,action:result-.3,result,end:result+1.5,confidence,evidence:['reward','notice'],own:true,area:null});
+const scan=(times:number[],extra:Partial<Scan>={}):Scan=>({duration:60,width:1556,height:720,fps:30,sound:null,shots:[{start:0,end:60}],cuts:[],events:times.map(t=>event(t)),...extra});
+const RICH=[4,10,16,22,28,34,40,46];
+const clip=(name:string,extra:Partial<Clip>={}):Clip=>({id:name,url:'https://www.kuaishou.com/short-video/'+name,title:name,author:name,duration:60,preview:'https://a.kwimgs.com/upic/a.mp4',added:1_700_000_000,clarity:.9,size:.8,coverage:.8,fight:.9,likeness:.8,ratio:16/9,moments:[2,8,14,20,26,32,38,44],style:[],...extra});
+const file=(name:string)=>new File([name],name+'.mp4',{type:'video/mp4',lastModified:name.length});
+
+/** The whole job with every outside part replaced. `scans` says what each recording contains. */
+function world(scans:Record<string,Scan|ScanProblem>,change:Partial<Deps>={}){
+  const data=new Map<string,string>(),disk={getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}};
+  const log:string[]=[],revoked:string[]=[],used:string[]=[];let clock=1_798_000_000_000,urls=0;
+  const kit=withVoice(EMPTY_KIT,{soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]});
+  const deps:Deps={
+    kit:()=>kit,open:k=>openKit(k,async()=>new File(['voice'],'voice.mp3')),
+    library:async()=>Object.keys(scans).map((name,i)=>clip(name,{clarity:1-i*.02})),feedback:()=>({approved:[],rejected:[]}),
+    download:async c=>{log.push('download '+c.id);return file(c.id);},fetch:async c=>{log.push('fetch '+c.id);return file(c.id);},
+    scan:async f=>{const found=scans[f.name.replace('.mp4','')];log.push('scan '+f.name);if(found instanceof Error)throw found;return found;},
+    render:async (request:ExportRequest):Promise<ExportResult>=>{log.push('render');const fps=request.settings.fps;return {blob:new Blob(['mp4']),fileName:'x.mp4',width:1080,height:1920,duration:request.segments.reduce((n,s)=>n+s.duration,0),fps} as unknown as ExportResult;},
+    stopRender:()=>{log.push('stop render');},
+    verify:async()=>({duration:LENGTH,width:1080,height:1920}),archive:async()=>({id:'video-'+(++urls)}),
+    readMemory:()=>readMemory(disk),writeMemory:m=>writeMemory(m,disk),used:clips=>used.push(...clips.map(c=>c.id)),
+    url:()=>'blob:'+(++urls),revoke:u=>{revoked.push(u);},now:()=>clock+=10,...change,
+  };
+  const runner=createRunner(deps),memory=():Memory=>readMemory(disk);
+  return {runner,log,revoked,used,memory};
+}
+const never=(signal?:AbortSignal)=>new Promise<never>((_,reject)=>signal?.addEventListener('abort',()=>reject(new DOMException('stop','AbortError')),{once:true}));
+
+test('one press finds a clip, builds the reel, checks it and only then records its use',async()=>{
+  const w=world({good:scan(RICH)});
+  assert.equal(await w.runner.auto(),true);
+  const {reel,job,problem}=w.runner.get();
+  assert.equal(job,null);assert.equal(problem,null);assert.ok(reel);
+  assert.deepEqual(w.log,['download good','scan good.mp4','render']);
+  assert.ok(Math.abs(reel.duration-LENGTH)<.02);assert.equal(reel.draft,false);assert.equal(reel.saved,true);
+  assert.match(reel.name,/^Автомонтаж \d\d\.\d\d\.\d{4} \d\d-\d\d-\d\d .+\.mp4$/);
+  assert.deepEqual(w.memory().reels.map(r=>[r.clips,r.video]),[[['good'],'video-1']]);
+  assert.deepEqual(w.used,[],'the automatic choice does not change the marks of the feed');
+});
+test('the next press takes another clip, and a repost of the same fights is passed over',async()=>{
+  const w=world({one:scan(RICH),repost:scan(RICH.map(t=>t-1.5)),two:scan([5,9,15,21,30,37,44,50])});
+  await w.runner.auto();await w.runner.auto();
+  assert.deepEqual(w.memory().reels.map(r=>r.clips[0]),['one','two']);
+  assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why]),[['repost','fights']]);
+  assert.notEqual(w.memory().reels[0].phrase,w.memory().reels[1].phrase);
+  assert.equal(await w.runner.auto(),false);assert.equal(w.runner.get().problem?.kind,'empty');assert.ok(w.runner.get().reel,'the last good reel stays');
+});
+test('clips without fights, in an unknown format or damaged are skipped one by one',async()=>{
+  const w=world({calm:scan([]),old:new ScanProblem('codec','hevc'),broken:new ScanProblem('damaged'),good:scan(RICH)});
+  assert.equal(await w.runner.auto(),true);
+  assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why]),[['calm','fights'],['old','codec'],['broken','file']]);
+  assert.deepEqual(w.memory().reels[0].clips,['good']);
+});
+test('a soft or jerky recording is used only when nothing clear was found',async()=>{
+  assert.equal(crisp({width:960,height:430,fps:25}),false);assert.equal(crisp({width:720,height:1280,fps:30}),true);
+  const w=world({soft:scan(RICH,{width:960,height:430,fps:25}),clear:scan([5,9,15,21,30,37,44,50])});
+  await w.runner.auto();assert.deepEqual(w.memory().reels[0].clips,['clear']);
+  await w.runner.auto();assert.deepEqual(w.memory().reels[1].clips,['soft']);
+});
+test('the next clip is on its way while one is examined, and stops as soon as the first is enough',async()=>{
+  const starts:string[]=[],stopped:string[]=[];let examined=0;
+  const w=world({first:scan(RICH),second:scan(RICH.map(t=>t+3)),third:scan(RICH.map(t=>t+5))},{
+    download:async(c,signal)=>{starts.push(c.id);if(c.id==='first')return file('first');try{return await never(signal);}finally{stopped.push(c.id);}},
+    scan:async()=>{examined++;assert.deepEqual(starts,['first','second']);return scan(RICH);},
+  });
+  assert.equal(await w.runner.auto(),true);
+  assert.deepEqual([w.memory().reels[0].clips,starts,stopped,examined],[['first'],['first','second'],['second'],1]);
+  assert.deepEqual(w.memory().unsuitable,[],'a download stopped by the search says nothing about the clip');
+});
+test('with a clear clip in hand the search does not wait forever for a better one',async()=>{
+  const kinds=(['elimination','knock','elimination','knock','elimination','knock','knock'] as const).map((kind,i)=>event(4+i*6,kind));
+  let late=0;const start=1_798_000_000_000,w=world({fair:scan([],{events:kinds}),slow:scan(RICH)},{
+    now:()=>start+late,download:async(c,signal)=>c.id==='fair'?file('fair'):never(signal),scan:async()=>{late=59_990;return scan([],{events:kinds});},
+  });
+  assert.equal(await w.runner.auto(),true);assert.deepEqual(w.memory().reels[0].clips,['fair']);
+});
+test('no feed, no downloads and no fights are three different answers',async()=>{
+  const offline=world({},{library:async()=>{throw new TypeError('network');}});
+  assert.equal(await offline.runner.auto(),false);assert.equal(offline.runner.get().problem?.kind,'offline');
+  const names=Object.fromEntries(Array.from({length:7},(_,i)=>['clip'+i,scan(RICH)]));
+  const refused=world(names,{download:async()=>{throw new Error('403');}});
+  assert.equal(await refused.runner.auto(),false);assert.equal(refused.runner.get().problem?.kind,'download');
+  assert.deepEqual(refused.memory().unsuitable.map(u=>u.why),['busy','busy','busy','busy'],'four failures in a row are enough');
+  const calm=world(Object.fromEntries(Array.from({length:20},(_,i)=>['calm'+i,scan([])])));
+  assert.equal(await calm.runner.auto(),false);assert.equal(calm.runner.get().problem?.kind,'fights');
+  assert.equal(calm.log.filter(l=>l.startsWith('download')).length,MAX_ORIGINALS);
+  const none=world({});await none.runner.auto();assert.equal(none.runner.get().problem?.kind,'empty');
+});
+test('two short recordings together may carry the voice',async()=>{
+  const w=world({a:scan([4,9,14],{duration:18,shots:[{start:0,end:18}]}),b:scan([3,8,12.5],{duration:16,shots:[{start:0,end:16}]})});
+  assert.equal(await w.runner.auto(),true);
+  assert.deepEqual(w.memory().reels[0].clips.sort(),['a','b']);
+});
+
+test('a chosen clip is never replaced by another one',async()=>{
+  const w=world({mine:scan([]),other:scan(RICH)});
+  assert.equal(await w.runner.edit([{clip:clip('mine')}]),false);
+  assert.equal(w.runner.get().problem?.kind,'fights');assert.deepEqual(w.log,['fetch mine','scan mine.mp4']);assert.deepEqual(w.used,[]);
+  assert.equal(await w.runner.edit([{clip:clip('other')}]),true);assert.deepEqual(w.used,['other']);
+});
+test('a chosen file works without the network and may be edited again',async()=>{
+  const w=world({mine:scan(RICH)},{library:async()=>{throw new TypeError('network');},fetch:async()=>{throw new TypeError('network');}});
+  for(let i=0;i<2;i++)assert.equal(await w.runner.edit([{file:file('mine')}]),true);
+  assert.equal(w.memory().reels.length,2);assert.equal(w.log.filter(l=>l.startsWith('scan')).length,1,'the analysis is not repeated');
+});
+test('few kills in a chosen recording give a labelled draft, noise alone gives a labelled guess',async()=>{
+  const slow=world({mine:scan([8,24,40])});
+  assert.equal(await slow.runner.edit([{file:file('mine')}]),true);
+  assert.equal(slow.runner.get().reel?.draft,true);assert.equal(slow.runner.get().reel?.edit.guesses,0);assert.equal(slow.memory().reels[0].draft,true);
+  const noise=world({mine:scan([],{events:[6,14,22,30,38,46].map(t=>event(t,'action',.4))})});
+  assert.equal(await noise.runner.edit([{file:file('mine')}]),true);
+  const reel=noise.runner.get().reel!;assert.equal(reel.draft,true);assert.ok(reel.edit.guesses>0);assert.doesNotMatch(reel.title,/\d/,'no kills are claimed');
+});
+test('a remake uses other moments of the same recording and ends with an honest answer',async()=>{
+  const w=world({mine:scan(RICH)});await w.runner.edit([{file:file('mine')}]);
+  const signatures=[w.runner.get().reel!.edit.signature];
+  for(let i=0;i<30&&await w.runner.remake();i++)signatures.push(w.runner.get().reel!.edit.signature);
+  assert.ok(signatures.length>=2);assert.equal(new Set(signatures).size,signatures.length);
+  assert.equal(w.runner.get().problem?.kind,'same');assert.ok(w.runner.get().reel);
+});
+
+test('a second press during the work does nothing, and stopping frees the button',async()=>{
+  const w=world({good:scan(RICH)},{scan:(_f,_id,signal)=>never(signal)});
+  const first=w.runner.auto();await new Promise(r=>setTimeout(r,5));
+  assert.equal(w.runner.get().job?.stage,'scan');assert.equal(await w.runner.auto(),false);assert.equal(await w.runner.edit([{file:file('good')}]),false);
+  w.runner.cancel();assert.equal(await first,false);
+  assert.equal(w.runner.get().job,null);assert.match(w.runner.get().notice,/Остановлено/);assert.equal(w.runner.get().problem,null);assert.deepEqual(w.memory().reels,[]);
+});
+test('stopping the rendering keeps the earlier reel and adds nothing to the history',async()=>{
+  let hang=false;
+  const slow=world({good:scan(RICH),next:scan([5,9,15,21,30,37,44,50])},{render:async request=>{
+    if(hang)return never(request.signal);
+    return {blob:new Blob(['mp4']),width:1080,height:1920,duration:LENGTH} as unknown as ExportResult;
+  }});
+  await slow.runner.auto();const kept=slow.runner.get().reel!;hang=true;
+  const second=slow.runner.auto();await new Promise(r=>setTimeout(r,10));assert.equal(slow.runner.get().job?.stage,'render');
+  slow.runner.cancel();assert.equal(await second,false);
+  assert.ok(slow.log.includes('stop render'));assert.equal(slow.runner.get().reel?.id,kept.id);assert.ok(!slow.revoked.includes(kept.url));
+  assert.equal(slow.memory().reels.length,1);assert.deepEqual(slow.memory().unsuitable,[],'an unused clip may come again');
+});
+test('a failed or wrong export is not a success',async()=>{
+  for(const change of [{render:async()=>{throw new Error('out of memory');}},{verify:async()=>({duration:12,width:1080,height:1920})},{verify:async()=>{throw new Error('Файл не читается.');}}] as Partial<Deps>[]){
+    const w=world({good:scan(RICH)},change);
+    assert.equal(await w.runner.auto(),false);
+    assert.equal(w.runner.get().problem?.kind,'render');assert.match(w.runner.get().problem!.text,/[а-яё]/i);assert.equal(w.runner.get().reel,null);assert.deepEqual(w.memory().reels,[]);assert.deepEqual(w.used,[]);
+  }
+});
+test('a full archive does not lose the finished video, and it can be saved later',async()=>{
+  let full=true;const w=world({good:scan(RICH)},{archive:async()=>{if(full)throw new Error('Нет места.');return {id:'video-late'};}});
+  assert.equal(await w.runner.auto(),true);
+  assert.equal(w.runner.get().reel?.saved,false);assert.equal(w.runner.get().reel?.saveProblem,'Нет места.');
+  full=false;await w.runner.keep();assert.equal(w.runner.get().reel?.saved,true);assert.equal(w.memory().reels[0].video,'video-late');
+  await w.runner.keep();assert.equal(w.memory().reels.length,1);
+});
+test('ratings change the next edit at once and can be forgotten',async()=>{
+  const w=world({good:scan(RICH)});await w.runner.auto();const {id}=w.runner.get().reel!;
+  w.runner.rate(id,'effects');assert.deepEqual(w.memory().reels[0].complaints,['effects']);
+  await w.runner.edit([{file:file('good')}]);assert.ok(w.runner.get().reel!.edit.segments.every(s=>!s.punch));
+  w.runner.resetRatings();await w.runner.edit([{file:file('good')}]);assert.ok(w.runner.get().reel!.edit.segments.some(s=>s.punch));
+});
+test('the reel opens as an ordinary project with the same pieces and the whole voice',async()=>{
+  const w=world({good:scan(RICH)});assert.equal(w.runner.project(),null);await w.runner.auto();
+  const project=w.runner.project()!,saved=parseProject(project.json),reel=w.runner.get().reel!;
+  assert.deepEqual(saved.segments,reel.edit.segments);assert.equal(saved.settings.voiceSubtitles?.soundId,soundId);assert.equal(saved.settings.musicStart,0);
+  assert.equal(project.music.id,soundId);assert.equal(project.videos.length,1);
+});
+test('file names are safe on Windows and never repeat within a second',()=>{
+  assert.equal(reelName('Кто: последний? <в> метро...',new Date(2026,11,24,3,4,5).getTime()),'Автомонтаж 24.12.2026 03-04-05 Кто последний в метро.mp4');
+});

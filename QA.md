@@ -24,6 +24,8 @@ Both missed eliminations were double kills within 0.3 seconds. The recordings sh
 
 **Refusals and stops**: feed offline, media hosts unreachable, 403, a file cut short, MPEG-4 Part 2, a recording without fights, loud noise without fights, too few kills, deleted narration. Each has its own message, and the last good reel stays. A silent clip gives a normal reel. Stopping takes 0.1–0.2 seconds during analysis, rendering and a remake, and leaves the history unchanged.
 
+**Somebody else's words over the picture**: the share of the title's place that keeps the same edges for the whole recording was 34% and 37% in the two covered recordings and 0.1–6.9% in the nine others. The limit is 18%.
+
 **Output**: 18.47 s for an 18.07 s narration, H.264 High yuv420p 1080×1920, 30 or 60 fps like the source, AAC 48 kHz about 260 kbit/s. Preview and MP4 compared at nine moments: mean difference 1.7–2.9 of 255. A 12 Mbit/s encode against a 60 Mbit/s one: PSNR 47.2 dB at 60 fps, 51.2 dB at 30 fps.
 
 **Fixed during the checks**: two close fights could overlap in the plan and stop the edit; a repeatable generator now checks thousands of plans. A crawling server held a download for minutes; the rest of such a file is now fetched in parts (0.06 → about 2 MB/s on the same clip).

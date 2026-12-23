@@ -3,7 +3,7 @@ import { fightEvents, type Sample } from './events';
 import { createLoudness, gunshots, type Loudness } from './gunfire';
 import { NOTICE_AREA, readPlates } from './plates';
 import type { Scan, ScanMessage } from './scan';
-import { createLooker, findShots, LOOK } from './shots';
+import { createLooker, createOverlay, findShots, LOOK } from './shots';
 
 // Reads the whole recording once, on this device. Only small grids stay in memory, never the frames.
 const post = (message: ScanMessage) => (self as unknown as { postMessage(m: ScanMessage): void }).postMessage(message);
@@ -29,13 +29,14 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
     const x = Math.round(fw * NOTICE_AREA.left), y = Math.round(fh * NOTICE_AREA.top), w = Math.round(fw * (NOTICE_AREA.right - NOTICE_AREA.left)), h = Math.round(fh * (NOTICE_AREA.bottom - NOTICE_AREA.top));
     const crop = new OffscreenCanvas(w, h * CROP_ROWS).getContext('2d', { alpha: false, willReadFrequently: false })!;
     crop.imageSmoothingQuality = 'high';
-    const looker = createLooker(), samples: Sample[] = [], grey = new Uint8Array(LOOK.width * LOOK.height);
+    const looker = createLooker(), overlay = createOverlay(width / height), samples: Sample[] = [], grey = new Uint8Array(LOOK.width * LOOK.height);
     const lookTimes: number[] = [], cropTimes: number[] = [];
     const readLooks = () => {
       if (!lookTimes.length) return;
       const { data } = small.getImageData(0, 0, LOOK.width, LOOK.height * lookTimes.length);
       lookTimes.forEach((time, row) => {
         for (let i = 0, p = row * grey.length * 4; i < grey.length; i++, p += 4) grey[i] = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
+        if (looker.looks.length % 3 === 0) overlay.add(grey);
         looker.add(time, grey);
       });
       lookTimes.length = 0;
@@ -76,7 +77,7 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
     const fps = frames > 1 ? (frames - 1) / (last - first) : 0, duration = fps ? Math.min(stated, last + 1 / fps) : stated;
     const { shots, cuts } = findShots(looker.looks, duration);
     const scan: Scan = {
-      duration, width, height, fps, sound,
+      duration, width, height, fps, sound, clutter: overlay.share(),
       shots, cuts: cuts.map(c => c.time),
       events: fightEvents(id, { samples, shots, cuts: cuts.map(c => c.time), gunshots: gunshots(sound), width: fw, height: fh }),
     };

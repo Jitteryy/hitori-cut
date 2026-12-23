@@ -52,6 +52,37 @@ export function createLooker() {
   };
 }
 
+/**
+ * How much of the place for the title is already taken by somebody else's words, 0..1.
+ * Letters that stay for the whole recording leave their edges in the average picture, the moving world does not.
+ */
+export function createOverlay(ratio: number) {
+  const { width, height } = LOOK, across = Math.min(1, 9 / 16 / ratio), top = Math.round(height * .12), bottom = Math.round(height * .42);
+  const left = Math.max(2, Math.round(width * (.5 - across / 2))), right = Math.min(width - 2, Math.round(width * (.5 + across / 2)));
+  const sums = new Float64Array((right - left) * (bottom - top)), squares = new Float64Array(sums.length);
+  let count = 0;
+  return {
+    add(grey: Uint8Array): void {
+      count++;
+      for (let y = top, i = 0; y < bottom; y++) for (let x = left; x < right; x++, i++) {
+        let around = 0;
+        for (let row = y - 2; row <= y + 2; row++) for (let at = row * width + x - 2, end = at + 5; at < end; at++) around += grey[at];
+        const edge = grey[y * width + x] - around / 25;
+        sums[i] += edge; squares[i] += edge * edge;
+      }
+    },
+    share(): number {
+      if (count < 30) return 0;
+      let steady = 0;
+      for (let i = 0; i < sums.length; i++) {
+        const mean = sums[i] / count, spread = Math.sqrt(Math.max(0, squares[i] / count - mean * mean));
+        if (Math.abs(mean) > 2 && Math.abs(mean) > .6 * (spread + 2)) steady++;
+      }
+      return steady / sums.length;
+    },
+  };
+}
+
 export type Cut = { time: number; kind: 'hard' | 'blur' | 'dark' };
 /** Continuous stretches of the recording, and what separates them. */
 export function findShots(looks: readonly Look[], duration: number): { shots: Range[]; cuts: Cut[] } {

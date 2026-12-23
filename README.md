@@ -24,7 +24,7 @@ Autosave remains a separate lightweight draft. If its source files still match a
 
 Open [Автомонтаж](https://jitteryy.github.io/hitori-cut/#auto) and choose a narration once. After that one press makes a finished vertical video of about the narration's length: the narration once and uncut, one-word captions, a short opening title and the logo.
 
-- **Автомонтаж** (later **Найти другой**) takes a fresh clip from the feed below, checks it for fights and edits it. Several originals may be tried; the first clear one that carries the whole narration wins.
+- **Автомонтаж** (later **Найти другой**) takes a fresh clip from the feed below, checks it for fights and edits it. Several originals may be tried; the first clear one that carries the whole narration wins. A soft or jerky picture, or one whose upper half is covered with somebody else's words, is used only when nothing clearer was found, and is not downloaded again before the others.
 - **Смонтировать** next to the feed clip or at an imported link, **Смонтировать свой файл**, and **Автомонтаж** above an open montage make the same edit from exactly that footage. The choice is never replaced. If the usual rules find too little, the result is labelled as a draft; if there is no fight, it says so and makes nothing.
 - **Переделать** changes the selection: another opening, and at least a quarter of the scenes are different. If the footage has no other good selection, it says so.
 - **Править вручную** opens the reel as an ordinary project with the same pieces, words, title and mix. The montage that was open is saved as its own project first.

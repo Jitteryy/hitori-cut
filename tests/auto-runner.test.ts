@@ -11,7 +11,7 @@ import {parseProject} from '../src/project';
 
 const LENGTH=18.6,soundId='sound-'+'a'.repeat(64);
 const event=(result:number,kind:FightKind='elimination',confidence=.9):FightEvent=>({id:`${kind}-${result}`,sourceId:'a',kind,start:result-1.4,action:result-.3,result,end:result+1.5,confidence,evidence:['reward','notice'],own:true,area:null});
-const scan=(times:number[],extra:Partial<Scan>={}):Scan=>({duration:60,width:1556,height:720,fps:30,sound:null,shots:[{start:0,end:60}],cuts:[],events:times.map(t=>event(t)),...extra});
+const scan=(times:number[],extra:Partial<Scan>={}):Scan=>({duration:60,width:1556,height:720,fps:30,clutter:.03,sound:null,shots:[{start:0,end:60}],cuts:[],events:times.map(t=>event(t)),...extra});
 const RICH=[4,10,16,22,28,34,40,46];
 const clip=(name:string,extra:Partial<Clip>={}):Clip=>({id:name,url:'https://www.kuaishou.com/short-video/'+name,title:name,author:name,duration:60,preview:'https://a.kwimgs.com/upic/a.mp4',added:1_700_000_000,clarity:.9,size:.8,coverage:.8,fight:.9,likeness:.8,ratio:16/9,moments:[2,8,14,20,26,32,38,44],style:[],...extra});
 const file=(name:string)=>new File([name],name+'.mp4',{type:'video/mp4',lastModified:name.length});
@@ -63,10 +63,27 @@ test('clips without fights, in an unknown format or damaged are skipped one by o
   assert.deepEqual(w.memory().reels[0].clips,['good']);
 });
 test('a soft or jerky recording is used only when nothing clear was found',async()=>{
-  assert.equal(crisp({width:960,height:430,fps:25}),false);assert.equal(crisp({width:720,height:1280,fps:30}),true);
+  assert.equal(crisp({width:960,height:430,fps:25,clutter:0}),false);assert.equal(crisp({width:720,height:1280,fps:30,clutter:.07}),true);
   const w=world({soft:scan(RICH,{width:960,height:430,fps:25}),clear:scan([5,9,15,21,30,37,44,50])});
   await w.runner.auto();assert.deepEqual(w.memory().reels[0].clips,['clear']);
   await w.runner.auto();assert.deepEqual(w.memory().reels[1].clips,['soft']);
+});
+test('a recording full of somebody else\'s words comes last and is not downloaded again before the others',async()=>{
+  const w=world({covered:scan(RICH,{clutter:.38}),clear:scan([5,9,15,21,30,37,44,50]),next:scan([3,8,17,24,31,39,45,52])});
+  await w.runner.auto();assert.deepEqual(w.memory().reels[0].clips,['clear']);
+  assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why]),[['covered','poor']]);
+  w.log.length=0;await w.runner.auto();
+  assert.deepEqual(w.memory().reels[1].clips,['next']);assert.equal(w.log[0],'download next');
+  await w.runner.auto();assert.deepEqual(w.memory().reels[2].clips,['covered'],'better than nothing');
+  const chosen=world({covered:scan(RICH,{clutter:.38})});
+  assert.equal(await chosen.runner.edit([{clip:clip('covered')}]),true,'a choice of the person is never judged');
+});
+test('poor recordings do not end the search before a strong clear one',async()=>{
+  const mixed=(['elimination','knock','elimination','knock','elimination','knock','knock'] as const).map((kind,i)=>event(4+i*6,kind));
+  const soft={width:960,height:430,fps:25},w=world({covered:scan(RICH,{clutter:.38}),soft:scan(RICH.map(t=>t+3),soft),fair:scan([],{events:mixed}),best:scan([5,9,15,21,30,37,44,50])});
+  await w.runner.auto();assert.deepEqual(w.memory().reels[0].clips,['best']);
+  const poor=world(Object.fromEntries(Array.from({length:8},(_,i)=>['soft'+i,scan(RICH.map(t=>t+i*.9),soft)])));
+  await poor.runner.auto();assert.equal(poor.log.filter(l=>l.startsWith('scan')).length,5,'five of them are enough to choose from');
 });
 test('the next clip is on its way while one is examined, and stops as soon as the first is enough',async()=>{
   const starts:string[]=[],stopped:string[]=[];let examined=0;

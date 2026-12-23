@@ -11,13 +11,13 @@ export type ReelRecord = {
   video?: string; name: string; duration: number; draft?: true;
   complaints: Complaint[];
 };
-/** 'file' is one bad download, 'busy' means that nothing could be downloaded at that time. */
-export type Unsuitable = { id: string; at: number; why: 'fights' | 'codec' | 'file' | 'busy' };
+/** 'file' is one bad download, 'busy' means that nothing could be downloaded at that time, 'poor' is a clip only for the lack of a clearer one. */
+export type Unsuitable = { id: string; at: number; why: 'fights' | 'codec' | 'file' | 'busy' | 'poor' };
 export type Memory = { reels: ReelRecord[]; unsuitable: Unsuitable[]; /** Complaints made before this time no longer count. */ forgiven: number };
 export type MemoryStore = Pick<Storage, 'getItem' | 'setItem'>;
 
 const KEY = 'hitori-cut:auto-memory:v1', MAX_REELS = 150, MAX_UNSUITABLE = 400;
-const LASTS: Record<Unsuitable['why'], number> = { fights: Infinity, codec: Infinity, file: 86_400_000, busy: 600_000 };
+const LASTS: Record<Unsuitable['why'], number> = { fights: Infinity, codec: Infinity, file: 86_400_000, busy: 600_000, poor: 0 };
 const COMPLAINTS: readonly Complaint[] = ['kills', 'gaps', 'quality', 'effects'];
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.slice(0, max) : '';
 const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
@@ -50,6 +50,8 @@ export const addUnsuitable = (memory: Memory, item: Unsuitable): Memory => ({ ..
 export function avoidedClips(memory: Memory, now = Date.now()): Set<string> {
   return new Set([...memory.reels.flatMap(r => r.clips), ...memory.unsuitable.filter(u => now - u.at < LASTS[u.why]).map(u => u.id)]);
 }
+/** Seen before and left for a clearer one: they come last. */
+export const poorClips = (memory: Memory): Set<string> => new Set(memory.unsuitable.filter(u => u.why === 'poor').map(u => u.id));
 export const alreadyUsed = (memory: Memory, pattern: readonly number[]): boolean => memory.reels.some(r => r.patterns.some(p => samePattern(p, pattern)));
 
 export function toggleComplaint(memory: Memory, id: string, complaint: Complaint): Memory {

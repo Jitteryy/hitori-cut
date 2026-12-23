@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {fightEvents,SAME_NAME,type Sample} from '../src/auto/events';
 import {createLoudness,gunshots,loudnessBetween} from '../src/auto/gunfire';
 import {EMPTY_READING,NOTICE_AREA,readPlates,sameText,type Crop} from '../src/auto/plates';
-import {createLooker,findShots,LOOK} from '../src/auto/shots';
+import {createLooker,createOverlay,findShots,LOOK} from '../src/auto/shots';
 
 // Everything here is drawn by code. Real recordings never enter the repository.
 const random=(seed:number)=>()=>{seed=(seed*1664525+1013904223)>>>0;return seed/2**32;};
@@ -107,6 +107,24 @@ test('a blurred transition and black frames stay outside of every shot',()=>{
   assert.ok(blur.shots.every(s=>s.end<=57/30||s.start>=62/30),JSON.stringify(blur.shots));
   const dark=look(i=>({view:1,map:1,light:i<9?.02:1}),150);
   assert.equal(dark.cuts[0].kind,'dark');assert.ok(dark.shots[0].start>=.28);
+});
+
+test('words that stay over a moving picture are noticed, a moving picture alone is not',()=>{
+  const covered=(ratio:number,letters:(x:number,y:number)=>boolean)=>{
+    const overlay=createOverlay(ratio),next=random(11),world=Uint8Array.from({length:97*61},()=>40+next()*170);
+    for(let i=0;i<300;i++){
+      const grey=new Uint8Array(LOOK.width*LOOK.height);
+      for(let y=0;y<LOOK.height;y++)for(let x=0;x<LOOK.width;x++)grey[y*LOOK.width+x]=letters(x,y)?240:world[(((y+(i>>1))>>1)%61)*97+(((x+i*3)>>1)%97)];
+      overlay.add(grey);
+    }
+    return overlay.share();
+  };
+  const words=(x:number,y:number)=>y>12&&y<36&&y%6<4&&(x*7+y*3)%11<5;
+  assert.ok(covered(16/9,()=>false)<.02,'only the game');
+  assert.ok(covered(16/9,words)>.3,'a wall of words');
+  assert.ok(covered(16/9,(x,y)=>y>19&&y<23&&x>70&&x<90&&x%4<2)<.18,'one short line leaves room');
+  assert.ok(covered(16/9,(x,y)=>x<40&&words(x,y))<.02,'words outside of the visible middle do not matter');
+  assert.ok(covered(9/16,(x,y)=>x<80&&words(x,y))>.12,'a vertical recording is seen in its whole width');
 });
 
 function sound(seconds:number,level:(t:number)=>number){

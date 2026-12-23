@@ -5,7 +5,7 @@ import { serializeProject, sourceKey } from '../project';
 import { exportRequest, outputFps, reelSeconds, reelSettings, type Voice } from './assemble';
 import { steadyWords } from './captions';
 import { KitProblem, type Kit, type KitFiles, type VoiceKit } from './kit';
-import { addReel, addUnsuitable, alreadyUsed, avoidedClips, countRatings, forgetRatings, toggleComplaint, type Complaint, type Memory, type Unsuitable } from './memory';
+import { addReel, addUnsuitable, alreadyUsed, avoidedClips, countRatings, forgetRatings, poorClips, toggleComplaint, type Complaint, type Memory, type Unsuitable } from './memory';
 import { BATCHES, shortlist } from './pick';
 import { confirmed, differs, DRAFT_TASTES, planEdits, shortage, type AutoEdit, type Footage, type Taste } from './plan';
 import { rulesFrom, type Rules } from './ratings';
@@ -58,8 +58,8 @@ class Stop extends Error { constructor(readonly problem: Problem) { super(proble
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const seconds = (n: number) => `${Math.round(n)} ${plural(Math.round(n), 'секунду', 'секунды', 'секунд')}`;
 export const strong = (edit: AutoEdit): boolean => edit.eliminations >= 4 && edit.payoff <= 1.5 && edit.scenes.length >= 3;
-/** Fewer lines or frames than this look soft and jerky on a full-height phone screen. */
-export const crisp = (scan: Pick<Scan, 'width' | 'height' | 'fps'>): boolean => Math.min(scan.width, scan.height) >= 680 && scan.fps >= 28;
+/** Fewer lines or frames than this look soft and jerky on a full-height phone screen, and the title is lost among somebody else's words. */
+export const crisp = (scan: Pick<Scan, 'width' | 'height' | 'fps' | 'clutter'>): boolean => Math.min(scan.width, scan.height) >= 680 && scan.fps >= 28 && scan.clutter < .18;
 const footageOf = ({ source, scan, clip }: Material): Footage => ({ sourceId: source.id, duration: scan.duration, events: scan.events, shots: scan.shots, moments: clip?.moments });
 const patternOf = (scan: Scan) => scan.events.filter(e => e.kind !== 'action').map(e => Math.round(e.result * 100) / 100);
 
@@ -197,7 +197,7 @@ export function createRunner(deps: Deps) {
       let clips: Clip[];
       try { clips = await deps.library(signal); }
       catch (error) { if (signal.aborted) throw error; if (tried.size) return null; throw new Stop({ kind: 'offline', text: 'Лента не отвечает. Проверь интернет и нажми ещё раз. Свой файл можно смонтировать и без сети.' }); }
-      queue = shortlist(clips, deps.feedback(), new Set([...avoidedClips(state.memory, deps.now()), ...tried]), rules, length);
+      queue = shortlist(clips, deps.feedback(), new Set([...avoidedClips(state.memory, deps.now()), ...tried]), rules, length, poorClips(state.memory));
       return load();
     };
     try {
@@ -236,8 +236,10 @@ export function createRunner(deps: Deps) {
         if (alreadyUsed(state.memory, patternOf(found.scan))) { count.fights++; note({ id: clip.id, at: deps.now(), why: 'fights' }); continue; }
         const edits = plans([found], opened.voice, rules);
         if (edits.length) {
+          if (!crisp(found.scan)) note({ id: clip.id, at: deps.now(), why: 'poor' });
           good.push({ material: [found], edits, crisp: crisp(found.scan), value: edits[0].score + clip.clarity * .5 + (found.scan.height >= 1000 ? .5 : 0) });
-          if (crisp(found.scan) && (strong(edits[0]) || deps.now() - startedAt > PATIENCE) || good.length >= 3) break;
+          // Clips that are only a last resort do not take the place of a clear one.
+          if (crisp(found.scan) && (strong(edits[0]) || deps.now() - startedAt > PATIENCE) || good.filter(g => g.crisp).length >= 3 || good.length >= 5) break;
         } else {
           count.fights++; short.push(found);
           if (!plans([found], opened.voice, rulesFrom({ kills: 0, gaps: 0, quality: 0, effects: 0 }), 1).length) note({ id: clip.id, at: deps.now(), why: 'fights' });
@@ -245,7 +247,7 @@ export function createRunner(deps: Deps) {
       }
     } finally { rest.abort(); }
     for (const id of refused) note({ id, at: deps.now(), why: received ? 'file' : 'busy' });
-    // A soft picture wins only when nothing clear was found.
+    // A soft or covered picture wins only when nothing clear was found.
     if (good.length) return good.sort((a, b) => Number(b.crisp) - Number(a.crisp) || b.value - a.value)[0];
     // Two short recordings together may still carry the voice.
     const rich = short.map(m => ({ m, ...shortage([footageOf(m)], rules) })).filter(r => r.events >= 2).sort((a, b) => b.seconds - a.seconds);

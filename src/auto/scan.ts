@@ -8,6 +8,8 @@ export type Scan = {
   /** Real frames a second, counted, not read from a header. */
   fps: number;
   sound: Loudness | null;
+  /** Share of the place for the title that is covered by somebody else's burned-in words. */
+  clutter: number;
   /** Stretches without a transition, and the transitions somebody already made. */
   shots: Range[]; cuts: number[];
   events: FightEvent[];

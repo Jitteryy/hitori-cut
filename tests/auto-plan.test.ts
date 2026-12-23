@@ -188,7 +188,7 @@ test('the preview, the canvas and FFmpeg share one picture',()=>{
 
 const file=new File(['recording'],'fight.mp4',{lastModified:5,type:'video/mp4'}),id=sourceKey(file),voiceFile=new File(['voice'],'voice.mp3',{type:'audio/mpeg'}),soundId='sound-'+'a'.repeat(64);
 const source={id,file,url:'',name:file.name,duration:60,width:1556,height:720,candidates:[],analyzed:true,audioAvailable:true};
-const scan=(fps=30,level=-20):Scan=>({duration:60,width:1556,height:720,fps,sound:{rate:100,all:new Float32Array(6000).fill(level),sharp:new Float32Array(6000).fill(level)},shots:[{start:0,end:60}],cuts:[],events:[]});
+const scan=(fps=30,level=-20):Scan=>({duration:60,width:1556,height:720,fps,clutter:0,sound:{rate:100,all:new Float32Array(6000).fill(level),sharp:new Float32Array(6000).fill(level)},shots:[{start:0,end:60}],cuts:[],events:[]});
 const voice:Voice={soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'},{start:.5,end:1,text:'вечером',accent:true}]};
 const reel=(fps:30|60=30,style:Partial<Parameters<typeof reelSettings>[3]>={})=>{
   const edit=planEdits([{...eight,sourceId:id,events:eight.events.map(e=>({...e,sourceId:id}))}],reelSeconds(voice.duration,fps),fps)[0];

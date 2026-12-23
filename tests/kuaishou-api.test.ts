@@ -134,52 +134,50 @@ function fakeVideoElement(duration:number){
   return ()=>{(globalThis as {document?:unknown}).document=original;};
 }
 const clip={url:'https://www.kuaishou.com/short-video/3xabcdefghijklm',preview:'https://cdn.kwimgs.com/upic/2026/a.mp4'};
-test('the feed button takes the original and falls back to the public copy when the importer is limited',async()=>{
+test('the feed button takes the file that is already playing and asks the importer only when that fails',async()=>{
   const original=globalThis.fetch,restore=fakeVideoElement(21),{data,job}=transferFixture();
   try{
-    let limited=false;const opened:string[]=[],messages:string[]=[];
+    let answer=()=>new Response(data,{headers:{'Content-Length':'24'}}),limited=false;const opened:string[]=[],messages:string[]=[];
     globalThis.fetch=async(input,init)=>{
       const url=String(input);opened.push(url);
       if(init?.method==='DELETE')return new Response(null,{status:204});
-      if(url===clip.preview)return new Response(data,{headers:{'Content-Length':'24'}});
+      if(url===clip.preview)return answer();
       if(init?.method==='POST')return limited?Response.json({error:'Лимит'},{status:429}):Response.json(job);
       return new Response(data,{headers:{'Content-Length':'24'}});
     };
-    const signal=new AbortController().signal;
-    const first=await importClip(clip,signal,message=>messages.push(message));
-    assert.equal(first.file.name,'clip.mp4');assert.equal(first.duration,21);assert.ok(!opened.includes(clip.preview));
+    const signal=new AbortController().signal,first=await importClip(clip,signal,message=>messages.push(message));
+    assert.equal(first.file.name,'kuaishou-3xabcdefghijklm.mp4');assert.equal(first.file.size,24);assert.equal(first.duration,21);
+    assert.deepEqual(opened,[clip.preview]);assert.ok(messages.some(message=>message.includes('Загружаю ролик')));
+    answer=()=>{throw new TypeError('Failed to fetch');};
+    assert.equal((await importClip(clip,signal,()=>{})).file.name,'clip.mp4');
     limited=true;
-    const second=await importClip(clip,signal,message=>messages.push(message));
-    assert.equal(second.file.name,'kuaishou-3xabcdefghijklm.mp4');assert.equal(second.file.size,24);assert.ok(opened.includes(clip.preview));
-    assert.ok(messages.some(message=>message.includes('копию 720p')));
+    await assert.rejects(importClip(clip,signal,()=>{}),/Лимит/);
     await assert.rejects(importClip({url:clip.url},signal,()=>{}),/Лимит/);
   }finally{globalThis.fetch=original;restore();}
 });
-test('a slow importer gives way to the public copy after a minute, a started transfer does not',async context=>{
+test('the importer joins a slow download, the first complete file wins and stopping ends both',async context=>{
   context.mock.timers.enable({apis:['setTimeout']});
   const original=globalThis.fetch,restore=fakeVideoElement(21),{data,job}=transferFixture();
   const hang=(signal?:AbortSignal|null)=>new Promise<Response>((_resolve,reject)=>signal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));
   const settle=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
   try{
-    let copies=0,transfer:AbortSignal|undefined|null;
+    let posts=0,direct:AbortSignal|undefined|null,transfer:AbortSignal|undefined|null,stuck=false;
     globalThis.fetch=async(input,init)=>{
       if(init?.method==='DELETE')return new Response(null,{status:204});
-      if(String(input)===clip.preview){copies++;return new Response(data);}
-      return hang(init?.signal);
+      if(String(input)===clip.preview){direct=init?.signal;return hang(direct);}
+      if(init?.method==='POST'){posts++;return Response.json(job);}
+      transfer=init?.signal;return stuck?hang(transfer):new Response(data);
     };
     const slow=importClip(clip,new AbortController().signal,()=>{});
-    await settle();context.mock.timers.tick(60001);
-    assert.equal((await slow).file.size,24);assert.equal(copies,1);
-    globalThis.fetch=async(_input,init)=>{
-      if(init?.method==='DELETE')return new Response(null,{status:204});
-      if(init?.method==='POST')return Response.json(job);
-      transfer=init?.signal;return hang(init?.signal);
-    };
-    const stop=new AbortController(),started=importClip(clip,stop.signal,()=>{});
-    await settle();context.mock.timers.tick(120000);
-    assert.equal(transfer?.aborted,false);
-    const rejection=assert.rejects(started,{name:'AbortError'});stop.abort();await rejection;
-    assert.equal(copies,1);
+    await settle();context.mock.timers.tick(19000);await settle();assert.equal(posts,0);
+    context.mock.timers.tick(1001);
+    assert.equal((await slow).file.name,'clip.mp4');assert.equal(posts,1);assert.equal(direct?.aborted,true);
+    stuck=true;
+    const stop=new AbortController(),both=importClip(clip,stop.signal,()=>{});
+    await settle();context.mock.timers.tick(20001);await settle();
+    assert.deepEqual([direct?.aborted,transfer?.aborted],[false,false]);
+    const rejection=assert.rejects(both,{name:'AbortError'});stop.abort();await rejection;
+    assert.deepEqual([direct?.aborted,transfer?.aborted],[true,true]);
   }finally{globalThis.fetch=original;restore();context.mock.timers.reset();}
 });
 test('a damaged or missing public copy is reported instead of being imported',async()=>{

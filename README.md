@@ -24,7 +24,7 @@ Autosave remains a separate lightweight draft. If its source files still match a
 
 Open [Kuaishou](https://jitteryy.github.io/hitori-cut/#kuaishou) for an endless vertical feed of PUBG Mobile Metro Royale fights in which cheat overlays are visible on screen. The clip plays in the centre and opens just before the first visible overlay. Clips with a large overlay and a look close to the owner's own edits come first. Scroll, swipe, use ↑ / ↓ or the arrows.
 
-- **В монтаж** sends the clip to the editor with one click and opens it at the first moment with a visible overlay. The original comes through the importer. If the importer is limited, down or slower than a minute, the editor gets the public 720p copy that is already playing.
+- **В монтаж** sends the clip to the editor with one click and opens it at the first moment with a visible overlay. It takes the public file the feed is already playing, which is also what the importer returns, so a clip that was watched opens almost at once. If this fails or takes longer than 20 seconds, the importer joins and the first complete file wins.
 - **Не то** removes a clip and shows the next one immediately; **Отменить** brings it back. **На потом** saves it. Both votes, clips sent to the editor and earlier imports change the order of everything that follows and of the personal **Топ-10**.
 - When unseen clips run out, the best ones repeat and are marked **Повтор**. Unrelated videos are never used as a filler. New finds appear after the current clip without a reload.
 - Votes and the watch history store only IDs, in this browser.

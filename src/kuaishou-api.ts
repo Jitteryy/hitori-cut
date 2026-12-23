@@ -121,8 +121,7 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
   }
 }
 
-const SERVER_PATIENCE=60_000;
-async function downloadPreview(url:string,name:string,signal:AbortSignal,report:(message:string,canStop:boolean,progress?:number)=>void):Promise<File>{
+async function downloadPreview(url:string,name:string,signal:AbortSignal,report:(message:string,progress?:number)=>void):Promise<File>{
   const response=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
   const announced=Number(response.headers.get('content-length'))||0;
   if(!response.ok||!response.body||announced>MAX_IMPORT_BYTES){await response.body?.cancel();throw new Error('Kuaishou больше не отдаёт этот ролик. Выбери следующий.');}
@@ -131,33 +130,43 @@ async function downloadPreview(url:string,name:string,signal:AbortSignal,report:
     for(let part=await reader.read();!part.done;part=await reader.read()){
       chunks.push(part.value as Uint8Array<ArrayBuffer>);bytes+=part.value.byteLength;
       if(bytes>MAX_IMPORT_BYTES)throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');
-      report(`Загружаю копию 720p: ${Math.round(bytes/1024**2)} МБ`,true,announced?bytes/announced:undefined);
+      report(`Загружаю ролик: ${Math.round(bytes/1024**2)} МБ`,announced?bytes/announced:undefined);
     }
   }finally{await reader.cancel().catch(()=>{});}
   const blob=new Blob(chunks,{type:'video/mp4'});
   await validateVideoBlob(blob,announced);
   return new File([blob],name,{type:'video/mp4'});
 }
+const HEAD_START=20_000;
 /**
- * One button of the feed: the original through the importer or, when the importer is limited,
- * slow or down, the public copy the feed is already playing. The feed never ends in an error
- * just because the server had enough requests for today.
+ * One button of the feed. The importer fetches the same public file the feed is playing, only later and
+ * a dozen times an hour at most. So the browser goes first: what was already watched comes from its cache
+ * at once. The importer joins when that fails or takes long, and the first complete file wins.
  */
 export async function importClip(item:{url:string;preview?:string},signal:AbortSignal,report:(message:string,canStop:boolean,progress?:number)=>void):Promise<{file:File;duration:number}>{
-  const patience=new AbortController();
-  // Only the server's own work is limited. A transfer that has started may finish.
-  const timer=item.preview?setTimeout(()=>patience.abort(),SERVER_PATIENCE):undefined;
-  try{
-    const {file,metadata}=await importFromKuaishou(item.url,AbortSignal.any([signal,patience.signal]),job=>{
-      if(job.state==='ready')clearTimeout(timer);
-      if(!signal.aborted)report(`${job.message} · ${Math.round(job.progress*100)}%`,true,job.progress);
-    });
+  const race=new AbortController(),running=AbortSignal.any([signal,race.signal]);
+  let ahead=0,timer:ReturnType<typeof setTimeout>|undefined;
+  const show=(message:string,progress?:number)=>{if(!running.aborted&&(progress??0)>=ahead){ahead=progress??0;report(message,true,progress);}};
+  const server=async()=>{
+    const {file,metadata}=await importFromKuaishou(item.url,running,job=>show(`${job.message} · ${Math.round(job.progress*100)}%`,job.progress));
     return {file,duration:metadata!.duration};
+  };
+  const copy=async(preview:string)=>{
+    const name=`kuaishou-${/3x[a-z0-9]{13}/.exec(item.url)?.[0]??Date.now().toString(36)}.mp4`,file=await downloadPreview(preview,name,running,show);
+    return {file,duration:(await getVideoMetadata(file,running)).duration};
+  };
+  try{
+    if(!item.preview)return await server();
+    const first=copy(item.preview),late=new Promise<void>(resolve=>{
+      timer=setTimeout(resolve,HEAD_START);
+      first.catch(()=>{ahead=0;resolve();});
+    });
+    return await Promise.any([first,late.then(()=>{running.throwIfAborted();return server();})]);
   }catch(error){
-    if(signal.aborted||!item.preview)throw error;
-    report('Сервер занят, беру копию 720p напрямую…',true);
-    const name=`kuaishou-${/3x[a-z0-9]{13}/.exec(item.url)?.[0]??Date.now().toString(36)}.mp4`;
-    const file=await downloadPreview(item.preview,name,signal,report);
-    return {file,duration:(await getVideoMetadata(file,signal)).duration};
-  }finally{clearTimeout(timer);}
+    if(signal.aborted)throw new DOMException('Отменено','AbortError');
+    if(!(error instanceof AggregateError))throw error;
+    // A plain network failure says less than the answer of the importer.
+    const [direct,importer]=error.errors;
+    throw direct instanceof TypeError?importer:direct;
+  }finally{clearTimeout(timer);race.abort();}
 }

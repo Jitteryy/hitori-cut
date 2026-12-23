@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {extractKuaishouLinks,parseImportJob,validateVideoBlob,importFromKuaishou} from '../src/kuaishou-api';
+import {extractKuaishouLinks,importClip,parseImportJob,validateVideoBlob,importFromKuaishou} from '../src/kuaishou-api';
 
 test('extracts genuine public share links from prose, strips punctuation and deduplicates',()=>{
   assert.deepEqual(extractKuaishouLinks('快手：https://v.kuaishou.com/AbCd。 https://v.kuaishou.com/AbCd\nhttps://www.kuaishou.com/short-video/3xyz?x=1.'),['https://v.kuaishou.com/AbCd','https://www.kuaishou.com/short-video/3xyz?x=1']);
@@ -121,4 +121,73 @@ test('job response validates opaque ids and display-only fields',()=>{
   const job=parseImportJob({id:'a'.repeat(32),state:'ready',progress:7,message:'ok',fileName:'clip.mp4',bytes:32,watermark:'guaranteed-clean'});
   assert.equal(job.progress,1);assert.equal(job.watermark,'unverified-source');assert.equal(job.fileName,'clip.mp4');
   for(const raw of [null,[],{id:'a'.repeat(32),state:['ready'],progress:1,message:'ok'},{id:'../secret',state:'ready',progress:1,message:'ok'},{id:'x'.repeat(32),state:'ready',progress:NaN,message:'ok'}])assert.throws(()=>parseImportJob(raw));
+});
+// The feed button: a tiny stand-in for the browser's metadata reader, everything else is real.
+function fakeVideoElement(duration:number){
+  const original=(globalThis as {document?:unknown}).document;
+  (globalThis as {document?:unknown}).document={createElement(){
+    const handlers=new Map<string,()=>void>();
+    return {duration,videoWidth:1280,videoHeight:720,preload:'',src:'',pause(){},removeAttribute(){},
+      addEventListener(name:string,run:()=>void){handlers.set(name,run);},removeEventListener(name:string){handlers.delete(name);},
+      load(){queueMicrotask(()=>handlers.get('loadedmetadata')?.());}};
+  }};
+  return ()=>{(globalThis as {document?:unknown}).document=original;};
+}
+const clip={url:'https://www.kuaishou.com/short-video/3xabcdefghijklm',preview:'https://cdn.kwimgs.com/upic/2026/a.mp4'};
+test('the feed button takes the original and falls back to the public copy when the importer is limited',async()=>{
+  const original=globalThis.fetch,restore=fakeVideoElement(21),{data,job}=transferFixture();
+  try{
+    let limited=false;const opened:string[]=[],messages:string[]=[];
+    globalThis.fetch=async(input,init)=>{
+      const url=String(input);opened.push(url);
+      if(init?.method==='DELETE')return new Response(null,{status:204});
+      if(url===clip.preview)return new Response(data,{headers:{'Content-Length':'24'}});
+      if(init?.method==='POST')return limited?Response.json({error:'Лимит'},{status:429}):Response.json(job);
+      return new Response(data,{headers:{'Content-Length':'24'}});
+    };
+    const signal=new AbortController().signal;
+    const first=await importClip(clip,signal,message=>messages.push(message));
+    assert.equal(first.file.name,'clip.mp4');assert.equal(first.duration,21);assert.ok(!opened.includes(clip.preview));
+    limited=true;
+    const second=await importClip(clip,signal,message=>messages.push(message));
+    assert.equal(second.file.name,'kuaishou-3xabcdefghijklm.mp4');assert.equal(second.file.size,24);assert.ok(opened.includes(clip.preview));
+    assert.ok(messages.some(message=>message.includes('копию 720p')));
+    await assert.rejects(importClip({url:clip.url},signal,()=>{}),/Лимит/);
+  }finally{globalThis.fetch=original;restore();}
+});
+test('a slow importer gives way to the public copy after a minute, a started transfer does not',async context=>{
+  context.mock.timers.enable({apis:['setTimeout']});
+  const original=globalThis.fetch,restore=fakeVideoElement(21),{data,job}=transferFixture();
+  const hang=(signal?:AbortSignal|null)=>new Promise<Response>((_resolve,reject)=>signal?.addEventListener('abort',()=>reject(new DOMException('Aborted','AbortError')),{once:true}));
+  const settle=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
+  try{
+    let copies=0,transfer:AbortSignal|undefined|null;
+    globalThis.fetch=async(input,init)=>{
+      if(init?.method==='DELETE')return new Response(null,{status:204});
+      if(String(input)===clip.preview){copies++;return new Response(data);}
+      return hang(init?.signal);
+    };
+    const slow=importClip(clip,new AbortController().signal,()=>{});
+    await settle();context.mock.timers.tick(60001);
+    assert.equal((await slow).file.size,24);assert.equal(copies,1);
+    globalThis.fetch=async(_input,init)=>{
+      if(init?.method==='DELETE')return new Response(null,{status:204});
+      if(init?.method==='POST')return Response.json(job);
+      transfer=init?.signal;return hang(init?.signal);
+    };
+    const stop=new AbortController(),started=importClip(clip,stop.signal,()=>{});
+    await settle();context.mock.timers.tick(120000);
+    assert.equal(transfer?.aborted,false);
+    const rejection=assert.rejects(started,{name:'AbortError'});stop.abort();await rejection;
+    assert.equal(copies,1);
+  }finally{globalThis.fetch=original;restore();context.mock.timers.reset();}
+});
+test('a damaged or missing public copy is reported instead of being imported',async()=>{
+  const original=globalThis.fetch,restore=fakeVideoElement(21);
+  try{
+    for(const answer of [()=>new Response('gone',{status:404}),()=>new Response('<html>captcha page</html>')]){
+      globalThis.fetch=async(input,init)=>init?.method==='POST'?Response.json({error:'Лимит'},{status:429}):answer();
+      await assert.rejects(importClip(clip,new AbortController().signal,()=>{}),/больше не отдаёт|Вместо MP4/);
+    }
+  }finally{globalThis.fetch=original;restore();}
 });

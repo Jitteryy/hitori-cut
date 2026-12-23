@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {extractKuaishouLinks,importFromKuaishou} from './kuaishou-api';
+import {extractKuaishouLinks,importClip,importFromKuaishou} from './kuaishou-api';
 import {cancelSimpleAudio} from './simple-audio';
 import {KUAISHOU_AUDIO_DEFAULTS,prepareKuaishouAudio,probeKuaishouVideo,sourceVideoLabel} from './kuaishou-media';
 import type {SimpleAudioSettings} from './simple-audio';
@@ -133,26 +133,21 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
       updateSource(next);return 'Ссылка добавлена. Открой «По ссылке», чтобы начать загрузку.';
     }catch(e){return messageOf(e);}
   }
-  async function loadPick(item:Candidate,report:(message:string,canStop:boolean,progress?:number)=>void,edit:boolean,local?:File){
+  async function loadPick(item:Candidate,report:(message:string,canStop:boolean,progress?:number)=>void){
     const abort=begin();
     if(!abort)throw new Error('Дождись завершения текущей операции.');
     try{
       const retained=retainedBytes(items.current,ownSound?.file);
       if(retained>=MAX_RETAINED_BYTES)throw new Error('Убери готовые ролики, чтобы освободить память.');
-      const {file,metadata}=local?{file:local,metadata:await getVideoMetadata(local,abort.signal)}:await importFromKuaishou(item.url,abort.signal,job=>{
-        if(!abort.signal.aborted)report(`${job.message} · ${Math.round(job.progress*100)}%`,true,job.progress);
-      });
+      const {file,duration}=await importClip(item,abort.signal,(...step)=>{if(!abort.signal.aborted)report(...step);});
       check(abort);
       if(retained+file.size>MAX_RETAINED_BYTES)throw new Error('Не хватает памяти. Убери готовые ролики и повтори.');
-      if(edit){
-        report('Открываю монтаж…',false);
-        const at=item.review?.at??item.detectedAt??0;
-        await onUseInEditor([file],undefined,metadata&&at<metadata.duration?at:0);
-        recordImported(item.url,item.title);
-      }
-      return file;
+      report('Открываю монтаж…',false);
+      const at=item.detectedAt??0;
+      await onUseInEditor([file],undefined,at<duration?at:0);
+      recordImported(item.url,item.title);
     }catch(error){
-      if(abort.signal.aborted)throw new Error('Загрузка остановлена. Ролик остался в подборке.');
+      if(abort.signal.aborted)throw new Error('Загрузка остановлена. Ролик остался в ленте.');
       throw error;
     }finally{finish();}
   }
@@ -230,7 +225,7 @@ export default function KuaishouPanel({active=true,onUseInEditor,onBusyChange}:P
     }catch(error){if(mounted.current)setError(abort.signal.aborted?'Открытие отменено.':messageOf(error));}
     finally{if(mounted.current)setStatus('');finish();}
   }
-  return <section className="kuaishou-panel" aria-labelledby="kuaishou-title">
+  return <section className="kuaishou-panel" data-mode={manual?'link':'feed'} aria-labelledby="kuaishou-title">
     <div className="ks-workspace-head">
       <h1 id="kuaishou-title">Kuaishou</h1>
       <div className="ks-mode" role="group" aria-label="Способ импорта">

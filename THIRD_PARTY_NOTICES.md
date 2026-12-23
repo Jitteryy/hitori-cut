@@ -46,6 +46,10 @@ Unbounded, Copyright 2022 The Unbounded Project Authors (https://github.com/goog
 
 GigaAM v3 Russian CTC, INT8 ONNX export by `istupakov` (MIT): exact sources, hashes and model/license notices are in `public/models/PROVENANCE.md`. ONNX Runtime Web 1.31.1 runs locally with its WASM backend; see `public/licenses/audio-onnxruntime-MIT.txt` and `public/licenses/audio-onnxruntime-ThirdPartyNotices.txt`.
 
+## Clip judge of the Kuaishou search
+
+`scripts/metro/*.onnx` starts from torchvision's MobileNetV3-Large `IMAGENET1K_V2` weights (torchvision is BSD-3-Clause, https://github.com/pytorch/vision) and was fine-tuned for this project; see `scripts/metro/README.md`. It runs only in the scheduled GitHub workflow with ONNX Runtime (MIT), NumPy (BSD-3-Clause) and OpenCV (Apache-2.0). None of these files are part of the website or the offline bundle.
+
 ## Retired soundtrack-separation experiments (source only)
 
 The regular importer no longer loads these modules or runs inference. Standard builds exclude the generated separation weights and legacy separation runtime assets. The legacy source/vendor script is retained for reference; the information below applies if those optional assets are rebuilt or redistributed.

@@ -47,20 +47,10 @@
 .format-picker i {background:white}
 /* The same ink, spacing and blue selection cue carry into the workspaces. */
 :is(.app-header,.studio-start,.cut-workspace-open,.ks-discovery,.video-archive,.work-tabs) :focus-visible {outline:3px solid #336ada;outline-offset:3px}
-#workspace .ks-vote .ks-primary,#workspace .va-add {color:white;background:var(--studio-ink);border-color:var(--studio-ink)}
-#workspace .ks-vote .ks-primary:hover:enabled,#workspace .va-add:hover:enabled {background:var(--studio-blue);border-color:var(--studio-blue)}
-.ks-vote .ks-bookmark:hover:enabled,.ks-vote button:last-child:hover:enabled {color:var(--studio-blue);background:var(--studio-soft);border-color:#bacdfb}
-.ks-discovery .ks-checked {display:flex;gap:7px;align-items:center}
-.ks-discovery .ks-checked::before {content:'';width:7px;height:7px;border-radius:50%;background:#258154;box-shadow:0 0 0 3px #e3f6ec;flex:none;margin:0 3px}
+#workspace .va-add {color:white;background:var(--studio-ink);border-color:var(--studio-ink)}
+#workspace .va-add:hover:enabled {background:var(--studio-blue);border-color:var(--studio-blue)}
 .ks-queues button[aria-pressed=true] span {font-weight:800}
-.ks-discovery .ks-source {
-  color:#465979;background:linear-gradient(155deg,#f5f8ff,#e5eeff);border:1px solid #d5e1f7;
-  border-radius:16px;box-shadow:inset 0 1px 0 #fff;
-}
-.ks-discovery .ks-source strong,.ks-discovery h3,.video-archive .va-start h3 {color:var(--studio-ink)}
-.ks-discovery .ks-ruler {border-color:#98add2}
-.ks-ruler i,.ks-ruler i::before {background:var(--studio-blue)}
-.ks-discovery .ks-source button {box-shadow:0 2px 5px #1929570e;border-color:#cddbf4}
+.video-archive .va-start h3 {color:var(--studio-ink)}
 .video-archive .va-start {background:#f8faff;border-color:#bbcae4;border-radius:16px}
 .video-archive[data-dragging=true] .va-start {background:#edf3ff;border-color:var(--studio-blue)}
 @media(min-width:1000px){
@@ -116,7 +106,6 @@
   .new-montage .demo-trigger {animation:develop .4s .28s backwards}
   .new-montage:has(.demo-trigger:hover) .film-print {scale:1.035}
   .monitor-guide,.guide-hint {animation:develop .16s ease-out}
-  .ks-source .ks-ruler i {animation:find-mark .54s var(--settle)}
   .ks-queues [aria-pressed=true] span {animation:focus-icon .3s var(--snap)}
   .cut-marks button[data-marked=true] small {animation:unfold .2s var(--settle)}
   .cut-selection-info>button {animation:develop .18s ease-out}
@@ -127,24 +116,23 @@
   .format-picker button[aria-pressed=true] i {animation:focus-icon .3s var(--snap)}
   .format-picker button[aria-pressed=true] i path {stroke-dasharray:24;animation:tick .32s ease-out}
   .format-picker button[aria-pressed=true] .format-sketch {animation:focus-icon .36s var(--snap)}
-  .show-tools svg:last-child,.start-actions svg,.start-links svg,.demo-trigger svg,.ks-bookmark svg,.saved-poster img,.va-play img,.format-sketch,.wordmark img {transition:transform .32s var(--settle)}
-  :is(.work-tabs,.studio-status,.start-actions,.start-links,.project-actions,.studio-dialog,.project-shelf,.format-picker,.monitor-tools,.ks-vote,.va-toolbar,.ks-queues,.desk-links,.source-bin,.audio-shelf,.header-actions,.recent-edits) button,.demo-trigger,.va-add,.cut-actions button {
+  .show-tools svg:last-child,.start-actions svg,.start-links svg,.demo-trigger svg,.saved-poster img,.va-play img,.format-sketch,.wordmark img {transition:transform .32s var(--settle)}
+  :is(.work-tabs,.studio-status,.start-actions,.start-links,.project-actions,.studio-dialog,.project-shelf,.format-picker,.monitor-tools,.ks-rail,.va-toolbar,.ks-queues,.desk-links,.source-bin,.audio-shelf,.header-actions,.recent-edits) button,.demo-trigger,.va-add,.cut-actions button {
     transition:color .16s,background-color .18s,border-color .18s,box-shadow .2s,scale .18s var(--settle),translate .2s var(--settle);
   }
-  :is(.work-tabs,.start-actions,.project-actions,.studio-dialog,.project-shelf,.format-picker,.monitor-tools,.ks-vote,.desk-links,.header-actions,.recent-edits) button:enabled:active,.demo-trigger:enabled:active,.va-add:enabled:active {scale:.975;translate:0 0}
+  :is(.work-tabs,.start-actions,.project-actions,.studio-dialog,.project-shelf,.format-picker,.monitor-tools,.ks-rail,.desk-links,.header-actions,.recent-edits) button:enabled:active,.demo-trigger:enabled:active,.va-add:enabled:active {scale:.975;translate:0 0}
   :is(.project-shelf,.studio-dialog,.monitor-demo)[open] {animation:open-lens .26s var(--settle)}
   :is(.project-shelf,.studio-dialog,.monitor-demo)[open]::backdrop {animation:develop .22s ease-out}
   :is(.workspace-help,.opening-review,.cut-exact,.help-panel details)[open]>:not(summary),.studio-start #desk:not([hidden]) {animation:develop .26s ease-out}
   .alert,.offline-status,.task-panel,.saved-edit,.source-row,.editor-sound-layers li,#montage-output {animation:unfold .27s var(--settle)}
-  .ks-description,.ks-detail>.ks-source,.ks-detail>video {animation:next-shot .24s var(--settle)}
-  .ks-checked::before,.mix-mute[data-muted=true] svg {animation:focus-icon .36s var(--snap)}
+  .mix-mute[data-muted=true] svg {animation:focus-icon .36s var(--snap)}
   .task-panel progress::-webkit-progress-value {transition:width .25s ease-out}
   .task-panel progress::-moz-progress-bar {transition:transform .25s ease-out}
   @media(hover:hover) and (pointer:fine){
     .wordmark:hover img {transform:rotate(-7deg)}
     .start-actions button:hover:enabled,.demo-trigger:hover:enabled {translate:0 -2px;box-shadow:0 7px 17px #162d5d29}
     .start-actions button:first-child:hover:enabled svg {transform:rotate(90deg)}
-    .start-links button:hover:enabled svg,.ks-bookmark:hover:enabled svg {transform:translateY(-2px) rotate(-8deg)}
+    .start-links button:hover:enabled svg {transform:translateY(-2px) rotate(-8deg)}
     .demo-trigger:hover:enabled svg {transform:translateX(2px)}
     .format-picker button:hover:enabled .format-sketch {transform:scale(1.08) rotate(-4deg)}
     .va-play:hover:enabled img,.saved-edit:hover:enabled .saved-poster img {transform:scale(1.055)}
@@ -157,7 +145,5 @@
 @keyframes develop {from{opacity:0}to{opacity:1}}
 @keyframes open-lens {from{opacity:0;translate:0 12px;scale:.975}}
 @keyframes unfold {from{opacity:.35;translate:0 5px}}
-@keyframes next-shot {from{opacity:.3;translate:8px 0}}
 @keyframes focus-icon {from{transform:scale(.72)}to{transform:scale(1)}}
 @keyframes tick {from{stroke-dashoffset:24}to{stroke-dashoffset:0}}
-@keyframes find-mark {from{opacity:0;scale:1 .1} to{opacity:1;scale:1 1}}

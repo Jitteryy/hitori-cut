@@ -106,9 +106,6 @@ main:has(.cut-workspace-open:not([hidden])) {padding-top:15px}
 .cut-workspace-open .studio-dialog p {display:block;font-size:13px;color:var(--studio-muted);margin:8px 0 17px}
 .studio-dialog p:last-child {margin-bottom:0}
 .cut-workspace-open .studio-dialog p[role=alert] {color:#94391f}
-.ks-source small {text-align:center;line-height:1.4}
-.ks-source:has(button) {min-height:220px}
-.ks-source button:enabled {color:var(--studio-blue);border-color:#d9e3f5}
 .workspace-help>summary {display:flex;justify-content:space-between;align-items:center;list-style:none}
 .workspace-help>summary::after {content:'+';font-size:24px}
 .workspace-help[open]>summary::after {content:'−'}

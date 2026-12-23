@@ -120,3 +120,44 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
     if(job)void fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(job.id),{method:'DELETE',credentials:'omit',keepalive:true,signal:AbortSignal.timeout(10000)}).catch(()=>{});
   }
 }
+
+const SERVER_PATIENCE=60_000;
+async function downloadPreview(url:string,name:string,signal:AbortSignal,report:(message:string,canStop:boolean,progress?:number)=>void):Promise<File>{
+  const response=await fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+  const announced=Number(response.headers.get('content-length'))||0;
+  if(!response.ok||!response.body||announced>MAX_IMPORT_BYTES){await response.body?.cancel();throw new Error('Kuaishou больше не отдаёт этот ролик. Выбери следующий.');}
+  const chunks:Uint8Array<ArrayBuffer>[]=[],reader=response.body.getReader();let bytes=0;
+  try{
+    for(let part=await reader.read();!part.done;part=await reader.read()){
+      chunks.push(part.value as Uint8Array<ArrayBuffer>);bytes+=part.value.byteLength;
+      if(bytes>MAX_IMPORT_BYTES)throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');
+      report(`Загружаю копию 720p: ${Math.round(bytes/1024**2)} МБ`,true,announced?bytes/announced:undefined);
+    }
+  }finally{await reader.cancel().catch(()=>{});}
+  const blob=new Blob(chunks,{type:'video/mp4'});
+  await validateVideoBlob(blob,announced);
+  return new File([blob],name,{type:'video/mp4'});
+}
+/**
+ * One button of the feed: the original through the importer or, when the importer is limited,
+ * slow or down, the public copy the feed is already playing. The feed never ends in an error
+ * just because the server had enough requests for today.
+ */
+export async function importClip(item:{url:string;preview?:string},signal:AbortSignal,report:(message:string,canStop:boolean,progress?:number)=>void):Promise<{file:File;duration:number}>{
+  const patience=new AbortController();
+  // Only the server's own work is limited. A transfer that has started may finish.
+  const timer=item.preview?setTimeout(()=>patience.abort(),SERVER_PATIENCE):undefined;
+  try{
+    const {file,metadata}=await importFromKuaishou(item.url,AbortSignal.any([signal,patience.signal]),job=>{
+      if(job.state==='ready')clearTimeout(timer);
+      if(!signal.aborted)report(`${job.message} · ${Math.round(job.progress*100)}%`,true,job.progress);
+    });
+    return {file,duration:metadata!.duration};
+  }catch(error){
+    if(signal.aborted||!item.preview)throw error;
+    report('Сервер занят, беру копию 720p напрямую…',true);
+    const name=`kuaishou-${/3x[a-z0-9]{13}/.exec(item.url)?.[0]??Date.now().toString(36)}.mp4`;
+    const file=await downloadPreview(item.preview,name,signal,report);
+    return {file,duration:(await getVideoMetadata(file,signal)).duration};
+  }finally{clearTimeout(timer);}
+}

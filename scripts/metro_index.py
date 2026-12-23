@@ -1,200 +1,384 @@
-"""Build the public frame index on an isolated runner, never on the media VPS."""
-from concurrent.futures import ThreadPoolExecutor
+"""Find Metro Royale fights with clearly visible cheats and keep a growing public library.
+
+Runs on an isolated GitHub runner, never on the media VPS: search, read key frames, let a
+small network look at the pictures and remember what was already checked. Captions decide
+what to check first and rule out other games and the game's own report review. They never let
+a clip in: only pictures decide what gets into the library.
+"""
+import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import http.client
 import json
+import math
 import os
 from pathlib import Path
+import random
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
+from urllib.parse import quote, urlsplit
 
-os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = 'protocol_whitelist;file|format_whitelist;mov'
+os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = 'protocol_whitelist;file|format_whitelist;mov,h264,hevc'
 import cv2
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
-from kuaishou_service import discovery_preview
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'backend'), str(ROOT / 'scripts')]
+from kuaishou_service import USER_AGENT, ImportFailure, discovery_items, discovery_preview
+import kuaishou_frames
+import metro_queries
 
+MODEL = ROOT / 'scripts/metro'
 FEED = 'https://media.157.228.191.202.sslip.io/api/kuaishou/discover?feed=1'
-LIMIT = 8 * 1024 * 1024
+SEARCH = 'https://semlp-partner.kuaishou.com/dynamic?query='
+WIDTH, HEIGHT = 800, 448
 TOKEN = re.compile('3x[a-z0-9]{13}')
-METRO = re.compile(r'地铁逃生|地鐵逃生|metro\s*royale|метро\s*роял', re.I)
-MOD = re.compile(r'改文件|战神文件|文件战神|上色|染色|[红绿白黄]体|绘制|透视|透視|方框|射线|骨骼|内核|直装|免越狱|追踪|夏普|宙斯|枭东|外挂|自瞄|科技|\besp\b|wallhack|подсветк', re.I)
+SHORTEST, LONGEST = 6, 300
+FRAMES, DETAIL = 12, 24
+WORKERS = 16
+# GitHub starts scheduled runs less often than asked, so one round covers a good part of all wordings.
+QUERIES = 400
+LIBRARY_LIMIT, CHECKED_LIMIT, BACKLOG_LIMIT, QUERY_LIMIT, LEAD_LIMIT, IDEA_LIMIT = 3000, 40000, 900, 12000, 200, 4000
+METRO = re.compile(r'地铁|地鐵|metro|метро', re.I)
+MOD = re.compile(r'改文件|战神|上色|染色|[红绿白黄紫粉蓝]体|绘制|透视|透視|方框|射线|骨骼|内核|直装|免越狱|追踪|外挂|开挂|自瞄|科技|辅助|\besp\b|hack|cheat|wallhack|подсветк|чит', re.I)
 ACTION = re.compile(r'实战|打架|打图|击杀|灭队|反杀|一穿四|乱杀|清图|1v[234]|gameplay|kills?|геймплей|килл', re.I)
-EXCLUDE = re.compile(r'训练|靶场|特训|练枪|教程|教学|技巧|下载|安装|开箱|灵敏度|bug|招募|设置|滤镜|讲解|巡查|举报|反外挂|封禁|猎鹰系统|后期|剪辑|演示|回放|观战|热成像|射击场|创游世界|解说|training|replay|spectat|tutorial|edited|полигон|повтор|монтаж', re.I)
-# Previously checked ranges, non-Metro, spectator and post-processed examples.
-REJECTED = {'3xuzebcjd2degxy', '3xs9rimtktycu9e', '3xifj8zpnaxxr2y', '3xp3u9gz4jspq92',
-            '3x7ucxbzbmuyup4', '3x53xkrfzcaj5fc', '3xz6wsbpy8w4je4', '3xtb6jwn8aeyrzs',
-            '3xga5wbsuvfxsb2', '3xnec27f4dngup6', '3x8egr5r3w8kcfu'}
+# The report review, where the game itself paints every player, usually names itself.
+REVIEW = re.compile(r'巡查|巡警|巡检|审判|猎鹰|鹰眼|举报')
+# A caption about another game is believed, unless it names this one as well.
+GAME = re.compile(r'地铁逃生|和平精英|刺激战场|吃鸡|pubg', re.I)
+OTHER = re.compile(r'地铁跑酷|王者荣耀|火影忍者|荒野行动|穿越火线|暗区突围|三角洲|无畏契约|英雄联盟|第五人格|使命召唤|永劫无间|金铲铲|原神|崩坏|光遇|蛋仔派对'
+                   r'|香肠派对|迷你世界|我的世界|元梦之星|生死狙击|逆战|明日之后|荒野乱斗|QQ飞车|汤姆猫|csgo|valorant|roblox|minecraft|free ?fire', re.I)
+TALK = re.compile(r'教程|教学|下载|安装|开箱|灵敏度|招募|讲解|举报|反外挂|封禁|解说|直播回放|tutorial', re.I)
+
+
+def eligible(card):
+    return bool(TOKEN.fullmatch(card.get('id', '')) and SHORTEST <= card.get('duration', 0) <= LONGEST
+                and not REVIEW.search(f"{card['title']} {card.get('author', '')}")
+                and (GAME.search(card['title']) or not OTHER.search(card['title']))
+                and discovery_preview([{'url': card.get('preview')}], card['id']))
 
 
 def priority(card):
-    key = card['id']
-    text = unicodedata.normalize('NFKC', re.sub(r'@\S+', '', card['title']))
-    if (key in REJECTED or not TOKEN.fullmatch(key) or not 5 < card.get('duration', 0) <= 300
-            or not METRO.search(text) or EXCLUDE.search(text + ' ' + card.get('author', ''))
-            or not discovery_preview([{'url': card.get('preview')}], key)):
-        return 0
-    # Captions decide the order and cost of decoding, not the verdict.
-    return 1 + 2 * bool(MOD.search(text)) + bool(ACTION.search(text))
+    """Checking order only. Every eligible clip is still judged by its frames."""
+    text = unicodedata.normalize('NFKC', card['title'])
+    return (3 * bool(METRO.search(text)) + 2 * bool(MOD.search(text)) + bool(ACTION.search(text))
+            - 2 * bool(TALK.search(text)) + (card['duration'] <= 60))
 
 
-def regions(mask):
-    return cv2.connectedComponentsWithStats(mask, 8)[2][1:]
+# --- Search -------------------------------------------------------------------------------
+
+def fetch(url, limit, seconds):
+    return subprocess.run(['curl', '-q', '-fsS', '--max-time', str(seconds), '--max-filesize', str(limit),
+                           '-A', USER_AGENT, '-H', 'Accept-Language: zh-CN,zh;q=0.9', url],
+                          capture_output=True, check=True, timeout=seconds + 5).stdout
 
 
-def markers(frame):
-    """Coordinates in a 768x400 frame. Ignore edges, kill feed and bottom HUD."""
-    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-    # A bright, body-sized yellow/white core surrounded by a separate red halo.
-    # Require it near the reticle and inside a bright circular scope, not just
-    # on the local avatar, inventory, a hit flash or an isolated HUD icon.
-    gold = cv2.inRange(hsv, (9, 32, 218), (38, 255, 255))
-    red = cv2.inRange(hsv, (0, 140, 156), (8, 255, 255)) | cv2.inRange(hsv, (168, 140, 156), (180, 255, 255))
-    if all(np.mean(area) > 24 for area in (gold[100:300, 140:285], gold[100:300, 483:628], gold[:110, 305:463])):
-        for x, y, w, h, size in regions(cv2.morphologyEx(gold, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))):
-            cx, cy = x + w / 2, y + h / 2
-            if (abs(cx-384) < 72 and abs(cy-200) < 74 and 23 <= h <= 118 and 1.4*w <= h <= 4.6*w
-                    and .26 < size/(w*h) < .94 and np.mean(red[y:y+h, x-12:x+w+12]) > 66):
-                yield 'glow', cx, cy, h
+def search(query):
+    return discovery_items(fetch(SEARCH + quote(query), 1_500_000, 15).decode('utf-8', 'replace'))
 
-    # Distinctive radar markers plus a tracking nameplate: a coloured strip
-    # above a hollow, upright player box or a distance label. Require changes
-    # over multiple frames, rather than an exact pixel-perfect rectangle.
-    cyan = cv2.inRange(hsv, (79, 65, 185), (99, 255, 255))
-    lime = cv2.inRange(hsv, (40, 87, 120), (83, 255, 255))
-    yellow = cv2.inRange(hsv, (15, 37, 185), (39, 255, 255))
-    for plate, box, kind in ((cyan, yellow, 'radar'), (lime, red, 'box')):
-        for x, y, w, h, size in regions(cv2.morphologyEx(plate, cv2.MORPH_CLOSE, np.ones((2, 4), np.uint8))):
-            cx = x + w//2
-            if not (100 <= cx < 668 and 74 <= y < 246 and 34 <= w <= 98 and 5 <= h <= 18
-                    and 3*h < w < 9*h and size > .62*w*h):
+
+def gather(queries, deadline, find=search, feed=None):
+    """Cards of all answered queries as {id: card}, and what every query returned."""
+    cards, answers, silent, failures = {}, {}, [], 0
+    try:
+        for card in (feed or (lambda: json.loads(fetch(FEED, 4_000_000, 45))['items']))():
+            cards.setdefault(card['id'], card)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        print('importer feed unavailable, using own search only')
+    with ThreadPoolExecutor(3) as workers:
+        waiting = iter(queries)
+        running = {}
+        while True:
+            # A blocked or broken search page must not be hammered with the whole plan.
+            while len(running) < 3 and failures < 12 and time.monotonic() < deadline:
+                query = next(waiting, None)
+                if query is None:
+                    break
+                running[workers.submit(find, query)] = query
+            if not running:
+                break
+            job = next(as_completed(running))
+            query = running.pop(job)
+            try:
+                found = job.result()
+                failures = 0
+            except (ImportFailure, OSError, ValueError, subprocess.SubprocessError) as error:
+                failures += 1
+                if isinstance(error, ImportFailure):
+                    silent.append(query)
                 continue
-            if kind == 'radar':
-                if np.count_nonzero(yellow[80:210, 74:201]) < 22:
-                    continue
-                target = box[y+h+4:y+h+67, cx-19:cx+20]
-                if np.max(np.count_nonzero(target[:, :17], axis=0)) < 13 or np.max(np.count_nonzero(target[:, 22:], axis=0)) < 13:
-                    continue
-            else:
-                target = box[y+h:y+h+49, cx-14:cx+15]
-                if (np.count_nonzero(target) < 20 or np.count_nonzero(yellow[y+h+17:y+h+63, cx-12:cx+13]) < 6
-                        or np.count_nonzero(target[:, :4]) + np.count_nonzero(target[:, -4:]) > 55):
-                    continue
-            yield kind, cx, y, h
+            answers[query] = [card['id'] for card in found]
+            for card in found:
+                cards.setdefault(card['id'], card)
+    # A page without clips is an answer too, unless the search as a whole stopped working.
+    if failures < 12:
+        answers.update(dict.fromkeys(silent, ()))
+    return cards, answers
 
 
-def detect(samples):
-    recent = {}
-    count = 0
-    for at, frame in samples:
-        count += 1
-        for kind, x, y, h in markers(frame):
-            history = recent.setdefault(kind, [])
-            if history and history[-1][0] == at:
-                continue
-            history[:] = [p for p in history if at-p[0] <= 4]
-            history.append((at, x, y, h))
-            if len(history) >= 3 and any(abs(x-a)+abs(y-b)+abs(h-c) >= 9 for _, a, b, c in history):
-                return [kind, history[0][0]]
-    if count < 5:
-        raise ValueError('insufficient decodable frames')
-    return None
+# --- Pictures -----------------------------------------------------------------------------
 
-
-def gameplay_frame(frame):
-    # Portrait reposts often center a horizontal game recording between bars.
+def picture(frame):
+    """The game picture as the network expects it. Portrait reposts keep it between bars."""
     height, width = frame.shape[:2]
     if height > width:
         half = round(width * 9 / 32)
-        frame = frame[height//2-half:height//2+half]
-    return cv2.resize(frame, (768, 400))
+        frame = frame[height // 2 - half:height // 2 + half]
+    return cv2.resize(frame, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)[..., ::-1]
 
 
-def scan(path):
-    cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
-    try:
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        if not 5 <= fps <= 120:
-            raise ValueError('bad frame rate')
-        width, height = (cap.get(prop) for prop in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT))
-        if min(width, height) < 160 or max(width, height) > 4096:
+def decode(path, count, step=0.):
+    """Child process: raw RGB frames to stdout, so a corrupt file cannot stop the scan."""
+    cv2.setNumThreads(1)
+    video = cv2.VideoCapture(path, cv2.CAP_FFMPEG)
+    rate = video.get(cv2.CAP_PROP_FPS)
+    if not 1 <= rate <= 240:
+        rate = 30
+    shown, index = 0, 0
+    while shown < count and video.grab():
+        if index >= shown * step * rate:
+            ok, frame = video.retrieve()
+            if not ok:
+                break
+            if min(frame.shape[:2]) < 160 or max(frame.shape[:2]) > 4096:
+                return
+            sys.stdout.buffer.write(picture(frame).tobytes())
+            shown += 1
+        index += 1
+
+
+decoders = threading.BoundedSemaphore(max(2, os.cpu_count() or 2))
+
+
+def child_frames(data, suffix, count, step=0.):
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / ('clip.' + suffix)
+        path.write_bytes(data)
+        with decoders:
+            result = subprocess.run([sys.executable, __file__, 'decode', str(path), str(count), str(step)],
+                                    capture_output=True, timeout=40, check=True)
+    raw = np.frombuffer(result.stdout, np.uint8)
+    return raw[:len(raw) // (WIDTH * HEIGHT * 3) * (WIDTH * HEIGHT * 3)].reshape(-1, HEIGHT, WIDTH, 3)
+
+
+def clip_frames(card, count=FRAMES, skip=()):
+    """(times, RGB frames) spread over the whole clip, and its width / height."""
+    codec, stream, times, duration, ratio = kuaishou_frames.key_frames(card['preview'], count, skip)
+    frames = child_frames(stream, codec, len(times)) if times else np.empty((0, HEIGHT, WIDTH, 3), np.uint8)
+    if not skip and len(frames) < 8 and duration <= 90:
+        # Sparse key frames: read the beginning of the file and step through it instead.
+        reader = kuaishou_frames.Reader(card['preview'])
+        try:
+            data = reader.read(0, 1 << 20)
+            size = min(reader.size, 6 << 20)
+            while len(data) < size:
+                data += reader.read(len(data), min(1 << 20, size - len(data)))
+        finally:
+            reader.close()
+        step = duration * min(1, len(data) / reader.size) / count
+        whole = child_frames(data, 'mp4', count, step)
+        if len(whole) > len(frames):
+            return [round(i * step, 2) for i in range(len(whole))], whole, ratio
+    return times[:len(frames)], frames, ratio
+
+
+def strength(looks, key='overlay'):
+    """How well the cheat shows in the clearest third of the pictures. One odd frame is no proof."""
+    best = sorted((look[key] for look in looks), reverse=True)
+    return float(np.mean(best[:max(3, math.ceil(len(best) / 3))]))
+
+
+class Judge:
+    """The network: is a cheat overlay drawn and how large, is it Metro Royale, is it a fight, which style.
+
+    `patrol` marks the game's own report review. There the game itself paints every player, so the
+    picture looks like a cheat although nobody is playing with one.
+    """
+
+    def __init__(self, folder=MODEL):
+        import onnxruntime
+        self.settings = json.loads((folder / 'metro.json').read_text(encoding='utf-8'))
+        self.session = onnxruntime.InferenceSession(str(folder / self.settings['model']),
+                                                    providers=['CPUExecutionProvider'])
+        self.references = np.array(self.settings['references'], np.float32)
+        self.centre = np.array(self.settings['centre'], np.float32)
+        self.lock = threading.Lock()
+
+    def look(self, frames):
+        batch = np.ascontiguousarray(frames).transpose(0, 3, 1, 2).astype(np.float32)
+        with self.lock:
+            overlay, scene, style, area = self.session.run(['overlay', 'scene', 'style', 'area'], {'frames': batch})
+        return [{'overlay': float(o), 'metro': float(s[0]), 'fight': float(s[1]), 'patrol': float(s[2]), 'style': v, 'area': float(a)}
+                for o, s, v, a in zip(overlay, scene, style, area)]
+
+    def cheats(self, looks):
+        """Numbers of the frames that prove a drawn cheat. Empty when the proof is not enough."""
+        rules = self.settings
+        clear = [i for i, look in enumerate(looks) if look['overlay'] >= rules['overlay']]
+        if (len(looks) < 4 or len(clear) < 2 or strength(looks) < rules['strong']
+                or np.mean([looks[i]['patrol'] for i in clear]) >= rules['patrol']):
+            return []
+        return clear
+
+    def style(self, looks):
+        """What sets this overlay apart. All overlays share most of their raw vector, so the average one is removed."""
+        style = np.mean([look['style'] * look['overlay'] for look in looks], axis=0)
+        style = style / (np.linalg.norm(style) + 1e-6) - self.centre
+        return style / (np.linalg.norm(style) + 1e-6)
+
+    def verdict(self, times, looks):
+        """None, or the evidence that makes this clip worth watching."""
+        clear = self.cheats(looks)
+        if not clear:
             return None
+        metro, fight = (float(np.mean(sorted((look[key] for look in looks), reverse=True)[:max(3, len(looks) // 2)]))
+                        for key in ('metro', 'fight'))
+        if metro < self.settings['metro'] or fight < self.settings['fight']:
+            return None
+        style = self.style([looks[i] for i in clear])
+        near = float(np.max(self.references @ style))
+        # Playback opens at the first moment, so a doubtful frame must not be the first one.
+        sure = [i for i in clear if looks[i]['overlay'] >= (self.settings['overlay'] + strength(looks)) / 2]
+        moments = [sure[round(i)] for i in np.linspace(0, len(sure) - 1, min(len(sure), 12))]
+        return {'s': round(100 * strength(looks)), 'z': round(1000 * strength(looks, 'area')),
+                'c': round(100 * len(clear) / len(looks)), 'f': round(100 * fight), 'r': round(100 * max(0, near)),
+                'm': [round(times[i], 1) for i in moments],
+                'v': base64.b64encode(np.clip(np.round(style * 127), -127, 127).astype(np.int8).tobytes()).decode()}
 
-        def samples():
-            next_frame = 0
-            for i in range(round(22*fps)):
-                if not cap.grab():
-                    break
-                if i >= next_frame:
-                    ok, frame = cap.retrieve()
-                    if not ok:
-                        break
-                    yield round(i/fps, 2), gameplay_frame(frame)
-                    next_frame += fps/4
-        return detect(samples())
+
+def examine(card, judge, load=clip_frames):
+    """(evidence or None, whether a cheat is visible at all)"""
+    times, frames, ratio = load(card)
+    if len(frames) < 4:
+        raise ValueError('too few frames')
+    looks = judge.look(frames)
+    # A flash of an overlay in a long clip deserves a second, denser look.
+    if max(look['overlay'] for look in looks) >= judge.settings['overlay'] / 2 and card['duration'] > 20:
+        more_times, more, _ = load(card, DETAIL, tuple(times))
+        if len(more):
+            both = sorted(zip([*times, *more_times], [*looks, *judge.look(more)]), key=lambda pair: pair[0])
+            times, looks = [pair[0] for pair in both], [pair[1] for pair in both]
+    evidence = judge.verdict(times, looks)
+    return evidence and {**evidence, 'x': round(ratio, 2)}, bool(judge.cheats(looks))
+
+
+# --- Library ------------------------------------------------------------------------------
+
+def entry(card, evidence, now):
+    parts = urlsplit(card['preview'])
+    item = {'id': card['id'], 't': card['title'][:200], 'd': round(card['duration'], 1),
+            'p': f'https://{parts.netloc}{parts.path}', 'n': now, **evidence}
+    if card.get('author'):
+        item['a'] = card['author'][:60]
+    return item
+
+
+def still_public(item):
+    """False only when the CDN clearly says that the file is gone."""
+    parts = urlsplit(item['p'])
+    connection = http.client.HTTPSConnection(parts.netloc, timeout=10)
+    try:
+        connection.request('GET', parts.path, headers={'Range': 'bytes=0-1', 'User-Agent': 'Mozilla/5.0'})
+        return connection.getresponse().status not in (403, 404, 410)
+    except (http.client.HTTPException, OSError):
+        return True
     finally:
-        cap.release()
+        connection.close()
 
 
-def fetch_scan(card):
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / 'preview.mp4'
-        subprocess.run(['curl', '-q', '-fs', '--max-time', '22', '--max-filesize', str(LIMIT),
-                        '--range', f'0-{LIMIT-1}', '-o', str(path), card['preview']], check=True, timeout=25)
-        with path.open('rb') as f:
-            if f.read(8)[4:] != b'ftyp' or path.stat().st_size > LIMIT:
-                raise ValueError('unexpected preview')
-        # A corrupt MP4 cannot crash the whole scan or hang the next batch.
-        child = subprocess.run([sys.executable, __file__, 'decode', str(path)], capture_output=True,
-                               timeout=22, check=True)
-        return json.loads(child.stdout)
+def build(library, state, judge, now, seconds, rng=random, find=search, feed=None, load=clip_frames, alive=still_public):
+    """One round: ask new questions, look at new clips, extend the library."""
+    started = time.monotonic()
+    items = {item['id']: item for item in library.get('items', [])}
+    checked = dict.fromkeys(state.get('checked', []))
+    stats = state.get('queries', {})
+    # A cheat in another mode is not for the feed, but its author may have posted a Metro clip too.
+    leads = state.get('leads', {})
+    questions = metro_queries.plan(stats, [*items.values(), *leads.values()], now, QUERIES, rng, state.get('ideas', ()))
+    cards, answers = gather(questions, started + seconds * .4, find, feed)
+    for card in state.get('backlog', []):
+        cards.setdefault(card['id'], card)
+    todo = sorted((card for key, card in cards.items() if key[2:] not in checked and key not in items and eligible(card)),
+                  key=priority, reverse=True)
+    fresh = {card['id'] for card in todo}
+    retries = state.get('retries', {})
+    found, left, failed = [], [], 0
 
-
-def build(cards, previous, reviewed, sample=fetch_scan):
-    hits = dict(previous.get('matches', {}))
-    checked = dict.fromkeys(previous.get('checked', []))
-    queue = sorted((c for c in cards if c['id'] not in reviewed and priority(c)), key=priority, reverse=True)
-    # Older scans skipped portrait videos before reading a single frame.
-    if previous.get('scanner') != 2:
-        checked = dict.fromkeys(hits)
-    todo = [c for c in queue if c['id'] not in checked and c['id'] not in hits]
-    failed = []
-    # Bound network and decoder concurrency, keeping publication order stable.
-    with ThreadPoolExecutor(max_workers=2) as workers:
-        jobs = [(card, workers.submit(sample, card)) for card in todo[:36]]
-        for card, job in jobs:
+    def work(card):
+        if time.monotonic() - started >= seconds:
+            return 'late', None, False
+        try:
+            return 'done', *examine(card, judge, load)
+        except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError):
+            return 'failed', None, False
+    with ThreadPoolExecutor(WORKERS) as workers:
+        for card, (outcome, evidence, cheat) in zip(todo, workers.map(work, todo)):
             key = card['id']
-            try:
-                match = job.result()
-            except (ValueError, OSError, subprocess.SubprocessError):
-                failed.append(key)
+            if outcome == 'failed':
+                failed += 1
+                retries[key] = retries.get(key, 0) + 1
+            if outcome == 'late' or outcome == 'failed' and retries[key] < 3:
+                left.append(card)
                 continue
-            if match:
-                hits[key] = [*match, card['duration']]
-            checked[key] = None
-    if todo and len(failed) == min(36, len(todo)):
-        raise RuntimeError('No previews decoded; preserving previous index')
-    return {'version': 1, 'scanner': 2, 'updated': int(time.time()), 'matches': dict(list(hits.items())[-300:]),
-            'checked': list(checked)[-3000:], 'candidates': len(queue),
-            'pending': max(0, len(todo)-36), 'failed': len(failed)}
+            retries.pop(key, None)
+            checked[key[2:]] = None
+            if evidence:
+                items[key] = entry(card, evidence, now)
+                found.append(key)
+            elif cheat:
+                leads[key] = {'t': card['title'][:200], 'a': card.get('author', '')[:60], 'n': now}
+    if len(todo) > 20 and failed == len(todo):
+        raise RuntimeError('No previews decoded; keeping the previous library')
+    for query, ids in answers.items():
+        uses, _, seen, good, _ = stats.get(query, [0] * 5)
+        stats[query] = [uses + 1, now, seen + sum(key in fresh for key in ids), good + sum(key in found for key in ids),
+                        sum(key in items or key in leads for key in ids)]
+    ideas = [query for query in dict.fromkeys([*state.get('ideas', ()), *(query for card in todo for query in metro_queries.leftovers(card))])
+             if query not in stats]
+
+    # Authors delete clips. Re-check the entries that were verified longest ago.
+    oldest = sorted(items.values(), key=lambda item: item.get('k', item['n']))[:60]
+    with ThreadPoolExecutor(8) as workers:
+        for item, public in zip(oldest, workers.map(alive, oldest)):
+            if public:
+                item['k'] = now
+            else:
+                del items[item['id']]
+    kept = sorted(items.values(), key=lambda item: item['n'])[-LIBRARY_LIMIT:]
+    total = library.get('checked', 0) + len(todo) - len(left)
+    recent = [round_ for round_ in library.get('rounds', []) if now - round_[0] < 7 * 86400][-300:]
+    recent.append([now, len(answers), len(todo) - len(left), len(found)])
+    known = {key for card in left for key in (card['id'],)}
+    return ({'version': 2, 'updated': now, 'checked': total, 'rounds': recent, 'items': kept},
+            {'version': 1, 'checked': list(checked)[-CHECKED_LIMIT:],
+             'queries': dict(sorted(stats.items(), key=lambda pair: pair[1][1])[-QUERY_LIMIT:]),
+             'leads': dict(sorted(leads.items(), key=lambda pair: pair[1]['n'])[-LEAD_LIMIT:]),
+             'ideas': sorted(rng.sample(ideas, len(ideas)), key=metro_queries.named, reverse=True)[:IDEA_LIMIT],
+             'retries': {key: count for key, count in retries.items() if key in known},
+             'backlog': [{k: card[k] for k in ('id', 'title', 'author', 'duration', 'preview') if k in card}
+                         for card in left[:BACKLOG_LIMIT]]})
+
+
+def main(folder):
+    library_file, state_file = folder / 'library.json', folder / 'state.json'
+    library, state = (json.loads(path.read_bytes()) if path.exists() else {} for path in (library_file, state_file))
+    seconds = float(os.environ.get('SCAN_MINUTES') or 20) * 60
+    before = len(library.get('items', []))
+    library, state = build(library, state, Judge(), int(time.time()), seconds)
+    stamp, asked, looked, found = library['rounds'][-1]
+    print(f'searches {asked}, clips checked {looked}, new hits {found}, library {before} -> {len(library["items"])}, '
+          f'waiting {len(state["backlog"])}, checked in total {library["checked"]}')
+    for path, value in ((library_file, library), (state_file, state)):
+        path.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
 
 
 if __name__ == '__main__':
-    cv2.setNumThreads(1)
     if sys.argv[1] == 'decode':
-        print(json.dumps(scan(sys.argv[2])))
+        decode(sys.argv[2], int(sys.argv[3]), float(sys.argv[4]))
     else:
-        state = Path(sys.argv[1])
-        response = subprocess.check_output(['curl', '-q', '-fsS', '--max-time', '45', '--retry', '2',
-                                            '--max-filesize', '4000000', FEED])
-        cards = json.loads(response)['items']
-        if not cards:
-            raise RuntimeError('Empty search pool')
-        reviewed = {c['id'] for c in json.loads(Path('public/discovery/metro.json').read_bytes())}
-        index = build(cards, json.loads(state.read_bytes()) if state.exists() else {}, reviewed)
-        print('pool', len(cards), 'checked', len(index['checked']), 'hits', len(index['matches']),
-              'pending', index['pending'], 'failed', index['failed'])
-        state.write_text(json.dumps(index, separators=(',', ':')) + '\n', encoding='ascii')
+        cv2.setNumThreads(1)
+        main(Path(sys.argv[1]))

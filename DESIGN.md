@@ -2,7 +2,7 @@
 
 ## Direction
 
-Use a quiet, dark studio by default with a switchable light gallery. Keep the monitor and filmstrip in view together, with one full-width timeline below the player. Keep the first interaction direct: scrub, split, select, trim or remove. Offer range selection explicitly or with Shift-drag. Hitori Cut is still a working editor, not a discovery feed. Keep the existing tabs, labels, editing order and actions. Don't add search, social buttons, stock thumbnails or a promotional splash screen to imitate the reference.
+Use a quiet, dark studio by default with a switchable light gallery. Keep the monitor and filmstrip in view together, with one full-width timeline below the player. Keep the first interaction direct: scrub, split, select, trim or remove. Offer range selection explicitly or with Shift-drag. Hitori Cut is a working editor. Keep the existing tabs, labels, editing order and actions. Don't add social buttons, stock thumbnails or a promotional splash screen to imitate the reference. The one discovery feed lives in the Kuaishou tab: a single centred clip per screen, its actions in a rail beside it (below it on phones), no thumbnails grid and no counters of likes.
 
 ## Surfaces and hierarchy
 

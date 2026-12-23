@@ -1,18 +1,23 @@
-name: Build Metro frame index
+name: Find Metro clips
 on:
   schedule:
-    - cron: '23 * * * *'
+    # GitHub skips many scheduled starts. Three slots an hour keep the search alive around the clock.
+    - cron: '7,27,47 * * * *'
   workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long to search and look at clips
+        default: '20'
   push:
     branches: [main]
-    paths: ['scripts/metro_index.py', '.github/workflows/metro.yml']
+    paths: ['scripts/metro*', 'scripts/kuaishou_frames.py', 'scripts/requirements-metro.txt', '.github/workflows/metro.yml']
 concurrency: metro-index
 permissions:
   contents: read
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,20 +25,27 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Restore previous decisions if the data branch exists
+          cache: pip
+          cache-dependency-path: scripts/requirements-metro.txt
+      - run: 'python -m pip install --only-binary=:all: -r scripts/requirements-metro.txt'
+      - run: python -m unittest discover -s scripts -p 'test_*.py'
+      - name: Restore the library and everything that was already checked
         run: |
+          mkdir data
           git ls-remote --heads origin metro-index > "$RUNNER_TEMP/ref"
           if test -s "$RUNNER_TEMP/ref"; then
             git fetch --depth 1 origin refs/heads/metro-index
-            git show FETCH_HEAD:index.json > index.json
+            for file in library.json state.json; do
+              if git cat-file -e "FETCH_HEAD:$file" 2>/dev/null; then git show "FETCH_HEAD:$file" > "data/$file"; fi
+            done
           fi
-      - run: 'python -m pip install --only-binary=:all: numpy==2.4.6 opencv-python-headless==5.0.0.93'
-      - run: python -m unittest discover -s scripts -p test_metro_index.py
-      - run: python scripts/metro_index.py index.json
+      - run: python scripts/metro_index.py data
+        env:
+          SCAN_MINUTES: ${{ inputs.minutes }}
       - uses: actions/upload-artifact@v4
         with:
-          name: frame-index
-          path: index.json
+          name: clip-library
+          path: data
           retention-days: 1
           if-no-files-found: error
   publish:
@@ -46,18 +58,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: frame-index
+          name: clip-library
           path: ${{ runner.temp }}/result
-      - name: Publish data only, never change the editor branch
+      - name: Replace the data branch with one commit, never touch the editor branch
         run: |
           git ls-remote --heads origin metro-index > "$RUNNER_TEMP/ref"
-          if test -s "$RUNNER_TEMP/ref"; then
-            git fetch --depth 1 origin refs/heads/metro-index
-            git switch -c metro-index FETCH_HEAD
-          else
-            git switch --orphan metro-index
-          fi
-          cp "$RUNNER_TEMP/result/index.json" index.json
-          git add index.json
-          git -c user.name=github-actions -c user.email=github-actions[bot]@users.noreply.github.com commit -m 'Refresh frame index'
-          git push origin HEAD:refs/heads/metro-index
+          if test -s "$RUNNER_TEMP/ref"; then git fetch --depth 1 origin refs/heads/metro-index; fi
+          git switch --orphan library
+          # Tabs that still run an older version of the site read this file.
+          if git cat-file -e FETCH_HEAD:index.json 2>/dev/null; then git show FETCH_HEAD:index.json > index.json; fi
+          cp "$RUNNER_TEMP/result/library.json" "$RUNNER_TEMP/result/state.json" .
+          git add -- *.json
+          git -c user.name=github-actions -c user.email=github-actions[bot]@users.noreply.github.com commit -q -m 'Refresh clip library'
+          git push --force origin HEAD:refs/heads/metro-index

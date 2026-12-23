@@ -12,6 +12,8 @@ export type Scan = {
   clutter: number;
   /** Stretches without a transition, and the transitions somebody already made. */
   shots: Range[]; cuts: number[];
+  /** Every moment when the whole picture changed at once: cuts, but also a scope or a flash. */
+  jumps: number[];
   events: FightEvent[];
 };
 export type ScanTrouble = 'codec' | 'damaged' | 'empty' | 'browser';

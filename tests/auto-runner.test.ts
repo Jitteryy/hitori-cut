@@ -11,7 +11,7 @@ import {parseProject} from '../src/project';
 
 const LENGTH=18.6,soundId='sound-'+'a'.repeat(64);
 const event=(result:number,kind:FightKind='elimination',confidence=.9):FightEvent=>({id:`${kind}-${result}`,sourceId:'a',kind,start:result-1.4,action:result-.3,result,end:result+1.5,confidence,evidence:['reward','notice'],own:true,area:null});
-const scan=(times:number[],extra:Partial<Scan>={}):Scan=>({duration:60,width:1556,height:720,fps:30,clutter:.03,sound:null,shots:[{start:0,end:60}],cuts:[],events:times.map(t=>event(t)),...extra});
+const scan=(times:number[],extra:Partial<Scan>={}):Scan=>({duration:60,width:1556,height:720,fps:30,clutter:.03,sound:null,shots:[{start:0,end:60}],cuts:[],jumps:[],events:times.map(t=>event(t)),...extra});
 const RICH=[4,10,16,22,28,34,40,46];
 const clip=(name:string,extra:Partial<Clip>={}):Clip=>({id:name,url:'https://www.kuaishou.com/short-video/'+name,title:name,author:name,duration:60,preview:'https://a.kwimgs.com/upic/a.mp4',added:1_700_000_000,clarity:.9,size:.8,coverage:.8,fight:.9,likeness:.8,ratio:16/9,moments:[2,8,14,20,26,32,38,44],style:[],...extra});
 const file=(name:string)=>new File([name],name+'.mp4',{type:'video/mp4',lastModified:name.length});

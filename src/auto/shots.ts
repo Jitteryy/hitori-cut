@@ -84,30 +84,30 @@ export function createOverlay(ratio: number) {
 }
 
 export type Cut = { time: number; kind: 'hard' | 'blur' | 'dark' };
-/** Continuous stretches of the recording, and what separates them. */
-export function findShots(looks: readonly Look[], duration: number): { shots: Range[]; cuts: Cut[] } {
+/**
+ * Continuous stretches of the recording, and what separates them.
+ * `jumps` are all moments when the whole picture changed at once: cuts, but also a scope or a flash.
+ */
+export function findShots(looks: readonly Look[], duration: number): { shots: Range[]; cuts: Cut[]; jumps: number[] } {
   const count = looks.length;
-  if (count < 8) return { shots: [{ start: 0, end: duration }], cuts: [] };
+  if (count < 8) return { shots: [{ start: 0, end: duration }], cuts: [], jumps: [] };
   const step = (looks[count - 1].time - looks[0].time) / (count - 1), around = Math.max(6, Math.round(1.5 / step));
-  const cells = looks[0].corner.length, usual = median(looks.map(l => l.change));
-  // The map keeps still while the world moves.
-  const still: number[] = [];
-  for (let c = 0; c < cells; c++) {
-    const moves: number[] = [], busy: number[] = [];
-    for (let i = 1; i < count; i += 2) { moves.push(Math.abs(looks[i].corner[c] - looks[i - 1].corner[c])); busy.push(looks[i].texture[c]); }
-    if (median(moves) <= Math.max(1, usual * .28) && median(busy) > 6) still.push(c);
-  }
-  const replaced = (a: Look, b: Look) => still.length < 5 ? 0 : still.filter(c => Math.abs(a.corner[c] - b.corner[c]) > 12).length / still.length;
   const kinds: (Cut['kind'] | null)[] = looks.map((look, i) => {
     if (look.light < 9) return 'dark';
     const near = looks.slice(Math.max(0, i - around), i + around + 1).filter(l => l.light >= 9);
-    if (look.sharp < median(near.map(l => l.sharp)) * .5) return 'blur';
-    if (i < 2 || i > count - 3) return null;
-    const beside = Math.max(looks[i - 2].change, looks[i - 1].change, looks[i + 1].change, looks[i + 2].change);
-    if (look.change <= 14 || look.change <= beside * 1.9 || look.jump <= 12) return null;
-    // Leaving the scope also replaces the whole picture in one frame, but the map stays.
-    return Math.min(replaced(looks[i - 2], looks[i + 1]), replaced(looks[Math.max(0, i - 3)], looks[Math.min(count - 1, i + 3)])) >= .88 ? 'hard' : null;
+    return look.sharp < median(near.map(l => l.sharp)) * .5 ? 'blur' : null;
   });
+  const sudden: number[] = [];
+  for (let i = 2; i < count - 2; i++) {
+    const look = looks[i], beside = Math.max(looks[i - 2].change, looks[i - 1].change, looks[i + 1].change, looks[i + 2].change);
+    if (!kinds[i] && look.change > 14 && look.change > beside * 1.9 && look.jump > 12) sudden.push(i);
+  }
+  // Leaving the scope also replaces the whole picture in one frame, but the map stays.
+  const { map, still } = findMap(looks), replaced = (map.length ? map : still).map(c => sudden.map(i => Math.min(Math.abs(looks[i - 2].corner[c] - looks[i + 1].corner[c]), Math.abs(looks[Math.max(0, i - 3)].corner[c] - looks[Math.min(count - 1, i + 3)].corner[c])) > 12));
+  const moved = map.length ? sudden.map((_, n) => replaced.filter(c => c[n]).length >= map.length * .3) : mapChanges(replaced);
+  // A shot in a dark place lights everything up and goes out again: the picture before and after is the same.
+  const flash = (i: number) => sudden.some(j => j !== i && Math.abs(j - i) <= 4 && looks.slice(Math.min(i, j) + 1, Math.max(i, j)).some(l => l.jump <= 12));
+  for (const [n, i] of sudden.entries()) if (moved[n] && !flash(i)) kinds[i] = 'hard';
   const shots: Range[] = [], cuts: Cut[] = [];
   let start = 0;
   for (let i = 0; i < count; i++) {
@@ -123,5 +123,50 @@ export function findShots(looks: readonly Look[], duration: number): { shots: Ra
     i = last;
   }
   if (duration - start >= .25) shots.push({ start, end: duration });
-  return { shots, cuts };
+  return { shots, cuts, jumps: sudden.map(i => looks[i].time) };
+}
+
+/**
+ * The mini-map: busy cells in one block that hardly change from frame to frame and still differ over the whole recording.
+ * Everybody places it differently. When it cannot be told from the rest, `map` is empty and `still` is all that keeps quiet there.
+ */
+function findMap(looks: readonly Look[]): { map: number[]; still: number[] } {
+  const usual = median(looks.map(l => l.change)), part = (values: number[], share: number) => values[Math.floor(share * (values.length - 1))] ?? 0, up = (a: number, b: number) => a - b;
+  const cells = Array.from(looks[0].corner, (_, c) => {
+    const moves: number[] = [], busy: number[] = [], light: number[] = [];
+    for (let i = 1; i < looks.length; i += 2) { moves.push(Math.abs(looks[i].corner[c] - looks[i - 1].corner[c])); busy.push(looks[i].texture[c]); light.push(looks[i].corner[c]); }
+    light.sort(up);
+    return { c, usually: median(moves), move: moves.reduce((sum, m) => sum + Math.min(9, m), 0) / moves.length, busy: median(busy), spread: part(light, .85) - part(light, .15) };
+  }).filter(cell => cell.busy > 6).sort((a, b) => a.move - b.move);
+  const still = cells.filter(cell => cell.usually <= Math.max(1, usual * .28)).map(cell => cell.c);
+  const living = cells.filter(cell => cell.spread >= 12);
+  if (living.length < 8) return { map: [], still };
+  const quiet = living.filter(cell => cell.move <= living[5].move * 1.7 + .05), spread = part(quiet.map(cell => cell.spread).sort(up), .75);
+  const group = quiet.filter(cell => cell.spread >= spread * .3).map(cell => cell.c), left = new Set(group);
+  let map: number[] = [];
+  for (const first of group) {
+    if (!left.delete(first)) continue;
+    const block = [first];
+    for (const c of block) for (const next of [c - CORNER.columns, c + CORNER.columns, ...(c % CORNER.columns ? [c - 1] : []), ...((c + 1) % CORNER.columns ? [c + 1] : [])]) if (left.delete(next)) block.push(next);
+    if (block.length > map.length) map = block;
+  }
+  const long = (of: number[]) => Math.max(...of) - Math.min(...of) + 1, wide = long(map.map(c => c % CORNER.columns)), high = long(map.map(c => Math.floor(c / CORNER.columns)));
+  return { map: map.length >= 8 && map.length >= group.length * .7 && wide > 1 && high > 1 && map.length >= wide * high * .6 ? map : [], still };
+}
+
+/**
+ * Which of the sudden changes also replaced the map, when it is not known where the map is. `replaced[cell][change]` covers
+ * everything that keeps still in the corner: buttons and sky react to every scope, a picture glued over the corner never reacts.
+ * The map is what reacts seldom, and then as a whole.
+ */
+function mapChanges(replaced: readonly (readonly boolean[])[]): boolean[] {
+  const changes = replaced[0]?.length ?? 0, part = (cells: typeof replaced, n: number) => cells.length ? cells.filter(c => c[n]).length / cells.length : 0;
+  const all = Array.from({ length: changes }, (_, n) => replaced.length >= 5 && part(replaced, n) >= .88);
+  const rate = (cell: readonly boolean[]) => cell.filter(Boolean).length / changes, alive = replaced.filter(c => c.includes(true)).sort((a, b) => rate(a) - rate(b));
+  if (alive.length < 6 || changes < 6) return all;
+  const limit = rate(alive[4]) + .1, map = alive.filter(c => rate(c) <= limit), rest = alive.slice(map.length);
+  const shares = all.map((_, n) => part(map, n)), calm = shares.filter(s => s < .44);
+  // Proof that these cells are the map: at least twice everything around them changed and they did not.
+  const proven = map.length >= 6 && shares.filter((s, n) => s < .44 && part(rest, n) >= .3).length >= 2 && calm.reduce((a, b) => a + b, 0) <= calm.length * .2;
+  return proven ? shares.map(s => s >= .44) : all;
 }

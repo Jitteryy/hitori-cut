@@ -37,7 +37,8 @@ Everything runs in the browser. A worker decodes the recording and reads the pla
 
 - An **elimination** needs the reward row; the line, badge, counter and shots only make it more certain. The notice line without a reward is a **knock** and is never called a kill. Lines that name a squad mate are ignored. A notice that stays on screen is counted once.
 - Sound or movement alone gives a guess, used only in a labelled draft. The screen shows confirmed kills, knocks and doubtful moments separately, and the title counts only confirmed kills.
-- Cuts already present in the recording are found first, so a piece never contains a foreign transition. Neighbouring pieces cannot overlap, so nothing is shown twice.
+- Cuts already present in the recording are found first, and a piece never crosses one. When the whole picture changes at once, the mini-map tells whether it was a cut or only a scope: the map is the part of the corner that hardly moves from frame to frame and still differs over the whole recording.
+- A piece does not begin or end with a scrap of another picture. If a cut, a scope or a flash lies within 0.3 seconds of its edge, the edges of all pieces move a little and the length stays the same. Neighbouring pieces cannot overlap, so nothing is shown twice.
 - The opening pays off within 1.5 seconds, a strong moment closes the video, and four to seven scenes are preferred. The last kill gets one small push into the picture, which can be turned off.
 
 It reads the game's own HUD. Recordings with a hidden, covered or very small HUD give nothing. Two kills within about 0.4 seconds may be counted as one.

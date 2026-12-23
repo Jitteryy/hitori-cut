@@ -20,6 +20,8 @@ Checked in desktop Chrome on Windows with a private narration and public clips. 
 
 Both missed eliminations were double kills within 0.3 seconds. The recordings show the usual Metro Royale HUD; other modes and languages were not measured.
 
+**Foreign cuts**, 20 recordings, 65 cuts marked by eye: 64 found, and 2 of 169 scopes, flashes and fast turns were taken for a cut. The rule before it found 22. In the best edits of 14 recordings the pieces that began or ended with a scrap of another picture (under 0.26 s) went from 27 to 3.
+
 **Paths**, each to a decoded, playable file: automatic choice (45 s to 1 min 50 s, mostly the download), a clip of the feed, an imported link, a local file (20–46 s), recordings open in the editor, a repeated run after a browser restart with another clip and title, a remake with another opening, manual changes of a reopened reel and a second export. The ordinary whole-video export still works.
 
 **Refusals and stops**: feed offline, media hosts unreachable, 403, a file cut short, MPEG-4 Part 2, a recording without fights, loud noise without fights, too few kills, deleted narration. Each has its own message, and the last good reel stays. A silent clip gives a normal reel. Stopping takes 0.1–0.2 seconds during analysis, rendering and a remake, and leaves the history unchanged.

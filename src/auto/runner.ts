@@ -60,7 +60,7 @@ const seconds = (n: number) => `${Math.round(n)} ${plural(Math.round(n), 'сек
 export const strong = (edit: AutoEdit): boolean => edit.eliminations >= 4 && edit.payoff <= 1.5 && edit.scenes.length >= 3;
 /** Fewer lines or frames than this look soft and jerky on a full-height phone screen, and the title is lost among somebody else's words. */
 export const crisp = (scan: Pick<Scan, 'width' | 'height' | 'fps' | 'clutter'>): boolean => Math.min(scan.width, scan.height) >= 680 && scan.fps >= 28 && scan.clutter < .18;
-const footageOf = ({ source, scan, clip }: Material): Footage => ({ sourceId: source.id, duration: scan.duration, events: scan.events, shots: scan.shots, moments: clip?.moments });
+const footageOf = ({ source, scan, clip }: Material): Footage => ({ sourceId: source.id, duration: scan.duration, events: scan.events, shots: scan.shots, moments: clip?.moments, jumps: scan.jumps });
 const patternOf = (scan: Scan) => scan.events.filter(e => e.kind !== 'action').map(e => Math.round(e.result * 100) / 100);
 
 /** What the chosen edit shows, for the title. Nothing here is a guess. */

@@ -101,6 +101,34 @@ test('a cut changes the map too, a scope or a flash does not',()=>{
   assert.equal(look(i=>({view:i<60?1:2,map:1}),150).cuts.length,0,'scope');
   assert.equal(look(i=>({view:1,map:1,flash:i===70}),150).cuts.length,0,'flash');
 });
+test('the map is found among buttons that react to every scope and under a picture that never reacts',()=>{
+  // Only a part of the corner is the map; it moves on a little all the time, like in the game.
+  const noise=(seed:number)=>{const next=random(seed);return Uint8Array.from({length:64*64},()=>next()*255);},world=[1,2,3,4,5,6,7].map(noise),maps=[11,12,13].map(noise),button=noise(21),glued=noise(22);
+  const scopes=[40,75,140,175],cuts=[100,200],view=(i:number)=>[...scopes,...cuts].filter(t=>i>=t).length,place=(i:number)=>cuts.filter(t=>i>=t).length;
+  const video=(picture:boolean)=>{
+    const looker=createLooker();
+    for(let i=0;i<240;i++){
+      const grey=new Uint8Array(LOOK.width*LOOK.height),sky=60+world[view(i)][0]*.5;
+      for(let y=0;y<LOOK.height;y++)for(let x=0;x<LOOK.width;x++){
+        let v=world[view(i)][((y>>2)%64)*64+(((x+(i>>1))>>2)%64)];
+        if(x>=102&&x<158&&y<27){
+          v=sky+(button[((y>>1)%64)*64+((x>>1)%64)]-128)*.3;
+          if(x>=110&&x<126&&y>=3&&y<21)v=maps[place(i)][((y>>1)%64)*64+(((x+(i>>5))>>1)%64)];
+          if(picture&&x>=134&&x<150&&y>=3&&y<18)v=glued[((y>>1)%64)*64+((x>>1)%64)];
+        }
+        grey[y*LOOK.width+x]=v;
+      }
+      looker.add(i/30,grey);
+    }
+    return findShots(looker.looks,8);
+  };
+  for(const picture of [false,true]){
+    const {cuts:found,jumps,shots}=video(picture);
+    assert.deepEqual(found.map(c=>Math.round(c.time*30)),cuts,'only the places where the map changed');
+    assert.deepEqual(jumps.map(t=>Math.round(t*30)),[...scopes,...cuts].sort((a,b)=>a-b),'a scope is known too');
+    assert.equal(shots.length,3);
+  }
+});
 test('a blurred transition and black frames stay outside of every shot',()=>{
   const blur=look(i=>({view:i<60?1:2,map:i<60?1:2,blur:i>=57&&i<63}),150);
   assert.deepEqual(blur.cuts.map(c=>c.kind),['blur']);

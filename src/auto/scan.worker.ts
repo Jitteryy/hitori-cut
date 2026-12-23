@@ -75,10 +75,10 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
     if (!samples.length) return post({ type: 'problem', kind: 'empty' });
     // Nothing is planned beyond the last frame that really opened.
     const fps = frames > 1 ? (frames - 1) / (last - first) : 0, duration = fps ? Math.min(stated, last + 1 / fps) : stated;
-    const { shots, cuts } = findShots(looker.looks, duration);
+    const { shots, cuts, jumps } = findShots(looker.looks, duration);
     const scan: Scan = {
       duration, width, height, fps, sound, clutter: overlay.share(),
-      shots, cuts: cuts.map(c => c.time),
+      shots, cuts: cuts.map(c => c.time), jumps,
       events: fightEvents(id, { samples, shots, cuts: cuts.map(c => c.time), gunshots: gunshots(sound), width: fw, height: fh }),
     };
     post({ type: 'done', scan });

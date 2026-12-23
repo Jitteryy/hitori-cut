@@ -38,15 +38,20 @@ test('the edit fills the voice to the frame, pays off at once and shows no momen
 test('whatever the pauses between the fights are, the timeline accepts every edit and no result is seen twice',()=>{
   // A small repeatable generator: crowded and empty recordings, squad results, transitions, one or two files, both frame rates.
   let seed=20261224;const random=()=>{seed=Math.imul(seed^seed>>>15,1|seed)+0x6d2b79f5|0;return ((seed^seed>>>14)>>>0)/4294967296;};
-  let made=0,close=0;
+  let made=0,close=0,glitches=0,before=0;
   for(let round=0;round<700;round++){
     const files=Array.from({length:random()<.8?1:2},(_,n):Footage=>{
       const duration=12+random()*50,busy=.5+random()*6,events:FightEvent[]=[];
       for(let t=random()*3;t<duration;t+=.35+random()*busy)events.push(event(t,(['elimination','elimination','knock','action'] as const)[Math.floor(random()*4)],{sourceId:`file${n}`,own:random()<.85,confidence:.3+random()*.7,start:t-random()*3,action:t-random()*.8}));
-      const cut=random()<.4?duration*random():0;
-      return {sourceId:`file${n}`,duration,events,shots:cut>1&&cut<duration-1?[{start:0,end:cut},{start:cut+.2,end:duration}]:[{start:0,end:duration}]};
+      const cut=random()<.4?duration*random():0,jumps:number[]=[];
+      for(let t=random()*2;t<duration;t+=.6+random()*5)jumps.push(t);
+      return {sourceId:`file${n}`,duration,events,jumps,shots:cut>1&&cut<duration-1?[{start:0,end:cut},{start:cut+.2,end:duration}]:[{start:0,end:duration}]};
     });
     const sources=files.map(f=>({id:f.sourceId,duration:f.duration})),fps=random()<.5?30:60 as const;
+    // The first or the last picture of a piece must not be a scrap of another one.
+    const scraps=(edit:{segments:{sourceId:string;start:number;duration:number}[]})=>edit.segments.reduce((sum,s)=>sum+files.find(f=>f.sourceId===s.sourceId)!.jumps!.filter(j=>j>s.start+.002&&j<s.start+.26||j<s.start+s.duration-.002&&j>s.start+s.duration-.26).length,0);
+    for(const edit of planEdits(files.map(f=>({...f,jumps:[]})),LENGTH,fps,DEFAULT_TASTE,1))before+=scraps(edit);
+    for(const edit of planEdits(files,LENGTH,fps,DEFAULT_TASTE,1))glitches+=scraps(edit);
     for(const taste of [DEFAULT_TASTE,...DRAFT_TASTES])for(const edit of planEdits(files,LENGTH,fps,taste,3)){
       made++;
       assert.equal(validateEditedVideo(sources,edit.segments),null,`round ${round}`);
@@ -55,7 +60,17 @@ test('whatever the pauses between the fights are, the timeline accepts every edi
       edit.scenes.forEach((scene,i)=>{const s=edit.segments[i];assert.ok(scene.events.every(e=>e.result>s.start+.5&&e.result<s.start+s.duration-.25),`round ${round}: a result at the very edge`);});
     }
   }
-  assert.ok(made>1000&&close>made);
+  assert.ok(made>1000&&close>made);assert.ok(before>150&&glitches<before*.3,`${glitches} of ${before} scraps are left`);
+});
+test('a scope or a cut right at the edge of a piece moves the edge, and the length stays the same',()=>{
+  const plain=planEdits([eight],LENGTH,60)[0],ends=plain.segments.map(s=>s.start+s.duration);
+  // The whole picture changes 0.1 s before the end of the second piece and 0.15 s after the beginning of the third.
+  const jumps=[ends[1]-.1,plain.segments[2].start+.15],edit=planEdits([{...eight,jumps}],LENGTH,60)[0];
+  assert.deepEqual(edit.scenes.map(s=>s.key),plain.scenes.map(s=>s.key));
+  for(const s of edit.segments)for(const j of jumps)assert.ok(!(j>s.start&&j<s.start+.28||j<s.start+s.duration&&j>s.start+s.duration-.28),`${j} in ${s.start}-${s.start+s.duration}`);
+  assert.equal(Math.round(edit.segments.reduce((sum,s)=>sum+s.duration*60,0)),Math.round(LENGTH*60));
+  assert.ok(edit.payoff<=1.5);
+  edit.segments.forEach((s,i)=>assert.ok(Math.abs(s.start-plain.segments[i].start)<.6,'a small move'));
 });
 test('two kills in a row stay one scene, the result before it is not shown again',()=>{
   const scenes=findScenes(footage([event(5),event(6.5),event(8.2),event(20)]));
@@ -188,7 +203,7 @@ test('the preview, the canvas and FFmpeg share one picture',()=>{
 
 const file=new File(['recording'],'fight.mp4',{lastModified:5,type:'video/mp4'}),id=sourceKey(file),voiceFile=new File(['voice'],'voice.mp3',{type:'audio/mpeg'}),soundId='sound-'+'a'.repeat(64);
 const source={id,file,url:'',name:file.name,duration:60,width:1556,height:720,candidates:[],analyzed:true,audioAvailable:true};
-const scan=(fps=30,level=-20):Scan=>({duration:60,width:1556,height:720,fps,clutter:0,sound:{rate:100,all:new Float32Array(6000).fill(level),sharp:new Float32Array(6000).fill(level)},shots:[{start:0,end:60}],cuts:[],events:[]});
+const scan=(fps=30,level=-20):Scan=>({duration:60,width:1556,height:720,fps,clutter:0,sound:{rate:100,all:new Float32Array(6000).fill(level),sharp:new Float32Array(6000).fill(level)},shots:[{start:0,end:60}],cuts:[],jumps:[],events:[]});
 const voice:Voice={soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'},{start:.5,end:1,text:'вечером',accent:true}]};
 const reel=(fps:30|60=30,style:Partial<Parameters<typeof reelSettings>[3]>={})=>{
   const edit=planEdits([{...eight,sourceId:id,events:eight.events.map(e=>({...e,sourceId:id}))}],reelSeconds(voice.duration,fps),fps)[0];

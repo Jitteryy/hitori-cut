@@ -1,0 +1,31 @@
+name: Long speech
+on:
+  push:
+    branches: [voice-film]
+permissions:
+  contents: read
+jobs:
+  say:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0,1,2,3,4,5,6]
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          FILM_KEY: ${{ secrets.FILM_KEY }}
+        run: mkdir -p ~/w/out && openssl enc -d -aes-256-cbc -pbkdf2 -in job/pay.enc -pass env:FILM_KEY | tar -xz -C ~/w
+      - run: bash ~/w/pay/run.sh ${{ matrix.part }}
+      - if: always()
+        env:
+          FILM_KEY: ${{ secrets.FILM_KEY }}
+        run: cd ~/w/out && tar -czf ../o.tgz . && openssl enc -aes-256-cbc -pbkdf2 -salt -in ../o.tgz -out "$GITHUB_WORKSPACE/out.enc" -pass env:FILM_KEY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: say-${{ matrix.part }}
+          path: out.enc
+          retention-days: 1
+          compression-level: 0

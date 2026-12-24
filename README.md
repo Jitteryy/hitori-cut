@@ -22,7 +22,7 @@ Autosave remains a separate lightweight draft. If its source files still match a
 
 ## Automatic edit
 
-Open [Автомонтаж](https://jitteryy.github.io/hitori-cut/#auto) and choose a narration once. After that one press makes a finished vertical video of about the narration's length: the narration once and uncut, one-word captions, a short opening title, a kill counter, an invitation to the channel over the last seconds, and the logo.
+Open [Автомонтаж](https://jitteryy.github.io/hitori-cut/#auto) and choose a narration once. After that one press makes a finished vertical video of about the narration's length: the narration once and uncut, clean gunshots in step with the picture, your tune behind them, one-word captions, a short opening title, a kill counter, an invitation to the channel over the last seconds, and the logo.
 
 - **Автомонтаж** (later **Найти другой**) takes the clip of the feed below that gives the strongest video for this narration. The kills in the feed are counted beforehand (see [below](#what-needs-the-network)), so usually one download is enough; the page still looks through the clip itself before it cuts anything. Clips nobody counted yet come after the strong ones, and without the numbers several originals are tried until one carries the whole narration.
 - **Every clip is used once.** When only soft or jerky recordings and ones with somebody else's words are left, the page says so before it downloads anything. **Собрать из прошлых роликов** makes another edit of a clear clip that was used before, first of all with the kills nobody has seen yet; **Взять новый как есть** takes one of those that are left.
@@ -32,6 +32,18 @@ Open [Автомонтаж](https://jitteryy.github.io/hitori-cut/#auto) and cho
 - **Править вручную** opens the reel as an ordinary project with the same pieces, words, title and mix. The montage that was open is saved as its own project first.
 
 The narration, checked words, title phrases, invitation, logo strength, framing and mix are kept in this browser. If the site data was cleared, the screen names the file to choose again. Words are recognised on the device (GigaAM, 225 MB, first use only) and can be corrected; **Сохранить слова в файл** writes them to a small file that restores them without the model.
+
+### Sound
+
+A reel has three tracks and nothing else. **Nothing of the recording's own sound gets in**: no songs, voices or noises of the clip.
+
+1. **The narration**, always whole, in front of everything, never cut or played faster. The page compares it with the file sample by sample before it hands out the video.
+2. **Shots.** The page reads the number of rounds next to the weapon in every frame of the chosen pieces: it falls by one in the very picture of the shot. A clean recorded gunshot from the site's own kit (`public/sounds`, CC0) is placed there. The white shape in the yellow frame tells the weapon, so a sniper rifle does not sound like a machine pistol. The sound track of a recording is no help for this: it runs from 0.1 s early to 0.4 s late. Where the counter is covered, an even row of flashes at the muzzle counts. Only when nothing at all was seen in the whole reel, automatic fire is laid over the stretches where the recording is clearly full of it, and the screen asks to check it. How the shots were found stands under the reel.
+3. **A tune**, chosen once with **Добавить мелодию**, up to eight in the list. It starts so that its drop meets the first kill, and gives way to the words and the shots.
+
+Under a finished reel another tune and the two volumes can be chosen. Only the sound is made again: the picture is copied as it is, and the copy in **Мои видео** is replaced. In the editor the three tracks lie apart, as the narration and two sound layers.
+
+The tune and the narration stay in the browser. Mind the rights to the tune when you publish.
 
 ### Title, counter and invitation
 

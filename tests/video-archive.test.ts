@@ -48,6 +48,22 @@ test('blob write quota failure rolls back metadata and leaves earlier records in
   assert.equal(await (await loadVideo(saved.id)).text(), 'old');
 });
 
+test('a video with another sound takes the place of the earlier copy', async () => {
+  setup();
+  const first = await saveVideo(clip('first'), 'reel.mp4', 18.5), other = await saveVideo(clip('other'), 'other.mp4', 3);
+  const again = await saveVideo(clip('louder'), 'another name.mp4', 18.5, first.id);
+  assert.deepEqual(again, { ...first, size: 6 });
+  assert.equal((await listVideos()).length, 2);
+  assert.equal(await (await loadVideo(first.id)).text(), 'louder');
+  assert.equal(await (await loadVideo(other.id)).text(), 'other');
+  // The person deleted the copy in between: the new sound is saved as a new one.
+  await deleteVideo(first.id);
+  const fresh = await saveVideo(clip('again'), 'reel.mp4', 18.5, first.id);
+  assert.notEqual(fresh.id, first.id);
+  assert.equal(await (await loadVideo(fresh.id)).text(), 'again');
+  assert.equal((await listVideos()).length, 2);
+});
+
 test('rejects invalid input without creating records', async () => {
   setup();
   const blob = clip('content');

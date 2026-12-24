@@ -89,13 +89,13 @@ test('the setup is kept, bad parts are dropped and a new voice does not erase th
   const disk=store();
   assert.deepEqual(readKit(disk),EMPTY_KIT);
   const kit=withVoice(withVoice(EMPTY_KIT,voice('a')),voice('b'));
-  writeKit({...kit,effects:false,frame:'whole',gameVolume:.2,phrases:['Своя фраза']},disk);
+  writeKit({...kit,effects:false,frame:'whole',shots:{on:true,volume:1.4},phrases:['Своя фраза']},disk);
   const again=readKit(disk);
   assert.deepEqual(again.voices.map(v=>v.soundId),[id('b'),id('a')]);assert.equal(again.voices[1].words[0].accent,true);
-  assert.deepEqual([again.effects,again.frame,again.gameVolume,again.phrases],[false,'whole',.2,['Своя фраза']]);
+  assert.deepEqual([again.effects,again.frame,again.shots,again.phrases],[false,'whole',{on:true,volume:1.4},['Своя фраза']]);
   assert.equal(withVoice(again,voice('a')).voices[0].soundId,id('a'));
   const damaged=readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[{soundId:'../x'},voice('c')],music:{soundId:'no'},logoOpacity:7,phrases:[1,'']})}));
-  assert.deepEqual([damaged.voices.length,damaged.music,damaged.logoOpacity],[1,null,EMPTY_KIT.logoOpacity]);assert.ok(damaged.phrases.length>5);
+  assert.deepEqual([damaged.voices.length,damaged.tunes,damaged.music,damaged.logoOpacity],[1,[],{on:true,volume:1},EMPTY_KIT.logoOpacity]);assert.ok(damaged.phrases.length>5);
 });
 test('an untouched list of titles grows with the site, a changed one stays as it was typed',()=>{
   const read=(phrases:string[])=>readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[voice('a')],phrases})})).phrases;
@@ -106,15 +106,14 @@ test('a lost file is named, so the person knows what to connect again',async()=>
   const file=new File(['v'],'voice.mp3'),load=async(sound:string)=>{if(sound!==id('a'))throw new Error('gone');return file;};
   await assert.rejects(openKit(EMPTY_KIT,load),KitProblem);
   await assert.rejects(openKit(withVoice(EMPTY_KIT,voice('b')),load),/«voice».*ещё раз.*Слова и настройки остались/s);
-  await assert.rejects(openKit({...withVoice(EMPTY_KIT,voice('a')),music:{soundId:id('d'),name:'фон',volume:.07}},load),/«фон»/);
   assert.equal((await openKit(withVoice(EMPTY_KIT,voice('a')),load)).voiceFile,file);
 });
-test('from a folder only the narration and its words are taken',()=>{
+test('from a folder only the narration and its words are taken',async()=>{
   const file=(name:string,type='')=>new File(['x'],name,{type}),folder=[file('reference.mp4','video/mp4'),file('hsoftt.png','image/png'),file('voice.mp3','audio/mpeg'),file('voice-слова.json','application/json'),file('CLAUDE.txt','text/plain')];
-  const picked=pickSetupFiles(folder);
+  const picked=await pickSetupFiles(folder);
   assert.equal(picked.voice?.name,'voice.mp3');assert.deepEqual(picked.words.map(f=>f.name),['voice-слова.json']);
-  assert.equal(pickSetupFiles([file('a.mp3','audio/mpeg'),file('b.wav','audio/wav')]).voice,null,'two unknown sounds are not guessed');
-  assert.equal(pickSetupFiles([file('моя озвучка.m4a'),file('b.wav','audio/wav')]).voice?.name,'моя озвучка.m4a');
+  assert.equal((await pickSetupFiles([file('a.mp3','audio/mpeg'),file('b.wav','audio/wav')])).voice,null,'two unknown sounds are not guessed');
+  assert.equal((await pickSetupFiles([file('моя озвучка.m4a'),file('b.wav','audio/wav')])).voice?.name,'моя озвучка.m4a');
   assert.deepEqual(parseWordsFile(wordsFile(voice('a'))),{sound:id('a'),words:voice('a').words});
   assert.equal(parseWordsFile('{"format":"other"}'),null);assert.equal(parseWordsFile('not json'),null);
 });

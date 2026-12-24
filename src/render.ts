@@ -347,6 +347,14 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers
   return args;
 }
 
+/** The picture is copied packet by packet; only the sound is encoded, like in the export above. */
+export function buildSoundCommand({ videoPath, soundPath, outputPath, duration }: { videoPath: string; soundPath: string; outputPath: string; duration: number }): string[] {
+  bounded(duration, 0.2, 3600, 'Full output duration');
+  const end = number(duration);
+  return ['-i', videoPath, '-i', soundPath, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-af', `aresample=48000,apad,atrim=duration=${end}`,
+    '-c:a', 'aac', '-b:a', duration <= 60 ? '256k' : '192k', '-ar', '48000', '-ac', '2', '-t', end, '-movflags', '+faststart', '-use_editlist', '1', '-map_metadata', '-1', outputPath];
+}
+
 /** core 0.12.10 exposes a wrapper ffprobe API but cannot execute it. */
 export function buildAudioProbeCommand(path: string): string[] {
   return ['-hide_banner', '-loglevel', 'info', '-threads', '1', '-i', path, '-t', '0', '-f', 'null', '-'];
@@ -488,6 +496,45 @@ export function validateFullVideoTrackMetadata(duration: number, width: number, 
     || width !== plan.width || height !== plan.height) {
     throw new Error(`Full output video track verification failed (${duration}s, ${width}×${height}, ${packetCount}/${expectedPackets} frames); no partial result will be returned.`);
   }
+}
+
+type PictureFacts = { duration: number; width: number; height: number; packetCount: number };
+async function pictureFacts(blob: Blob): Promise<PictureFacts> {
+  const { Input, BlobSource, MP4 } = await import('mediabunny');
+  const input = new Input({ formats: [MP4], source: new BlobSource(blob, { maxCacheSize: 4 * 1024 * 1024 }) });
+  try {
+    const video = await input.getPrimaryVideoTrack();
+    if (!video) throw new Error('Full output has no video track.');
+    return { duration: await input.computeDuration([video]), width: await video.getDisplayWidth(), height: await video.getDisplayHeight(), packetCount: (await video.computePacketStats()).packetCount };
+  } finally { input.dispose(); }
+}
+
+/** Another sound for a finished video. The picture stays the same to the last packet. */
+export async function replaceSound(video: Blob, sound: File, duration: number, { signal, onProgress }: { signal?: AbortSignal; onProgress?: ProgressCallback } = {}): Promise<Blob> {
+  return exclusive(signal, async (job) => {
+    const report = progressReporter(onProgress);
+    report(0, 'Loading local encoder…');
+    const before = await pictureFacts(video), ff = await loadEncoder(job), folder = '/sound', output = '/resound.mp4';
+    try {
+      await ff.createDir(folder);
+      const blobs = [{ name: 'video', data: new File([video], 'video') }, { name: 'sound', data: sound }];
+      let mounted = false;
+      try { mounted = await ff.mount('WORKERFS' as Parameters<FFmpeg['mount']>[0], { blobs }, folder); } catch { checkJob(job); }
+      if (!mounted) for (const { name, data } of blobs) await ff.writeFile(`${folder}/${name}`, new Uint8Array(await data.arrayBuffer()));
+      checkJob(job);
+      await execChecked(ff, buildSoundCommand({ videoPath: `${folder}/video`, soundPath: `${folder}/sound`, outputPath: output, duration }), job, duration, fraction => report(.1 + fraction * .8, 'Mixing music and packaging MP4…'));
+      const data = await ff.readFile(output);
+      checkJob(job);
+      if (!(data instanceof Uint8Array) || !data.byteLength) throw new Error('The encoder produced an empty MP4.');
+      const blob = new Blob([data as Uint8Array<ArrayBuffer>], { type: 'video/mp4' }), after = await pictureFacts(blob);
+      if (after.packetCount !== before.packetCount || after.width !== before.width || after.height !== before.height || Math.abs(after.duration - before.duration) > .002 + 1e-9) throw new Error('Картинка изменилась при замене звука. Прошлый ролик остаётся.');
+      report(1, 'MP4 ready');
+      return blob;
+    } finally {
+      // The next job starts with a fresh heap, as after an export.
+      if (encoder === ff) { encoder = null; ff.terminate(); }
+    }
+  });
 }
 
 /** Inspect the actual video track, not just the audio/container duration or requested plan. */

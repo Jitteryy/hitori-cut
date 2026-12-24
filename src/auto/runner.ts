@@ -2,10 +2,10 @@ import type { EditSettings, ExportRequest, ExportResult, OutputFps, VideoSource 
 import type { Feedback } from '../discovery';
 import type { Clip } from '../metro-feed';
 import { serializeProject, sourceKey } from '../project';
-import { exportRequest, markKills, outputFps, reelSeconds, reelSettings, type Voice } from './assemble';
+import { exportRequest, markKills, outputFps, reelSeconds, reelSettings, soundPlan, withTracks, type Voice } from './assemble';
 import { accentInvitation, steadyWords } from './captions';
 import { chooseHeading, inviteSeconds } from './invite';
-import { KitProblem, type Kit, type KitFiles, type VoiceKit } from './kit';
+import { KitProblem, kitVolumes, type Kit, type KitFiles, type VoiceKit } from './kit';
 import { asCounted, withSight, type Facts } from './known';
 import { addReel, addUnsuitable, addUsed, alreadyUsed, avoidedClips, countRatings, forgetRatings, linkedClips, poorClips, toggleComplaint, usedClips, type Complaint, type Memory, type Unsuitable } from './memory';
 import { BATCH, BATCHES, shortlist } from './pick';
@@ -16,18 +16,25 @@ import { nameless, type Names } from './names';
 import { ScanProblem, type Scan } from './scan';
 import { covered } from './screen';
 import type { Range } from './shots';
+import type { ReelSound, ShotsFound, SoundRequest, TrackVolumes } from './sound/contracts';
 import { chooseTitle, plural, type Observed } from './titles';
 
 /** A recording the person chose, or a clip of the feed that still has to be downloaded. */
 export type Chosen = { file: File; clip?: Clip } | { file?: undefined; clip: Clip };
-export type Stage = 'search' | 'download' | 'scan' | 'render' | 'save';
-export type Job = { mode: 'auto' | 'chosen' | 'remake'; stage: Stage; note: string; /** Null while the size of the work is unknown. */ progress: number | null; startedAt: number };
+export type Stage = 'search' | 'download' | 'scan' | 'sound' | 'render' | 'save';
+/** 'sound' only changes the tune or the volumes of the finished reel: it goes through the stages sound, render and save. */
+export type Job = { mode: 'auto' | 'chosen' | 'remake' | 'sound'; stage: Stage; note: string; /** Null while the size of the work is unknown. */ progress: number | null; startedAt: number };
 export type ProblemKind = 'setup' | 'offline' | 'empty' | 'fights' | 'download' | 'codec' | 'render' | 'same';
 export type Problem = { kind: ProblemKind; text: string; /** What is still possible if the person wants it: another edit of used clips, or a draft built on the sound of shots. */ offer?: 'again' | 'sound'; /** The clips that were left aside may still be taken. */ rest?: true };
 type Material = { source: VideoSource; scan: Scan; clip?: Clip };
+type Tune = { file: File; name: string; soundId: string };
+/** What is heard in the finished reel. */
+export type ReelTracks = { tune: { soundId: string; name: string } | null; volumes: TrackVolumes; /** How the times of the shots were found. */ by: ShotsFound['by']; /** How many shots sound. */ shots: number };
+/** All that is needed to change the sound without the picture. */
+type SoundParts = { plan: Omit<SoundRequest, 'tune' | 'volumes' | 'known' | 'signal' | 'onProgress'>; tune: Tune | null; made: ReelSound };
 export type Reel = {
   id: string; url: string; blob: Blob; name: string; title: string; /** The question at the end. */ invite?: string; width: number; height: number; fps: OutputFps; duration: number;
-  edit: AutoEdit; settings: EditSettings; /** What somebody laid over these pieces. */ names: Names; material: Material[]; voice: VoiceKit; files: { voice: File; music?: File };
+  edit: AutoEdit; settings: EditSettings; /** What somebody laid over these pieces. */ names: Names; material: Material[]; voice: VoiceKit; sound: ReelTracks; parts: SoundParts;
   /** Every edit already made from this footage. A remake must differ from all of them. */
   made: AutoEdit[];
   draft: boolean; saved: boolean; saveProblem?: string; seconds: number;
@@ -48,11 +55,17 @@ export type Deps = {
   scan(file: File, id: string, signal: AbortSignal, progress: (value: number) => void): Promise<Scan>;
   /** Looks for somebody's name or sticker in exactly the pieces that will be shown. */
   inspect?(file: File, pieces: readonly Range[], signal: AbortSignal): Promise<Names>;
+  /** The whole sound of a reel: narration, clean shots, tune. */
+  sound(request: SoundRequest): Promise<ReelSound>;
+  /** The same picture with another sound. */
+  swap(video: Blob, sound: File, duration: number, signal: AbortSignal, progress: (value: number) => void): Promise<Blob>;
+  tune(id: string): Promise<{ file: File; name: string }>;
   render(request: ExportRequest): Promise<ExportResult>;
   stopRender(): void;
   /** Opens the finished file the way a player would. */
   verify(file: File, signal: AbortSignal): Promise<{ duration: number; width: number; height: number }>;
-  archive(blob: Blob, name: string, duration: number): Promise<{ id: string }>;
+  /** `instead` is the ID of an earlier copy that gives way to this one. */
+  archive(blob: Blob, name: string, duration: number, instead?: string): Promise<{ id: string }>;
   readMemory(): Memory; writeMemory(memory: Memory): boolean;
   /** The person chose these clips and got a finished video from them. */
   used?(clips: Clip[]): void;
@@ -70,6 +83,8 @@ const PATIENCE = 60_000;
 const quick = async (signal: AbortSignal) => { await new Promise(done => setTimeout(done)); signal.throwIfAborted(); };
 class Stop extends Error { constructor(readonly problem: Problem) { super(problem.text); } }
 const SILENT: Problem = { kind: 'offline', text: 'Лента не отвечает. Проверь интернет и нажми ещё раз. Свой файл можно смонтировать и без сети.' };
+/** A file that lasts longer or shorter than planned is never handed out. */
+function checkLength(duration: number, length: number): void { if (Math.abs(duration - length) > .12) throw new Error(`Готовое видео длится ${duration.toFixed(2)} с вместо ${length.toFixed(2)} с. Такой файл не выдаю, попробуй ещё раз.`); }
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const seconds = (n: number) => `${Math.round(n)} ${plural(Math.round(n), 'секунду', 'секунды', 'секунд')}`;
 export const strong = (edit: AutoEdit): boolean => edit.eliminations >= 4 && edit.payoff <= 2.8 && edit.scenes.length >= 3;
@@ -130,7 +145,7 @@ export function createRunner(deps: Deps) {
     const controller = new AbortController(), id = ++serial, startedAt = deps.now();
     current = controller;
     const live = () => id === serial && !controller.signal.aborted;
-    set({ job: { mode, stage: mode === 'auto' ? 'search' : 'scan', note: 'Начинаю…', progress: null, startedAt }, problem: null, notice: '' });
+    set({ job: { mode, stage: mode === 'auto' ? 'search' : mode === 'sound' ? 'sound' : 'scan', note: 'Начинаю…', progress: null, startedAt }, problem: null, notice: '' });
     try {
       const reel = await work(controller.signal, (stage, note, progress = null) => { if (live()) set({ job: { mode, stage, note, progress, startedAt } }); });
       if (id !== serial) { deps.revoke(reel.url); return false; }
@@ -245,6 +260,17 @@ export function createRunner(deps: Deps) {
     return { queue: [...rated.filter(r => r.level), ...rated.filter(r => !r.level).slice(0, 3)].slice(0, BATCH), poor };
   }
 
+  /** The sound of a reel, and what the page and the editor have to know about it. */
+  async function soundOf(plan: SoundParts['plan'], tune: Tune | null, volumes: TrackVolumes, known: ShotsFound | null, voiceId: string, settings: EditSettings, signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void): Promise<{ sound: ReelTracks; parts: SoundParts; settings: EditSettings }> {
+    step('sound', 'Готовлю звук');
+    const made = await deps.sound({ ...plan, tune, volumes, known: known ?? undefined, signal, onProgress: (note, progress) => step('sound', note, progress) });
+    signal.throwIfAborted();
+    return {
+      sound: { tune: tune && { soundId: tune.soundId, name: tune.name }, volumes, by: made.found?.by ?? 'none', shots: volumes.shots > 0 ? made.found?.shots.length ?? 0 : 0 },
+      parts: { plan, tune, made }, settings: withTracks(settings, voiceId, made, tune?.name ?? null),
+    };
+  }
+
   async function make(setup: Setup, material: Material[], planned: AutoEdit, made: AutoEdit[], draft: boolean, startedAt: number, signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void, known?: Names): Promise<Reel> {
     const { kit, opened, rules } = setup, fps = outputFps(material.map(m => m.scan)), length = reelSeconds(opened.voice.duration, fps);
     const used = material.filter(m => planned.segments.some(s => s.sourceId === m.source.id)), seen = observe(planned, used, length);
@@ -259,18 +285,20 @@ export function createRunner(deps: Deps) {
     const told = outro ? accentInvitation(opened.voice.words, length - outro.seconds) : opened.voice.words;
     const words = steadyWords(told, opened.voice.duration).map(({ accent, ...word }) => accent && rules.accents ? { ...word, accent } : word);
     const voice: Voice = { ...opened.voice, words };
-    const settings = reelSettings(edit, new Map(used.map(m => [m.source.id, m.scan])), voice, { logoOpacity: kit.logoOpacity, frame: kit.frame, volume: kit.gameVolume, music: kit.music, counter, outro, cut: names.cut }, title, fps);
-    const files = { voice: opened.voiceFile, music: opened.musicFile };
+    const settings = reelSettings(edit, new Map(used.map(m => [m.source.id, m.scan])), voice, { logoOpacity: kit.logoOpacity, frame: kit.frame, counter, outro, cut: names.cut }, title, fps), sources = used.map(m => m.source);
+    // The sound comes first: whatever is wrong with it shows before the long work on the picture.
+    const heard = await soundOf({ ...soundPlan(edit, sources, new Map(used.map(m => [m.source.id, m.scan])), fps), voice: opened.voiceFile, seconds: length, words: words.map(({ start, end }) => ({ start, end })) },
+      opened.tune ?? null, kitVolumes(kit), null, voice.soundId, settings, signal, step);
     step('render', 'Собираю видео', 0);
     signal.throwIfAborted();
     const output = await deps.render({
-      ...exportRequest(edit, used.map(m => m.source), settings, voice, files), signal,
+      ...exportRequest(edit, sources, settings, voice, heard.parts.made.mix, length), signal,
       onProgress: ({ progress }) => step('render', 'Собираю видео', Math.min(1, Math.max(0, progress))),
     });
     signal.throwIfAborted();
     step('save', 'Проверяю готовый файл');
     const name = reelName(title, deps.now()), check = await deps.verify(new File([output.blob], name, { type: 'video/mp4' }), signal);
-    if (Math.abs(check.duration - length) > .12) throw new Error(`Готовое видео длится ${check.duration.toFixed(2)} с вместо ${length.toFixed(2)} с. Такой файл не выдаю, попробуй ещё раз.`);
+    checkLength(check.duration, length);
     signal.throwIfAborted();
     step('save', 'Сохраняю в «Мои видео»');
     let video: string | undefined, saveProblem: string | undefined;
@@ -284,8 +312,17 @@ export function createRunner(deps: Deps) {
     }));
     return {
       id, url: deps.url(output.blob), blob: output.blob, name, title, invite, width: output.width, height: output.height, fps, duration: output.duration,
-      edit, settings, names, material: used, voice: opened.voice, files, made: [...made, edit], draft, saved: !!video, saveProblem, seconds: (deps.now() - startedAt) / 1000,
+      edit, ...heard, names, material: used, voice: opened.voice, made: [...made, edit], draft, saved: !!video, saveProblem, seconds: (deps.now() - startedAt) / 1000,
     };
+  }
+
+  /** The copy in «Мои видео». The new sound takes the place of the old one there. */
+  async function store({ id, blob, name, duration }: Pick<Reel, 'id' | 'blob' | 'name' | 'duration'>): Promise<Pick<Reel, 'saved' | 'saveProblem'>> {
+    try {
+      const { id: video } = await deps.archive(blob, name, duration, state.memory.reels.find(r => r.id === id)?.video);
+      remember({ ...state.memory, reels: state.memory.reels.map(r => r.id === id ? { ...r, video } : r) });
+      return { saved: true, saveProblem: undefined };
+    } catch (error) { return { saved: false, saveProblem: messageOf(error) }; }
   }
 
   /** The best clip of the feed that can carry the whole voice. `any` also takes one with somebody's words over it when nothing clear is left. */
@@ -486,6 +523,27 @@ export function createRunner(deps: Deps) {
         return make(setup, reel.material, edit, reel.made, reel.draft, startedAt, signal, step);
       });
     },
+    /** Another tune or other volumes for the finished reel. The picture and the shots that were found stay, so it takes seconds. `null` takes the tune away. */
+    resound({ tuneId, volumes: changed }: { tuneId?: string | null; volumes?: Partial<TrackVolumes> }): Promise<boolean> {
+      const reel = state.reel;
+      if (!reel || state.job) return Promise.resolve(false);
+      return run('sound', async (signal, step) => {
+        const { plan, made } = reel.parts, volumes = { ...reel.sound.volumes, ...changed };
+        let { tune } = reel.parts;
+        if (tuneId === null) tune = null;
+        else if (tuneId !== undefined && tuneId !== tune?.soundId) try { tune = { ...await deps.tune(tuneId), soundId: tuneId }; }
+        catch { throw new Stop({ kind: 'setup', text: 'Этой мелодии больше нет в браузере. Добавь её ещё раз или выбери другую.' }); }
+        const heard = await soundOf(plan, tune, volumes, made.found, reel.voice.soundId, reel.settings, signal, step);
+        step('render', 'Меняю звук в ролике', 0);
+        const blob = await deps.swap(reel.blob, heard.parts.made.mix, plan.seconds, signal, value => step('render', 'Меняю звук в ролике', value));
+        signal.throwIfAborted();
+        step('save', 'Проверяю готовый файл');
+        checkLength((await deps.verify(new File([blob], reel.name, { type: 'video/mp4' }), signal)).duration, plan.seconds);
+        signal.throwIfAborted();
+        step('save', 'Обновляю копию в «Моих видео»');
+        return { ...reel, ...heard, blob, ...await store({ ...reel, blob }), url: deps.url(blob) };
+      });
+    },
     cancel(): void {
       if (!current || !state.job) return;
       set({ job: { ...state.job, note: 'Останавливаю…', progress: null } });
@@ -499,12 +557,9 @@ export function createRunner(deps: Deps) {
     async keep(): Promise<void> {
       const reel = state.reel;
       if (!reel || reel.saved) return;
-      try {
-        const { id } = await deps.archive(reel.blob, reel.name, reel.duration);
-        if (state.reel?.id !== reel.id) return;
-        set({ reel: { ...reel, saved: true, saveProblem: undefined } });
-        remember({ ...state.memory, reels: state.memory.reels.map(r => r.id === reel.id ? { ...r, video: id } : r) });
-      } catch (error) { if (state.reel?.id === reel.id) set({ reel: { ...state.reel, saveProblem: messageOf(error) } }); }
+      const kept = await store(reel);
+      // By now there may be another reel, or this one with another sound.
+      if (state.reel?.url === reel.url) set({ reel: { ...state.reel, ...kept } });
     },
     rate(id: string, complaint: Complaint): void { remember(toggleComplaint(state.memory, id, complaint)); },
     resetRatings(): void { remember(forgetRatings(state.memory, deps.now())); },
@@ -515,11 +570,11 @@ export function createRunner(deps: Deps) {
     project() {
       const reel = state.reel;
       if (!reel) return null;
-      const sources = reel.material.map(m => m.source);
+      const sources = reel.material.map(m => m.source), { plan, made: { tracks, voiceVolume } } = reel.parts;
       return {
         name: reel.title.slice(0, 80) || 'Автомонтаж', json: serializeProject(sources, reel.edit.segments, reel.settings, reel.voice.name), position: 0, videos: sources.map(s => s.file),
-        music: { file: reel.files.voice, id: reel.voice.soundId, duration: reel.voice.duration },
-        layers: reel.files.music && reel.settings.soundLayers?.[0] ? { [reel.settings.soundLayers[0].soundId]: reel.files.music } : {},
+        music: voiceVolume === null ? { file: tracks.voice.file, id: tracks.voice.soundId, duration: plan.seconds } : { file: plan.voice, id: reel.voice.soundId, duration: reel.voice.duration },
+        layers: Object.fromEntries([tracks.shots, tracks.music].flatMap(t => t ? [[t.soundId, t.file]] : [])) as Record<string, File>,
       };
     },
   };

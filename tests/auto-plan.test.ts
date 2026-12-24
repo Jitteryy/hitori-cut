@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {exportRequest,gameVolume,outputFps,reelSeconds,reelSettings,type Voice} from '../src/auto/assemble';
+import {exportRequest,outputFps,reelSeconds,reelSettings,soundPlan,withTracks,type Voice} from '../src/auto/assemble';
 import {steadyWords,suggestAccents,tidyWords} from '../src/auto/captions';
 import type {FightEvent,FightKind} from '../src/auto/events';
 import {chooseLook} from '../src/auto/layout';
@@ -286,50 +286,69 @@ test('the preview, the canvas and FFmpeg share one picture',()=>{
   assert.match(buildVideoFilter({format:'vertical',resolution:1080,fps:30,fit:'crop',cropX:.5} as never,60,60,{sourceRatio:2,from:11,punch}),/pow\(1-clip\(\(t-1\)/);
 });
 
-const file=new File(['recording'],'fight.mp4',{lastModified:5,type:'video/mp4'}),id=sourceKey(file),voiceFile=new File(['voice'],'voice.mp3',{type:'audio/mpeg'}),soundId='sound-'+'a'.repeat(64);
+const file=new File(['recording'],'fight.mp4',{lastModified:5,type:'video/mp4'}),id=sourceKey(file),mix=new File(['mix'],'mix.wav',{type:'audio/wav'}),soundId='sound-'+'a'.repeat(64);
 const source={id,file,url:'',name:file.name,duration:60,width:1556,height:720,candidates:[],analyzed:true,audioAvailable:true};
-const scan=(fps=30,level=-20):Scan=>({duration:60,width:1556,height:720,fps,clutter:0,words:{times:[],top:0,bottom:0},light:[],sound:{rate:100,all:new Float32Array(6000).fill(level),sharp:new Float32Array(6000).fill(level)},shots:[{start:0,end:60}],cuts:[],jumps:[],events:[]});
+const scan=(fps=30):Scan=>({duration:60,width:1556,height:720,fps,clutter:0,words:{times:[],top:0,bottom:0},light:[],sound:{rate:100,all:new Float32Array(6000).fill(-20),sharp:new Float32Array(6000).fill(-20)},shots:[{start:0,end:60}],cuts:[],jumps:[],events:[]});
 const voice:Voice={soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'},{start:.5,end:1,text:'вечером',accent:true}]};
 const reel=(fps:30|48|60=30,style:Partial<Parameters<typeof reelSettings>[3]>={})=>{
   const edit=planEdits([{...eight,sourceId:id,events:eight.events.map(e=>({...e,sourceId:id}))}],reelSeconds(voice.duration,fps),fps)[0];
-  return {edit,settings:reelSettings(edit,new Map([[id,scan(fps)]]),voice,{logoOpacity:.45,frame:'auto',volume:'auto',music:null,...style},'Считай вместе со мной: 5 киллов',fps)};
+  return {edit,settings:reelSettings(edit,new Map([[id,scan(fps)]]),voice,{logoOpacity:.45,frame:'auto',...style},'Считай вместе со мной: 5 киллов',fps)};
 };
-test('length, frame rate and game sound follow the voice and the recording',()=>{
+test('length and frame rate follow the voice and the recording',()=>{
   assert.ok(reelSeconds(18.2,30)>=18.3&&reelSeconds(18.2,60)<=18.7);
   assert.equal(outputFps([{fps:59.8}]),60);assert.equal(outputFps([{fps:59.8},{fps:30}]),30);for(const fps of [39,41,46.68,48])assert.equal(outputFps([{fps},{fps:60}]),48,'the motion of the recording stays');assert.equal(outputFps([{fps:25}]),30);
-  const {edit}=reel();
-  const volume=(level:number)=>gameVolume(edit,new Map([[id,scan(30,level)]]),-18);
-  assert.equal(volume(-8),.12);assert.equal(volume(-45),.3);assert.ok(volume(-20)>.12&&volume(-20)<.3);
-  assert.equal(gameVolume(edit,new Map([[id,{...scan(),sound:null}]]),-18),.2);
 });
-test('the reel passes the renderer\'s own checks and the voice is added once, whole and unchanged',()=>{
+test('the reel passes the renderer\'s own checks with one finished sound and nothing of the recording\'s own',()=>{
   for(const fps of [30,48,60] as const){
-    const {edit,settings}=reel(fps),request={...exportRequest(edit,[source],settings,voice,{voice:voiceFile}),signal:undefined,onProgress:undefined} as never;
+    const {edit,settings}=reel(fps),seconds=reelSeconds(voice.duration,fps),id=(c:string)=>'sound-'+c.repeat(64),track=(c:string)=>({file:mix,soundId:id(c)});
+    // The project has three tracks, the video gets the ready mix all the same.
+    const project=withTracks(settings,soundId,{tracks:{voice:track('b'),shots:track('c'),music:track('d')},voiceVolume:.9},'Урал');
+    const request={...exportRequest(edit,[source],project,voice,mix,seconds),signal:undefined,onProgress:undefined},used=request.settings;
     const plan=validateExportRequest(request);
     assert.deepEqual([plan.width,plan.height],[1080,1920]);
     assert.ok(plan.duration>=18.3&&plan.duration<=18.7);
     assert.equal(plan.clips.reduce((n,c)=>n+c.frames-c.contentFrames,0),0,'no frozen frame at the end');
-    const command=buildFinalCommand({listPath:'list',outputPath:'out.mp4',musicPath:'voice',settings,duration:plan.duration}),line=command.join(' ');
-    assert.equal(settings.musicStart,0);assert.equal(settings.musicVolume,1);
-    assert.equal(command.filter(a=>a==='voice').length,1);
-    assert.match(line,/-ss 0 -t 18\.\d+ -i voice/);assert.doesNotMatch(line,/atempo|aloop|stream_loop/);
+    const command=buildFinalCommand({listPath:'list',outputPath:'out.mp4',musicPath:'mix',settings:used,duration:plan.duration}),line=command.join(' ');
+    assert.deepEqual([request.music!.file,used.musicStart,used.musicVolume,used.gameVolume,used.soundLayers,request.soundLayers],[mix,0,1,0,undefined,[]]);
+    assert.equal(command.filter(a=>a==='-i').length,2);assert.match(line,/\[0:a:0\]volume=0,/);
+    assert.match(line,/-ss 0 -t 18\.\d+ -i mix/);assert.doesNotMatch(line,/atempo|aloop|stream_loop/);
     assert.match(line,/alimiter=limit=0\.95/);assert.match(line,/-b:a 256k -ar 48000/);
   }
 });
+test('the sound knows every piece at its place in the reel, the kills and the real cuts',()=>{
+  const {edit}=reel(48),plan=soundPlan(edit,[source],new Map([[id,{cuts:[7.5]}]]),48),{segments}=edit;
+  assert.equal(plan.pieces.length,segments.length);let passed=0;
+  for(const [i,p] of plan.pieces.entries()){assert.deepEqual([p.file,p.start,p.duration,p.joints],[file,segments[i].start,segments[i].duration,[7.5]]);assert.ok(Math.abs(p.at-passed)<1/48&&Math.abs(p.at*48-Math.round(p.at*48))<1e-6);passed+=p.duration;}
+  assert.equal(plan.kills.length,edit.scenes.flatMap(s=>s.events).length);assert.ok(plan.kills.every((t,i)=>t>=(plan.kills[i-1]??0)&&t<passed));assert.ok(Math.abs(plan.kills[0]-edit.payoff)<.05);
+  assert.deepEqual(plan.cuts,plan.pieces.slice(1).map(p=>p.at));
+  // One long moment that was only split has no cut in it.
+  const [first]=segments,half={...edit,segments:[{...first,duration:1},{...first,id:'x',start:first.start+1,duration:first.duration-1}],scenes:[edit.scenes[0],{...edit.scenes[0],events:[]}]};
+  assert.deepEqual(soundPlan(half,[source],new Map(),48).cuts,[]);
+});
+test('for the editor the narration stays the main sound, the shots and the tune lie over it',()=>{
+  const {settings}=reel(),id=(c:string)=>'sound-'+c.repeat(64),track=(c:string)=>({file:mix,soundId:id(c)}),tracks={voice:track('b'),shots:track('c'),music:track('d')};
+  const usual=withTracks(settings,soundId,{tracks,voiceVolume:.9},'Урал Монтайшн');
+  assert.deepEqual([usual.gameVolume,usual.musicVolume,usual.voiceSubtitles!.soundId],[0,.9,soundId]);
+  assert.deepEqual(usual.soundLayers,[{soundId:id('c'),name:'Выстрелы',start:0,volume:1},{soundId:id('d'),name:'Урал Монтайшн',start:0,volume:1}]);
+  // A narration that must be louder than its file comes as a ready track, and its words go with it.
+  const louder=withTracks(usual,soundId,{tracks:{...tracks,music:null},voiceVolume:null},null);
+  assert.deepEqual([louder.musicVolume,louder.voiceSubtitles!.soundId,louder.soundLayers!.map(l=>l.name)],[1,id('b'),['Выстрелы']]);
+  assert.equal('soundLayers' in withTracks(usual,soundId,{tracks:{voice:track('b'),shots:null,music:null},voiceVolume:1},null),false);
+});
 test('captions make room only for subtitles that are really in the chosen pieces',()=>{
-  const {edit}=reel(),place=(times:{start:number;end:number}[])=>reelSettings(edit,new Map([[id,{...scan(),words:{times,top:.64,bottom:.7}}]]),voice,{logoOpacity:.45,frame:'auto',volume:'auto',music:null},'Кто тут ещё живой?',30).captions!.y;
+  const {edit}=reel(),place=(times:{start:number;end:number}[])=>reelSettings(edit,new Map([[id,{...scan(),words:{times,top:.64,bottom:.7}}]]),voice,{logoOpacity:.45,frame:'auto'},'Кто тут ещё живой?',30).captions!.y;
   const {start,duration}=edit.segments[1],none=place([]);
   assert.equal(place([{start:58,end:60}]),none);assert.notEqual(place([{start,end:start+duration}]),none);
 });
 test('a title of three lines stands a little higher, off the first target',()=>{
-  const {edit}=reel(),title=(text:string,cut=0)=>reelSettings(edit,new Map([[id,scan()]]),voice,{logoOpacity:.45,frame:'auto',volume:'auto',music:null,cut},text,30).introTitle!;
+  const {edit}=reel(),title=(text:string,cut=0)=>reelSettings(edit,new Map([[id,scan()]]),voice,{logoOpacity:.45,frame:'auto',cut},text,30).introTitle!;
   const three=title('Первый, второй, третий, кто дальше?'),two=title('Без разминки, сразу в бой');
   assert.deepEqual([three.text.split('\n').length,two.text.split('\n').length],[3,2]);assert.deepEqual([three.y,two.y],[.245,.27]);
   assert.deepEqual([title('Первый, второй, третий, кто дальше?',.15).y,title('Без разминки, сразу в бой',.15).y],[.225,.25]);
 });
 test('the voice and its words do not depend on the chosen moments',()=>{
   const edits=planEdits([{...eight,sourceId:id,events:eight.events.map(e=>({...e,sourceId:id}))}],reelSeconds(voice.duration,30),30,DEFAULT_TASTE,4);
-  const [a,b]=edits.slice(0,2).map(edit=>reelSettings(edit,new Map([[id,scan()]]),voice,{logoOpacity:.45,frame:'auto',volume:.2,music:null},'Один и тот же',30));
+  const [a,b]=edits.slice(0,2).map(edit=>reelSettings(edit,new Map([[id,scan()]]),voice,{logoOpacity:.45,frame:'auto'},'Один и тот же',30));
   assert.notDeepEqual(edits[0].segments,edits[1].segments);
   for(const key of ['voiceSubtitles','musicStart','musicVolume','introTitle'] as const)assert.deepEqual(a[key],b[key]);
 });

@@ -5,6 +5,7 @@ import {asCounted,fetchFacts,packFacts,parseFacts,withSight,type Facts} from '..
 import {EMPTY_KIT,openKit,withVoice} from '../src/auto/kit';
 import {readMemory,writeMemory,type Memory} from '../src/auto/memory';
 import {createRunner,type Deps} from '../src/auto/runner';
+import {heard} from './fixtures/made-up-reel';
 import type {Scan} from '../src/auto/scan';
 import type {ExportRequest,ExportResult} from '../src/contracts';
 import type {Clip} from '../src/metro-feed';
@@ -89,6 +90,7 @@ function world(real:Record<string,Facts>,known:Record<string,Facts>|undefined,ch
     library:async()=>Object.keys(real).map((name,i)=>clip(name,{clarity:1-i*.02})),...(known?{known:async()=>new Map(Object.entries(known))}:{}),
     download:async c=>{log.push(c.id);return file(c.id);},fetch:async c=>file(c.id),
     scan:async(f,scanId):Promise<Scan>=>{const {score,...rest}=real[f.name.replace('.mp4','')];return {...rest,sound:null,cuts:[],events:rest.events.map(e=>({...e,sourceId:scanId}))};},
+    sound:async request=>heard(request),swap:async()=>new Blob(['mp4']),tune:async()=>({file:new File(['tune'],'tune.mp3'),name:'tune'}),
     render:async(request:ExportRequest)=>({blob:new Blob(['mp4']),width:1080,height:1920,duration:request.segments.reduce((n,s)=>n+s.duration,0)}) as unknown as ExportResult,
     stopRender(){},verify:async()=>({duration:LENGTH,width:1080,height:1920}),archive:async()=>({id:'video-'+(++urls)}),
     readMemory:()=>readMemory(disk),writeMemory:m=>writeMemory(m,disk),url:()=>'blob:'+(++urls),revoke(){},now:()=>clock+=10,...change,

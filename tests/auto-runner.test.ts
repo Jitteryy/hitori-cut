@@ -7,6 +7,8 @@ import {readMemory,writeMemory,type Memory} from '../src/auto/memory';
 import {createRunner,crisp,MAX_ORIGINALS,reelName,type Deps} from '../src/auto/runner';
 import {ScanProblem,type Scan} from '../src/auto/scan';
 import type {Names} from '../src/auto/names';
+import type {SoundRequest} from '../src/auto/sound/contracts';
+import {heard,track} from './fixtures/made-up-reel';
 import type {Clip} from '../src/metro-feed';
 import {parseProject} from '../src/project';
 import {killTimes} from '../src/kill-counter';
@@ -19,24 +21,29 @@ const RICH=[4,10,16,22,28,34,40,46];
 const clip=(name:string,extra:Partial<Clip>={}):Clip=>({id:name,url:'https://www.kuaishou.com/short-video/'+name,title:name,author:name,duration:60,preview:'https://a.kwimgs.com/upic/a.mp4',added:1_700_000_000,clarity:.9,size:.8,coverage:.8,fight:.9,likeness:.8,ratio:16/9,moments:[2,8,14,20,26,32,38,44],style:[],...extra});
 const file=(name:string)=>new File([name],name+'.mp4',{type:'video/mp4',lastModified:name.length});
 
+const TUNES=[{soundId:'sound-'+'1'.repeat(64),name:'Урал Монтайшн'},{soundId:'sound-'+'2'.repeat(64),name:'Другая'}];
 /** The whole job with every outside part replaced. `scans` says what each recording contains. */
 function world(scans:Record<string,Scan|ScanProblem>,change:Partial<Deps>={}){
   const data=new Map<string,string>(),disk={getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}};
   const log:string[]=[],revoked:string[]=[],used:string[]=[];let clock=1_798_000_000_000,urls=0;
-  const kit=withVoice(EMPTY_KIT,{soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]});
+  const sounds:SoundRequest[]=[],archived:[string,string|undefined][]=[];
+  const kit=withVoice({...EMPTY_KIT,tunes:[TUNES[0]]},{soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]});
   const deps:Deps={
     kit:()=>kit,open:k=>openKit(k,async()=>new File(['voice'],'voice.mp3')),
     library:async()=>Object.keys(scans).map((name,i)=>clip(name,{clarity:1-i*.02})),feedback:()=>({approved:[],rejected:[]}),
     download:async c=>{log.push('download '+c.id);return file(c.id);},fetch:async c=>{log.push('fetch '+c.id);return file(c.id);},
     scan:async f=>{const found=scans[f.name.replace('.mp4','')];log.push('scan '+f.name);if(found instanceof Error)throw found;return found;},
+    sound:async request=>{log.push('sound');sounds.push(request);request.onProgress?.('Ловлю выстрелы',.5);return heard(request);},
+    swap:async(_video,mix)=>{log.push('swap');return new Blob(['mp4 with '+await mix.text()]);},
+    tune:async id=>{const found=TUNES.find(t=>t.soundId===id);if(!found)throw new Error('gone');return {file:new File([id],'tune.mp3'),name:found.name};},
     render:async (request:ExportRequest):Promise<ExportResult>=>{log.push('render');const fps=request.settings.fps;return {blob:new Blob(['mp4']),fileName:'x.mp4',width:1080,height:1920,duration:request.segments.reduce((n,s)=>n+s.duration,0),fps} as unknown as ExportResult;},
     stopRender:()=>{log.push('stop render');},
-    verify:async()=>({duration:LENGTH,width:1080,height:1920}),archive:async()=>({id:'video-'+(++urls)}),
+    verify:async()=>({duration:LENGTH,width:1080,height:1920}),archive:async(blob,_name,_duration,instead)=>{archived.push([await blob.text(),instead]);return {id:instead??'video-'+(++urls)};},
     readMemory:()=>readMemory(disk),writeMemory:m=>writeMemory(m,disk),used:clips=>used.push(...clips.map(c=>c.id)),
     url:()=>'blob:'+(++urls),revoke:u=>{revoked.push(u);},now:()=>clock+=10,...change,
   };
   const runner=createRunner(deps),memory=():Memory=>readMemory(disk);
-  return {runner,log,revoked,used,memory};
+  return {runner,log,revoked,used,memory,sounds,archived};
 }
 const never=(signal?:AbortSignal)=>new Promise<never>((_,reject)=>signal?.addEventListener('abort',()=>reject(new DOMException('stop','AbortError')),{once:true}));
 
@@ -45,7 +52,7 @@ test('one press finds a clip, builds the reel, checks it and only then records i
   assert.equal(await w.runner.auto(),true);
   const {reel,job,problem}=w.runner.get();
   assert.equal(job,null);assert.equal(problem,null);assert.ok(reel);
-  assert.deepEqual(w.log,['download good','scan good.mp4','render']);
+  assert.deepEqual(w.log,['download good','scan good.mp4','sound','render']);
   assert.ok(Math.abs(reel.duration-LENGTH)<.02);assert.equal(reel.draft,false);assert.equal(reel.saved,true);
   assert.match(reel.name,/^Автомонтаж \d\d\.\d\d\.\d{4} \d\d-\d\d-\d\d .+\.mp4$/);
   assert.deepEqual(w.memory().reels.map(r=>[r.clips,r.video]),[[['good'],'video-1']]);
@@ -274,6 +281,59 @@ test('the reel opens as an ordinary project with the same pieces and the whole v
   const project=w.runner.project()!,saved=parseProject(project.json),reel=w.runner.get().reel!;
   assert.deepEqual(saved.segments,reel.edit.segments);assert.equal(saved.settings.voiceSubtitles?.soundId,soundId);assert.equal(saved.settings.musicStart,0);
   assert.equal(project.music.id,soundId);assert.equal(project.videos.length,1);
+  // The three tracks of the reel, each on its own, and nothing of the recording's own sound.
+  assert.equal(await project.music.file.text(),'voice');assert.deepEqual([saved.settings.gameVolume,saved.settings.musicVolume],[0,.9]);
+  assert.deepEqual(saved.settings.soundLayers?.map(l=>[l.name,l.start,l.volume]),[['Выстрелы',0,1],['Урал Монтайшн',0,1]]);
+  assert.deepEqual(Object.keys(project.layers),saved.settings.soundLayers?.map(l=>l.soundId));
+  // The words follow the narration when it needs a louder copy.
+  const quiet=world({good:scan(RICH)},{sound:async request=>({...heard(request),voiceVolume:null})});await quiet.runner.auto();
+  const other=quiet.runner.project()!;assert.equal(other.music.id,track('','b').soundId);assert.equal(parseProject(other.json).settings.voiceSubtitles?.soundId,other.music.id);
+});
+test('the sound is made before the picture, from exactly the pieces of the reel, and the video gets only the mix',async()=>{
+  let request!:ExportRequest;const w=world({good:scan(RICH,{cuts:[20.5]})},{render:async r=>{request=r;return {blob:new Blob(['mp4']),width:1080,height:1920,duration:LENGTH} as unknown as ExportResult;}});
+  await w.runner.auto();const [asked]=w.sounds,reel=w.runner.get().reel!,{segments}=reel.edit;
+  assert.deepEqual(asked.pieces.map(p=>[p.start,p.duration]),segments.map(s=>[s.start,s.duration]));assert.deepEqual(asked.pieces[0].joints,[20.5]);
+  assert.equal(await asked.voice.text(),'voice');assert.equal(asked.tune?.name,'Урал Монтайшн');assert.deepEqual(asked.volumes,{shots:1,music:1});assert.ok(Math.abs(asked.seconds-LENGTH)<.02);
+  assert.equal(asked.kills.length,reel.edit.eliminations);assert.deepEqual(asked.words.map(w=>w.start),[.1]);
+  assert.equal(await request.music!.file.text(),'Урал Монтайшн 1 1');assert.deepEqual([request.settings.gameVolume,request.settings.musicVolume,request.soundLayers,request.settings.soundLayers],[0,1,[],undefined]);
+  assert.deepEqual(reel.sound,{tune:TUNES[0],volumes:{shots:1,music:1},by:'counter',shots:2});
+});
+test('another tune or other volumes change the finished reel without a new picture',async()=>{
+  const w=world({good:scan(RICH)});assert.equal(await w.runner.resound({volumes:{music:2}}),false,'nothing to change yet');
+  await w.runner.auto();const first=w.runner.get().reel!;w.log.length=0;
+  assert.equal(await w.runner.resound({tuneId:TUNES[1].soundId}),true);const second=w.runner.get().reel!;
+  assert.deepEqual(w.log,['sound','swap']);assert.deepEqual(w.sounds[1].known,w.sounds[0].known??first.parts.made.found,'the shots are not looked for again');
+  assert.deepEqual([second.id,second.name,second.edit,second.sound.tune],[first.id,first.name,first.edit,TUNES[1]]);assert.notEqual(second.url,first.url);assert.deepEqual(w.revoked,[first.url]);
+  // The copy in the archive is replaced, not doubled, and the editor gets the new tune.
+  assert.deepEqual(w.archived,[['mp4',undefined],['mp4 with Другая 1 1','video-1']]);assert.deepEqual(w.memory().reels.map(r=>r.video),['video-1']);assert.equal(second.saved,true);
+  assert.deepEqual(parseProject(w.runner.project()!.json).settings.soundLayers?.map(l=>l.name),['Выстрелы','Другая']);
+  assert.equal(await w.runner.resound({volumes:{shots:0}}),true);assert.deepEqual(w.runner.get().reel!.sound,{tune:TUNES[1],volumes:{shots:0,music:1},by:'counter',shots:0});
+  assert.equal(await w.runner.resound({tuneId:null,volumes:{shots:1.5}}),true);
+  assert.deepEqual(w.runner.get().reel!.sound,{tune:null,volumes:{shots:1.5,music:1},by:'counter',shots:2});assert.deepEqual(parseProject(w.runner.project()!.json).settings.soundLayers?.map(l=>l.name),['Выстрелы']);
+  assert.equal(w.memory().reels.length,1);
+});
+test('a tune that is gone, a stop and a broken copy leave the finished reel as it was',async()=>{
+  let hang=false,broken=false;
+  const w=world({good:scan(RICH)},{swap:async(_v,_m,_d,signal)=>hang?never(signal):new Blob(['new']),verify:async()=>({duration:broken?3:LENGTH,width:1080,height:1920})});
+  await w.runner.auto();const reel=w.runner.get().reel!;
+  assert.equal(await w.runner.resound({tuneId:'sound-'+'9'.repeat(64)}),false);assert.equal(w.runner.get().problem?.kind,'setup');assert.match(w.runner.get().problem!.text,/мелодии больше нет/);
+  hang=true;const work=w.runner.resound({volumes:{music:.5}});await new Promise(r=>setTimeout(r,5));assert.deepEqual([w.runner.get().job?.mode,w.runner.get().job?.stage],['sound','render']);
+  assert.equal(await w.runner.resound({volumes:{music:.7}}),false,'one job at a time');w.runner.cancel();assert.equal(await work,false);
+  hang=false;broken=true;assert.equal(await w.runner.resound({volumes:{music:.5}}),false);assert.equal(w.runner.get().problem?.kind,'render');
+  assert.equal(w.runner.get().reel,reel);assert.equal(w.archived.length,1);assert.deepEqual(w.revoked,[]);
+});
+test('a new sound that could not be saved is kept on the page and takes the place of the old copy later',async()=>{
+  let full=false;const kept:(string|undefined)[]=[],w=world({good:scan(RICH)},{archive:async(_b,_n,_d,instead)=>{if(full)throw new Error('Нет места.');kept.push(instead);return {id:instead??'video-1'};}});
+  await w.runner.auto();full=true;assert.equal(await w.runner.resound({volumes:{music:0}}),true);
+  assert.deepEqual([w.runner.get().reel!.saved,w.runner.get().reel!.saveProblem],[false,'Нет места.']);
+  full=false;await w.runner.keep();assert.equal(w.runner.get().reel!.saved,true);assert.deepEqual(kept,[undefined,'video-1']);
+});
+test('stopping while the sound is made, and a sound that fails, end before the picture',async()=>{
+  const w=world({good:scan(RICH)},{sound:r=>never(r.signal)}),work=w.runner.auto();
+  while(w.runner.get().job?.stage!=='sound')await new Promise(r=>setTimeout(r));
+  w.runner.cancel();assert.equal(await work,false);assert.ok(!w.log.includes('render'));assert.equal(w.memory().reels.length,0);
+  const broken=world({good:scan(RICH)},{sound:async()=>{throw new Error('Мелодия «Урал» не открывается.');}});
+  assert.equal(await broken.runner.auto(),false);assert.match(broken.runner.get().problem!.text,/«Урал» не открывается/);assert.ok(!broken.log.includes('render'));
 });
 test('file names are safe on Windows and never repeat within a second',()=>{
   assert.equal(reelName('Кто: последний? <в> метро...',new Date(2026,11,24,3,4,5).getTime()),'Автомонтаж 24.12.2026 03-04-05 Кто последний в метро.mp4');

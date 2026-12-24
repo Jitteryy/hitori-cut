@@ -2,10 +2,22 @@
 
 ## Automated checks
 
-- 538 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 595 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
+
+## Three sound tracks, and nothing of the recording's own sound (v1.26.0)
+
+The recordings carry other people's songs, voices and effects, mixed at the source and packed at 50 to 70 kbit/s. Every way of separating that runs in a browser was tried on them. At best the song stayed about 11 dB under the shots and the shots came out thin, so the recording's sound is not used at all any more.
+
+**The shots are found in the picture.** The ammo counter tells when each round left the magazine: against 198 shots marked by hand none was wrong and 99.5% were found. Where no counter can be read the muzzle flash is used, which finds about half of them. Each moment gets a clean recorded gunshot (37 of them, CC0, seven kinds of weapon). A scene with neither a counter nor a flash stays without shots.
+
+**Measured in four finished MP4s.** Nothing of the original sound was found, down to -62 dB. The narration starts at 0 ms, is complete and has a correlation of 0.9998 with its file. The shots are off by 3 to 12 ms on average and by 46 ms at worst, in a recording of 30 frames per second. The whole is at -12.7 LUFS with a true peak of -1.1 dBFS; the narration is at -13.1 LUFS, the shots about 10 dB and the tune about 13.5 dB below it. The drop of the tune meets the first kill within 12 ms. The picture is bit for bit the one the older version made.
+
+**Changing the tune or a volume** under a finished reel takes about seven seconds and copies the picture as it is.
+
+**Not checked:** Firefox, Safari and phones. Silencers are not recognised.
 
 ## First the enemy, then the shot (v1.25.0)
 

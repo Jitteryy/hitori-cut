@@ -1,13 +1,14 @@
-import type { EditSettings, ExportRequest, MusicSource, OutputFps, VideoSource } from '../contracts';
+import type { EditSettings, ExportRequest, MusicSource, OutputFps, SoundLayer, VideoSource } from '../contracts';
+import { ceilingFrame } from '../edited-timing';
 import type { SubtitleWord } from '../subtitles';
 import { DEFAULT_KILL_COUNTER, MAX_MARKS } from '../kill-counter';
 import type { Outro } from '../outro';
 import { DEFAULT_SETTINGS } from '../project';
-import { loudnessBetween } from './gunfire';
 import { chooseLook, type FrameChoice } from './layout';
 import { confirmed, type AutoEdit } from './plan';
 import type { Scan } from './scan';
 import { covered } from './screen';
+import type { ReelSound, SoundPiece } from './sound/contracts';
 import { titleLines } from './titles';
 
 /** The narration plus a short live ending, in whole frames. */
@@ -18,20 +19,8 @@ export function reelSeconds(voice: number, fps: OutputFps): number { return Math
  */
 export const outputFps = (scans: readonly Pick<Scan, 'fps'>[]): OutputFps => { const rate = Math.min(...scans.map(s => s.fps)); return rate >= 50 ? 60 : rate >= 38 ? 48 : 30; };
 
-/** Game sound that stays under the voice whatever the recording's own level was. */
-export function gameVolume(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, voiceLevel: number): number {
-  let energy = 0, seconds = 0;
-  for (const piece of edit.segments) {
-    const level = loudnessBetween(scans.get(piece.sourceId)?.sound ?? null, piece.start, piece.start + piece.duration);
-    if (level > -90) { energy += 10 ** (level / 10) * piece.duration; seconds += piece.duration; }
-  }
-  if (!seconds || voiceLevel < -60) return .2;
-  const wanted = 10 ** ((voiceLevel - 15 - 10 * Math.log10(energy / seconds)) / 20);
-  return Math.round(Math.min(.3, Math.max(.12, wanted)) * 100) / 100;
-}
-
 export type Voice = { soundId: string; name: string; duration: number; words: SubtitleWord[]; /** Average level of the speech itself, in decibels. */ level: number };
-export type Style = { logoOpacity: number; frame: FrameChoice; volume: number | 'auto'; music?: { soundId: string; name: string; volume: number } | null; /** Counts the marked kills on the picture. */ counter?: boolean; outro?: Outro; /** Share of the height with somebody else's name, it goes away at the top. */ cut?: number };
+export type Style = { logoOpacity: number; frame: FrameChoice; /** Counts the marked kills on the picture. */ counter?: boolean; outro?: Outro; /** Share of the height with somebody else's name, it goes away at the top. */ cut?: number };
 
 /** The confirmed eliminations of every piece, at the moment the game shows them. Their sum is the number in the title. */
 export const markKills = (edit: AutoEdit): AutoEdit => ({ ...edit, segments: edit.segments.map((piece, i) => {
@@ -52,17 +41,41 @@ export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, v
     ...DEFAULT_SETTINGS, keepFullVideo: true, videoCuts: true, format: 'vertical', resolution: 1080, fps,
     ...look, captions: { ...captions!, pairs: true }, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: heading, y: Math.round((titleY - above) * 1000) / 1000, look: 'heavy' },
     ...(counted ? { killCounter: { ...DEFAULT_KILL_COUNTER } } : {}), ...(style.outro ? { outro: style.outro } : {}),
-    musicStart: 0, musicVolume: 1, gameVolume: style.volume === 'auto' ? gameVolume(edit, scans, voice.level) : style.volume, bpm: null,
+    // Nothing of the recording's own sound: its shots come back on a track of their own.
+    musicStart: 0, musicVolume: 1, gameVolume: 0, bpm: null,
     voiceSubtitles: { soundId: voice.soundId, words: voice.words, model: 'gigaam-v3-ctc-int8' },
-    ...(style.music ? { soundLayers: [{ soundId: style.music.soundId, name: style.music.name, start: 0, volume: style.music.volume }] } : {}),
   };
 }
 
-export function exportRequest(edit: AutoEdit, sources: VideoSource[], settings: EditSettings, voice: Voice, files: { voice: File; music?: File }): Omit<ExportRequest, 'signal' | 'onProgress'> {
-  const used = new Set(edit.segments.map(s => s.sourceId));
-  const music: MusicSource = { file: files.voice, url: '', name: voice.name, duration: voice.duration, analysis: null };
+/** What the reel's sound has to know about the edit: where every piece stands, when somebody falls, and where the picture jumps. */
+export function soundPlan(edit: AutoEdit, sources: readonly Pick<VideoSource, 'id' | 'file'>[], scans: ReadonlyMap<string, Pick<Scan, 'cuts' | 'sound'>>, fps: OutputFps): { pieces: SoundPiece[]; kills: number[]; cuts: number[] } {
+  const files = new Map(sources.map(s => [s.id, s.file])), pieces: SoundPiece[] = [], kills: number[] = [], cuts: number[] = [];
+  let passed = 0;
+  for (const [i, { sourceId, start, duration }] of edit.segments.entries()) {
+    // The same whole frames as in the export.
+    const at = ceilingFrame(passed, fps) / fps, before = edit.segments[i - 1];
+    pieces.push({ file: files.get(sourceId)!, start, duration, at, fps, joints: scans.get(sourceId)?.cuts, sound: scans.get(sourceId)?.sound });
+    if (before && !(before.sourceId === sourceId && Math.abs(before.start + before.duration - start) < .02)) cuts.push(at);
+    for (const e of edit.scenes[i].events) if (e.kind !== 'action' && e.result >= start && e.result < start + duration) kills.push(at + e.result - start);
+    passed += duration;
+  }
+  return { pieces, kills: kills.sort((a, b) => a - b), cuts };
+}
+
+/** The same three tracks for the editor: the narration as the main sound, the shots and the tune as layers over it. Together they sound like the reel. */
+export function withTracks(settings: EditSettings, voiceId: string, { tracks, voiceVolume }: Pick<ReelSound, 'tracks' | 'voiceVolume'>, tune: string | null): EditSettings {
+  const { soundLayers: _, ...rest } = settings, layers: SoundLayer[] = [];
+  if (tracks.shots) layers.push({ soundId: tracks.shots.soundId, name: 'Выстрелы', start: 0, volume: 1 });
+  if (tracks.music) layers.push({ soundId: tracks.music.soundId, name: tune ?? 'Музыка', start: 0, volume: 1 });
   return {
-    sources: sources.filter(s => used.has(s.id)), segments: edit.segments, music, settings, subtitles: voice.words,
-    soundLayers: settings.soundLayers?.map(({ soundId, start, volume }) => ({ soundId, start, volume, file: files.music! })) ?? [],
+    ...rest, gameVolume: 0, musicVolume: voiceVolume ?? 1, ...(layers.length ? { soundLayers: layers } : {}),
+    voiceSubtitles: { ...settings.voiceSubtitles!, soundId: voiceVolume === null ? tracks.voice.soundId : voiceId },
   };
+}
+
+/** The picture with one finished sound. The recording itself stays silent. */
+export function exportRequest(edit: AutoEdit, sources: VideoSource[], settings: EditSettings, voice: Voice, mix: File, seconds: number): Omit<ExportRequest, 'signal' | 'onProgress'> {
+  const used = new Set(edit.segments.map(s => s.sourceId)), { soundLayers: _, ...plain } = settings;
+  const music: MusicSource = { file: mix, url: '', name: voice.name, duration: seconds, analysis: null };
+  return { sources: sources.filter(s => used.has(s.id)), segments: edit.segments, music, settings: { ...plain, musicVolume: 1, gameVolume: 0 }, subtitles: voice.words, soundLayers: [] };
 }

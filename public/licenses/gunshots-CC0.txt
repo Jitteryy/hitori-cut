@@ -1,0 +1,49 @@
+Gunshots of the automatic edit: public/sounds/gunshots.ogg, gunshots.json
+
+Every sound was built from recordings under CC0 1.0 Universal (public domain dedication),
+https://creativecommons.org/publicdomain/zero/1.0/ . The authors gave up all rights worldwide as far as the law allows
+and ask for nothing; they are named here all the same. The recordings are offered as they are, without any warranty.
+The layering, the low thump under each shot and the finished file are own work and are dedicated to the public domain
+in the same way. No sound of any game is inside.
+
+Sources (checksums of the used files are in gunshots.json):
+
+- Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)
+  https://opengameart.org/content/the-free-firearm-sound-library
+    1911 .45 (A_42P.wav)
+    Springfield 1917 .30-06 (B_24P.wav)
+    AK-47 7.62x39 (C_28P.wav)
+    AR-15 5.56x45 (D_32P.wav)
+    Arisaka .30-06 (E_25P.wav)
+    Bersa .380 (F_47P.wav)
+    Carl Gustav M45 9 mm (G_31P.wav)
+    Charles Daly, 12 gauge (H_21P.wav)
+    Winchester Model 12, 12 gauge (K_22P.wav)
+    Mosin Nagant 7.62x54 (M_21P.wav)
+    Mossberg 190, 12 gauge (N_30P.wav)
+    Benelli Nova, 12 gauge (O_21P.wav)
+    PPSh 7.62x25 (P_30P.wav)
+    Savage 10 .300 Blackout (T_27P.wav)
+    SKS 7.62x39 (U_14P.wav)
+    Tikka T3 .30-06 (W_29P.wav)
+    Walther PPQ 9 mm (X_39P.wav)
+
+- Franki-01234
+  https://freesound.org/people/Franki-01234/sounds/201671/
+    MP5 submachine gun down the street.aif
+
+- klangfabrik
+  https://freesound.org/people/klangfabrik/sounds/232954/
+    shotgun UTS-15 slugshot with pump action.wav
+
+- acidsnowflake
+  https://freesound.org/people/acidsnowflake/sounds/402791/
+    AK47 and various other gunshots at indoor shooting range
+
+- mchrpt
+  https://freesound.org/people/mchrpt/sounds/660978/
+    shooting_1.ogg (rifle outdoors)
+
+- Biro2131
+  https://freesound.org/people/Biro2131/sounds/867604/
+    9MM suppressor

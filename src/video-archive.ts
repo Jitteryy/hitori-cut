@@ -74,7 +74,8 @@ export function listVideos(): Promise<ArchivedVideo[]> {
   });
 }
 
-export async function saveVideo(blob: Blob, name: string, duration: number): Promise<ArchivedVideo> {
+/** With `instead` the copy with this ID gets the new file and keeps its ID and its place; if it is gone, a new copy is saved. */
+export async function saveVideo(blob: Blob, name: string, duration: number, instead?: string): Promise<ArchivedVideo> {
   if (!(blob instanceof Blob) || !Number.isSafeInteger(blob.size) || blob.size <= 0) throw new ArchiveError('Выберите непустой видеофайл.');
   if (blob.size > GiB) throw new ArchiveError('Размер одного видео не должен превышать 1 ГиБ.');
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 255 || /[\x00-\x1f\x7f]/.test(name)) {
@@ -84,13 +85,20 @@ export async function saveVideo(blob: Blob, name: string, duration: number): Pro
 
   return transaction([META, BLOBS], 'readwrite', (tx, done, abort) => {
     const meta = tx.objectStore(META);
-    const req = meta.getAll();
+    const old = instead ? meta.index('id').openCursor(instead) : null, req = meta.getAll();
     req.onsuccess = () => {
       // Check limits inside the write transaction so parallel saves cannot both claim the same space.
       try {
-        const existing = req.result as ArchivedVideo[];
+        const existing = (req.result as ArchivedVideo[]).filter(video => video.id !== instead), cursor = old?.result;
         if (existing.length >= maxVideos || existing.reduce((sum, video) => sum + video.size, blob.size) > maxTotalBytes) {
           throw new ArchiveError('Архив заполнен (до 200 видео и 4 ГиБ). Удалите ненужное видео и повторите попытку.');
+        }
+        if (cursor) {
+          const video: ArchivedVideo = { ...cursor.value, size: blob.size, duration };
+          cursor.update(video);
+          tx.objectStore(BLOBS).put(blob, video.id);
+          done(video);
+          return;
         }
         const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
         const video = { id, name: name.trim(), size: blob.size, duration, savedAt: Date.now() };

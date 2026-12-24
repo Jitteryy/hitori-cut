@@ -42,6 +42,10 @@ Manrope, Copyright 2018 The Manrope Project Authors (https://github.com/googlefo
 
 Unbounded, Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded), SIL Open Font License 1.1. The Google Fonts v12 Black WOFF2 subsets for Cyrillic and Latin are bundled in `public/fonts/` with `unbounded-OFL.txt`.
 
+## Gunshots of the automatic edit
+
+`public/sounds/gunshots.ogg` holds 37 short shots built for this project from CC0 1.0 recordings: The Free Firearm Sound Library (Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney; https://opengameart.org/content/the-free-firearm-sound-library) and five Freesound uploads by acidsnowflake (402791), mchrpt (660978), Franki-01234 (201671), Biro2131 (867604) and klangfabrik (232954). The layering and the low thump are own work under CC0 as well. No game audio is included. Every source with its page and checksum is in `public/sounds/gunshots.json`; the notice is `public/licenses/gunshots-CC0.txt`.
+
 ## Russian voice transcription
 
 GigaAM v3 Russian CTC, INT8 ONNX export by `istupakov` (MIT): exact sources, hashes and model/license notices are in `public/models/PROVENANCE.md`. ONNX Runtime Web 1.31.1 runs locally with its WASM backend; see `public/licenses/audio-onnxruntime-MIT.txt` and `public/licenses/audio-onnxruntime-ThirdPartyNotices.txt`.
@@ -69,4 +73,4 @@ If the optional legacy assets are generated, their model files are unchanged; no
 
 Vite, TypeScript, tsx, esbuild and type declarations are development dependencies. Their licenses and exact dependency graph are available in their npm distributions and `package-lock.json`; they are not runtime server services.
 
-No downloaded gameplay, stock footage, songs, paid fonts or third-party logos are shipped with the editor. Test media is synthetic and excluded from the source repository and offline package.
+No downloaded gameplay, stock footage, songs, paid fonts or third-party logos are shipped with the editor. The gunshots above are the only recorded sounds in it. Test media is synthetic and excluded from the source repository and offline package.

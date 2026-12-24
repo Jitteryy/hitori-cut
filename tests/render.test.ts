@@ -6,7 +6,7 @@ import test from 'node:test';
 import type { EditSettings, ExportRequest, Segment, VideoSource } from '../src/contracts';
 import { fullVideoSegments } from '../src/full-video';
 import {
-  MAX_FALLBACK_BYTES, buildAudioProbeCommand, buildClipCommand, buildConcatManifest, buildFinalCommand,
+  MAX_FALLBACK_BYTES, buildAudioProbeCommand, buildClipCommand, buildConcatManifest, buildFinalCommand, buildSoundCommand,
   buildVideoFilter, getOutputDimensions, isAudioStreamLog, validateExportRequest,
   buildNativeClipCommand, fullVideoBitrate, FULL_INTERMEDIATE_LIMIT, parseProbeDuration, validateFullOutputDuration,
   validateFullVideoTrackMetadata,
@@ -473,4 +473,17 @@ test('no music and muted gameplay still encode a silent AAC track', () => {
   assert.match(filter, /\[game\]anull\[a\]/);
   assert.doesNotMatch(filter, /\[1:a|amix|afade/);
   assert.equal(option(args, '-c:a'), 'aac');
+});
+
+test('another sound for a finished video copies the picture and takes nothing of the old sound', () => {
+  const args = buildSoundCommand({ videoPath: '/sound/video', soundPath: '/sound/sound', outputPath: '/resound.mp4', duration: 18.5 });
+  assert.equal(option(args, '-c:v'), 'copy');
+  assert.deepEqual(args.filter((_, i) => args[i - 1] === '-map'), ['0:v:0', '1:a:0']);
+  assert.deepEqual(args.filter((_, i) => args[i - 1] === '-i'), ['/sound/video', '/sound/sound']);
+  // The mix is finished: it only gets its exact length, no limiter and no other volume.
+  assert.equal(option(args, '-af'), 'aresample=48000,apad,atrim=duration=18.5');
+  assert.equal(option(args, '-t'), '18.5');
+  assert.equal(option(args, '-b:a'), '256k');
+  assert.equal(args[args.length - 1], '/resound.mp4');
+  assert.throws(() => buildSoundCommand({ videoPath: 'a', soundPath: 'b', outputPath: 'c', duration: NaN }));
 });

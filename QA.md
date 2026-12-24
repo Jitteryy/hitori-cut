@@ -2,10 +2,24 @@
 
 ## Automated checks
 
-- 533 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 536 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
+
+## Good clips that were turned away (v1.24.0)
+
+One of the ten strongest clear recordings was never offered on the public site: five of its twenty results met five of the seven of a used recording within 0.15 s, and that was enough to call it a repost.
+
+**What was wrong.** Kills come in bursts everywhere, so a few of them fall into step by chance. In the 53 recordings of the feed four pairs were called the same, counting the one above, and none of them was: the brightness of the pictures had a correlation between −0.27 and 0.41.
+
+**Now the brightness of the picture has to agree** (a correlation of 0.7 or more) as soon as at least eight seconds of both can be compared. The numbers were already published for every recording. Where the brightness is not known, five results must meet, and three quarters of all results in the common part on both sides.
+
+**A tenth of a second.** A recording of 28.8 s with eight kills, the cheat plainly drawn at every one of them, was downloaded and then refused for good: the page dated the last kill at 28.5 s and the job on GitHub at 28.4 s, and with 0.26 s left after it that kill did not count. Six kills remained, 18.1 s for a voice of 18.5 s. Now the dates that promised the edit are used when the page has just seen the same kills in the same file but falls short. In a real browser with an empty profile this recording is now the first video, 28 s after the folder was chosen.
+
+**Clips refused for their fights by the older rules** are looked at once more.
+
+**Checked on the same numbers.** No pair of the feed is called the same any more. Of 380 made-up copies, trimmed at both ends, darker or brighter, with every tenth result missing and times off by up to 0.18 s, 378 are found, as many as before; without the brightness 304.
 
 ## When the clear clips run out (v1.23.0)
 

@@ -5,7 +5,7 @@ import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,forg
 import {BATCH,shortlist} from '../src/auto/pick';
 import {DEFAULT_TASTE} from '../src/auto/plan';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
-import {samePattern} from '../src/auto/reposts';
+import {sameFights} from '../src/auto/reposts';
 import {BUILT_IN_PHRASES} from '../src/auto/titles';
 import type {Feedback} from '../src/discovery';
 import type {Clip} from '../src/metro-feed';
@@ -21,6 +21,11 @@ test('history survives a restart, a damaged note starts over, and a full disk do
   assert.deepEqual(readMemory(store({'hitori-cut:auto-memory:v1':'{"reels":[{"id":5}],"unsuitable":"no"}'})),empty);
   assert.deepEqual(readMemory(store({'hitori-cut:auto-memory:v1':'broken'})),empty);
   assert.equal(writeMemory(memory,{getItem:()=>null,setItem:()=>{throw new Error('full');}}),false);
+});
+test('clips refused for their fights by older rules get another chance, the others stay refused',()=>{
+  const disk=store({'hitori-cut:auto-memory:v1':JSON.stringify({unsuitable:[{id:'mistaken',at:5,why:'fights'},{id:'unreadable',at:6,why:'codec'}]})}),memory=readMemory(disk);
+  assert.deepEqual(memory.unsuitable,[{id:'unreadable',at:6,why:'codec'}]);
+  const later=addUnsuitable(memory,{id:'calm',at:7,why:'fights'});writeMemory(later,disk);assert.deepEqual(readMemory(disk),later);
 });
 test('used clips never come back, a failed download only waits',()=>{
   let memory=addReel(empty,reel('1'));
@@ -41,12 +46,27 @@ test('links from a list of finished videos are remembered as used clips',()=>{
   assert.deepEqual(readMemory(store({'hitori-cut:auto-memory:v1':JSON.stringify({used:[a,5,null,'x','3x../../etc'],reels:[{...reel('1'),shown:[1,'2',null,3]}]})})),{...empty,used:[a],reels:[reel('1',{shown:[1,3]})]});
 });
 test('the same fights under another ID are recognised, other fights are not',()=>{
-  const fights=[3.2,8.1,13.4,19,26.6];
-  assert.ok(samePattern(fights,fights.map(t=>t-2.7)),'trimmed at the start');
-  assert.ok(samePattern(fights,[1,...fights.slice(1)]));
-  assert.ok(!samePattern(fights,[2,9.4,12,21.7,25.1]));
-  assert.ok(!samePattern([1,2,3],[1,2,3]),'too few to be sure');
-  assert.ok(alreadyUsed(addReel(empty,reel('1',{patterns:[fights]})),fights.map(t=>t+.05)));
+  const fights=[3.2,8.1,13.4,19,26.6],same=(a:number[],b:number[])=>sameFights({times:a},{times:b});
+  assert.ok(same(fights,fights.map(t=>t-2.7)),'trimmed at the start');
+  assert.ok(!same(fights,[2,9.4,12,21.7,25.1]));
+  assert.ok(!same([1,2,3],[1,2,3]),'too few to be sure');
+  assert.ok(!same(fights,[1,...fights.slice(1)]),'four in step may be chance');
+  assert.ok(alreadyUsed(addReel(empty,reel('1',{patterns:[fights]})),{times:fights.map(t=>t+.05)},()=>undefined));
+});
+test('kills that fall into step by chance are no repost: the picture has to agree',()=>{
+  // Two real recordings of the feed. Five of the seven moments meet, and one of the best clips was never offered because of that.
+  const short=[5.3,12.5,16.7,18.5,29,35.3,35.6],long=[1.9,4.3,8.2,15.7,30.1,37.5,41.2,42.1,43,44,54.4,60.8,61.2,81.7,98.1,105,121.3,128.7,131.6,139.8];
+  assert.ok(!sameFights({times:short},{times:long}));
+  // The brightness decides when both are known: a darker, trimmed copy is found by four kills, another picture is not.
+  const light=Array.from({length:80},(_,i)=>90+50*Math.sin(i*i/40)),fights=[3.2,8.1,13.4,19,26.6],copy={times:fights.slice(1).map(t=>t-4),light:light.slice(8).map(v=>v*.8+6)};
+  assert.ok(sameFights({times:fights,light},copy));assert.ok(sameFights(copy,{times:fights,light}));
+  assert.ok(!sameFights({times:fights,light},{...copy,light:[...copy.light].reverse()}));
+  assert.ok(!sameFights({times:fights,light},{times:fights.map(t=>t-2),light:light.map((_,i)=>90+50*Math.cos(i/3))}),'all five in step, another picture');
+  // A video made here keeps only the moments; the picture comes from the numbers of its clip.
+  const memory=addReel(empty,reel('1',{clips:['one'],patterns:[fights]})),asked:string[]=[],about=(id:string)=>{asked.push(id);return {times:fights,light};};
+  assert.ok(alreadyUsed(memory,copy,about));assert.deepEqual(asked,['one']);
+  assert.ok(!alreadyUsed(memory,{...copy,light:[...copy.light].reverse()},about));
+  assert.ok(alreadyUsed({...empty,used:['3x'+'a'.repeat(13)]},copy,about));assert.ok(!alreadyUsed({...empty,used:['3x'+'a'.repeat(13)]},copy,()=>undefined));
 });
 test('complaints move plain numbers, are explained in words and can be put back',()=>{
   let memory=addReel(addReel(empty,reel('1')),reel('2',{at:2000}));

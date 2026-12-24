@@ -5,7 +5,7 @@ import type { Range } from './shots';
 
 /**
  * Kills counted beforehand. A job on GitHub looks through the clips of the feed with the very rules of this page and
- * publishes plain numbers, never a picture. They only decide which clip to download first: after the download the page looks for itself.
+ * publishes plain numbers, never a picture. They decide which clip to download first: after the download the page looks for itself.
  */
 export type Facts = Pick<Scan, 'duration' | 'width' | 'height' | 'fps' | 'clutter' | 'words' | 'shots' | 'jumps' | 'light' | 'events'> & {
   /** How good the best edit for a voice of the usual length is; 0 when there is none. */
@@ -36,6 +36,15 @@ export function withSight(scan: Scan, facts: Facts | undefined): Scan {
     const near = judged.reduce((a, b) => Math.abs(b.result - e.result) < Math.abs(a.result - e.result) ? b : a);
     return Math.abs(near.result - e.result) < .45 ? { ...e, visible: near.visible } : e;
   }) };
+}
+/** The same recording dated by the numbers counted beforehand, provided that the page has just seen the same kills in it. The two looks differ by up to a tenth of a second. */
+export function asCounted(scan: Scan, facts: Facts | undefined): Scan | undefined {
+  if (!facts || !scan.events.length || Math.abs(facts.duration - scan.duration) > .1) return undefined;
+  const twin = (e: FightEvent) => scan.events.find(o => o.own && o.kind === e.kind && Math.abs(o.result - e.result) < .3);
+  const sure = facts.events.filter(e => e.own && (e.kind === 'elimination' || e.kind === 'knock')), met = sure.filter(twin).length;
+  if (met < 2 || met < sure.length * .8) return undefined;
+  // A kill is as sure as the better of the two looks at it.
+  return { ...scan, shots: facts.shots, jumps: facts.jumps, events: facts.events.map(e => ({ ...e, sourceId: scan.events[0].sourceId, confidence: Math.max(e.confidence, e.own && twin(e)?.confidence || 0) })) };
 }
 
 const number = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && v >= min && v <= max;

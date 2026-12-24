@@ -6,12 +6,12 @@ import { exportRequest, markKills, outputFps, reelSeconds, reelSettings, type Vo
 import { accentInvitation, steadyWords } from './captions';
 import { chooseHeading, inviteSeconds } from './invite';
 import { KitProblem, type Kit, type KitFiles, type VoiceKit } from './kit';
-import { withSight, type Facts } from './known';
+import { asCounted, withSight, type Facts } from './known';
 import { addReel, addUnsuitable, addUsed, alreadyUsed, avoidedClips, countRatings, forgetRatings, linkedClips, poorClips, toggleComplaint, usedClips, type Complaint, type Memory, type Unsuitable } from './memory';
 import { BATCH, BATCHES, shortlist } from './pick';
 import { confirmed, differs, DRAFT_TASTES, familiar, grounded, planEdits, shortage, type AutoEdit, type Footage, type Shown, type Taste } from './plan';
 import { rulesFrom, type Rules } from './ratings';
-import { samePattern } from './reposts';
+import type { Trace } from './reposts';
 import { nameless, type Names } from './names';
 import { ScanProblem, type Scan } from './scan';
 import { covered } from './screen';
@@ -88,6 +88,7 @@ const better = (next: Promised | undefined, best: { crisp: boolean; value: numbe
   return next.value > best.value;
 };
 const patternOf = (scan: Pick<Scan, 'events'>) => scan.events.filter(e => e.kind === 'elimination' || e.kind === 'knock').map(e => Math.round(e.result * 100) / 100);
+const traceOf = (scan: Pick<Scan, 'events' | 'light'>): Trace => ({ times: patternOf(scan), light: scan.light });
 
 const pastTimes = (signature: string) => signature.split('|').map(key => Number(key.slice(key.lastIndexOf(':') + 1)));
 /** The scenes of an earlier reel, found again in a new analysis: a result may be dated a little differently. */
@@ -170,6 +171,12 @@ export function createRunner(deps: Deps) {
     return planEdits(material.map(footageOf), reelSeconds(voice.duration, fps), fps, taste, limit, shown);
   }
 
+  /** Plans by the page's own look, and where that gives nothing by the numbers that promised an edit: a tenth of a second can decide whether the last kill still fits in. */
+  function either<T>(found: Material, facts: Facts | undefined, plan: (m: Material) => T | undefined): { found: Material; result?: T } {
+    const result = plan(found), scan = result ? undefined : asCounted(found.scan, facts), twin = scan && { ...found, scan }, second = twin && plan(twin);
+    return second ? { found: twin, result: second } : { found, result };
+  }
+
   /** What somebody laid over the pieces of this edit. */
   async function look(material: readonly Material[], edit: AutoEdit, signal: AbortSignal): Promise<Names> {
     let cut = 0, left = false;
@@ -218,7 +225,7 @@ export function createRunner(deps: Deps) {
   }
 
   /** The same fights in a video that was made here or elsewhere. */
-  const repeated = (pattern: readonly number[], known: ReadonlyMap<string, Facts>): boolean => alreadyUsed(state.memory, pattern) || state.memory.used.some(id => { const scan = known.get(id); return !!scan && samePattern(patternOf(scan), pattern); });
+  const repeated = (scan: Pick<Scan, 'events' | 'light'>, known: ReadonlyMap<string, Facts>): boolean => alreadyUsed(state.memory, traceOf(scan), id => { const used = known.get(id); return used && traceOf(used); });
 
   /** Best first. Where the kills are already counted the very edit decides; a preview only promises, so those come after the strong ones. */
   async function compare(list: readonly Clip[], known: ReadonlyMap<string, Facts>, { opened, rules }: Setup, signal: AbortSignal): Promise<{ queue: Promised[]; poor: number }> {
@@ -226,7 +233,7 @@ export function createRunner(deps: Deps) {
     let poor = 0;
     for (const [i, clip] of counted.entries()) {
       const scan = known.get(clip.id)!, seen = { source: { id: clip.id }, scan, clip };
-      if (repeated(patternOf(scan), known)) continue;
+      if (repeated(scan, known)) continue;
       const edit = plans([seen], opened.voice, rules, 1)[0];
       if (edit) rated.push({ clip, level: !crisp(scan, scan.names) ? 1 : strong(edit) ? 4 : 2, value: worth(edit, scan, clip, scan.names) });
       else { poor++; const { events, seconds: enough } = shortage([footageOf(seen)], rules); if (events >= 2) rated.push({ clip, level: 0, value: enough }); }
@@ -347,9 +354,10 @@ export function createRunner(deps: Deps) {
           continue;
         }
         // The same fights under another ID were already used.
-        if (repeated(patternOf(found.scan), known)) { count.fights++; note({ id: clip.id, at: deps.now(), why: 'fights' }); continue; }
-        const edits = plans([found], opened.voice, rules);
-        if (edits.length) {
+        if (repeated(found.scan, known)) { count.fights++; note({ id: clip.id, at: deps.now(), why: 'fights' }); continue; }
+        const planned = either(found, known.get(clip.id), m => { const list = plans([m], opened.voice, rules); return list.length ? list : undefined; }), edits = planned.result;
+        found = planned.found;
+        if (edits) {
           if (crisp(found.scan)) step('scan', `${where}: проверяю, нет ли чужих надписей`);
           const { edits: list, names } = crisp(found.scan) ? await cleanest([found], edits, signal) : { edits, names: undefined }, clear = crisp(found.scan, names);
           if (!clear) note({ id: clip.id, at: deps.now(), why: 'poor' });
@@ -410,8 +418,9 @@ export function createRunner(deps: Deps) {
           let found: Material;
           try { found = await analyse(await deps.download(clip, signal, (_text, progress) => step('download', `${where}: скачиваю`, progress ?? null)), clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу другие киллы`, known.get(clip.id)); }
           catch (error) { if (signal.aborted) throw error; if (error instanceof ScanProblem) continue; if (++silent >= 4) break; continue; }
-          const edit = other(found, clip, setup)?.edit;
+          const { found: best, result: edit } = either(found, known.get(clip.id), m => other(m, clip, setup)?.edit);
           if (!edit) continue;
+          found = best;
           const names = await look([found], edit, signal);
           if (crisp(found.scan, names)) return make(setup, [found], edit, [], false, startedAt, signal, step, names);
           spare ??= { found, edit, names };
@@ -438,6 +447,7 @@ export function createRunner(deps: Deps) {
         }
         if (material.some(m => m.scan.duration > 301)) throw new Stop({ kind: 'fights', text: 'Запись длиннее 5 минут. Сначала вырежи из неё нужный кусок в редакторе.' });
         let edits = plans(material, setup.opened.voice, setup.rules);
+        if (!edits.length && material.length === 1 && chosen[0].clip) { const { found, result } = either(material[0], known.get(chosen[0].clip.id), m => { const list = plans([m], setup.opened.voice, setup.rules); return list.length ? list : undefined; }); if (result) { material[0] = found; edits = result; } }
         const draft = !edits.length;
         for (const taste of DRAFT_TASTES) if (!edits.length) edits = plans(material, setup.opened.voice, taste, 24).filter(grounded);
         if (!edits.length) {

@@ -1,4 +1,4 @@
-import { samePattern } from './reposts';
+import { sameFights, type Trace } from './reposts';
 
 /** What was made and what the person said about it. Everything stays in this browser. */
 export type Complaint = 'kills' | 'gaps' | 'quality' | 'effects';
@@ -25,6 +25,8 @@ export type MemoryStore = Pick<Storage, 'getItem' | 'setItem'>;
 
 const KEY = 'hitori-cut:auto-memory:v1', MAX_REELS = 150, MAX_UNSUITABLE = 400, MAX_USED = 2000;
 const LASTS: Record<Unsuitable['why'], number> = { fights: Infinity, codec: Infinity, file: 86_400_000, busy: 600_000, poor: 0 };
+/** Raise it when clips are refused by other rules: whatever was refused for its fights before gets another chance. */
+const REFUSALS = 2;
 const COMPLAINTS: readonly Complaint[] = ['kills', 'gaps', 'quality', 'effects'];
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.slice(0, max) : '';
 const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
@@ -42,14 +44,14 @@ export function readMemory(store: MemoryStore | undefined = globalThis.localStor
       ...(Array.isArray(r.shown) ? { shown: (r.shown as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) } : {}),
       complaints: COMPLAINTS.filter(c => Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
     }] : []),
-    unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && Object.hasOwn(LASTS, String(r.why)) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'] }] : []),
+    unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && Object.hasOwn(LASTS, String(r.why)) && (r.why !== 'fights' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'] }] : []),
     used: (rows(raw.used, MAX_USED) as unknown[]).filter((id): id is string => typeof id === 'string' && /^3x[a-z0-9]{13}$/.test(id)),
     forgiven: time(raw.forgiven),
   };
 }
 /** Private browsing may refuse storage. The edit itself must not fail because of that. */
 export function writeMemory(memory: Memory, store: MemoryStore | undefined = globalThis.localStorage): boolean {
-  try { store?.setItem(KEY, JSON.stringify({ reels: memory.reels.slice(-MAX_REELS), unsuitable: memory.unsuitable.slice(-MAX_UNSUITABLE), used: memory.used.slice(-MAX_USED), forgiven: memory.forgiven })); return true; }
+  try { store?.setItem(KEY, JSON.stringify({ reels: memory.reels.slice(-MAX_REELS), unsuitable: memory.unsuitable.slice(-MAX_UNSUITABLE), used: memory.used.slice(-MAX_USED), forgiven: memory.forgiven, refusals: REFUSALS })); return true; }
   catch { return false; }
 }
 
@@ -70,7 +72,11 @@ export function avoidedClips(memory: Memory, now = Date.now()): Set<string> {
 }
 /** Seen before and left for a clearer one: they come last. */
 export const poorClips = (memory: Memory): Set<string> => new Set(memory.unsuitable.filter(u => u.why === 'poor').map(u => u.id));
-export const alreadyUsed = (memory: Memory, pattern: readonly number[]): boolean => memory.reels.some(r => r.patterns.some(p => samePattern(p, pattern)));
+/** The same fights are in a video made here, or in a clip from the list of links. `trace` tells what is known about a clip of the feed. */
+export function alreadyUsed(memory: Memory, mine: Trace, trace: (id: string) => Trace | undefined): boolean {
+  return memory.reels.some(r => r.patterns.some((times, i) => sameFights({ light: r.clips.length === r.patterns.length ? trace(r.clips[i])?.light : undefined, times }, mine)))
+    || memory.used.some(id => { const other = trace(id); return !!other && sameFights(other, mine); });
+}
 
 export function toggleComplaint(memory: Memory, id: string, complaint: Complaint): Memory {
   return { ...memory, reels: memory.reels.map(r => r.id !== id ? r : { ...r, complaints: r.complaints.includes(complaint) ? r.complaints.filter(c => c !== complaint) : [...r.complaints, complaint] }) };

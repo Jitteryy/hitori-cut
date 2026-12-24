@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {FightEvent,FightKind} from '../src/auto/events';
-import {fetchFacts,packFacts,parseFacts,withSight,type Facts} from '../src/auto/known';
+import {asCounted,fetchFacts,packFacts,parseFacts,withSight,type Facts} from '../src/auto/known';
 import {EMPTY_KIT,openKit,withVoice} from '../src/auto/kit';
 import {readMemory,writeMemory,type Memory} from '../src/auto/memory';
 import {createRunner,type Deps} from '../src/auto/runner';
@@ -47,6 +47,21 @@ test('of two equal clips the one where the cheat is seen is taken, and the page 
   const shown=w.memory().reels[0].shown!,seen=shown.filter(t=>known.half.events.some(e=>e.visible===1&&Math.abs(e.result-t)<.1)).length;assert.ok(seen>=shown.length*.8,`${seen} of ${shown.length}`);
   // The same knowledge helps when the person picks the clip.
   const chosen=world({half:bare(known.half)},known);assert.equal(await chosen.runner.edit([{clip:clip('half')}]),true);assert.deepEqual(chosen.memory().reels[0].shown,shown);
+});
+test('a tenth of a second does not cost a promised clip: the counted dates are used where the page falls short',async()=>{
+  // Eight kills in half a minute. The page dates the last one a little later, too close to the end of the recording to be shown.
+  const times=[3.9,5.2,8.5,11.9,16.9,20.4,24.1],known={short:facts([...times,28.4],{duration:28.8,shots:[{start:0,end:28.8}]})},own={short:facts([...times,28.52],{duration:28.8,shots:[{start:0,end:12.4},{start:12.9,end:17.2},{start:17.9,end:21.3},{start:21.6,end:28.8}]})};
+  const bare=world(own,undefined);assert.equal(await bare.runner.auto(),false,'by its own look the page has too little');
+  const w=world(own,known);assert.equal(await w.runner.auto(),true);assert.deepEqual(w.used(),['short']);assert.ok(w.memory().reels[0].shown!.includes(28.4));assert.deepEqual(w.memory().unsuitable,[]);
+  // The same when the person picks this clip: no draft.
+  const chosen=world(own,known);assert.equal(await chosen.runner.edit([{clip:clip('short',{duration:28.8})}]),true);assert.equal(chosen.memory().reels[0].draft,undefined);
+  // Numbers of another file are not trusted.
+  const {score,...rest}=own.short,scan:Scan={...rest,sound:null,cuts:[]};
+  assert.equal(asCounted(scan,known.short)!.events[7].result,28.4);
+  // One look was less sure of a kill: the better one counts, and the number of kills can be shown.
+  const unsure={...known.short,events:known.short.events.map((e,i)=>i===2?{...e,confidence:.74}:e)};assert.equal(asCounted(scan,unsure)!.events[2].confidence,.9);assert.equal(asCounted({...scan,events:scan.events.filter((_,i)=>i!==2)},unsure)!.events[2].confidence,.74);
+  assert.equal(asCounted(scan,undefined),undefined);
+  assert.equal(asCounted(scan,{...known.short,duration:31}),undefined);assert.equal(asCounted(scan,facts(times.map(t=>t+.7),{duration:28.8})),undefined);assert.equal(asCounted({...scan,events:[]},known.short),undefined);
 });
 test('a damaged or strange clip stays unknown, and no answer is not an error',async()=>{
   const good=packFacts(facts(FEW)) as Record<string,unknown>,clips={[id('a')]:good,[id('b')]:{...good,d:'60'},[id('c')]:{...good,e:[[9,1,1,1,1,1,1,1]]},[id('d')]:{...good,s:[[1,2,3]]},[id('e')]:{r:0,x:2,y:1},[id('f')]:null,'../x':good,[id('g')]:{...good,j:[1e9]}};

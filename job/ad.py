@@ -44,7 +44,7 @@ if J.get('desc'):
     v.stop(); b = min(rep['design'], key=lambda r: r['pick']); ref, rt = OUT + '/' + b['file'], C['ref_text']
 else:
     ref = f"{W}/refs/{J['ref']}.wav"; rt = open(ref[:-3] + 'txt', encoding='utf-8').read().strip(); b = S0(ref, rt)
-speed = min(1.25, max(1., C['pace'] / b['cps'])); rep.update(ref=os.path.basename(ref), speed=round(speed, 2))
+speed = min(J.get('cap', 1.25), max(1., C['pace'] / b['cps'])); rep.update(ref=os.path.basename(ref), speed=round(speed, 2))
 import imageio_ffmpeg
 fast = f'{OUT}/ref_{part}.wav'; subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-y', '-i', ref, '-af', f'atempo={speed:.3f}', '-ar', '24000', '-ac', '1', '-c:a', 'pcm_s16le', fast], check=True)
 S = Scorer(fast); sr, x = load(fast); rf = pitch(x, sr)[0]; rep['ref_f0'] = rf
@@ -52,7 +52,7 @@ v = Server(8091, {'id': 'q', 'family': 'qwen3_tts', 'path': W + '/m', 'task': 't
 for n in range(C['takes']):
     if time.time() - T0 > C['limit']: print('time is up'); break
     q = n % len(C['texts']); t = C['texts'][q]; f = f'{OUT}/p{part}_t{n}.wav'; temp = C['temps'][n % len(C['temps'])]
-    w = v.say(f, input=acute(t), language='ru', voice_ref=fast, reference_text=rt, seed=500 + 997 * n + 31 * part, temperature=temp, max_tokens=int(len(t) / 9 * 12.5) + 50)
+    w = v.say(f, input=acute(t), language='ru', voice_ref=fast, reference_text=rt, seed=9000 + 997 * n + 31 * part, temperature=temp, max_tokens=int(len(t) / 9 * 12.5) + 50)
     if w is None: continue
     r = S(f, t); r.update(id=f'p{part}', marked=t, take=n, text=q, temp=temp, wall=round(w, 1)); r['rank'] = list(rank(r, rf)); rep['takes'].append(r)
     print('take', n, 'sec', r['sec'], 'err', r['err'], r['cerr'], 'pace', r['cps'], 'f0', r['f0'], 'wall', r['wall'], flush=True)

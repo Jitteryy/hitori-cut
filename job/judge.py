@@ -37,6 +37,8 @@ for rf in glob.glob(OUT + '/report_*.json'):
         sr, x = load(OUT + '/' + r['file'])
         with torch.no_grad():
             if P is not None: r['ut'] = round(float(P(torch.from_numpy(resample(x, sr))[None], 16000)), 2)
+            if P is not None:
+                y = resample(x, sr); L = 5 * 16000; r['utw'] = [round(float(P(torch.from_numpy(y[k:k + L].copy())[None], 16000)), 2) for k in range(0, max(1, len(y) - L // 2), L)]
             if M is not None and r.get('marked'):
                 b, n = stress(x, sr, r['marked'])
                 if b is not None: r['stress_bad'], r['stress_seen'] = b, n

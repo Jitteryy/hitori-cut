@@ -7,7 +7,7 @@ import {DEFAULT_LOGO_OPACITY} from './branding';
 import {parseIntroTitle} from './intro-title';
 import {parseKillCounter,parseKills} from './kill-counter';
 import {parseOutro} from './outro';
-import {MAX_CUT_TOP,parsePunch} from './picture';
+import {MAX_CUT,parsePunch} from './picture';
 export const DEFAULT_SETTINGS: EditSettings = {keepFullVideo:true,logoOpacity:DEFAULT_LOGO_OPACITY,duration:25,format:'vertical',fit:'blur',cropX:.5,resolution:1080,fps:60,musicStart:0,musicVolume:.8,gameVolume:.2,bpm:null};
 export type SavedSource = {id:string;name:string;size:number;lastModified:number;duration:number;candidates:Candidate[]};
 export type Project = {version:1;settings:EditSettings;sources:SavedSource[];segments:Segment[];musicName:string|null};
@@ -78,8 +78,9 @@ export function parseProject(text:string):Project {
   const layers=s.soundLayers===undefined?{}:{soundLayers:cloneSoundLayers(s.soundLayers)};
   const intro=s.introTitle===undefined?{}:{introTitle:parseIntroTitle(s.introTitle)};
   if(s.pictureShape!==undefined&&!finite(s.pictureShape,.4,4))throw new Error('В проекте недопустимая форма кадра.');
-  if(s.cutTop!==undefined&&!finite(s.cutTop,0,MAX_CUT_TOP))throw new Error('В проекте недопустимый срез сверху.');
-  const look={...(s.captions===undefined?{}:{captions:parseCaptionStyle(s.captions)}),...(s.pictureShape===undefined?{}:{pictureShape:s.pictureShape}),...(s.cutTop===undefined?{}:{cutTop:s.cutTop}),
+  if(s.cutTop!==undefined&&!finite(s.cutTop,0,MAX_CUT))throw new Error('В проекте недопустимый срез сверху.');
+  if(s.cutBottom!==undefined&&!finite(s.cutBottom,0,MAX_CUT))throw new Error('В проекте недопустимый срез снизу.');
+  const look={...(s.captions===undefined?{}:{captions:parseCaptionStyle(s.captions)}),...(s.pictureShape===undefined?{}:{pictureShape:s.pictureShape}),...(s.cutTop===undefined?{}:{cutTop:s.cutTop}),...(s.cutBottom===undefined?{}:{cutBottom:s.cutBottom}),
     ...(s.killCounter===undefined?{}:{killCounter:parseKillCounter(s.killCounter)}),...(s.outro===undefined?{}:{outro:parseOutro(s.outro)})};
   // Old projects can open normally; their removed Douyin finishing pass is ignored.
   const settings:EditSettings={...intro,...look,...layers,...captions,...retainedMusic,keepFullVideo:full,...(s.videoCuts===undefined?{}:{videoCuts:edited}),logoOpacity:s.logoOpacity===undefined?DEFAULT_LOGO_OPACITY:s.logoOpacity,duration:s.duration,format:s.format as EditSettings['format'],fit:s.fit as EditSettings['fit'],cropX:s.cropX,resolution:s.resolution as 720|1080,fps:s.fps as 30|60,musicStart:s.musicStart,musicVolume:s.musicVolume,gameVolume:s.gameVolume,bpm:s.bpm};

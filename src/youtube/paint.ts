@@ -1,4 +1,5 @@
 import type { VideoSample } from 'mediabunny';
+import { aboveLine, GAME_LINE, insideBorders, type Borders } from '../auto/borders';
 import type { Area } from '../auto/events';
 import { drawBrandLogo, loadBrandBytes } from '../branding';
 import { titleAccent } from '../intro-title';
@@ -18,17 +19,19 @@ const ease = (v: number) => 1 - (1 - clamp(v)) ** 3;
 
 /** What of the recording is seen, in its own pixels, and where it stands in the frame. Around a smaller window lies a blurred copy. */
 export type Framing = { view: Rect; window: Rect; filled: boolean };
+/** Without the game's lowest strip a picture is a little wider, so as much more of its sides goes. */
+const besideLine = (sides: number): number => 1 - (1 - sides) * (1 - GAME_LINE);
 /** Phones are wider than a video: this much of the width may go. The game keeps the crosshair, its notices and the weapons in the middle. */
-export const MAX_SIDES = .18;
+export const MAX_SIDES = besideLine(.18);
 /** A strip thinner than this looks like a mistake, so then the last bit is cut away as well (2.23 : 1, most phones). */
 const THIN = .02;
 /** Hardly anything may go at the top and the bottom: the compass and the health stand there. */
 const MAX_ROWS = .04;
 /** Without its top a phone recording is wider still. More of the sides goes then, and with them what else is written there; bars above and below would look worse. */
-export const NAMED_SIDES = .36;
+export const NAMED_SIDES = besideLine(.36);
 /** The picture below a name that stands at the top. `edge` is counted from the top of the recording. */
 export const belowName = (picture: Rect, edge: number): Rect => { const y = Math.max(picture.y, edge); return { ...picture, y, height: picture.y + picture.height - y }; };
-/** `picture` is the recording without black borders, `sides` the share of its width that may go. */
+/** `picture` is the recording without black borders and without the game's lowest strip, `sides` the share of its width that may go. */
 export function frameOf(width: number, height: number, picture: Rect, sides = MAX_SIDES): Framing {
   const share = width / height / (picture.width / picture.height);
   let across = 1, down = 1;
@@ -38,23 +41,9 @@ export function frameOf(width: number, height: number, picture: Rect, sides = MA
   const box = pictureWindow(width, height, view.width, view.height, 'contain'), filled = box.width < width - 1 || box.height < height - 1;
   return { view, window: filled ? { x: Math.round(box.x), y: Math.round(box.y), width: width - 2 * Math.round(box.x), height: height - 2 * Math.round(box.y) } : { x: 0, y: 0, width, height }, filled };
 }
-
-/** Black borders that are part of the recording, as shares of its size. Only what is black in every bright look counts; a dark tunnel is no border. */
-export function blackBorders(looks: readonly Uint8Array[], width: number, height: number): { left: number; top: number; right: number; bottom: number } {
-  const none = { left: 0, top: 0, right: 0, bottom: 0 }, bright = looks.filter(look => look.reduce((lit, v) => lit + (v > 50 ? 1 : 0), 0) > look.length * .08);
-  if (bright.length < 3) return none;
-  const black = (count: number, at: (i: number) => number) => bright.every(look => { let lit = 0; for (let i = 0; i < count; i++) if (look[at(i)] > 14) lit++; return lit <= count * .01; });
-  const edge = (lines: number, test: (line: number) => boolean) => { let n = 0; while (n < lines / 2 && test(n)) n++; return n; };
-  const top = edge(height, y => black(width, x => y * width + x)), bottom = edge(height, y => black(width, x => (height - 1 - y) * width + x));
-  const left = edge(width, x => black(height, y => y * width + x)), right = edge(width, x => black(height, y => y * width + width - 1 - x));
-  if (width - left - right < width * .2 || height - top - bottom < height * .2) return none;
-  // One line more: the border and the picture are mixed on it.
-  const share = (n: number, all: number) => n ? (n + 1) / all : 0;
-  return { left: share(left, width), top: share(top, height), right: share(right, width), bottom: share(bottom, height) };
-}
-export function insideBorders(width: number, height: number, { left, top, right, bottom }: ReturnType<typeof blackBorders>): Rect {
-  return { x: width * left, y: height * top, width: width * (1 - left - right), height: height * (1 - top - bottom) };
-}
+/** How a recording is cut for the frame: without its black borders, without the game's lowest strip, and below somebody's name; `trim` is the share of the height that this name takes. */
+export const framingOf = (frame: { width: number; height: number }, { width, height }: { width: number; height: number }, borders: Borders, trim = 0): Framing =>
+  frameOf(frame.width, frame.height, belowName(aboveLine(insideBorders(width, height, borders)), height * trim), trim ? NAMED_SIDES : undefined);
 
 export type Camera = { scale: number; x: number; y: number };
 /**

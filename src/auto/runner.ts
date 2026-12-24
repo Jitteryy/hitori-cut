@@ -198,15 +198,17 @@ export function createRunner(deps: Deps) {
 
   /** What somebody laid over the pieces of this edit. */
   async function look(material: readonly Material[], edit: AutoEdit, signal: AbortSignal): Promise<Names> {
-    let cut = 0, left = false;
+    let cut = 0, left = false, bars: Names['bars'];
     for (const { source } of material) {
       const pieces = edit.segments.filter(s => s.sourceId === source.id).map(s => ({ start: s.start, end: s.start + s.duration }));
       if (!pieces.length || !deps.inspect) continue;
       const names = await deps.inspect(source.file, pieces, signal);
       signal.throwIfAborted();
       cut = Math.max(cut, names.cut); left ||= names.left;
+      // All recordings of a reel are cut alike.
+      if (names.bars) bars = { top: Math.max(names.bars.top, bars?.top ?? 0), bottom: Math.max(names.bars.bottom, bars?.bottom ?? 0) };
     }
-    return { cut, left };
+    return { cut, left, ...(bars ? { bars } : {}) };
   }
   /** The first edit where nobody else is advertised. What stands in every piece cannot be avoided, then the best one stays. */
   async function cleanest(material: readonly Material[], edits: AutoEdit[], signal: AbortSignal): Promise<{ edits: AutoEdit[]; names: Names }> {
@@ -289,7 +291,7 @@ export function createRunner(deps: Deps) {
     const told = outro ? accentInvitation(opened.voice.words, length - outro.seconds) : opened.voice.words;
     const words = steadyWords(told, opened.voice.duration).map(({ accent, ...word }) => accent && rules.accents ? { ...word, accent } : word);
     const voice: Voice = { ...opened.voice, words };
-    const settings = reelSettings(edit, new Map(used.map(m => [m.source.id, m.scan])), voice, { logoOpacity: kit.logoOpacity, frame: kit.frame, counter, outro, cut: names.cut }, title, fps), sources = used.map(m => m.source);
+    const settings = reelSettings(edit, new Map(used.map(m => [m.source.id, m.scan])), voice, { logoOpacity: kit.logoOpacity, frame: kit.frame, counter, outro, cut: names.cut, bars: names.bars }, title, fps), sources = used.map(m => m.source);
     // The sound comes first: whatever is wrong with it shows before the long work on the picture.
     const heard = await soundOf({ ...soundPlan(edit, sources, new Map(used.map(m => [m.source.id, m.scan])), fps), voice: opened.voiceFile, seconds: length, words: words.map(({ start, end }) => ({ start, end })) },
       opened.tune ?? null, kitVolumes(kit), null, voice.soundId, settings, signal, step);

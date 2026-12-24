@@ -1,10 +1,11 @@
 import type { Input, InputVideoTrack, VideoSample, VideoSampleSink } from 'mediabunny';
+import { blackBorders, greyOf } from '../auto/borders';
 import type { Guns } from '../auto/sound/reel-sound';
 import { chooseEncoder } from '../native-video-quality';
 import { StoryProblem, type RenderFiles, type YouTubeProject } from './contracts';
 import { shotsOf } from './fire';
 import { RATE } from './mix';
-import { belowName, blackBorders, cameraAt, createCamera, frameOf, insideBorders, NAMED_SIDES, openPainter, wordsUnder, type Framing } from './paint';
+import { cameraAt, createCamera, framingOf, openPainter, wordsUnder, type Framing } from './paint';
 import { openMixer, SoundReader, type Said } from './sound';
 import { checkProject, framesOf, goesOn, place, sourceTime, type Place } from './timeline';
 
@@ -87,10 +88,9 @@ async function measure({ sink, width, height }: Footage, times: readonly number[
   for await (const sample of sink.samplesAtTimestamps(times)) {
     if (!sample) continue;
     try { sample.draw(ctx, 0, 0, w, h); } finally { sample.close(); }
-    const { data } = ctx.getImageData(0, 0, w, h);
-    looks.push(Uint8Array.from({ length: w * h }, (_, i) => (data[i * 4] * 77 + data[i * 4 + 1] * 150 + data[i * 4 + 2] * 29) >> 8));
+    looks.push(greyOf(ctx.getImageData(0, 0, w, h).data));
   }
-  return frameOf(project.width, project.height, belowName(insideBorders(width, height, blackBorders(looks, w, h)), height * trim), trim ? NAMED_SIDES : undefined);
+  return framingOf(project, { width, height }, blackBorders(looks, w, h), trim);
 }
 
 /** Makes the whole MP4 in one go. Runs in a worker; stopping it means ending the worker. */

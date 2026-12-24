@@ -9,6 +9,9 @@ export function pictureRatio(width:number,height:number,sourceWidth:number,sourc
   return shape===undefined?source:clamp(shape,Math.min(out,source),Math.max(out,source));
 }
 
+/** The most that may be cut away at the top. What is left counts as the whole recording everywhere below. */
+export const MAX_CUT_TOP=.25;
+
 /** Where the sharp picture sits. The same rectangle is used by the preview, the canvas and FFmpeg. */
 export function pictureWindow(width:number,height:number,sourceWidth:number,sourceHeight:number,fit:FitMode,shape?:number):Rect {
   if(fit==='crop')return {x:0,y:0,width,height};
@@ -17,10 +20,15 @@ export function pictureWindow(width:number,height:number,sourceWidth:number,sour
   return {x:(width-w)/2,y:(height-h)/2,width:w,height:h};
 }
 
-/** The same rectangle for a video element that lies over the whole output. */
-export function pictureStyle(width:number,height:number,sourceWidth:number,sourceHeight:number,fit:FitMode,cropX:number,shape?:number) {
-  const box=pictureWindow(width,height,sourceWidth,sourceHeight,fit,shape),share=(value:number,whole:number)=>`${value/whole*100}%`;
-  return {left:share(box.x,width),top:share(box.y,height),width:share(box.width,width),height:share(box.height,height),objectFit:'cover' as const,objectPosition:`${cropX*100}% center`};
+/** The same rectangle for a video element that lies over the whole output. A cut top stays in the element, above the window, where pictureClip() hides it. */
+export function pictureStyle(width:number,height:number,sourceWidth:number,sourceHeight:number,fit:FitMode,cropX:number,shape?:number,cut=0) {
+  const box=pictureWindow(width,height,sourceWidth,sourceHeight*(1-cut),fit,shape),tall=box.height/(1-cut),middle=`${(1+cut)*50}%`,share=(value:number,whole:number)=>`${value/whole*100}%`;
+  return {left:share(box.x,width),top:share(box.y-tall*cut,height),width:share(box.width,width),height:share(tall,height),objectFit:'cover' as const,objectPosition:`${cropX*100}% ${cut?middle:'center'}`,...(cut?{transformOrigin:`50% ${middle}`}:{})};
+}
+/** What of that element is seen: the window, also while the picture inside it moves closer. */
+export function pictureClip(zoom:number,cut=0):string {
+  const side=zoom>1?(1-1/zoom)*50:0;
+  return side||cut?`inset(${cut*100+(1-cut)*side}% ${side}% ${(1-cut)*side}%)`:'';
 }
 
 export const PUNCH_SECONDS=.16;

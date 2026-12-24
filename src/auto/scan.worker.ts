@@ -1,5 +1,6 @@
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input, VideoSampleSink } from 'mediabunny';
 import { createLoudness, type Loudness } from './gunfire';
+import { STRIP, STRIPS } from './names';
 import { createObserver, LOOKS, READS } from './observe';
 import type { ScanMessage } from './scan';
 import { LOOK } from './shots';
@@ -7,7 +8,7 @@ import { LOOK } from './shots';
 // Reads the whole recording once, on this device. Only small grids stay in memory, never the frames.
 const post = (message: ScanMessage) => (self as unknown as { postMessage(m: ScanMessage): void }).postMessage(message);
 // Pictures are gathered on a sheet and read back together: every read makes the graphics card finish its queue.
-const LOOK_ROWS = 16, CROP_ROWS = 6;
+const LOOK_ROWS = 16, CROP_ROWS = 6, TOP_ROWS = 4;
 
 onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string }>) => {
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: 8 * 1024 * 1024 }) });
@@ -23,9 +24,11 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
     // Not willReadFrequently: the frame stays on the graphics card, only the small picture is read back (four times faster).
     const small = new OffscreenCanvas(LOOK.width, LOOK.height * LOOK_ROWS).getContext('2d', { alpha: false, willReadFrequently: false })!;
     small.imageSmoothingQuality = 'high';
-    const observer = createObserver(id, width, height), { frame, crop: { x, y, width: w, height: h } } = observer;
+    const observer = createObserver(id, width, height), { frame, strip, crop: { x, y, width: w, height: h } } = observer;
     const crop = new OffscreenCanvas(w, h * CROP_ROWS).getContext('2d', { alpha: false, willReadFrequently: false })!;
     crop.imageSmoothingQuality = 'high';
+    const tops = new OffscreenCanvas(STRIP.width, STRIP.height * TOP_ROWS).getContext('2d', { alpha: false, willReadFrequently: false })!;
+    tops.imageSmoothingQuality = 'high';
     const grey = new Uint8Array(LOOK.width * LOOK.height);
     const lookTimes: number[] = [], cropTimes: number[] = [];
     const readLooks = () => {
@@ -43,12 +46,25 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
       cropTimes.forEach((time, row) => observer.read(time, data.subarray(row * size, (row + 1) * size)));
       cropTimes.length = 0;
     };
+    const readTops = () => {
+      if (!waiting) return;
+      const { data } = tops.getImageData(0, 0, STRIP.width, STRIP.height * waiting), size = STRIP.width * STRIP.height * 4;
+      for (let row = 0; row < waiting; row++) observer.top(data.subarray(row * size, (row + 1) * size));
+      waiting = 0;
+    };
+    let waiting = 0, nextTop = 0;
+    const between = Math.max(1, stated / STRIPS);
     let frames = 0, nextLook = 0, nextRead = 0, told = 0, first = -1, last = 0;
     for await (const sample of new VideoSampleSink(video).samples()) {
       try {
         const time = sample.timestamp;
         if (first < 0) first = time;
         frames++; last = time;
+        if (strip && time >= nextTop) {
+          nextTop = time + between;
+          sample.draw(tops, strip.x, strip.y, strip.width, strip.height, 0, waiting * STRIP.height, STRIP.width, STRIP.height);
+          if (++waiting === TOP_ROWS) readTops();
+        }
         if (time < nextLook - .004 && time < nextRead - .004) continue;
         if (time >= nextLook - .004) {
           nextLook = Math.max(nextLook + 1 / LOOKS, time + .5 / LOOKS);
@@ -67,7 +83,7 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
         if (now - told > 120) { told = now; post({ type: 'progress', progress: Math.min(1, time / stated) }); }
       } finally { sample.close(); }
     }
-    readLooks(); readCrops();
+    readLooks(); readCrops(); readTops();
     // Nothing is planned beyond the last frame that really opened.
     const fps = frames > 1 ? (frames - 1) / (last - first) : 0, scan = observer.finish(fps ? Math.min(stated, last + 1 / fps) : stated, fps, sound);
     post(scan ? { type: 'done', scan } : { type: 'problem', kind: 'empty' });

@@ -11,6 +11,7 @@ import { addReel, addUnsuitable, alreadyUsed, avoidedClips, countRatings, forget
 import { BATCH, BATCHES, shortlist } from './pick';
 import { confirmed, differs, DRAFT_TASTES, grounded, planEdits, shortage, type AutoEdit, type Footage, type Taste } from './plan';
 import { rulesFrom, type Rules } from './ratings';
+import { nameless } from './names';
 import { ScanProblem, type Scan } from './scan';
 import { covered } from './screen';
 import { chooseTitle, plural, type Observed } from './titles';
@@ -68,8 +69,8 @@ const SILENT: Problem = { kind: 'offline', text: 'Лента не отвечае
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const seconds = (n: number) => `${Math.round(n)} ${plural(Math.round(n), 'секунду', 'секунды', 'секунд')}`;
 export const strong = (edit: AutoEdit): boolean => edit.eliminations >= 4 && edit.payoff <= 1.5 && edit.scenes.length >= 3;
-/** Fewer lines or frames than this look soft and jerky on a full-height phone screen, and the title and the captions are lost among somebody else's words. */
-export const crisp = (scan: Pick<Scan, 'width' | 'height' | 'fps' | 'clutter' | 'words' | 'duration'>): boolean => Math.min(scan.width, scan.height) >= 680 && scan.fps >= 28 && scan.clutter < .18 && covered(scan.words, [{ start: 0, end: scan.duration }]) < .4;
+/** Fewer lines or frames than this look soft and jerky on a full-height phone screen, and the title and the captions are lost among somebody else's words. A foreign name that cannot be cut away advertises somebody else. */
+export const crisp = (scan: Pick<Scan, 'width' | 'height' | 'fps' | 'clutter' | 'words' | 'names' | 'duration'>): boolean => Math.min(scan.width, scan.height) >= 680 && nameless(scan.names) && scan.fps >= 28 && scan.clutter < .18 && covered(scan.words, [{ start: 0, end: scan.duration }]) < .4;
 type Seen = { source: Pick<VideoSource, 'id'>; scan: Omit<Facts, 'score'>; clip?: Clip };
 const footageOf = ({ source, scan, clip }: Seen): Footage => ({ sourceId: source.id, duration: scan.duration, events: scan.events, shots: scan.shots, moments: clip?.moments, jumps: scan.jumps, light: scan.light });
 /** Of two clips with fights the clearer one wins a close race. */

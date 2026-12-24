@@ -1,5 +1,6 @@
 import type { FightEvent } from './events';
 import type { Loudness } from './gunfire';
+import type { Names } from './names';
 import type { Words } from './screen';
 import type { Range } from './shots';
 
@@ -13,6 +14,8 @@ export type Scan = {
   clutter: number;
   /** Somebody's subtitles low in the picture. */
   words: Words;
+  /** Somebody's channel or the name of another cheat at the top. Only the page itself looks for it. */
+  names?: Names;
   /** Stretches without a transition, a menu or a picture over the game, and the transitions somebody already made. */
   shots: Range[]; cuts: number[];
   /** Every moment when the whole picture changed at once: cuts, but also a scope or a flash. */

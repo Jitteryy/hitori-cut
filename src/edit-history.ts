@@ -47,6 +47,7 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
       ...(s.killCounter===undefined?{}:{killCounter:{...s.killCounter}}),
       ...(s.outro===undefined?{}:{outro:{...s.outro}}),
       ...(s.pictureShape===undefined?{}:{pictureShape:s.pictureShape}),
+      ...(s.cutTop===undefined?{}:{cutTop:s.cutTop}),
       ...(s.voiceSubtitles===undefined?{}:{voiceSubtitles:{
         ...s.voiceSubtitles,
         words:s.voiceSubtitles.words.map(w=>({...w})),

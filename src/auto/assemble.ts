@@ -45,7 +45,9 @@ export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, v
   // Somebody's subtitles that stay in the picture need their place too.
   const foreign = [...new Set(edit.segments.map(s => s.sourceId))].flatMap(id => { const { words } = scans.get(id)!; return covered(words, edit.segments.filter(s => s.sourceId === id).map(s => ({ start: s.start, end: s.start + s.duration }))) > .1 ? [words] : []; });
   const counted = !!style.counter && edit.segments.some(s => s.kills?.length);
-  const { titleY, captions, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame, foreign, counted);
+  // Nobody follows a call into a channel under the name of another one.
+  const cut = Math.max(0, ...used.map(s => s.names?.cut ?? 0));
+  const { titleY, captions, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame, foreign, counted, cut);
   return {
     ...DEFAULT_SETTINGS, keepFullVideo: true, videoCuts: true, format: 'vertical', resolution: 1080, fps,
     ...look, captions: { ...captions!, pairs: true }, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: titleLines(title), y: titleY, look: 'heavy' },

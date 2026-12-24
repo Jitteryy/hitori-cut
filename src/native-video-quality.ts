@@ -4,14 +4,16 @@ import { loadSubtitleFont } from './subtitle-font';
 import { frameSubtitle } from './subtitle-export';
 import {drawBrandLogo,loadBrandBytes,logoOpacity} from './branding';
 import {introTitleOpacity,introTitleStrip,paintIntroTitle} from './intro-title';
-import {pictureWindow,punchScale} from './picture';
+import {MAX_CUT_TOP,pictureWindow,punchScale} from './picture';
 import {overlayKey,type OverlayPainter} from './overlay';
 import type {OutputFps,Punch} from './contracts';
 import {isOutputFps} from './edited-timing';
 
 export type NativeFraming = { fit: 'blur' | 'contain' | 'crop'; cropX: number;
   /** Width / height of the sharp picture over the blurred fill; the whole frame when absent. */
-  shape?: number };
+  shape?: number;
+  /** Share of the height that is cut away at the top of the recording. */
+  cutTop?: number };
 export type NativeVideoOptions = {
   width: number; height: number; duration: number; fps: OutputFps;
   /** Explicit renderer framing enables standard 720/1080 output and 30fps. Omission preserves the strict original converter. */
@@ -66,7 +68,8 @@ export function nativeFrameTiming(index: number, fps: OutputFps = FPS): { timest
 export function validateNativeGeometry(width: number, height: number, framing?: NativeFraming): void {
   if (framing) {
     if (!['blur', 'contain', 'crop'].includes(framing.fit) || !Number.isFinite(framing.cropX)
-      || framing.cropX < 0 || framing.cropX > 1 || (framing.shape !== undefined && !(framing.shape >= .4 && framing.shape <= 4))) throw new Error('Некорректное кадрирование.');
+      || framing.cropX < 0 || framing.cropX > 1 || (framing.shape !== undefined && !(framing.shape >= .4 && framing.shape <= 4))
+      || (framing.cutTop !== undefined && !(framing.cutTop >= 0 && framing.cutTop <= MAX_CUT_TOP))) throw new Error('Некорректное кадрирование.');
     if (![[720, 1280], [1280, 720], [1080, 1920], [1920, 1080]].some(([w, h]) => width === w && height === h)) {
       throw new Error('Ожидаются стандартные размеры 720p или 1080p.');
     }
@@ -96,9 +99,12 @@ export function nativeDrawRect(width: number, height: number, sourceWidth: numbe
 export function drawNativeFrame(sample: Pick<VideoSample, 'draw'>,
   context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
   width: number, height: number, sourceWidth: number, sourceHeight: number, framing?: NativeFraming, zoom = 1): void {
+  // Everything is laid out for what stays of the recording; a cut top is drawn above that place and never seen.
+  const cut = framing?.cutTop ?? 0, seen = sourceHeight * (1 - cut);
+  const put = (x: number, y: number, w: number, h: number) => sample.draw(context, x, cut ? y - h * cut / (1 - cut) : y, w, cut ? h / (1 - cut) : h);
   const draw = (fit: 'contain' | 'crop', cropX = 0.5, expansion = 0) => {
-    const rect = nativeDrawRect(width + expansion * 2, height + expansion * 2, sourceWidth, sourceHeight, fit, cropX);
-    sample.draw(context, rect.x - expansion, rect.y - expansion, rect.width, rect.height);
+    const rect = nativeDrawRect(width + expansion * 2, height + expansion * 2, sourceWidth, seen, fit, cropX);
+    put(rect.x - expansion, rect.y - expansion, rect.width, rect.height);
   };
   context.save();
   try {
@@ -111,14 +117,14 @@ export function drawNativeFrame(sample: Pick<VideoSample, 'draw'>,
       draw('crop', 0.5, 48); // Extend the background beyond the canvas so blur cannot reveal black edges.
       context.filter = 'none';
     }
-    if (zoom === 1 && (framing.fit !== 'blur' || framing.shape === undefined)) draw(framing.fit === 'crop' ? 'crop' : 'contain', framing.cropX);
+    if (zoom === 1 && (framing.fit === 'crop' || !cut && (framing.fit !== 'blur' || framing.shape === undefined))) draw(framing.fit === 'crop' ? 'crop' : 'contain', framing.cropX);
     else {
       // The window stays, the picture inside it moves closer.
-      const window = pictureWindow(width, height, sourceWidth, sourceHeight, framing.fit, framing.shape);
-      const rect = nativeDrawRect(window.width, window.height, sourceWidth, sourceHeight, 'crop', framing.cropX);
+      const window = pictureWindow(width, height, sourceWidth, seen, framing.fit, framing.shape);
+      const rect = nativeDrawRect(window.width, window.height, sourceWidth, seen, 'crop', framing.cropX);
       context.beginPath(); context.rect(window.x, window.y, window.width, window.height); context.clip();
       const x = window.x + rect.x - (window.width / 2 - rect.x) * (zoom - 1), y = window.y + rect.y - (window.height / 2 - rect.y) * (zoom - 1);
-      sample.draw(context, x, y, rect.width * zoom, rect.height * zoom);
+      put(x, y, rect.width * zoom, rect.height * zoom);
     }
   } finally { context.restore(); }
 }

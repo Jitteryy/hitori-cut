@@ -36,6 +36,8 @@ The narration, checked words, title phrases, invitation, logo strength, framing 
 - The opening title uses the heavy letters of the captions, and one part of it is coloured: the number, otherwise the point of the phrase. It is there from the very first frame, because that frame becomes the cover.
 - The **kill counter** grows at the moment the game reports each kill. It appears only when every kill in the video is confirmed, so its last number is the number in the title. The marks are stored with the pieces: cutting, moving or splitting a piece in the editor keeps them right.
 - The **invitation** comes with the last phrase of the narration: a question, the card of the channel and a finger that presses its button. The fight goes on under it, and the crosshair and the captions stay free. Every video asks another question.
+- **Nobody else is advertised.** Many recordings carry somebody's Telegram channel, the name of another cheat or a sticker at the top. The page finds such words by itself and cuts these rows away; the picture comes a little closer and still fills the screen. Where they stand too low for that, another recording is taken first. In the editor this is the slider **Срезать сверху**.
+- The captions stay above the place where the phone app writes the name and the description.
 - A word of one or two letters shares the screen with the next word, so nothing flashes by.
 - Under a finished video there is a ready text for publishing with **Скопировать подпись**.
 

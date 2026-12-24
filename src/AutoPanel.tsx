@@ -131,6 +131,7 @@ function Finished({reel,post,busy,onEdit,rate,rules}:{reel:Reel;post:string;busy
     <ul className="auto-facts">
       <li>{amount(reel.duration)} с</li><li>{sure} {plural(sure,'килл','килла','киллов')}{edit.knocks>0&&`, ${edit.knocks} ${plural(edit.knocks,'нок','нока','ноков')}`}{maybe>0&&`, ещё ${maybe} под вопросом`}</li><li>{edit.segments.length} {plural(edit.segments.length,'сцена','сцены','сцен')}</li>
       <li>{reel.width}×{reel.height}, {reel.fps} к/с</li><li>Исходник {[...new Set(reel.material.map(m=>`${m.scan.width}×${m.scan.height}, ${Math.round(m.scan.fps)} к/с`))].join('; ')}</li>
+      {!!reel.settings.cutTop&&<li>Чужое название сверху срезано</li>}{reel.material.some(m=>m.scan.names?.left)&&<li>Ниже могла остаться чужая надпись</li>}
       {originals.map((c,i)=><li key={c.id}><a href={c.url} target="_blank" rel="noreferrer">Ролик{originals.length>1&&` ${i+1}`} на Kuaishou</a></li>)}
     </ul>
     <div className="auto-buttons">

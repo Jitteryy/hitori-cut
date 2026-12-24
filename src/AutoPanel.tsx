@@ -1,12 +1,14 @@
 import {useEffect,useRef,useState,useSyncExternalStore,type DragEvent,type InputHTMLAttributes} from 'react';
 import {runner} from './auto/live';
 import {addVoice,openKit,readKit,useVoice,voiceCandidates,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from './auto/kit';
+import {DEFAULT_INVITE,DEFAULT_POST,MAX_POST,parseHeadings,postText,type InviteTexts} from './auto/invite';
 import {countRatings,type Complaint,type ReelRecord} from './auto/memory';
 import {describeRules} from './auto/ratings';
 import type {Chosen,Reel,Stage} from './auto/runner';
 import {BUILT_IN_PHRASES,parsePhrases,plural} from './auto/titles';
 import {confirmed} from './auto/plan';
 import {elapsedLabel} from './editor-ui';
+import {OUTRO_LIMITS} from './outro';
 import {listSounds,loadSound,type SavedSound} from './sound-library';
 import {isSubtitleToken} from './subtitles';
 import {ToolIcon} from './StudioControls';
@@ -27,7 +29,7 @@ const icons={
   file:'M12 16V4m-5 5 5-5 5 5M4 15v5h16v-5',down:'M12 4v12m-5-5 5 5 5-5M4 15v5h16v-5',
   again:'M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5',
   next:'M5 5l9 7-9 7zM18 5v14',cut:'M9 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 9l12 11M8 15 20 4',
-  play:'m8 5 11 7-11 7z',stop:'M6 6h12v12H6z',voice:'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6',
+  play:'m8 5 11 7-11 7z',stop:'M6 6h12v12H6z',copy:'M9 9h11v11H9zM5 15H4V4h11v1',voice:'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM6 11a6 6 0 0 0 12 0M12 17v4M9 21h6',
 };
 const Icon=({name}:{name:keyof typeof icons})=><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]}/></svg>;
 const stages:Record<Stage,string>={search:'Ищу ролик',download:'Скачиваю',scan:'Ищу бои',render:'Собираю',save:'Проверяю и сохраняю'};
@@ -83,7 +85,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
           <div className="auto-blank" data-busy={!!job||undefined}>{job?<strong>{job.progress!==null?`${Math.round(job.progress*100)}%`:'…'}</strong>:<><Icon name="play"/><span>Здесь будет готовый ролик</span></>}</div>}
       </div>
       <div className="auto-side">
-        {job?<Working/>:past?<Past record={past.record} url={past.url} onBack={()=>setPast(null)}/>:reel?<Finished reel={reel} busy={busy} onEdit={()=>void edit()} rate={memory.reels.find(r=>r.id===reel.id)?.complaints??[]} rules={describeRules(countRatings(memory))}/>:null}
+        {job?<Working/>:past?<Past record={past.record} url={past.url} post={postText(kit.post,past.record.title,past.record.invite)} onBack={()=>setPast(null)}/>:reel?<Finished reel={reel} post={postText(kit.post,reel.title,reel.invite)} busy={busy} onEdit={()=>void edit()} rate={memory.reels.find(r=>r.id===reel.id)?.complaints??[]} rules={describeRules(countRatings(memory))}/>:null}
         {(problem||trouble)&&!job&&<div className="auto-problem" role="alert"><p>{trouble||problem!.text}</p>{!trouble&&problem!.offer&&<button type="button" className="auto-offer" disabled={busy} onClick={()=>start(problem!.offer==='again'?runner.again:runner.draft)}><Icon name={problem!.offer==='again'?'again':'cut'}/>{problem!.offer==='again'?'Собрать из прошлых роликов':'Собрать черновик по звуку'}</button>}<button type="button" className="text-button" onClick={()=>{setTrouble('');runner.dismiss();}}>Понятно</button></div>}
         {notice&&!job&&<p className="auto-note" role="status">{notice}</p>}
         {!job&&<div className="auto-actions" data-first={!reel&&!past||undefined}>
@@ -113,7 +115,13 @@ function Working(){
   </div>;
 }
 
-function Finished({reel,busy,onEdit,rate,rules}:{reel:Reel;busy:boolean;onEdit:()=>void;rate:Complaint[];rules:string[]}){
+/** What to write under the video when it is published. */
+function Post({text}:{text:string}){
+  const [state,setState]=useState<'copied'|'failed'|''>('');
+  useEffect(()=>setState(''),[text]);
+  return <div className="auto-post"><p>{text}</p><button type="button" onClick={()=>void navigator.clipboard.writeText(text).then(()=>setState('copied'),()=>setState('failed'))}>{state==='copied'?<ToolIcon name="check" size={18}/>:<Icon name="copy"/>}{state==='copied'?'Скопировано':'Скопировать подпись'}</button>{state==='failed'&&<small role="alert">Браузер не дал скопировать. Выдели текст и нажми Ctrl+C.</small>}</div>;
+}
+function Finished({reel,post,busy,onEdit,rate,rules}:{reel:Reel;post:string;busy:boolean;onEdit:()=>void;rate:Complaint[];rules:string[]}){
   const {edit}=reel,sure=edit.scenes.flatMap(s=>s.events).filter(confirmed).length,maybe=edit.eliminations-sure;
   const originals=reel.material.flatMap(m=>m.clip??[]);
   return <div className="auto-finished">
@@ -130,14 +138,16 @@ function Finished({reel,busy,onEdit,rate,rules}:{reel:Reel;busy:boolean;onEdit:(
       <button type="button" disabled={busy} onClick={()=>void runner.remake()}><Icon name="again"/>Переделать</button>
       <button type="button" disabled={busy} onClick={onEdit}><Icon name="cut"/>Править вручную</button>
     </div>
+    <Post text={post}/>
     {reel.saved?<p className="auto-saved"><ToolIcon name="check" size={15}/>Копия лежит в «Моих видео»</p>:<p className="auto-saved" role="alert">Не сохранилось в «Мои видео»: {reel.saveProblem} <button type="button" className="text-button" onClick={()=>void runner.keep()}>Попробовать ещё раз</button></p>}
     <div className="auto-rate" role="group" aria-label="Что не так с роликом"><span>Что не так?</span>{(Object.keys(complaints) as Complaint[]).map(c=><button type="button" key={c} aria-pressed={rate.includes(c)} onClick={()=>runner.rate(reel.id,c)}>{complaints[c]}</button>)}</div>
     {rate.length>0&&<p className="auto-note" role="status">Учту в следующих роликах. {rules.join(' ')}</p>}
   </div>;
 }
-function Past({record,url,onBack}:{record:ReelRecord;url:string;onBack:()=>void}){
+function Past({record,url,post,onBack}:{record:ReelRecord;url:string;post:string;onBack:()=>void}){
   return <div className="auto-finished"><p className="auto-ready">Прошлый ролик</p><h2>{record.title||'Без надписи'}</h2>
     <div className="auto-buttons"><a className="auto-download" href={url} download={record.name}><Icon name="down"/>Скачать</a><button type="button" onClick={onBack}>Закрыть</button></div>
+    <Post text={post}/>
   </div>;
 }
 
@@ -209,12 +219,30 @@ function Settings({kit,voice,busy,onChange,onVoice}:{kit:Kit;voice:VoiceKit;busy
         <textarea id="auto-phrases" rows={8} spellCheck={false} value={phrases} onChange={e=>setPhrases(e.target.value)} onBlur={()=>{const list=parsePhrases(phrases);setPhrases(list.join('\n'));onChange({...kit,phrases:list});}}/>
         <button type="button" className="text-button" onClick={()=>{setPhrases(BUILT_IN_PHRASES.join('\n'));onChange({...kit,phrases:[...BUILT_IN_PHRASES]});}}>Вернуть исходный список</button>
       </section>
+      <Invitation kit={kit} onChange={onChange}/>
       <section><h3>Твои оценки</h3>
         {rules.length?<><ul>{rules.map(r=><li key={r}>{r}</li>)}</ul><button type="button" className="text-button" onClick={runner.resetRatings}>Сбросить оценки</button></>:<p>Пока пусто. Отметь под готовым роликом, что не понравилось, и правила отбора изменятся.</p>}
         <small>Это простые правила в этом браузере, нейросеть на оценках не учится.</small>
       </section>
     </fieldset>
   </details>;
+}
+
+const inviteLabels:Record<keyof InviteTexts,string>={name:'Имя канала',note:'Строка под именем',button:'Надпись на кнопке',link:'Строка под карточкой'};
+function Invitation({kit,onChange}:{kit:Kit;onChange:(kit:Kit)=>void}){
+  const {invite}=kit,[headings,setHeadings]=useState(()=>invite.headings.join('\n')),[post,setPost]=useState(kit.post);
+  const save=(patch:Partial<Kit['invite']>)=>onChange({...kit,invite:{...invite,...patch}});
+  return <section className="auto-invite"><h3>Призыв и счётчик</h3>
+    <label className="auto-check"><input type="checkbox" checked={invite.on} onChange={e=>save({on:e.target.checked})}/>Звать в Telegram на последних секундах</label>
+    {invite.on&&<>
+      <div className="auto-invite-texts">{(Object.keys(inviteLabels) as (keyof InviteTexts)[]).map(key=><label key={key}>{inviteLabels[key]}<input key={invite[key]} defaultValue={invite[key]} maxLength={OUTRO_LIMITS[key]} onBlur={e=>{const value=e.target.value.replace(/\s+/g,' ').trim();if(value!==invite[key])save({[key]:value||(key==='name'||key==='button'?DEFAULT_INVITE[key]:'')});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>)}</div>
+      <label>Вопросы над карточкой, по одному на строку. Каждый раз новый.<textarea rows={6} spellCheck={false} value={headings} onChange={e=>setHeadings(e.target.value)} onBlur={()=>{const list=parseHeadings(headings);setHeadings(list.join('\n'));save({headings:list});}}/></label>
+    </>}
+    <label className="auto-check"><input type="checkbox" checked={kit.counter} onChange={e=>onChange({...kit,counter:e.target.checked})}/>Счётчик киллов наверху</label>
+    <small>Появится, только когда все киллы в ролике подтверждены игрой. Иначе число могло бы врать.</small>
+    <label>Подпись для публикации. {'{надпись}'} и {'{призыв}'} возьму из ролика.<textarea rows={3} maxLength={MAX_POST} spellCheck={false} value={post} onChange={e=>setPost(e.target.value)} onBlur={()=>{const text=post.trim()||DEFAULT_POST;setPost(text);onChange({...kit,post:text});}}/></label>
+    <button type="button" className="text-button" onClick={()=>{setHeadings(DEFAULT_INVITE.headings.join('\n'));setPost(DEFAULT_POST);onChange({...kit,counter:true,invite:DEFAULT_INVITE,post:DEFAULT_POST});}}>Вернуть, как было</button>
+  </section>;
 }
 
 function Words({voice,onChange}:{voice:VoiceKit;onChange:(words:VoiceKit['words'])=>void}){

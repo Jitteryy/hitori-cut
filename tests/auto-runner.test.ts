@@ -8,6 +8,7 @@ import {createRunner,crisp,MAX_ORIGINALS,reelName,type Deps} from '../src/auto/r
 import {ScanProblem,type Scan} from '../src/auto/scan';
 import type {Clip} from '../src/metro-feed';
 import {parseProject} from '../src/project';
+import {killTimes} from '../src/kill-counter';
 
 const LENGTH=18.6,soundId='sound-'+'a'.repeat(64);
 const event=(result:number,kind:FightKind='elimination',confidence=.9):FightEvent=>({id:`${kind}-${result}`,sourceId:'a',kind,start:result-1.4,action:result-.3,result,end:result+1.5,confidence,evidence:['reward','notice'],own:true,area:null});
@@ -211,6 +212,35 @@ test('ratings change the next edit at once and can be forgotten',async()=>{
   w.runner.rate(id,'effects');assert.deepEqual(w.memory().reels[0].complaints,['effects']);
   await w.runner.edit([{file:file('good')}]);assert.ok(w.runner.get().reel!.edit.segments.every(s=>!s.punch));
   w.runner.resetRatings();await w.runner.edit([{file:file('good')}]);assert.ok(w.runner.get().reel!.edit.segments.some(s=>s.punch));
+});
+test('the counter ends with the number of the title, and every video asks another question',async()=>{
+  const sent:ExportRequest[]=[],render=async(request:ExportRequest)=>{sent.push(request);return {blob:new Blob(['mp4']),width:1080,height:1920,duration:LENGTH} as unknown as ExportResult;};
+  const w=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50])},{render});
+  await w.runner.auto();const first=w.runner.get().reel!;await w.runner.auto();const second=w.runner.get().reel!;
+  for(const [i,reel] of [first,second].entries()){
+    const {settings,segments}=sent[i],times=killTimes(segments);
+    assert.ok(settings.killCounter);assert.equal(times.length,reel.edit.eliminations);assert.equal(settings.introTitle?.look,'heavy');assert.equal(settings.captions?.pairs,true);
+    const said=/\d+/.exec(reel.title.replace(/за \d+.*/,''));if(said)assert.equal(Number(said[0]),times.length);
+    // Every mark is the moment the game shows the kill.
+    assert.deepEqual(segments.flatMap(s=>s.kills??[]),reel.edit.scenes.flatMap(s=>s.events).map(e=>e.result));
+    assert.equal(settings.outro?.heading,reel.invite);assert.ok(settings.outro!.seconds>=2&&settings.outro!.seconds<=3.1);
+  }
+  assert.notEqual(first.invite,second.invite);assert.deepEqual(w.memory().reels.map(r=>r.invite),[first.invite,second.invite]);
+  const saved=parseProject(w.runner.project()!.json);assert.deepEqual(saved.segments,sent[1].segments);assert.deepEqual(saved.settings.outro,sent[1].settings.outro);
+});
+test('a kill in doubt is never counted aloud, and both parts can be switched off',async()=>{
+  const events=RICH.map((t,i)=>event(t,'elimination',i%2?.74:.9)),doubt=world({mine:scan([],{events})});
+  assert.equal(await doubt.runner.edit([{file:file('mine')}]),true);
+  const {edit,settings,title}=doubt.runner.get().reel!,sure=edit.scenes.flatMap(s=>s.events).filter(e=>e.confidence>=.8).length;
+  if(sure<edit.eliminations){assert.equal(settings.killCounter,undefined);assert.ok(edit.segments.every(s=>!s.kills));assert.doesNotMatch(title,/\d/);}
+  else assert.fail('the doubtful kills did not reach the edit, the test proves nothing');
+  const base=withVoice(EMPTY_KIT,{soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]});
+  const off=world({mine:scan(RICH)},{kit:()=>({...base,counter:false,invite:{...base.invite,on:false}})});
+  await off.runner.edit([{file:file('mine')}]);const plain=off.runner.get().reel!;
+  assert.deepEqual([plain.settings.killCounter,plain.settings.outro,plain.invite],[undefined,undefined,undefined]);assert.ok(!('invite' in off.memory().reels[0]));
+  const rated=world({mine:scan(RICH)});
+  for(let i=0;i<2;i++){await rated.runner.edit([{file:file('mine')}]);assert.ok(rated.runner.get().reel!.settings.killCounter);rated.runner.rate(rated.runner.get().reel!.id,'effects');}
+  await rated.runner.edit([{file:file('mine')}]);assert.equal(rated.runner.get().reel!.settings.killCounter,undefined);assert.ok(rated.runner.get().reel!.settings.outro,'the invitation is not an effect');
 });
 test('the reel opens as an ordinary project with the same pieces and the whole voice',async()=>{
   const w=world({good:scan(RICH)});assert.equal(w.runner.project(),null);await w.runner.auto();

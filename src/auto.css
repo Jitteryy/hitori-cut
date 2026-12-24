@@ -40,6 +40,10 @@
 .auto-buttons button {flex:1 1 150px}
 .auto-saved {display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0;color:var(--a-muted);font-size:13.5px}
 .auto-saved svg {color:var(--a-good)}
+.auto-post {display:grid;gap:10px;padding:14px 16px;border:1px solid var(--a-line);border-radius:12px;background:var(--a-panel)}
+.auto-post p {margin:0;font-size:14px;line-height:1.55;white-space:pre-line;overflow-wrap:anywhere;user-select:text}
+.auto-post button {justify-self:start;min-height:38px;padding:7px 14px;font-size:13.5px}
+.auto-post small {color:var(--a-bad)}
 .auto-rate {display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding-top:14px;border-top:1px solid var(--a-line);font-size:13.5px;color:var(--a-muted)}
 .auto-rate span {margin-right:4px}
 .auto-rate button {min-height:36px;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:650;background:transparent}
@@ -99,6 +103,7 @@
 .auto-settings .auto-check {display:flex;align-items:center;gap:10px;font-weight:600}
 .auto-check input {width:18px;height:18px;margin:0;accent-color:var(--a-key)}
 .auto-phrases label {color:var(--a-muted);font-weight:550}
+.auto-invite-texts {display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
 .auto-row {display:flex;flex-wrap:wrap;gap:8px}
 .auto-words summary {cursor:pointer;font-weight:650;min-height:32px}
 .auto-word-list {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}

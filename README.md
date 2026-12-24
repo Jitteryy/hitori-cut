@@ -22,14 +22,24 @@ Autosave remains a separate lightweight draft. If its source files still match a
 
 ## Automatic edit
 
-Open [Автомонтаж](https://jitteryy.github.io/hitori-cut/#auto) and choose a narration once. After that one press makes a finished vertical video of about the narration's length: the narration once and uncut, one-word captions, a short opening title and the logo.
+Open [Автомонтаж](https://jitteryy.github.io/hitori-cut/#auto) and choose a narration once. After that one press makes a finished vertical video of about the narration's length: the narration once and uncut, one-word captions, a short opening title, a kill counter, an invitation to the channel over the last seconds, and the logo.
 
 - **Автомонтаж** (later **Найти другой**) takes the clip of the feed below that gives the strongest video for this narration. The kills in the feed are counted beforehand (see [below](#what-needs-the-network)), so usually one download is enough; the page still looks through the clip itself before it cuts anything. Clips nobody counted yet come after the strong ones, and without the numbers several originals are tried until one carries the whole narration. A soft or jerky picture, or one covered with somebody else's words, is used only when nothing clearer was found, and is not downloaded again before the others. When the feed has nothing new, **Собрать из прошлых роликов** makes another edit of a clip that was used before, the strongest one first.
 - **Смонтировать** next to the feed clip or at an imported link, **Смонтировать свой файл**, and **Автомонтаж** above an open montage make the same edit from exactly that footage. The choice is never replaced. If the usual rules find too little, the result is labelled as a draft; if there is no fight, it says so and makes nothing.
 - **Переделать** changes the selection: another opening, and at least a quarter of the scenes are different. If the footage has no other good selection, it says so.
 - **Править вручную** opens the reel as an ordinary project with the same pieces, words, title and mix. The montage that was open is saved as its own project first.
 
-The narration, checked words, title phrases, logo strength, framing and mix are kept in this browser. If the site data was cleared, the screen names the file to choose again. Words are recognised on the device (GigaAM, 225 MB, first use only) and can be corrected; **Сохранить слова в файл** writes them to a small file that restores them without the model.
+The narration, checked words, title phrases, invitation, logo strength, framing and mix are kept in this browser. If the site data was cleared, the screen names the file to choose again. Words are recognised on the device (GigaAM, 225 MB, first use only) and can be corrected; **Сохранить слова в файл** writes them to a small file that restores them without the model.
+
+### Title, counter and invitation
+
+- The opening title uses the heavy letters of the captions, and one part of it is coloured: the number, otherwise the point of the phrase. It is there from the very first frame, because that frame becomes the cover.
+- The **kill counter** grows at the moment the game reports each kill. It appears only when every kill in the video is confirmed, so its last number is the number in the title. The marks are stored with the pieces: cutting, moving or splitting a piece in the editor keeps them right.
+- The **invitation** comes with the last phrase of the narration: a question, the card of the channel and a finger that presses its button. The fight goes on under it, and the crosshair and the captions stay free. Every video asks another question.
+- A word of one or two letters shares the screen with the next word, so nothing flashes by.
+- Under a finished video there is a ready text for publishing with **Скопировать подпись**.
+
+All of it can be changed or turned off in **Настройки автомонтажа → Призыв и счётчик**, and for a single video in the editor (**Призыв в конце**, **Счётчик киллов**). Projects of earlier versions keep their look. The preview and both exporters draw from the same module, `src/overlay.ts`.
 
 ### How moments are found
 
@@ -53,7 +63,7 @@ Under a finished video, up to four remarks can be marked. They are plain numbers
 | Слабые киллы: least confidence | 0.7 | 0.8, no knocks | |
 | Есть паузы: longest lead-in (2.6 s) | 2.1 s | 1.75 s | 1.5 s |
 | Плохая картинка: least share of sharp frames in a feed clip (50%) | 80% | 90% | 95% |
-| Много эффектов | no push | no coloured words | |
+| Много эффектов | no push | no coloured words, no kill counter | |
 
 ### What needs the network
 

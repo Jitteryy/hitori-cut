@@ -96,21 +96,27 @@ const fill = (text: string, seen: Observed) => text
   .replaceAll('{киллы}', `${seen.eliminations} ${plural(seen.eliminations, 'килл', 'килла', 'киллов')}`)
   .replaceAll('{секунды}', `${Math.floor(seen.seconds)} ${plural(Math.floor(seen.seconds), 'секунду', 'секунды', 'секунд')}`);
 
-const LINE = 24;
-/** Breaks a long title into lines of similar length, and never after a preposition or a number. */
+/** So many heavy letters fill the width of the picture; up to the second number they only get a little smaller. */
+const LINE = 16, LONG_LINE = 18, MOST_LINES = 3;
+type Lines = { longest: number; price: number; lines: string[] };
+/** Breaks a long title into lines of similar length: gladly after a comma, never after a preposition, «не» or a number that counts what follows. */
 export function titleLines(text: string): string {
-  const words = text.trim().split(/\s+/), lines = Math.min(3, words.length, Math.ceil(text.trim().length / LINE));
-  const split = (from: number, left: number): { cost: number; lines: string[] } => {
-    if (left === 1) { const line = words.slice(from).join(' '); return { cost: line.length, lines: [line] }; }
-    let best: { cost: number; lines: string[] } | undefined;
+  const words = text.trim().split(/\s+/), most = Math.min(MOST_LINES, words.length);
+  const price = (word: string, next: string) => /[,:.!?]$/.test(word) ? -1.5 : /^\d+$/.test(word) ? next.length > 2 ? 6 : 0 : word.length <= 2 ? 6 : 0;
+  const split = (from: number, left: number): Lines => {
+    if (left === 1) { const line = words.slice(from).join(' '); return { longest: line.length, price: 0, lines: [line] }; }
+    let best: Lines | undefined;
     for (let to = from + 1; to <= words.length - left + 1; to++) {
-      const line = words.slice(from, to).join(' '), rest = split(to, left - 1), last = words[to - 1];
-      const cost = Math.max(line.length, rest.cost) + (last.length <= 2 || /^\d+$/.test(last) ? 6 : 0);
-      if (!best || cost < best.cost) best = { cost, lines: [line, ...rest.lines] };
+      const line = words.slice(from, to).join(' '), rest = split(to, left - 1);
+      const next = { longest: Math.max(line.length, rest.longest), price: price(words[to - 1], words[to]) + rest.price, lines: [line, ...rest.lines] };
+      if (!best || next.longest + next.price < best.longest + best.price) best = next;
     }
     return best!;
   };
-  return lines < 2 ? words.join(' ') : split(0, lines).lines.join('\n');
+  for (let count = Math.min(most, Math.ceil(text.trim().length / LINE)); ; count++) {
+    const { longest, lines } = split(0, count);
+    if (longest <= LONG_LINE || count >= most) return lines.join('\n');
+  }
 }
 
 /** The person's own lines count as true, but a line with a number still needs confirmed kills and no doubtful ones. */

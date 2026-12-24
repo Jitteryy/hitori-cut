@@ -2,8 +2,9 @@ import type { EditSettings, ExportRequest, ExportResult, OutputFps, VideoSource 
 import type { Feedback } from '../discovery';
 import type { Clip } from '../metro-feed';
 import { serializeProject, sourceKey } from '../project';
-import { exportRequest, outputFps, reelSeconds, reelSettings, type Voice } from './assemble';
-import { steadyWords } from './captions';
+import { exportRequest, markKills, outputFps, reelSeconds, reelSettings, type Voice } from './assemble';
+import { accentInvitation, steadyWords } from './captions';
+import { chooseHeading, inviteSeconds } from './invite';
 import { KitProblem, type Kit, type KitFiles, type VoiceKit } from './kit';
 import type { Facts } from './known';
 import { addReel, addUnsuitable, alreadyUsed, avoidedClips, countRatings, forgetRatings, poorClips, toggleComplaint, type Complaint, type Memory, type Unsuitable } from './memory';
@@ -22,7 +23,7 @@ export type ProblemKind = 'setup' | 'offline' | 'empty' | 'fights' | 'download' 
 export type Problem = { kind: ProblemKind; text: string; /** What is still possible if the person wants it: another edit of used clips, or a draft built on the sound of shots. */ offer?: 'again' | 'sound' };
 type Material = { source: VideoSource; scan: Scan; clip?: Clip };
 export type Reel = {
-  id: string; url: string; blob: Blob; name: string; title: string; width: number; height: number; fps: OutputFps; duration: number;
+  id: string; url: string; blob: Blob; name: string; title: string; /** The question at the end. */ invite?: string; width: number; height: number; fps: OutputFps; duration: number;
   edit: AutoEdit; settings: EditSettings; material: Material[]; voice: VoiceKit; files: { voice: File; music?: File };
   /** Every edit already made from this footage. A remake must differ from all of them. */
   made: AutoEdit[];
@@ -174,13 +175,18 @@ export function createRunner(deps: Deps) {
     return { queue: [...rated.filter(r => r.level), ...rated.filter(r => !r.level).slice(0, 3)].slice(0, BATCH).map(r => r.clip), poor };
   }
 
-  async function make(setup: Setup, material: Material[], edit: AutoEdit, made: AutoEdit[], draft: boolean, startedAt: number, signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void): Promise<Reel> {
+  async function make(setup: Setup, material: Material[], planned: AutoEdit, made: AutoEdit[], draft: boolean, startedAt: number, signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void): Promise<Reel> {
     const { kit, opened, rules } = setup, fps = outputFps(material.map(m => m.scan)), length = reelSeconds(opened.voice.duration, fps);
-    const used = material.filter(m => edit.segments.some(s => s.sourceId === m.source.id)), seen = observe(edit, used, length);
+    const used = material.filter(m => planned.segments.some(s => s.sourceId === m.source.id)), seen = observe(planned, used, length);
+    // A number is only counted aloud when no other kill is in doubt.
+    const counter = kit.counter && rules.counter && seen.exact, edit = counter ? markKills(planned) : planned;
     const { phrase, title } = chooseTitle(kit.phrases, seen, state.memory.reels.map(r => r.phrase), state.memory.reels.length);
-    const words = steadyWords(opened.voice.words, opened.voice.duration).map(({ accent, ...word }) => accent && rules.accents ? { ...word, accent } : word);
+    const { on, headings, ...texts } = kit.invite, invite = on ? chooseHeading(headings, state.memory.reels.flatMap(r => r.invite ?? [])) : undefined;
+    const outro = invite === undefined ? undefined : { seconds: inviteSeconds(opened.voice.words, length), heading: invite, ...texts };
+    const told = outro ? accentInvitation(opened.voice.words, length - outro.seconds) : opened.voice.words;
+    const words = steadyWords(told, opened.voice.duration).map(({ accent, ...word }) => accent && rules.accents ? { ...word, accent } : word);
     const voice: Voice = { ...opened.voice, words };
-    const settings = reelSettings(edit, new Map(used.map(m => [m.source.id, m.scan])), voice, { logoOpacity: kit.logoOpacity, frame: kit.frame, volume: kit.gameVolume, music: kit.music }, title, fps);
+    const settings = reelSettings(edit, new Map(used.map(m => [m.source.id, m.scan])), voice, { logoOpacity: kit.logoOpacity, frame: kit.frame, volume: kit.gameVolume, music: kit.music, counter, outro }, title, fps);
     const files = { voice: opened.voiceFile, music: opened.musicFile };
     step('render', 'Собираю видео', 0);
     signal.throwIfAborted();
@@ -200,11 +206,11 @@ export function createRunner(deps: Deps) {
     const id = `reel-${deps.now().toString(36)}-${serial}`;
     // Only a finished, checked file counts as use of the clip.
     remember(addReel(state.memory, {
-      id, at: deps.now(), title, phrase, name, duration: output.duration, clips: used.flatMap(m => m.clip ? [m.clip.id] : []), patterns: used.map(m => patternOf(m.scan)),
+      id, at: deps.now(), title, phrase, ...(invite ? { invite } : {}), name, duration: output.duration, clips: used.flatMap(m => m.clip ? [m.clip.id] : []), patterns: used.map(m => patternOf(m.scan)),
       signature: edit.signature, opening: edit.scenes[0].key, video, complaints: [], ...(draft ? { draft: true as const } : {}),
     }));
     return {
-      id, url: deps.url(output.blob), blob: output.blob, name, title, width: output.width, height: output.height, fps, duration: output.duration,
+      id, url: deps.url(output.blob), blob: output.blob, name, title, invite, width: output.width, height: output.height, fps, duration: output.duration,
       edit, settings, material: used, voice: opened.voice, files, made: [...made, edit], draft, saved: !!video, saveProblem, seconds: (deps.now() - startedAt) / 1000,
     };
   }

@@ -2,12 +2,14 @@ import type {AudioRange} from './contracts';
 
 /** Source seconds until mapped through the selected audio's retained ranges. */
 export type SubtitleWord = {start:number; end:number; text:string; recognizedText?:string; manual?:true; accent?:true};
-/** Optional caption look: the baseline as a share of the frame height, and a small settling motion instead of the swipe. */
-export type CaptionStyle = Readonly<{y:number}>;
+/** Optional caption look: the baseline as a share of the frame height, and a small settling motion instead of the swipe.
+ * With `pairs` a short word shares the screen with the next one. */
+export type CaptionStyle = Readonly<{y:number; pairs?:true}>;
 export function parseCaptionStyle(value:unknown):CaptionStyle {
-  const y=(value as Partial<CaptionStyle>|null)?.y;
+  const {y,pairs}=(value??{}) as Partial<CaptionStyle>;
   if(typeof y!=='number'||!Number.isFinite(y)||y<.2||y>.95)throw new Error('Некорректная высота субтитров.');
-  return {y};
+  if(pairs!==undefined&&pairs!==true)throw new Error('Некорректный вид субтитров.');
+  return {y,...(pairs?{pairs}:{})};
 }
 export type SubtitleReplacement = Readonly<{from:string; to:string}>;
 export const CURRENT_SUBTITLE_MODEL = 'gigaam-v3-ctc-int8' as const;
@@ -137,6 +139,24 @@ export function mapSubtitleWords(words:readonly SubtitleWord[],ranges:readonly A
   return out;
 }
 
+const paired=new WeakMap<readonly SubtitleWord[],SubtitleWord[]>();
+const PAIR_LENGTH=14,PAIR_SECONDS=.18;
+/** «в», «с» or «не» alone flash by and say nothing, so they stay with the word they belong to. The stored words do not change. */
+export function pairWords(words:readonly SubtitleWord[]):SubtitleWord[] {
+  const known=paired.get(words);if(known)return known;
+  const out:SubtitleWord[]=[];let short=false;
+  for(const word of words){
+    const last=out.at(-1);
+    if(last&&short&&word.start-last.end<.05&&last.text.length+1+word.text.length<=PAIR_LENGTH){
+      const {accent:_accent,...rest}=last,accent=last.accent||word.accent?{accent:true as const}:{};
+      out[out.length-1]={...rest,end:word.end,text:`${last.text} ${word.text}`,...accent};
+    }else out.push(word);
+    short=word.text.length<=2||word.text.length===3&&word.end-word.start<PAIR_SECONDS;
+  }
+  paired.set(words,out);
+  return out;
+}
+
 function activeSubtitle(words:readonly SubtitleWord[],time:number):SubtitleWord|undefined {
   let lo=0,hi=words.length;
   while(lo<hi){const mid=(lo+hi)>>>1;if(words[mid].end<=time)lo=mid+1;else hi=mid;}
@@ -158,7 +178,7 @@ const SETTLE_SECONDS=.15;
 /** One word on screen. Sample the eased edge motion on the edit clock so scrubbing
  * and either exporter see the same frame. Leave a steady center even for short words. */
 export function subtitlePoseAt(words:readonly SubtitleWord[],time:number,style?:CaptionStyle):SubtitlePose {
-  const word=activeSubtitle(words,time);
+  const word=activeSubtitle(style?.pairs?pairWords(words):words,time);
   if(!word)return EMPTY_POSE;
   const duration=word.end-word.start,accent=word.accent?{accent:word.accent}:{};
   if(style){

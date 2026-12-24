@@ -1,5 +1,7 @@
 import type {CaptionStyle, SubtitleWord, VoiceSubtitles} from './subtitles';
 import type {IntroTitle} from './intro-title';
+import type {KillCounter} from './kill-counter';
+import type {Outro} from './outro';
 export type FitMode = 'blur' | 'crop' | 'contain';
 export type OutputFormat = 'vertical' | 'landscape';
 export type Candidate = { time: number; score: number; reason: 'audio' | 'motion' | 'manual' | 'fallback' };
@@ -19,7 +21,9 @@ export type MusicAnalysis = { bpm: number | null; confidence: number; beats: num
 export type MusicSource = { file: File; url: string; name: string; duration: number; analysis: MusicAnalysis | null };
 /** A short push towards the middle of the picture. `at` is a source time, so splitting or trimming the piece keeps it in place. */
 export type Punch = { at: number; scale: number };
-export type Segment = { id: string; sourceId: string; start: number; duration: number; score: number; reason: Candidate['reason']; punch?: Punch };
+export type Segment = { id: string; sourceId: string; start: number; duration: number; score: number; reason: Candidate['reason']; punch?: Punch;
+  /** Source times of confirmed eliminations, counted aloud on the picture. */
+  kills?: number[] };
 export type AudioRange = { start: number; duration: number };
 export type SoundLayer = { soundId: string; name: string; start: number; volume: number };
 export type ExportSoundLayer = Omit<SoundLayer, 'name'> & { file: File };
@@ -40,6 +44,10 @@ export type EditSettings = {
   captions?: CaptionStyle;
   /** Width / height of the sharp picture over the blurred fill. Absent shows the whole frame. */
   pictureShape?: number;
+  /** Counts the eliminations marked in the pieces. Absent shows no counter. */
+  killCounter?: KillCounter;
+  /** An invitation over the last seconds of the video. */
+  outro?: Outro;
   /** Zero disables the supplied transparent hsoftt corner branding. */
   logoOpacity?: number;
   duration: number;

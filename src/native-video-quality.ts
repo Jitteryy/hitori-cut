@@ -5,6 +5,7 @@ import { frameSubtitle } from './subtitle-export';
 import {drawBrandLogo,loadBrandBytes,logoOpacity} from './branding';
 import {introTitleOpacity,introTitleStrip,paintIntroTitle} from './intro-title';
 import {pictureWindow,punchScale} from './picture';
+import {overlayKey,type OverlayPainter} from './overlay';
 import type {OutputFps,Punch} from './contracts';
 import {isOutputFps} from './edited-timing';
 
@@ -24,6 +25,8 @@ export type NativeVideoOptions = {
   introText?: string;
   /** Middle of the title as a share of the height. */
   introY?: number;
+  /** The heavy title, the kill counter and the invitation, on the clock of the whole output. */
+  overlay?: Pick<OverlayPainter, 'at' | 'draw'>;
   /** One small push into the picture, at a time of the source. */
   punch?: Punch;
   firstOutputFrame?: number;
@@ -377,7 +380,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     }
     let drawn: VideoSample | undefined;
     let drawnSubtitle: SubtitlePose | undefined;
-    let drawnTitleAlpha=0,drawnZoom=1;
+    let drawnTitleAlpha=0,drawnZoom=1,drawnOverlay='';
     const message = `Быстрый локальный H.264: ${options.width}×${options.height}, ${fps} fps, вся запись. Недостающие кадры повторяются.`;
     for (let index = 0; index < frameCount; index++) {
       check();
@@ -392,7 +395,8 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
       const caption = frameSubtitle(options.subtitles, outputFrame, fps, options.captions);
       const zoom = punchScale(options.punch, sourceTime);
       const titleAlpha=titleCanvas?introTitleOpacity(outputFrame/fps):0;
-      if (drawn !== current || !samePose(drawnSubtitle, caption) || drawnTitleAlpha!==titleAlpha || drawnZoom!==zoom) {
+      const over=options.overlay?.at(outputFrame/fps),overKey=over?overlayKey(over):'';
+      if (drawn !== current || !samePose(drawnSubtitle, caption) || drawnTitleAlpha!==titleAlpha || drawnZoom!==zoom || drawnOverlay!==overKey) {
         drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing, zoom);
         drawnZoom=zoom;
         if(logo)drawBrandLogo(context,logo,options.width,options.height,opacity);
@@ -400,6 +404,8 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
           context.save();context.globalAlpha=titleAlpha;context.drawImage(titleCanvas,0,titleY);context.restore();
         }else if(titleCanvas){titleCanvas.width=titleCanvas.height=1;titleCanvas=undefined;}
         drawnTitleAlpha=titleAlpha;
+        if(over)options.overlay!.draw(context,over);
+        drawnOverlay=overKey;
         drawSubtitle(context, options.width, options.height, caption, 1, options.captions);
         drawnSubtitle = caption;
         drawn = current;

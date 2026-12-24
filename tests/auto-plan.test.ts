@@ -207,8 +207,14 @@ test('the person\'s own list is cleaned, and an empty one returns the original',
 });
 test('a long title breaks into even lines and never after a short word',()=>{
   assert.equal(titleLines('Считай вместе со мной: 5 киллов'),'Считай вместе\nсо мной: 5 киллов');
-  assert.equal(titleLines('Как тут вообще выжить?'),'Как тут вообще выжить?');
-  for(const text of BUILT_IN_PHRASES)for(const line of titleLines(text).split('\n').slice(0,-1))assert.ok(line.split(' ').pop()!.length>2,text);
+  assert.equal(titleLines('Как тут вообще выжить?'),'Как тут\nвообще выжить?');
+  assert.equal(titleLines('Кто бы тут выжил?'),'Кто бы тут\nвыжил?');assert.equal(titleLines('Вижу всех вас'),'Вижу всех вас');
+  assert.equal(titleLines('Минус 9 за 18 секунд'),'Минус 9\nза 18 секунд','a number stays with what it counts');
+  assert.equal(titleLines('Крысы, я вас вижу'),'Крысы,\nя вас вижу');assert.equal(titleLines('Играем в прятки, я вожу'),'Играем в прятки,\nя вожу');
+  for(const text of BUILT_IN_PHRASES){
+    const lines=titleLines(text).split('\n');assert.ok(lines.length<=3,text);
+    for(const line of lines.slice(0,-1))assert.ok(line.split(' ').pop()!.replace(/\W+$/,'').length!==1&&!/ (?:в|с|за|не|на|и)$/i.test(line),text);
+  }
 });
 
 const words=[{start:.1,end:.4,text:'сегодня'},{start:.45,end:.7,text:'вечером'},{start:1.4,end:1.6,text:'во'},{start:1.62,end:1.9,text:'вторых'},{start:2,end:2.6,text:'торжественныйторжественный'},{start:4,end:4.3,text:'показ'}];

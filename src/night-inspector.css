@@ -100,11 +100,11 @@
 :root[data-theme="night"] .settings-panel .micro-note {margin:6px 0 12px;line-height:1.5}
 :root[data-theme="night"] .settings-panel .setting-row {margin-block:16px 20px}
 :root[data-theme="night"] .settings-panel .duration-options button.chosen {background:var(--n-tint);color:#d6caff;border-color:var(--accent)}
-:root[data-theme="night"] .settings-panel :is(.intro-title-controls,.brand-controls) {padding:10px 0;border-color:var(--line);margin:0}
+:root[data-theme="night"] .settings-panel :is(.intro-title-controls,.brand-controls,.overlay-controls) {padding:10px 0;border-color:var(--line);margin:0}
 :root[data-theme="night"] .settings-panel .brand-controls {border-bottom:none;padding-bottom:0}
-:root[data-theme="night"] .settings-panel :is(.intro-title-toggle,.brand-enable) {justify-content:space-between;min-height:40px;padding-block:7px}
-:root[data-theme="night"] .settings-panel :is(.intro-title-toggle span,.brand-enable strong) {font-size:14px;font-weight:700}
-:root[data-theme="night"] .settings-panel .brand-enable small {font-size:12px;line-height:1.55}
+:root[data-theme="night"] .settings-panel :is(.intro-title-toggle,.brand-enable,.overlay-toggle) {justify-content:space-between;min-height:40px;padding-block:7px}
+:root[data-theme="night"] .settings-panel :is(.intro-title-toggle span,.brand-enable strong,.overlay-toggle strong) {font-size:14px;font-weight:700}
+:root[data-theme="night"] .settings-panel :is(.brand-enable,.overlay-toggle) small {font-size:12px;line-height:1.55}
 :root[data-theme="night"] .settings-panel .intro-title-controls p {color:var(--muted)}
 :root[data-theme="night"] .settings-panel .slider-label {margin:10px 0 0;gap:2px}
 :root[data-theme="night"] .settings-panel .slider-label span,
@@ -112,13 +112,13 @@
 
 /* Preserve keyboard/label behavior and native controls in high contrast mode. */
 @media not (forced-colors:active) {
-  :root[data-theme="night"] .settings-panel :is(.brand-enable,.intro-title-toggle) input[type=checkbox] {
+  :root[data-theme="night"] .settings-panel :is(.brand-enable,.intro-title-toggle,.overlay-toggle) input[type=checkbox] {
     appearance:none;order:1;display:grid;align-items:center;justify-content:start;
     width:36px;flex:0 0 36px;height:21px;margin:1px 0 0;padding:3px;cursor:pointer;
     background:#414555;border:0;border-radius:20px;
   }
   :root[data-theme="night"] .settings-panel input[type=checkbox]::after {content:'';width:15px;height:15px;border-radius:50%;background:#d8daea}
-  :root[data-theme="night"] .settings-panel :is(.brand-enable,.intro-title-toggle) input[type=checkbox]:checked {background:var(--accent)}
+  :root[data-theme="night"] .settings-panel :is(.brand-enable,.intro-title-toggle,.overlay-toggle) input[type=checkbox]:checked {background:var(--accent)}
   :root[data-theme="night"] .settings-panel input[type=checkbox]:checked::after {transform:translateX(15px);background:var(--n-on)}
   :root[data-theme="night"] .settings-panel label:hover input[type=checkbox]:enabled {box-shadow:0 0 0 3px #b7a1ff29}
 }
@@ -254,7 +254,7 @@
   :root[data-theme="night"] .sound-library :is(.sound-item-actions>button,.sound-item-actions summary,.sound-more button,.sound-storage-help summary) {min-height:36px;padding-block:6px}
 }
 @media (pointer:coarse) {
-  :root[data-theme="night"] :is(.settings-panel,.editor-sound-mixer) :is(input[type=range],.intro-title-toggle,.brand-enable,select) {min-height:44px}
+  :root[data-theme="night"] :is(.settings-panel,.editor-sound-mixer) :is(input[type=range],.intro-title-toggle,.brand-enable,.overlay-toggle,select) {min-height:44px}
   :root[data-theme="night"] .editor-sound-mixer input[type=range] {background-position:center bottom 8px}
   :root[data-theme="night"] .source-bin .source-reorder button {min-width:36px;min-height:36px}
 }

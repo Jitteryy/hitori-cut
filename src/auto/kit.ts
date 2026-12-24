@@ -7,6 +7,7 @@ import type { FrameChoice } from './layout';
 import { suggestAccents, tidyWords } from './captions';
 import { createLoudness } from './gunfire';
 import { BUILT_IN_PHRASES, isBuiltIn, MAX_PHRASE, MAX_PHRASES } from './titles';
+import { DEFAULT_INVITE, DEFAULT_POST, MAX_POST, readInvite, type Invite } from './invite';
 
 /** The words belong to one exact recording: the sound ID is a hash of the file. */
 export type VoiceKit = { soundId: string; name: string; duration: number; /** Average level of the speech, in decibels. */ level: number; words: SubtitleWord[] };
@@ -16,11 +17,13 @@ export type Kit = {
   voices: VoiceKit[];
   music: { soundId: string; name: string; volume: number } | null;
   logoOpacity: number; frame: FrameChoice; gameVolume: number | 'auto'; effects: boolean; phrases: string[];
+  /** The number of kills on the picture, the invitation at the end, and the text to publish with the video. */
+  counter: boolean; invite: Invite; post: string;
 };
 export type KitStore = Pick<Storage, 'getItem' | 'setItem'>;
 const KEY = 'hitori-cut:auto-kit:v1', MAX_VOICES = 5;
 export const MIN_VOICE = 6, MAX_VOICE = 60;
-export const EMPTY_KIT: Kit = { voices: [], music: null, logoOpacity: DEFAULT_LOGO_OPACITY, frame: 'auto', gameVolume: 'auto', effects: true, phrases: [...BUILT_IN_PHRASES] };
+export const EMPTY_KIT: Kit = { voices: [], music: null, logoOpacity: DEFAULT_LOGO_OPACITY, frame: 'auto', gameVolume: 'auto', effects: true, phrases: [...BUILT_IN_PHRASES], counter: true, invite: DEFAULT_INVITE, post: DEFAULT_POST };
 
 const between = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 const soundId = (value: unknown): value is string => typeof value === 'string' && /^sound-[a-f0-9]{64}$/.test(value);
@@ -42,6 +45,7 @@ export function readKit(store: KitStore | undefined = globalThis.localStorage): 
     frame: raw.frame === 'fill' || raw.frame === 'whole' ? raw.frame : 'auto',
     gameVolume: between(raw.gameVolume, 0, 1) ? raw.gameVolume : 'auto',
     effects: raw.effects !== false, phrases: phrases.length && !isBuiltIn(phrases) ? phrases : [...BUILT_IN_PHRASES],
+    counter: raw.counter !== false, invite: readInvite(raw.invite), post: typeof raw.post === 'string' && raw.post.trim() ? raw.post.slice(0, MAX_POST) : DEFAULT_POST,
   };
 }
 export function writeKit(kit: Kit, store: KitStore | undefined = globalThis.localStorage): void {

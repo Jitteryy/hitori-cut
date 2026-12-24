@@ -36,13 +36,16 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
       id: segment.id, sourceId: segment.sourceId, start: segment.start,
       duration: segment.duration, score: segment.score, reason: segment.reason,
       ...(segment.punch===undefined?{}:{punch:{at:segment.punch.at,scale:segment.punch.scale}}),
+      ...(segment.kills===undefined?{}:{kills:segment.kills.slice()}),
     })),
     settings: {
       ...(s.keepFullVideo===undefined?{}:{keepFullVideo:s.keepFullVideo}),
       ...(s.videoCuts===undefined?{}:{videoCuts:s.videoCuts}),
       ...(s.logoOpacity===undefined?{}:{logoOpacity:s.logoOpacity}),
       ...(s.introTitle===undefined?{}:{introTitle:{...s.introTitle}}),
-      ...(s.captions===undefined?{}:{captions:{y:s.captions.y}}),
+      ...(s.captions===undefined?{}:{captions:{...s.captions}}),
+      ...(s.killCounter===undefined?{}:{killCounter:{...s.killCounter}}),
+      ...(s.outro===undefined?{}:{outro:{...s.outro}}),
       ...(s.pictureShape===undefined?{}:{pictureShape:s.pictureShape}),
       ...(s.voiceSubtitles===undefined?{}:{voiceSubtitles:{
         ...s.voiceSubtitles,

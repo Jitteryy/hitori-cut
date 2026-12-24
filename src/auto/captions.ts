@@ -25,6 +25,14 @@ export function steadyWords(words: readonly SubtitleWord[], duration: number): S
   });
 }
 
+/** While the invitation is on screen the word that says where to go carries the colour. Of three coloured words the middle one gives its place. */
+export function accentInvitation(words: readonly SubtitleWord[], from: number): SubtitleWord[] {
+  const late = (word: SubtitleWord) => word.start >= from - .05, at = words.findIndex(w => late(w) && /^(профил|канал|телегра|тг|ссылк)/.test(clean(w.text)));
+  if (at < 0 || words.some(w => w.accent && late(w))) return [...words];
+  const marked = words.flatMap((w, i) => w.accent ? [i] : []), dropped = marked.length === 3 ? marked[1] : -1;
+  return words.map((word, i) => { if (i === at) return { ...word, accent: true as const }; if (i !== dropped) return word; const { accent: _accent, ...plain } = word; return plain; });
+}
+
 const COMMON = new Set('кстати также если чтобы только когда потому который которые намного очень просто можно нужно почему этого того тебя меня'.split(' '));
 /** Two or three words worth a colour, far apart from each other. The person can move them. */
 export function suggestAccents(words: readonly SubtitleWord[]): SubtitleWord[] {

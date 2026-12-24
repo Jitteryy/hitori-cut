@@ -3,7 +3,7 @@ import { samePattern } from './reposts';
 /** What was made and what the person said about it. Everything stays in this browser. */
 export type Complaint = 'kills' | 'gaps' | 'quality' | 'effects';
 export type ReelRecord = {
-  id: string; at: number; title: string; phrase: string;
+  id: string; at: number; title: string; phrase: string; /** The question of the invitation at the end. */ invite?: string;
   /** Feed clips inside, and the moments of the kills in every recording: a repost has the same pattern. */
   clips: string[]; patterns: number[][];
   signature: string; opening: string;
@@ -31,7 +31,7 @@ export function readMemory(store: MemoryStore | undefined = globalThis.localStor
       id: text(r.id, 60), at: time(r.at), title: text(r.title, 120), phrase: text(r.phrase, 120), name: text(r.name, 255), duration: time(r.duration),
       clips: rows(r.clips, 10).flatMap(id => typeof id === 'string' ? [(id as string).slice(0, 64)] : []),
       patterns: rows(r.patterns, 10).map(p => Array.isArray(p) ? (p as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) : []),
-      signature: text(r.signature, 600), opening: text(r.opening, 120), ...(text(r.video, 128) ? { video: text(r.video, 128) } : {}), ...(r.draft === true ? { draft: true as const } : {}),
+      signature: text(r.signature, 600), opening: text(r.opening, 120), ...(text(r.video, 128) ? { video: text(r.video, 128) } : {}), ...(text(r.invite, 60) ? { invite: text(r.invite, 60) } : {}), ...(r.draft === true ? { draft: true as const } : {}),
       complaints: COMPLAINTS.filter(c => Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
     }] : []),
     unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && Object.hasOwn(LASTS, String(r.why)) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'] }] : []),

@@ -2,10 +2,22 @@
 
 ## Automated checks
 
-- 488 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 509 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
+
+## The look of the reel (v1.20.0)
+
+The heavy title, the kill counter and the invitation come from one module, `src/overlay.ts`. The preview, the fast exporter and the FFmpeg exporter only call it.
+
+**Preview against MP4**, seven moments of one reel from the first frame to the last second: mean difference 2.1–4.8 of 255. **Fast exporter against FFmpeg alone** (a browser without WebCodecs), eight moments of a short edit with every part of the look: 1.3–3.7 of 255. Both were also compared by eye.
+
+**Counter**: it grows on the frame where the game reports the kill. Unit tests prove that its last number equals the confirmed kills of the edit and the number in the title, that a split, moved or trimmed piece keeps its marks, and that one doubtful kill removes the counter. The first version looked for the marks by the ID of the recording and lost them when the kills came from the counted list; the test for this found it.
+
+**Local files** with the whole look, one press to a finished file: 54 s (60 fps), 38 s (30 fps), 51 s without any network. The text for publishing, its copy button and every field of the settings were tried in the dark and the light theme and at 390 pixels without sideways scrolling. Projects without the new fields open and export as before.
+
+The local preview server answers with `Vary: Origin`, so the offline copy cannot be reloaded from it. GitHub Pages does not; check that part on the public site.
 
 ## Automatic edit (v1.19.0)
 

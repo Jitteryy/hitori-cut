@@ -4,7 +4,10 @@ export { fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
 import { audioLength, audioRanges } from './audio-timeline';
 import { validateEditedVideo, validateFullVideo } from './full-video';
 import { nativeEncodeVideo, nativeFrameCount,NATIVE_RENDER_INPUT_LIMIT } from './native-video-quality';
-import { prepareSubtitleLayer, type SubtitleLayer } from './subtitle-export';
+import { prepareOverlayLayer, prepareSubtitleLayer, type StillsLayer } from './subtitle-export';
+import { openOverlay, planOverlay, type OverlayPainter } from './overlay';
+import { parseKillCounter, parseKills } from './kill-counter';
+import { parseOutro } from './outro';
 import {brandGeometry,loadBrandBytes,logoOpacity} from './branding';
 import {activeIntroText,INTRO_TITLE_FADE_SECONDS,INTRO_TITLE_SECONDS,introTitlePng,introTitleStrip,parseIntroTitle} from './intro-title';
 import {parseCaptionStyle} from './subtitles';
@@ -43,6 +46,8 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
   logoOpacity(settings.logoOpacity);
   if(settings.introTitle!==undefined)parseIntroTitle(settings.introTitle);
   if(settings.captions!==undefined)parseCaptionStyle(settings.captions);
+  if(settings.killCounter!==undefined)parseKillCounter(settings.killCounter);
+  if(settings.outro!==undefined)parseOutro(settings.outro);
   if(settings.pictureShape!==undefined)bounded(settings.pictureShape,.4,4,'Picture shape');
   if (!isOutputFps(settings.fps)) throw new Error('Output FPS must be 30, 48 or 60.');
   if (!['blur', 'contain', 'crop'].includes(settings.fit)) throw new Error('Invalid fit mode.');
@@ -109,6 +114,7 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
     if (!['audio', 'motion', 'manual', 'fallback'].includes(segment.reason)) throw new Error('Invalid cut reason.');
     if (segment.start + segment.duration > source.duration + EPSILON) throw new Error('A cut extends beyond its recording.');
     if (segment.punch !== undefined) parsePunch(segment.punch);
+    if (segment.kills !== undefined) parseKills(segment.kills);
     elapsed += segment.duration;
     // Round cumulative boundaries, not each duration independently: many cuts
     // must not accumulate seconds of drift relative to music/the requested end.
@@ -191,7 +197,9 @@ export type ClipCommandOptions = {
   inputPath: string; outputPath: string; segment: Segment;
   settings: EditSettings; frames: number; contentFrames?: number; hasAudio: boolean; videoBitrate?: number; logoPath?:string;
   originalAudioPath?: string;
-  subtitleLayer?: SubtitleLayer;
+  subtitleLayer?: StillsLayer;
+  /** Title, counter and invitation. They lie under the captions. */
+  overlayLayer?: StillsLayer;
   introLayer?: IntroLayer;
   /** Width / height of the recording, needed only for a shaped or pushed picture. */
   sourceRatio?: number;
@@ -223,15 +231,15 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
     const index=hasAudio?1:2;
     video=video.replace(/\[v\]$/,'[basevideo]')+`;[${index}:v:0]format=rgba,scale=${box.width}:${box.height}:flags=lanczos,colorchannelmixer=aa=${number(opacity)}[brand];[basevideo][brand]overlay=${box.x}:${box.y}:shortest=1:format=auto,format=yuv420p,setsar=1[v]`;
   }
-  const overlayIndex=1+Number(!hasAudio)+Number(opacity>0);
-  if(options.introLayer)video=addIntroLayer(args,video,options.introLayer,settings,overlayIndex);
-  if (options.subtitleLayer) {
-    // This manifest is generated internally, never derived from user paths or subtitle text.
-    const index = overlayIndex + Number(!!options.introLayer);
-    args.push('-f', 'concat', '-safe', '0', '-i', options.subtitleLayer.path);
-    const {y,upscale}=options.subtitleLayer;
-    const layer=upscale?`;[${index}:v:0]scale=${upscale.width}:${upscale.height}:flags=bicubic[subs]`:'';
-    video = video.replace(/\[v\]$/, '[beforeSubs]') + `${layer};[beforeSubs]${upscale?'[subs]':`[${index}:v:0]`}overlay=0:${y}:eof_action=repeat,format=yuv420p,setsar=1[v]`;
+  let next=1+Number(!hasAudio)+Number(opacity>0);
+  if(options.introLayer)video=addIntroLayer(args,video,options.introLayer,settings,next++);
+  for (const [name, stills] of [['Top', options.overlayLayer], ['Subs', options.subtitleLayer]] as const) {
+    if (!stills) continue;
+    // These manifests are generated internally, never derived from user paths or subtitle text.
+    const index = next++, before = `[before${name}]`, scaled = `[${name.toLowerCase()}]`, {y,upscale}=stills;
+    args.push('-f', 'concat', '-safe', '0', '-i', stills.path);
+    const layer=upscale?`;[${index}:v:0]scale=${upscale.width}:${upscale.height}:flags=bicubic${scaled}`:'';
+    video = video.replace(/\[v\]$/, before) + `${layer};${before}${upscale?scaled:`[${index}:v:0]`}overlay=0:${y}:eof_action=repeat,format=yuv420p,setsar=1[v]`;
   }
   args.push('-filter_complex_threads', '1', '-filter_complex', `${video};${audio}`,
     '-map', '[v]', '-map', '[a]', '-t', duration,
@@ -529,6 +537,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
     let workerFS: boolean | undefined;
     let rootCreated = false;
     let inputCreated = false;
+    let overlay: OverlayPainter | undefined;
     const remove = async (path: string) => { await ff.deleteFile(path); files.delete(path); };
     const releaseInput = async () => {
       checkJob(job);
@@ -598,7 +607,9 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       const edited = full && request.settings.videoCuts === true;
       const videoBitrate = full ? fullVideoBitrate(plan.duration, plan.clips.reduce((sum, clip) =>
         sum + clip.contentFrames / request.settings.fps, 0)) : undefined;
-      const introText=activeIntroText(request.settings.introTitle);
+      const introText=request.settings.introTitle?.look==='heavy'?'':activeIntroText(request.settings.introTitle);
+      const over=planOverlay(request.settings,request.segments,plan.duration);
+      if(over){overlay=await openOverlay(over,plan.width,plan.height,job.controller.signal);checkJob(job);}
       const introPath=`${root}/intro-title.png`;
       async function prepareIntroLayer(firstFrame:number):Promise<IntroLayer>{
         if(!files.has(introPath)){
@@ -637,7 +648,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
             framing: { fit: request.settings.fit, cropX: request.settings.cropX, shape: request.settings.pictureShape }, videoBitrate, punch: clip.segment.punch,
             cut: nativeCut ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
             logoOpacity:request.settings.logoOpacity, subtitles: request.subtitles, firstOutputFrame: outputFrame,
-            introText, introY: request.settings.introTitle?.y, captions: request.settings.captions,
+            introText, introY: request.settings.introTitle?.y, captions: request.settings.captions, overlay,
             signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
           });
           checkJob(job);
@@ -651,15 +662,18 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           const bytes=await loadBrandBytes(job.controller.signal);checkJob(job);files.add(logoPath);await ff.writeFile(logoPath,bytes);
         }
         const clipAssets: string[] = [];
+        const keep = async (path: string, data: string | Uint8Array<ArrayBuffer>) => {
+          checkJob(job);
+          files.add(path); clipAssets.push(path);
+          await ff.writeFile(path, data);
+        };
+        const {fps} = request.settings, {signal} = job.controller;
         const subtitleLayer = native ? undefined : await prepareSubtitleLayer(request.subtitles, outputFrame, clip.frames,
-          request.settings.fps, plan.width, plan.height, root, async (path, data) => {
-            checkJob(job);
-            files.add(path); clipAssets.push(path);
-            await ff.writeFile(path, data);
-          }, job.controller.signal, request.settings.captions);
+          fps, plan.width, plan.height, root, keep, signal, request.settings.captions);
+        const overlayLayer = native ? undefined : await prepareOverlayLayer(overlay, outputFrame, clip.frames, fps, plan.width, plan.height, root, keep, signal);
         const introLayer=!native&&introText&&outputFrame<INTRO_TITLE_SECONDS*request.settings.fps
           ?await prepareIntroLayer(outputFrame):undefined;
-        const options = { subtitleLayer, introLayer, inputPath: input, outputPath: output, segment: clip.segment,
+        const options = { subtitleLayer, overlayLayer, introLayer, inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
           sourceRatio: clip.source.width / clip.source.height, edges: edited ? soundEdges(plan.clips, i) : undefined,
           originalAudioPath: nativeCut && native && hasAudio ? `${inputDir}/original` : undefined };
@@ -720,6 +734,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       report(1, 'MP4 ready');
       return { blob, fileName: 'hitori-cut.mp4', width: plan.width, height: plan.height, duration: actualDuration };
     } finally {
+      overlay?.dispose();
       // Terminated workers already lost their entire FS. Do not send cleanup
       // messages to them, and never leave a retained source mount on success.
       if (!job.cancelled && encoder === ff && ff.loaded) {

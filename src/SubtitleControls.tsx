@@ -29,7 +29,7 @@ export const SubtitlePreview=memo(function SubtitlePreview({words,width,height,p
       if(playing)frame=requestAnimationFrame(paint);
     };
     paint();return()=>cancelAnimationFrame(frame);
-  },[words,width,height,position,pausedTime,playing,fontReady,look?.y]);
+  },[words,width,height,position,pausedTime,playing,fontReady,look?.y,look?.pairs]);
   return <canvas ref={canvas} width={width} height={height} className="voice-subtitle-preview" aria-hidden="true"/>;
 });
 

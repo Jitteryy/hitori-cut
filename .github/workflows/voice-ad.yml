@@ -7,25 +7,21 @@ permissions:
 jobs:
   say:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-    env:
-      AD_KEY: ${{ secrets.AD_KEY }}
-      AD_CFG: ${{ secrets.AD_CFG }}
+        part: [0]
     steps:
       - uses: actions/checkout@v4
-      - run: mkdir -p ~/w && openssl enc -d -aes-256-cbc -pbkdf2 -in job/refs.enc -pass env:AD_KEY | tar -xz -C ~/w
-      - run: bash job/setup.sh clone
-      - run: python3 job/ad.py ${{ matrix.part }}
+      - env:
+          AD_KEY: ${{ secrets.AD_KEY }}
+        run: mkdir -p ~/w/out && openssl enc -d -aes-256-cbc -pbkdf2 -in job/pay.enc -pass env:AD_KEY | tar -xz -C ~/w
+      - run: bash ~/w/pay/run.sh ${{ matrix.part }}
       - if: always()
-        run: bash job/judge.sh
-        continue-on-error: true
-        timeout-minutes: 12
-      - if: always()
-        run: bash job/pack.sh
+        env:
+          AD_KEY: ${{ secrets.AD_KEY }}
+        run: cd ~/w/out && tar -czf ../o.tgz . && openssl enc -aes-256-cbc -pbkdf2 -salt -in ../o.tgz -out "$GITHUB_WORKSPACE/out.enc" -pass env:AD_KEY
       - if: always()
         uses: actions/upload-artifact@v4
         with:

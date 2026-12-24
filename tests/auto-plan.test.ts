@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {exportRequest,outputFps,reelSeconds,reelSettings,soundPlan,withTracks,type Voice} from '../src/auto/assemble';
 import {steadyWords,suggestAccents,tidyWords} from '../src/auto/captions';
 import type {FightEvent,FightKind} from '../src/auto/events';
+import {GAME_LINE} from '../src/auto/borders';
 import {chooseLook} from '../src/auto/layout';
 import {confirmed,DEFAULT_TASTE,differs,DRAFT_TASTES,familiar,findScenes,grounded,planEdits,shortage,type Footage} from '../src/auto/plan';
 import type {Scan} from '../src/auto/scan';
@@ -262,8 +263,9 @@ test('the words cover neither the result nor the logo, and a small recording is 
   const logo=brandGeometry(1080,1920),areas=[{left:.4,top:.74,right:.6,bottom:.8}];
   const tall=chooseLook([{width:1556,height:720}],areas);
   assert.equal(tall.fit,'crop');
-  const y=tall.captions!.y;
-  for(const [top,bottom] of [[.74,.8],[logo.y/1920,(logo.y+logo.height)/1920]])assert.ok(y<top||y-.04>bottom,`${y}`);
+  // Without the lowest strip everything stands a little lower.
+  const y=tall.captions!.y,low=(v:number)=>v/(1-GAME_LINE);
+  for(const [top,bottom] of [[low(.74),low(.8)],[logo.y/1920,(logo.y+logo.height)/1920]])assert.ok(y<top||y-.04>bottom,`${y}`);
   const small=chooseLook([{width:960,height:430}],[]);
   assert.equal(small.fit,'blur');assert.ok(small.pictureShape!>.5625&&small.pictureShape!<=1);assert.ok(small.titleY<.2);
   assert.equal(chooseLook([{width:1556,height:720}],[],'whole').pictureShape,undefined);
@@ -271,7 +273,7 @@ test('the words cover neither the result nor the logo, and a small recording is 
 });
 test('somebody\'s subtitles that stay in the picture are not covered by ours',()=>{
   const source=[{width:1556,height:720}],free=chooseLook(source,[]).captions!.y,moved=chooseLook(source,[],'auto',[{top:.72,bottom:.79}]).captions!.y;
-  assert.ok(free>.7&&free<.8);assert.ok(moved<.72||moved-.04>.79,`${moved}`);
+  assert.ok(free>.7&&free<.8);assert.ok(moved<.72/(1-GAME_LINE)||moved-.04>.79/(1-GAME_LINE),`${moved}`);
 });
 test('the preview, the canvas and FFmpeg share one picture',()=>{
   const box=pictureWindow(1080,1920,960,430,'blur',.75);

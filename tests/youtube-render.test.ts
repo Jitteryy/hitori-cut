@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { blackBorders, GAME_LINE, insideBorders } from '../src/auto/borders';
 import type { Card, Shot } from '../src/youtube/contracts';
 import { bitrateOf, buildingNote, runsOf, sizeOf, steady } from '../src/youtube/film';
-import { accentSpot, belowName, blackBorders, cameraAt, cardsAt, frameOf, insideBorders, lens, MAX_SIDES, NAMED_SIDES, SPOTS, wordsUnder } from '../src/youtube/paint';
+import { accentSpot, belowName, cameraAt, cardsAt, frameOf, framingOf, lens, MAX_SIDES, NAMED_SIDES, SPOTS, wordsUnder } from '../src/youtube/paint';
 import { createParts } from '../src/youtube/parts';
 import { filmTrouble, renderYouTube } from '../src/youtube/render';
 import { place } from '../src/youtube/timeline';
@@ -27,6 +28,18 @@ test('a name at the top goes, and the rest fills the frame without bars', () => 
   }
   const { view, filled } = frameOf(1280, 720, belowName(whole(1030, 720), 720 * .138), NAMED_SIDES); assert.equal(filled, true); assert.ok(view.width === 1030 && Math.abs(view.y - 99.36) < 1e-6);
   assert.deepEqual(belowName({ x: 0, y: 120, width: 720, height: 400 }, 60), { x: 0, y: 120, width: 720, height: 400 }, 'the name stood on a black border');
+});
+test('the line with the version goes from every long video, and the frame is neither stretched nor surrounded', () => {
+  const none = { left: 0, top: 0, right: 0, bottom: 0 }, frame = { width: 1920, height: 1080 };
+  for (const [w, h] of [[1600, 716], [1600, 720], [1560, 720], [1280, 640], [1920, 1080], [1280, 720]]) for (const trim of [0, .15]) {
+    const { view, window, filled } = framingOf(frame, { width: w, height: h }, none, trim), before = frameOf(1920, 1080, belowName(whole(w, h), h * trim), trim ? NAMED_SIDES : undefined);
+    assert.equal(filled, false, `${w}x${h}`); assert.deepEqual(window, before.window); assert.ok(Math.abs(view.width / view.height - 16 / 9) < 1e-6); assert.ok(Math.abs(view.x * 2 + view.width - w) < 1e-6, 'the crosshair stays in the middle');
+    assert.ok(h - view.y - view.height >= h * GAME_LINE - 1e-6 && h - view.y - view.height < h * (GAME_LINE + .02)); assert.ok(view.width < before.view.width && view.width > before.view.width * (1 - GAME_LINE * 1.2), 'only a little closer');
+  }
+  // A tablet still stands on its blurred copy, with its whole width.
+  const tablet = framingOf(frame, { width: 1030, height: 720 }, none); assert.equal(tablet.filled, true); assert.deepEqual([tablet.view.x, tablet.view.y, tablet.view.width], [0, 0, 1030]); assert.ok(Math.abs(tablet.view.height - 720 * (1 - GAME_LINE)) < 1e-9);
+  // Counted from the lower edge of the game, not of the black bar under it.
+  const { view } = framingOf(frame, { width: 1280, height: 640 }, { ...none, top: .05, bottom: .05 }); assert.ok(Math.abs(view.y - 32) < 1e-9 && Math.abs(view.y + view.height - (608 - 576 * GAME_LINE)) < 1e-6);
 });
 test('black borders of a recording are found, a dark tunnel is not taken for one', () => {
   const w = 160, h = 90, look = (lit: (x: number, y: number) => number) => Uint8Array.from({ length: w * h }, (_, i) => lit(i % w, Math.floor(i / w)));

@@ -1,3 +1,4 @@
+import type { Borders } from './borders';
 import type { Area } from './events';
 import type { Range } from './shots';
 
@@ -17,7 +18,10 @@ export type Names = {
   lone?: number;
   /** Only from a look at the whole width: where somebody's words stay in the picture, as shares of the recording. */
   stays?: Area[];
+  /** Black bars of the recording above and below the game, as shares of its height. Not part of a look at the whole width. */
+  bars?: Bars;
 };
+export type Bars = Pick<Borders, 'top' | 'bottom'>;
 export const CLEAN: Names = { cut: 0, left: false };
 export type NamesMessage = { names: Names; problem?: undefined } | { names?: undefined; problem: string };
 /** Nobody else is advertised, and enough of the picture is left. Otherwise another recording is better. */

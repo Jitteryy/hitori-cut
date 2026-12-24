@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { GAME_LINE } from '../src/auto/borders';
 import { chooseLook } from '../src/auto/layout';
 import { CLEAN, createNames, LOOKS_A_PIECE, momentsOf, nameless, WINDOW, windowOf, windowsOf, type Names } from '../src/auto/names';
 import { crisp } from '../src/auto/runner';
 import { drawNativeFrame, validateNativeGeometry } from '../src/native-video-quality';
-import { MAX_CUT_TOP, pictureClip, pictureStyle, pictureWindow } from '../src/picture';
+import { MAX_CUT, pictureClip, pictureStyle, pictureWindow } from '../src/picture';
 import { createEditHistory } from '../src/edit-history';
 import { isLivePreviewPatch } from '../src/editor-ui';
 import { DEFAULT_SETTINGS, parseProject, serializeProject, sourceKey } from '../src/project';
@@ -106,31 +107,32 @@ test('only the part that will be seen is looked at, nine times a piece', () => {
 test('after the cut the picture still fills the screen and the words find their place again', () => {
   const lines = [{ left: .36, top: .64, right: .64, bottom: .75 }], plain = chooseLook([{ width: 1560, height: 720 }], lines, 'auto', [], true), cut = chooseLook([{ width: 1560, height: 720 }], lines, 'auto', [], true, .136);
   assert.equal(plain.cutTop, undefined); assert.equal(cut.cutTop, .136); assert.equal(cut.fit, 'crop'); assert.equal(cut.pictureShape, undefined);
-  const top = (.64 - .136) / .864, bottom = (.75 - .136) / .864, y = cut.captions!.y;
+  const stays = .864 - GAME_LINE, top = (.64 - .136) / stays, bottom = (.75 - .136) / stays, y = cut.captions!.y;
   assert.ok(y + .016 < top || y - .042 > bottom, `${y}`);
   // The phone app writes its own words below this.
   assert.ok(y < .8 && plain.captions!.y < .8);
 });
 test('the preview, the canvas and FFmpeg cut the same rows away', () => {
-  const cut = .125, source = { width: 1600, height: 720 };
-  for (const [fit, shape] of [['crop', undefined], ['blur', .7], ['blur', undefined], ['contain', undefined]] as const) {
-    const window = pictureWindow(1080, 1920, source.width, source.height * (1 - cut), fit, shape), drawn: number[][] = [], clips: number[][] = [];
+  const source = { width: 1600, height: 720 };
+  for (const [cut, low] of [[.125, 0], [0, GAME_LINE], [.125, GAME_LINE], [.36, .38]]) for (const [fit, shape] of [['crop', undefined], ['blur', .7], ['blur', undefined], ['contain', undefined]] as const) {
+    const window = pictureWindow(1080, 1920, source.width, source.height * (1 - cut - low), fit, shape), drawn: number[][] = [], clips: number[][] = [];
     const context = { filter: 'none', fillStyle: '', save() {}, restore() {}, fillRect() {}, beginPath() {}, rect: (...r: number[]) => clips.push(r), clip() {} };
-    drawNativeFrame({ draw: (_: unknown, ...r: number[]) => { drawn.push(r); } } as never, context as never, 1080, 1920, source.width, source.height, { fit, cropX: .3, shape, cutTop: cut });
+    drawNativeFrame({ draw: (_: unknown, ...r: number[]) => { drawn.push(r); } } as never, context as never, 1080, 1920, source.width, source.height, { fit, cropX: .3, shape, cutTop: cut, cutBottom: low });
     const [x, y, w, h] = drawn[drawn.length - 1];
-    // The whole recording keeps its shape, and the first row that stays lies on the upper edge of the window.
-    assert.ok(Math.abs(w / h - source.width / source.height) < 1e-9); assert.ok(Math.abs(y + h * cut - window.y) < 1e-6, fit);
+    // The whole recording keeps its shape, and the first and the last row that stay lie on the edges of the window.
+    assert.ok(Math.abs(w / h - source.width / source.height) < 1e-9); assert.ok(Math.abs(y + h * cut - window.y) < 1e-6 && Math.abs(y + h * (1 - low) - window.y - window.height) < 1e-6, fit);
     if (fit !== 'crop') assert.deepEqual(clips[0], [window.x, window.y, window.width, window.height]);
     // object-fit: cover inside the element gives the same rectangle.
-    const style = pictureStyle(1080, 1920, source.width, source.height, fit, .3, shape, cut), part = (v: string, whole: number) => parseFloat(v) / 100 * whole;
+    const style = pictureStyle(1080, 1920, source.width, source.height, fit, .3, shape, cut, low), part = (v: string, whole: number) => parseFloat(v) / 100 * whole;
     const box = { x: part(style.left, 1080), y: part(style.top, 1920), w: part(style.width, 1080), h: part(style.height, 1920) }, scale = Math.max(box.w / source.width, box.h / source.height), [px, py] = style.objectPosition.split(' ').map(v => parseFloat(v) / 100);
     assert.ok(Math.abs(box.x + (box.w - source.width * scale) * px - x) < 1e-6 && Math.abs(box.y + (box.h - source.height * scale) * py - y) < 1e-6 && Math.abs(source.width * scale - w) < 1e-6, fit);
     // What is hidden of the element is exactly what lies outside the window.
-    const [above, side, below] = pictureClip(1, cut).match(/[\d.]+/g)!.map(Number); assert.ok(Math.abs(box.y + box.h * above / 100 - window.y) < 1e-6); assert.equal(side + below, 0);
+    const [above, side, below] = pictureClip(1, cut, low).match(/[\d.]+/g)!.map(Number); assert.ok(Math.abs(box.y + box.h * above / 100 - window.y) < 1e-6 && Math.abs(box.y + box.h * (1 - below / 100) - window.y - window.height) < 1e-6); assert.equal(side, 0);
   }
-  const settings = { format: 'vertical', resolution: 1080, fps: 30, fit: 'crop', cropX: .5, cutTop: cut } as never;
+  const cut = .125, settings = { format: 'vertical', resolution: 1080, fps: 30, fit: 'crop', cropX: .5, cutTop: cut } as never;
   assert.match(buildVideoFilter(settings, 60), /setsar=1,crop=iw:2\*trunc\(ih\*0\.875\/2\):0:ih-oh,fps=/);
-  assert.ok(!buildVideoFilter({ ...settings as object, cutTop: undefined } as never, 60).includes('ih-oh,fps'));
+  assert.match(buildVideoFilter({ ...settings as object, cutBottom: .042 } as never, 60), /crop=iw:2\*trunc\(ih\*0\.833\/2\):0:\(ih-oh\)\*0\.748502\d*,fps=/); assert.match(buildVideoFilter({ ...settings as object, cutTop: undefined, cutBottom: .042 } as never, 60), /crop=iw:2\*trunc\(ih\*0\.958\/2\):0:\(ih-oh\)\*0,fps=/);
+  assert.ok(!buildVideoFilter({ ...settings as object, cutTop: undefined } as never, 60).includes('crop=iw:'));
 });
 test('a push into a cut picture stays inside its window', () => {
   assert.equal(pictureClip(1), ''); assert.ok(pictureClip(1.25).match(/[\d.]+/g)!.every(v => Math.abs(Number(v) - 10) < 1e-9));
@@ -138,17 +140,38 @@ test('a push into a cut picture stays inside its window', () => {
   // The element is scaled around the middle of the window, which is at (1 + cut) / 2 of its height.
   const at = (share: number) => .6 + (share - .6) * 1.25;
   assert.ok(Math.abs(at(above / 100) - .2) < 1e-9 && Math.abs(at(1 - below / 100) - 1) < 1e-9 && Math.abs(side - 10) < 1e-9);
+  // Cut at both ends the middle is where the preview puts it.
+  const both = pictureClip(1.25, .2, .1).match(/[\d.]+/g)!.map(Number), middle = parseFloat(pictureStyle(1080, 1920, 1600, 720, 'crop', .5, undefined, .2, .1).transformOrigin!.split(' ')[1]) / 100, now = (share: number) => middle + (share - middle) * 1.25;
+  assert.ok(Math.abs(middle - .55) < 1e-9 && Math.abs(now(both[0] / 100) - .2) < 1e-9 && Math.abs(now(1 - both[2] / 100) - .9) < 1e-9);
+});
+test('every reel loses the line with the version, counted from the lower edge of the game', () => {
+  const wide = [{ width: 1600, height: 720 }], lines = [{ left: .4, top: .62, right: .6, bottom: .7 }];
+  for (const choice of ['auto', 'fill', 'whole'] as const) { const look = chooseLook(wide, lines, choice, [], true); assert.equal(look.cutBottom, GAME_LINE, choice); assert.equal(look.cutTop, undefined); assert.equal(look.fit, choice === 'whole' ? 'blur' : 'crop'); assert.ok(look.cutBottom! > .0265 && look.cutBottom! < .05, 'the letters end 2.65 % above the edge'); }
+  // Black bars go with it, and what is left is laid out like any other small recording: over a blurred fill.
+  const barred = chooseLook([{ width: 1280, height: 720 }], [{ left: .4, top: .6, right: .6, bottom: .665 }], 'auto', [], true, 0, { top: .098, bottom: .098 });
+  assert.equal(barred.cutTop, .098); assert.equal(barred.cutBottom, .132); assert.equal(barred.fit, 'blur');
+  const box = pictureWindow(1080, 1920, 1280, 720 * .77, 'blur', barred.pictureShape), top = (box.y + (.6 - .098) / .77 * box.height) / 1920, bottom = (box.y + (.665 - .098) / .77 * box.height) / 1920, y = barred.captions!.y; assert.ok(y + .016 < top || y - .042 > bottom, `${y}`);
+  assert.equal(chooseLook([{ width: 1280, height: 720 }], [], 'auto', [], true, .16, { top: .098, bottom: .098 }).cutTop, .16, 'the name stands below the bar');
+  // A game in the middle of an upright recording gets its blurred fill instead of the black one.
+  const upright = chooseLook([{ width: 720, height: 1560 }], [], 'auto', [], false, 0, { top: .355, bottom: .355 }); assert.equal(upright.fit, 'blur'); assert.ok(upright.pictureShape! > .8 && upright.cutBottom! > .366 && upright.cutBottom! < MAX_CUT);
+  // Its shape is chosen as before: this thin strip does not turn a full screen into a window.
+  const long = [{ left: .33, top: .62, right: .67, bottom: .7 }]; assert.equal(chooseLook([{ width: 1520, height: 720 }], long).fit, 'crop');
+});
+test('the editor cuts nothing away by itself', () => {
+  assert.equal(DEFAULT_SETTINGS.cutTop, undefined); assert.equal(DEFAULT_SETTINGS.cutBottom, undefined);
+  assert.ok(!buildVideoFilter(DEFAULT_SETTINGS, 60).includes('crop=iw:')); assert.equal(pictureClip(1), '');
 });
 test('the cut is stored with the project, checked, and a slider away', () => {
   const file = new File(['demo'], 'clip.mp4', { lastModified: 123 }), id = sourceKey(file), sources = [{ id, file, url: 'blob:x', name: file.name, duration: 60, width: 1600, height: 720, candidates: [], analyzed: true, audioAvailable: true }];
-  const segments = [{ id: 'a', sourceId: id, start: 5, duration: 12, score: 1, reason: 'manual' as const }], settings = { ...DEFAULT_SETTINGS, videoCuts: true, cutTop: .13 };
+  const segments = [{ id: 'a', sourceId: id, start: 5, duration: 12, score: 1, reason: 'manual' as const }], settings = { ...DEFAULT_SETTINGS, videoCuts: true, cutTop: .13, cutBottom: .042 };
   const text = serializeProject(sources, segments, settings, null);
-  assert.equal(parseProject(text).settings.cutTop, .13);
-  const { cutTop: _cut, ...plain } = settings; assert.equal('cutTop' in parseProject(serializeProject(sources, segments, plain, null)).settings, false);
-  for (const cutTop of [-.1, MAX_CUT_TOP + .01, 'much']) { const broken = JSON.parse(text); broken.settings.cutTop = cutTop; assert.throws(() => parseProject(JSON.stringify(broken)), /срез сверху/); }
-  const history = createEditHistory({ segments, settings: plain }); assert.equal(history.push({ segments, settings }), true); assert.equal(history.current().settings.cutTop, .13); assert.equal(history.undo()!.settings.cutTop, undefined);
-  assert.equal(isLivePreviewPatch({ cutTop: .1 }), true);
-  assert.throws(() => validateNativeGeometry(1080, 1920, { fit: 'crop', cropX: .5, cutTop: .4 }), /кадрирование/);
+  assert.equal(parseProject(text).settings.cutTop, .13); assert.equal(parseProject(text).settings.cutBottom, .042);
+  const { cutTop: _cut, cutBottom: _low, ...plain } = settings, bare = parseProject(serializeProject(sources, segments, plain, null)).settings; assert.equal('cutTop' in bare || 'cutBottom' in bare, false);
+  for (const cutBottom of [-.1, MAX_CUT + .01, 'much']) { const broken = JSON.parse(text); broken.settings.cutBottom = cutBottom; assert.throws(() => parseProject(JSON.stringify(broken)), /срез снизу/); }
+  for (const cutTop of [-.1, MAX_CUT + .01, 'much']) { const broken = JSON.parse(text); broken.settings.cutTop = cutTop; assert.throws(() => parseProject(JSON.stringify(broken)), /срез сверху/); }
+  const history = createEditHistory({ segments, settings: plain }); assert.equal(history.push({ segments, settings }), true); assert.equal(history.current().settings.cutTop, .13); assert.equal(history.current().settings.cutBottom, .042); assert.equal(history.undo()!.settings.cutTop, undefined);
+  assert.equal(isLivePreviewPatch({ cutTop: .1 }), true); assert.equal(isLivePreviewPatch({ cutBottom: .1 }), true);
+  assert.throws(() => validateNativeGeometry(1080, 1920, { fit: 'crop', cropX: .5, cutTop: .5 }), /кадрирование/); assert.throws(() => validateNativeGeometry(1080, 1920, { fit: 'crop', cropX: .5, cutBottom: .5 }), /кадрирование/);
   const request = { sources, segments, music: null, settings }; assert.equal(validateExportRequest(request as never).duration, 12);
-  assert.throws(() => validateExportRequest({ ...request, settings: { ...settings, cutTop: .6 } } as never), /Cut top/);
+  assert.throws(() => validateExportRequest({ ...request, settings: { ...settings, cutTop: .6 } } as never), /Cut top/); assert.throws(() => validateExportRequest({ ...request, settings: { ...settings, cutBottom: .6 } } as never), /Cut bottom/);
 });

@@ -11,7 +11,7 @@ import { parseOutro } from './outro';
 import {brandGeometry,loadBrandBytes,logoOpacity} from './branding';
 import {activeIntroText,INTRO_TITLE_FADE_SECONDS,INTRO_TITLE_SECONDS,introTitlePng,introTitleStrip,parseIntroTitle} from './intro-title';
 import {parseCaptionStyle} from './subtitles';
-import {MAX_CUT_TOP,parsePunch,pictureRatio,PUNCH_SECONDS} from './picture';
+import {MAX_CUT,parsePunch,pictureRatio,PUNCH_SECONDS} from './picture';
 import type {
   EditSettings, ExportRequest, ExportResult, ProgressCallback, Punch, Segment, VideoSource, OutputFps,
 } from './contracts';
@@ -49,7 +49,8 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
   if(settings.killCounter!==undefined)parseKillCounter(settings.killCounter);
   if(settings.outro!==undefined)parseOutro(settings.outro);
   if(settings.pictureShape!==undefined)bounded(settings.pictureShape,.4,4,'Picture shape');
-  if(settings.cutTop!==undefined)bounded(settings.cutTop,0,MAX_CUT_TOP,'Cut top');
+  if(settings.cutTop!==undefined)bounded(settings.cutTop,0,MAX_CUT,'Cut top');
+  if(settings.cutBottom!==undefined)bounded(settings.cutBottom,0,MAX_CUT,'Cut bottom');
   if (!isOutputFps(settings.fps)) throw new Error('Output FPS must be 30, 48 or 60.');
   if (!['blur', 'contain', 'crop'].includes(settings.fit)) throw new Error('Invalid fit mode.');
   const full = settings.keepFullVideo === true;
@@ -155,10 +156,10 @@ function closeUp(width: number, height: number, ratio: number, cropX: number, pu
 export function buildVideoFilter(settings: EditSettings, frames: number, contentFrames = frames,
   close?: { sourceRatio: number; from: number; punch?: Punch }): string {
   const { width: w, height: h } = getOutputDimensions(settings);
-  const duration = number(frames / settings.fps), cut = settings.cutTop ?? 0;
+  const duration = number(frames / settings.fps), cut = settings.cutTop ?? 0, below = settings.cutBottom ?? 0, stays = 1 - cut - below;
   const head = `[0:v:0]setpts=PTS-STARTPTS,scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,` +
     // From here on what stays is the whole recording.
-    (cut ? `crop=iw:2*trunc(ih*${number(1 - cut)}/2):0:ih-oh,` : '') +
+    (stays < 1 ? `crop=iw:2*trunc(ih*${number(stays)}/2):0:${below ? `(ih-oh)*${number(cut / (cut + below))}` : 'ih-oh'},` : '') +
     `fps=fps=${settings.fps}:start_time=0,` +
     (contentFrames < frames ? `trim=end_frame=${contentFrames},` : '') + `tpad=stop_mode=clone:stop_duration=${duration},` +
     `trim=end_frame=${frames},setpts=N/(${settings.fps}*TB)`;
@@ -167,7 +168,7 @@ export function buildVideoFilter(settings: EditSettings, frames: number, content
   const shaped = close && (close.punch || (settings.fit === 'blur' && settings.pictureShape !== undefined));
   if (shaped) {
     const push = close.punch && { ...close.punch, from: close.from };
-    const ratio = settings.fit === 'crop' ? w / h : pictureRatio(w, h, close.sourceRatio / (1 - cut), 1, settings.fit === 'blur' ? settings.pictureShape : undefined);
+    const ratio = settings.fit === 'crop' ? w / h : pictureRatio(w, h, close.sourceRatio / stays, 1, settings.fit === 'blur' ? settings.pictureShape : undefined);
     const picture = closeUp(w, h, ratio, settings.cropX, push);
     if (settings.fit === 'crop') return `${head},${picture},format=yuv420p,setsar=1[v]`;
     if (settings.fit === 'contain') return `${head},${picture},pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p,setsar=1[v]`;
@@ -695,7 +696,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           // remain visible rather than silently restarting an expensive encode.
           native = await nativeEncodeVideo(clip.source.file, {
             width: plan.width, height: plan.height, duration: clip.segment.duration, fps: request.settings.fps,
-            framing: { fit: request.settings.fit, cropX: request.settings.cropX, shape: request.settings.pictureShape, cutTop: request.settings.cutTop }, videoBitrate, punch: clip.segment.punch,
+            framing: { fit: request.settings.fit, cropX: request.settings.cropX, shape: request.settings.pictureShape, cutTop: request.settings.cutTop, cutBottom: request.settings.cutBottom }, videoBitrate, punch: clip.segment.punch,
             cut: nativeCut ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
             logoOpacity:request.settings.logoOpacity, subtitles: request.subtitles, firstOutputFrame: outputFrame,
             introText, introY: request.settings.introTitle?.y, captions: request.settings.captions, overlay,

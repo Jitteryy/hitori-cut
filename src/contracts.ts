@@ -46,6 +46,8 @@ export type EditSettings = {
   pictureShape?: number;
   /** Share of the height that is cut away at the top of every recording: somebody's channel or the name of another cheat. The rest is the picture. */
   cutTop?: number;
+  /** The same at the bottom, where the game writes its version. */
+  cutBottom?: number;
   /** Counts the eliminations marked in the pieces. Absent shows no counter. */
   killCounter?: KillCounter;
   /** An invitation over the last seconds of the video. */

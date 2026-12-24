@@ -2,10 +2,26 @@
 
 ## Automated checks
 
-- 727 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 731 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
+
+## The game's small line at the lower edge (v1.28.0)
+
+The game writes its version, the date and the ping in tiny letters at the very bottom left. Every video the page makes loses that strip now: the reel in both layouts with its blurred fill, the long video, the preview and both exporters.
+
+**Where it stands.** Key frames of all 53 clips of the public feed and of nine other recordings, phones and tablets, were measured; the few on which the edge was not found by the rule were judged by eye. Counted from the lower edge of the game's own picture, the letters of the version end at 2.65 % at most, those of the ping at 4.12 % at most. A clip that somebody had cropped before and one with a blurred lower edge show no such line.
+
+**The cut is 4.2 %**, 30 lines of 720 or 45 of 1080. For the version alone 3 % would do. The other 1.2 % take the ping along: at 3 to 3.4 % stubs of its letters stay on phones. The price is the game's health bar, which stands just as low. It is gone or a thin line is left of it, on some recordings half of it. The orange bar above it stays.
+
+**Black bars.** Five clips of the feed and two of the other recordings have bars above and below the game, from 13 lines up, so a cut from the edge of the file would take nothing but black. The reel now looks for bars on the pieces it shows, with the rule of the long video, and they go first. With fewer than three bright looks nothing is taken for a bar. A reel from several recordings has one cut for all of them: beside one with bars the others lose as much.
+
+**Looked at in the finished files**, made in Chrome on the built site: five reels from four recordings (three fill the screen, one shows the whole frame on a blurred fill, one comes from a recording with bars of 69 lines) and a long video at 720p from two recordings, one of them with bars (2:38, 16 kills). The lowest 8 % were cut out at ten moments of each and read: neither the version nor the ping is left anywhere, and no bars. Nothing is stretched, the logo, the counter and the invitation stand where they stood. A long video that 1.27 made from the same two recordings shows the line.
+
+**The words.** The captions still keep off the line of the kill. That line now stands about 3 % lower on the screen, so the captions follow by .01 to .04 of the height. On 9 of 48 clips with counted kills they change from below it to above it. The reading of ammo, kills and names works on the recording as before; one reel had the same 85 shots as in 1.27.
+
+**The editor.** A reel opened with **Править вручную** shows the same picture, and its export was the same as the reel at eight moments, point for point. An ordinary recording opened there is not cut, both sliders stand at 0. The filter of the software fallback was run by a desktop FFmpeg on two recordings and gave the same layout; the fallback itself was not run in a browser. A project saved by 1.27 opens as it was, without the cut at the bottom.
 
 ## Video for YouTube (v1.27.0)
 

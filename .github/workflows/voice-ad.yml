@@ -1,0 +1,35 @@
+name: Short speech
+on:
+  push:
+    branches: [voice-ad]
+permissions:
+  contents: read
+jobs:
+  say:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    env:
+      AD_KEY: ${{ secrets.AD_KEY }}
+      AD_CFG: ${{ secrets.AD_CFG }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p ~/w && openssl enc -d -aes-256-cbc -pbkdf2 -in job/refs.enc -pass env:AD_KEY | tar -xz -C ~/w
+      - run: bash job/setup.sh both
+      - run: python3 job/ad.py ${{ matrix.part }}
+      - if: always()
+        run: bash job/judge.sh
+        continue-on-error: true
+        timeout-minutes: 12
+      - if: always()
+        run: bash job/pack.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: say-${{ matrix.part }}
+          path: out.enc
+          retention-days: 1
+          compression-level: 0

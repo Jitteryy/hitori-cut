@@ -1,6 +1,6 @@
 import type { FightEvent } from './events';
 import type { Loudness } from './gunfire';
-import type { Names } from './names';
+import { CLEAN, type Names, type NamesMessage } from './names';
 import type { Words } from './screen';
 import type { Range } from './shots';
 
@@ -14,8 +14,6 @@ export type Scan = {
   clutter: number;
   /** Somebody's subtitles low in the picture. */
   words: Words;
-  /** Somebody's channel or the name of another cheat at the top. Only the page itself looks for it. */
-  names?: Names;
   /** Stretches without a transition, a menu or a picture over the game, and the transitions somebody already made. */
   shots: Range[]; cuts: number[];
   /** Every moment when the whole picture changed at once: cuts, but also a scope or a flash. */
@@ -57,5 +55,21 @@ export function scanVideo(file: File, id: string, signal: AbortSignal, onProgres
     worker.onerror = event => { console.warn('Разбор видео:', event.message); finish(() => reject(new ScanProblem('damaged'))); };
     watch();
     worker.postMessage({ file, id });
+  });
+}
+
+/** What somebody laid over these pieces. Never an error: a recording that cannot be looked at closely counts as clean. */
+export function inspectPieces(file: File, pieces: readonly Range[], signal: AbortSignal): Promise<Names> {
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./names.worker.ts', import.meta.url), { type: 'module' });
+    const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
+    const stop = () => finish(() => reject(abortError()));
+    const unknown = (why: string) => { console.warn('Проверка надписей:', why); finish(() => resolve(CLEAN)); };
+    const timer = setTimeout(() => unknown('нет ответа'), 30_000);
+    signal.addEventListener('abort', stop, { once: true });
+    worker.onmessage = ({ data }: MessageEvent<NamesMessage>) => { if (data.names) finish(() => resolve(data.names)); else unknown(data.problem); };
+    worker.onerror = event => unknown(event.message);
+    worker.postMessage({ file, pieces });
   });
 }

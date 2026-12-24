@@ -31,7 +31,7 @@ export function gameVolume(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, voi
 }
 
 export type Voice = { soundId: string; name: string; duration: number; words: SubtitleWord[]; /** Average level of the speech itself, in decibels. */ level: number };
-export type Style = { logoOpacity: number; frame: FrameChoice; volume: number | 'auto'; music?: { soundId: string; name: string; volume: number } | null; /** Counts the marked kills on the picture. */ counter?: boolean; outro?: Outro };
+export type Style = { logoOpacity: number; frame: FrameChoice; volume: number | 'auto'; music?: { soundId: string; name: string; volume: number } | null; /** Counts the marked kills on the picture. */ counter?: boolean; outro?: Outro; /** Share of the height with somebody else's name, it goes away at the top. */ cut?: number };
 
 /** The confirmed eliminations of every piece, at the moment the game shows them. Their sum is the number in the title. */
 export const markKills = (edit: AutoEdit): AutoEdit => ({ ...edit, segments: edit.segments.map((piece, i) => {
@@ -45,12 +45,12 @@ export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, v
   // Somebody's subtitles that stay in the picture need their place too.
   const foreign = [...new Set(edit.segments.map(s => s.sourceId))].flatMap(id => { const { words } = scans.get(id)!; return covered(words, edit.segments.filter(s => s.sourceId === id).map(s => ({ start: s.start, end: s.start + s.duration }))) > .1 ? [words] : []; });
   const counted = !!style.counter && edit.segments.some(s => s.kills?.length);
-  // Nobody follows a call into a channel under the name of another one.
-  const cut = Math.max(0, ...used.map(s => s.names?.cut ?? 0));
-  const { titleY, captions, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame, foreign, counted, cut);
+  const { titleY, captions, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame, foreign, counted, style.cut);
+  // Three lines move up, off the first target.
+  const heading = titleLines(title), above = heading.split('\n').length > 2 && titleY > .2 ? .025 : 0;
   return {
     ...DEFAULT_SETTINGS, keepFullVideo: true, videoCuts: true, format: 'vertical', resolution: 1080, fps,
-    ...look, captions: { ...captions!, pairs: true }, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: titleLines(title), y: titleY, look: 'heavy' },
+    ...look, captions: { ...captions!, pairs: true }, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: heading, y: Math.round((titleY - above) * 1000) / 1000, look: 'heavy' },
     ...(counted ? { killCounter: { ...DEFAULT_KILL_COUNTER } } : {}), ...(style.outro ? { outro: style.outro } : {}),
     musicStart: 0, musicVolume: 1, gameVolume: style.volume === 'auto' ? gameVolume(edit, scans, voice.level) : style.volume, bpm: null,
     voiceSubtitles: { soundId: voice.soundId, words: voice.words, model: 'gigaam-v3-ctc-int8' },

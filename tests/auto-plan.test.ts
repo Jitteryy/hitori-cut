@@ -99,6 +99,11 @@ test('a fight in the dark gives way to the same fight in the light',()=>{
   assert.ok(share(twelve)<=.25&&share({...twelve,light:undefined})>.4,`${share(twelve)}`);
   assert.ok(planEdits([{...twelve,light:Array(120).fill(20)}],LENGTH,30).length>0,'a dark recording can still be used');
 });
+test('of two equal fights the one without somebody\'s subtitles is taken',()=>{
+  const words=[{start:0,end:30}],twelve=footage([3,8,13,18,23,28,33,38,43,48,53,57].map(t=>event(t)),{words}),early=(list:Footage)=>{const {scenes}=planEdits([list],LENGTH,30)[0];return scenes.filter(s=>s.first<30).length/scenes.length;};
+  assert.ok(early(twelve)<=.25&&early({...twelve,words:[]})>.4,`${early(twelve)}`);
+  assert.ok(planEdits([{...twelve,words:[{start:0,end:60}]}],LENGTH,30).length>0,'a recording with subtitles everywhere can still be used');
+});
 test('an unclear reward is never shown as a highlight, but it ends the scene before it',()=>{
   const scenes=findScenes(footage([event(5),event(6.2,'unclear',{confidence:.3}),event(12)]));
   assert.deepEqual(scenes.map(s=>s.events.map(e=>e.kind)),[['elimination'],['elimination']]);
@@ -295,6 +300,12 @@ test('captions make room only for subtitles that are really in the chosen pieces
   const {edit}=reel(),place=(times:{start:number;end:number}[])=>reelSettings(edit,new Map([[id,{...scan(),words:{times,top:.64,bottom:.7}}]]),voice,{logoOpacity:.45,frame:'auto',volume:'auto',music:null},'Кто тут ещё живой?',30).captions!.y;
   const {start,duration}=edit.segments[1],none=place([]);
   assert.equal(place([{start:58,end:60}]),none);assert.notEqual(place([{start,end:start+duration}]),none);
+});
+test('a title of three lines stands a little higher, off the first target',()=>{
+  const {edit}=reel(),title=(text:string,cut=0)=>reelSettings(edit,new Map([[id,scan()]]),voice,{logoOpacity:.45,frame:'auto',volume:'auto',music:null,cut},text,30).introTitle!;
+  const three=title('Первый, второй, третий, кто дальше?'),two=title('Без разминки, сразу в бой');
+  assert.deepEqual([three.text.split('\n').length,two.text.split('\n').length],[3,2]);assert.deepEqual([three.y,two.y],[.245,.27]);
+  assert.deepEqual([title('Первый, второй, третий, кто дальше?',.15).y,title('Без разминки, сразу в бой',.15).y],[.225,.25]);
 });
 test('the voice and its words do not depend on the chosen moments',()=>{
   const edits=planEdits([{...eight,sourceId:id,events:eight.events.map(e=>({...e,sourceId:id}))}],reelSeconds(voice.duration,30),30,DEFAULT_TASTE,4);

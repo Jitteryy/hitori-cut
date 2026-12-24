@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chooseLook } from '../src/auto/layout';
-import { CLEAN, createNames, STRIP, stripOf, type Names } from '../src/auto/names';
+import { CLEAN, createNames, LOOKS_A_PIECE, momentsOf, WINDOW, windowOf, type Names } from '../src/auto/names';
 import { crisp } from '../src/auto/runner';
 import { drawNativeFrame, validateNativeGeometry } from '../src/native-video-quality';
 import { MAX_CUT_TOP, pictureClip, pictureStyle, pictureWindow } from '../src/picture';
@@ -10,52 +10,76 @@ import { isLivePreviewPatch } from '../src/editor-ui';
 import { DEFAULT_SETTINGS, parseProject, serializeProject, sourceKey } from '../src/project';
 import { buildVideoFilter, validateExportRequest } from '../src/render';
 
-const { width: W, height: H, share } = STRIP;
+const { width: W, height: H } = WINDOW;
 /** A world that moves, a compass that slides, and signs that stay. Signs are rows of upright strokes, like letters: left and right as shares, top and bottom in percent of the height. */
-type Sign = { left: number; right: number; top: number; bottom: number; colour?: [number, number, number]; /** Only in this part of the looks. */ until?: number; /** Width of a stroke and of the gap after it. */ step?: number };
-function looks(signs: readonly Sign[], count = 24): Names {
-  const names = createNames();
-  for (let n = 0; n < count; n++) {
-    const data = new Uint8ClampedArray(W * H * 4);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const at = (y * W + x) * 4, world = 110 + 50 * Math.sin((x + n * 37) / 9) + 40 * Math.cos((y * 1.3 + n * 23) / 7), rows = y / H * share * 100;
-      const tick = rows > 3 && rows < 5.5 && (x + n * 11) % 23 < 3, middle = rows > 2 && rows < 6 && Math.abs(x / W - .5) < .03 && x % 4 < 2;
-      const sign = signs.find(s => n < count * (s.until ?? 1) && x >= s.left * W && x < s.right * W && rows >= s.top && rows < s.bottom && x % (s.step ?? 6) < (s.step ?? 6) / 2 && y % 5 !== 4);
-      const [r, g, b] = sign ? sign.colour ?? [225, 25, 30] : tick || middle ? [240, 240, 240] : [world, world, world * .9];
-      data[at] = r; data[at + 1] = g; data[at + 2] = b; data[at + 3] = 255;
+type Sign = { left: number; right: number; top: number; bottom: number; colour?: [number, number, number]; /** Only in these pieces. */ pieces?: number[]; /** Width of a stroke and of the gap after it. */ step?: number; /** Only the outline, like a button of the game. */ frame?: boolean };
+function looks(signs: readonly Sign[], pieces = 6, each = LOOKS_A_PIECE): Names {
+  const names = createNames(), data = new Uint8ClampedArray(W * H * 4).fill(255);
+  const paint = (x: number, y: number, [r, g, b]: readonly number[]) => { const at = (y * W + x) * 4; data[at] = r; data[at + 1] = g; data[at + 2] = b; };
+  for (let p = 0, n = 0; p < pieces; p++) {
+    names.piece();
+    for (let k = 0; k < each; k++, n++) {
+      const across = Array.from({ length: W }, (_, x) => 110 + 50 * Math.sin((x + n * 37) / 9)), down = Array.from({ length: H }, (_, y) => 40 * Math.cos((y * 1.3 + n * 23) / 7));
+      for (let y = 0, at = 0; y < H; y++) for (let x = 0; x < W; x++, at += 4) { data[at] = data[at + 1] = across[x] + down[y]; data[at + 2] = data[at] * .9; }
+      for (let y = 0; y < H * .06; y++) for (let x = 0; x < W; x++) if (y > H * .03 && y < H * .055 && (x + n * 11) % 23 < 3 || y > H * .02 && Math.abs(x / W - .5) < .03 && x % 4 < 2) paint(x, y, [240, 240, 240]);
+      for (const { left, right, top, bottom, colour = [225, 25, 30], step = 6, frame, pieces: only } of signs) {
+        if (only && !only.includes(p)) continue;
+        const x0 = Math.ceil(left * W), x1 = Math.ceil(right * W), y0 = Math.ceil(top / 100 * H), y1 = Math.ceil(bottom / 100 * H);
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (frame ? x < x0 + 2 || x >= x1 - 2 || y < y0 + 2 || y >= y1 - 2 : x % step < step / 2 && y % 5 !== 4) paint(x, y, colour);
+      }
+      names.add(data);
     }
-    names.add(data);
   }
   return names.finish();
 }
+const near = (value: number, wanted: number) => assert.ok(Math.abs(value - wanted) < .006, `${value} instead of ${wanted}`);
 
 test('a foreign channel or the name of another cheat at the top is found and goes away whole', () => {
   const channel = looks([{ left: 0, right: 1, top: 8, bottom: 11 }]);
-  assert.ok(channel.cut > .11 && channel.cut < .125, `${channel.cut}`); assert.equal(channel.left, false);
-  const short = looks([{ left: .38, right: .62, top: 7, bottom: 9.5 }]);
-  assert.ok(short.cut > .095 && short.cut < .11, `${short.cut}`);
-  const logo = looks([{ left: .84, right: 1, top: 4, bottom: 13, step: 4 }]);
-  assert.ok(logo.cut > .13 && logo.cut < .145, `${logo.cut}`);
+  near(channel.cut, .113); assert.equal(channel.left, false);
+  near(looks([{ left: .38, right: .62, top: 7, bottom: 9.5 }]).cut, .098);
+  near(looks([{ left: .84, right: 1, top: 4, bottom: 13, step: 4 }]).cut, .133);
+  // A name in the place of the compass is told from the compass by all pieces together.
+  near(looks([{ left: .26, right: .74, top: 2.5, bottom: 6.5 }]).cut, .068);
 });
-test('the world, the compass, the map and small buttons are not taken for names', () => {
+test('a name that is there in one piece only, or lower in one of them, is cut away as well', () => {
+  near(looks([{ left: .1, right: .9, top: 9, bottom: 12, pieces: [2] }]).cut, .123);
+  near(looks([{ left: .1, right: .9, top: 7, bottom: 10, pieces: [0, 1, 2, 3, 4] }, { left: .1, right: .9, top: 13, bottom: 16.5, pieces: [5] }]).cut, .168);
+});
+test('the number of enemies under a name goes with it', () => {
+  const name = { left: .26, right: .74, top: 2.5, bottom: 6.8 }, number = { left: .46, right: .55, top: 10.4, bottom: 15, step: 4 };
+  near(looks([name, number]).cut, .153);
+  // Alone it stays: many cheats show it, and nobody is advertised by a number.
+  assert.deepEqual(looks([{ ...number, right: .5 }]), CLEAN);
+});
+test('the world, the compass, the map and the buttons of the game are not taken for names', () => {
   assert.deepEqual(looks([]), CLEAN);
   assert.deepEqual(looks([{ left: .86, right: .92, top: 9, bottom: 11 }, { left: .1, right: .16, top: 12, bottom: 14 }]), CLEAN);
-  // Words that are there for a moment belong to the game or to the story.
-  assert.deepEqual(looks([{ left: .1, right: .9, top: 9, bottom: 12, until: .4 }]), CLEAN);
+  // The frame of the map, a weapon, a round button at the side, the health bar.
+  assert.deepEqual(looks([{ left: .64, right: 1, top: 0, bottom: 24, frame: true }, { left: .52, right: .94, top: 72, bottom: 80, frame: true }, { left: .77, right: 1, top: 53, bottom: 65, frame: true }, { left: 0, right: .7, top: 94, bottom: 97 }]), CLEAN);
+  // Where nobody moves, a roof and a wall stand still as well, and that says nothing about names.
+  const roof: Sign = { left: .1, right: .5, top: 10, bottom: 18 }, wall: Sign = { left: .1, right: .9, top: 38, bottom: 62 };
+  assert.deepEqual(looks([roof, wall]), CLEAN); near(looks([roof]).cut, .183);
+  near(looks([{ left: 0, right: 1, top: 8, bottom: 11 }, { ...roof, pieces: [1, 2] }, { ...wall, pieces: [1, 2] }]).cut, .113);
   // Too few looks say nothing.
-  assert.deepEqual(looks([{ left: 0, right: 1, top: 8, bottom: 11 }], 6), CLEAN);
+  assert.deepEqual(looks([{ left: 0, right: 1, top: 8, bottom: 11 }], 6, 4), CLEAN); assert.deepEqual(createNames().finish(), CLEAN);
 });
-test('a name that stands too low is not cut away, and such a recording is the last choice', () => {
-  const deep = looks([{ left: .1, right: .9, top: 23, bottom: 26 }]);
-  assert.deepEqual(deep, { cut: 0, left: true });
-  const much = looks([{ left: .1, right: .9, top: 15, bottom: 18 }]);
-  assert.ok(much.cut > .18 && much.cut < .195 && !much.left);
+test('large letters, a face or a menu lower in the picture cannot be cut away, and such a recording is the last choice', () => {
+  const letters: Sign = { left: 0, right: .3, top: 77.7, bottom: 82.3 }, face: Sign = { left: .31, right: .47, top: 64.5, bottom: 73, step: 8 };
+  assert.deepEqual(looks([letters]), { cut: 0, left: true }); assert.deepEqual(looks([face]), { cut: 0, left: true });
+  assert.deepEqual(looks([{ left: .1, right: .9, top: 23, bottom: 26 }]), { cut: 0, left: true });
+  // A message of the game or a line of the story is gone in the next piece.
+  assert.deepEqual(looks([{ ...letters, pieces: [1, 4] }]), CLEAN);
+  const much = looks([{ left: .1, right: .9, top: 15.5, bottom: 18.5 }]);
+  near(much.cut, .188); assert.equal(much.left, false);
   const scan = { width: 1600, height: 720, fps: 60, clutter: 0, duration: 60, words: { times: [], top: 0, bottom: 0 } };
-  assert.equal(crisp(scan), true); assert.equal(crisp({ ...scan, names: { cut: .12, left: false } }), true); assert.equal(crisp({ ...scan, names: deep }), false); assert.equal(crisp({ ...scan, names: much }), false);
+  assert.equal(crisp(scan), true); assert.equal(crisp(scan, CLEAN), true); assert.equal(crisp(scan, { cut: .16, left: false }), true); assert.equal(crisp(scan, { cut: 0, left: true }), false); assert.equal(crisp(scan, much), false);
 });
-test('only the part that will be seen is looked at', () => {
-  assert.deepEqual(stripOf(1600, 720), { x: (1600 - 405) / 2, y: 0, width: 405, height: 216 });
-  assert.equal(stripOf(720, 1556), null); assert.equal(stripOf(720, 1280)!.x, 0);
+test('only the part that will be seen is looked at, nine times a piece', () => {
+  assert.deepEqual(windowOf(1600, 720), { x: (1600 - 405) / 2, width: 405 });
+  assert.equal(windowOf(720, 1556), null); assert.equal(windowOf(720, 1280)!.x, 0);
+  const moments = momentsOf({ start: 10, end: 12.25 });
+  assert.equal(moments.length, LOOKS_A_PIECE); assert.ok(moments[0] > 10.1 && moments[8] < 12.15 && moments.every((m, i) => !i || Math.abs(m - moments[i - 1] - .25) < 1e-9));
 });
 
 test('after the cut the picture still fills the screen and the words find their place again', () => {

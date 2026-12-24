@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createLoudness, type Loudness } from '../src/auto/gunfire';
 import { packFacts, RULES, type Facts } from '../src/auto/known';
+import { CLEAN, createNames, LOOKS_A_PIECE, WINDOW, windowOf, type Names } from '../src/auto/names';
 import { createObserver, LOOKS, READS } from '../src/auto/observe';
 import { planEdits } from '../src/auto/plan';
 import type { Scan } from '../src/auto/scan';
-import { LOOK } from '../src/auto/shots';
+import { LOOK, type Range } from '../src/auto/shots';
 
 /** An edit for a narration of the usual length tells how good a clip is. */
 const USUAL = 18.5, LARGEST = 400 * 1024 * 1024, TRIES = 3;
@@ -53,9 +54,20 @@ export async function analyse(file: string, id: string): Promise<Scan | null> {
   const duration = looks / LOOKS, sound: Loudness | null = heard ? meter.finish() : null;
   return observer.finish(duration, frames / duration, sound);
 }
-export function facts(scan: Scan, id: string, moments: readonly number[]): Facts {
-  const best = planEdits([{ sourceId: id, duration: scan.duration, events: scan.events, shots: scan.shots, moments, jumps: scan.jumps, light: scan.light }], USUAL, scan.fps >= 50 ? 60 : 30, undefined, 1)[0];
-  return { ...scan, score: Math.max(0, best?.score ?? 0) };
+/** The same close look at the pieces of an edit as on the page. */
+export async function inspect(file: string, { width, height }: Pick<Scan, 'width' | 'height'>, pieces: readonly Range[]): Promise<Names> {
+  if (!windowOf(width, height)) return CLEAN;
+  const names = createNames();
+  for (const { start, end } of pieces) {
+    names.piece();
+    await read(['-ss', start.toFixed(3), '-t', (end - start).toFixed(3), '-f', 'mov,mp4,m4a,3gp,3g2,mj2', '-i', file, '-map', '0:v:0', '-vf', `fps=${LOOKS_A_PIECE / (end - start)},crop='min(iw,ih*9/16)':ih:(iw-ow)/2:0,scale=${WINDOW.width}:${WINDOW.height}:flags=area,format=rgba`, '-frames:v', String(LOOKS_A_PIECE), '-f', 'rawvideo', 'pipe:1'],
+      WINDOW.width * WINDOW.height * 4, rgba => names.add(new Uint8ClampedArray(rgba.buffer)));
+  }
+  return names.finish();
+}
+export async function facts(scan: Scan, file: string, id: string, moments: readonly number[]): Promise<Facts> {
+  const best = planEdits([{ sourceId: id, duration: scan.duration, events: scan.events, shots: scan.shots, moments, jumps: scan.jumps, light: scan.light, words: scan.words.times }], USUAL, scan.fps >= 50 ? 60 : 30, undefined, 1)[0];
+  return { ...scan, score: Math.max(0, best?.score ?? 0), ...(best ? { names: await inspect(file, scan, best.segments.map(s => ({ start: s.start, end: s.start + s.duration }))) } : {}) };
 }
 
 type Item = { id: string; p: string; n: number; m?: number[] };
@@ -83,10 +95,10 @@ async function main(folder: string): Promise<void> {
       await writeFile(copy, new Uint8Array(await answer.arrayBuffer()));
       const loaded = Date.now(), scan = await analyse(copy, item.id);
       if (!scan) throw new Error('nothing to look at');
-      const found = facts(scan, item.id, item.m ?? []), kills = scan.events.filter(e => e.own && e.kind === 'elimination').length;
+      const found = await facts(scan, copy, item.id, item.m ?? []), kills = scan.events.filter(e => e.own && e.kind === 'elimination').length;
       clips[item.id] = { r: RULES, ...packFacts(found) as object };
       done++;
-      console.log(item.id, `${scan.width}x${scan.height} ${scan.fps.toFixed(0)} fps ${scan.duration.toFixed(0)} s, ${(await stat(copy)).size >> 20} MB, kills ${kills}, score ${found.score.toFixed(2)}, ${((loaded - begun) / 1000).toFixed(0)}+${((Date.now() - loaded) / 1000).toFixed(0)} s`);
+      console.log(item.id, `${scan.width}x${scan.height} ${scan.fps.toFixed(0)} fps ${scan.duration.toFixed(0)} s, ${(await stat(copy)).size >> 20} MB, kills ${kills}, score ${found.score.toFixed(2)}${found.names ? `, cut ${(found.names.cut * 100).toFixed(0)} %${found.names.left ? ' and more' : ''}` : ''}, ${((loaded - begun) / 1000).toFixed(0)}+${((Date.now() - loaded) / 1000).toFixed(0)} s`);
     } catch (error) {
       failed++;
       // Older numbers stay useful; a clip that cannot be read is not tried for ever.

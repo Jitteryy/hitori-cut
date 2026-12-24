@@ -6,6 +6,7 @@ import {EMPTY_KIT,openKit,withVoice} from '../src/auto/kit';
 import {readMemory,writeMemory,type Memory} from '../src/auto/memory';
 import {createRunner,crisp,MAX_ORIGINALS,reelName,type Deps} from '../src/auto/runner';
 import {ScanProblem,type Scan} from '../src/auto/scan';
+import type {Names} from '../src/auto/names';
 import type {Clip} from '../src/metro-feed';
 import {parseProject} from '../src/project';
 import {killTimes} from '../src/kill-counter';
@@ -71,6 +72,32 @@ test('a soft or jerky recording is used only when nothing clear was found',async
   const w=world({soft:scan(RICH,{width:960,height:430,fps:25}),clear:scan([5,9,15,21,30,37,44,50])});
   await w.runner.auto();assert.deepEqual(w.memory().reels[0].clips,['clear']);
   await w.runner.auto();assert.deepEqual(w.memory().reels[1].clips,['soft']);
+});
+test('a name that cannot be cut away sends the search to the next clip, one that can is cut away',async()=>{
+  const answers:Record<string,Names>={sticker:{cut:0,left:true},channel:{cut:.124,left:false}},asked:[string,number,number][]=[];
+  const inspect:Deps['inspect']=async(f,pieces)=>{const name=f.name.replace('.mp4','');asked.push([name,pieces.length,pieces.reduce((n,p)=>n+p.end-p.start,0)]);return answers[name]??{cut:0,left:false};};
+  const w=world({sticker:scan(RICH),channel:scan([5,9,15,21,30,37,44,50])},{inspect});
+  await w.runner.auto();const reel=w.runner.get().reel!;
+  assert.deepEqual(w.memory().reels[0].clips,['channel']);assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why]),[['sticker','poor']]);
+  assert.equal(reel.settings.cutTop,.124);assert.deepEqual(reel.names,answers.channel);
+  // Exactly the pieces that are shown, and nothing twice.
+  assert.deepEqual(asked.map(a=>a[0]),['sticker','channel']);assert.ok(asked.every(a=>Math.abs(a[2]-LENGTH)<.1)&&asked[1][1]===reel.edit.segments.length);
+  // With nothing else left it is still a video, and the page says what stayed in it.
+  await w.runner.auto();assert.deepEqual(w.memory().reels[1].clips,['sticker']);assert.equal(w.runner.get().reel!.names.left,true);
+});
+test('of several edits the one without a deep name is taken, and other footage without the check still works',async()=>{
+  const deep=(pieces:readonly {start:number;end:number}[])=>pieces.some(p=>p.start<10.1&&p.end>10.1);let looks=0;
+  const w=world({one:scan(RICH.concat(52))},{inspect:async(_f,pieces)=>{looks++;return {cut:deep(pieces)?.19:.1,left:false};}});
+  await w.runner.edit([{file:file('one')}]);const reel=w.runner.get().reel!;
+  assert.ok(looks>1&&looks<=3);
+  if(reel.names.cut===.1)assert.ok(!deep(reel.edit.segments.map(s=>({start:s.start,end:s.start+s.duration}))));else assert.equal(looks,3);
+  const plain=world({one:scan(RICH)});await plain.runner.edit([{file:file('one')}]);assert.deepEqual(plain.runner.get().reel!.names,{cut:0,left:false});assert.equal(plain.runner.get().reel!.settings.cutTop,undefined);
+});
+test('stopping during the close look leaves nothing behind',async()=>{
+  const w=world({good:scan(RICH)},{inspect:(_f,_p,signal)=>never(signal)}),work=w.runner.auto();
+  while(!w.log.includes('scan good.mp4'))await new Promise(r=>setTimeout(r));
+  await new Promise(r=>setTimeout(r,5));w.runner.cancel();
+  assert.equal(await work,false);assert.equal(w.runner.get().job,null);assert.match(w.runner.get().notice,/Остановлено/);assert.ok(!w.log.includes('render'));assert.equal(w.memory().reels.length,0);
 });
 test('a recording full of somebody else\'s words comes last and is not downloaded again before the others',async()=>{
   const w=world({covered:scan(RICH,{clutter:.38}),clear:scan([5,9,15,21,30,37,44,50]),next:scan([3,8,17,24,31,39,45,52])});

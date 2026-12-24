@@ -3,7 +3,7 @@ import type { FightEvent } from './events';
 import { LIGHT_STEP, type Range } from './shots';
 
 /** Everything the planner may use from one recording. */
-export type Footage = { sourceId: string; duration: number; events: readonly FightEvent[]; shots: readonly Range[]; /** Times with a clearly visible overlay, when the feed knows them. */ moments?: readonly number[]; /** Moments when the whole picture changes at once: a cut, a scope, a flash. */ jumps?: readonly number[]; /** Average brightness, 0..255, of every LIGHT_STEP seconds. */ light?: readonly number[] };
+export type Footage = { sourceId: string; duration: number; events: readonly FightEvent[]; shots: readonly Range[]; /** Times with a clearly visible overlay, when the feed knows them. */ moments?: readonly number[]; /** Moments when the whole picture changes at once: a cut, a scope, a flash. */ jumps?: readonly number[]; /** Average brightness, 0..255, of every LIGHT_STEP seconds. */ light?: readonly number[]; /** When somebody's subtitles are on the screen. */ words?: readonly Range[] };
 /** Rules the ratings can move. They are plain numbers, not a trained model. */
 export type Taste = {
   /** Longest lead-in before a result, in seconds. Shorter means fewer pauses. */
@@ -59,7 +59,7 @@ const worth = (e: FightEvent) => (e.kind === 'elimination' ? 1 : e.kind === 'kno
 
 /** Kills that follow each other at once stay one continuous scene. */
 export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scene[] {
-  const { sourceId, shots, moments, light, jumps = [] } = footage, all = footage.events.filter(e => e.kind !== 'unclear').sort((a, b) => a.result - b.result);
+  const { sourceId, shots, moments, light, words, jumps = [] } = footage, all = footage.events.filter(e => e.kind !== 'unclear').sort((a, b) => a.result - b.result);
   const usable = (e: FightEvent) => e.own && e.confidence >= taste.minConfidence && (taste.knocks || e.kind !== 'knock');
   const shotOf = (time: number) => shots.findIndex(s => time >= s.start - .05 && time <= s.end + .05);
   const groups: FightEvent[][] = [];
@@ -96,6 +96,8 @@ export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scen
     if (tail < TAIL) strength *= .7;
     if (moments?.some(m => m > first - 2.5 && m < last + .6)) strength *= 1.12;
     strength *= seen(light, first - 1.6, last + .6);
+    // Of two equal fights the one without somebody's words looks better.
+    if (words?.some(w => w.start < last + .5 && w.end > first - 1.2)) strength *= .85;
     const key = (e: FightEvent) => `${sourceId}:${e.result.toFixed(2)}`, follows = old && i && parts[i - 1].includes(before) ? { follows: key(parts[i - 1][0]) } : {};
     return [{ key: key(group[0]), sourceId, events: group, first, last, lead, tail, strength, ...follows, jumps: jumps.filter(j => j > floor - 1 && j < ceiling + 1) }];
   });

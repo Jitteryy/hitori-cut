@@ -8,7 +8,7 @@ import { openKit, readKit } from './kit';
 import { fetchFacts } from './known';
 import { readMemory, writeMemory } from './memory';
 import { createRunner } from './runner';
-import { scanVideo } from './scan';
+import { inspectPieces, scanVideo } from './scan';
 
 /** One runner for the page. It lives outside the screens, so switching tabs does not stop the work. */
 export const runner = createRunner({
@@ -17,7 +17,7 @@ export const runner = createRunner({
   known: fetchFacts, feedback: loadFeedback,
   download: downloadClip,
   fetch: async (clip, signal, report) => (await importClip(clip, signal, (message, _canStop, progress) => report(message, progress))).file,
-  scan: scanVideo, render: exportVideo, stopRender: cancelEncoder,
+  scan: scanVideo, inspect: inspectPieces, render: exportVideo, stopRender: cancelEncoder,
   verify: getVideoMetadata, archive: saveVideo,
   readMemory, writeMemory,
   used: clips => { for (const clip of clips) recordImported(clip.url, clip.title); },

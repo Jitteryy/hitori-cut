@@ -23,6 +23,13 @@ test('counted kills travel as short numbers and come back the same',()=>{
   assert.deepEqual(back.events.map(e=>[e.kind,e.result,e.own,e.confidence,e.evidence.includes('reward'),!!e.area]),[['elimination',4,true,.9,true,true],['knock',7,false,.66,false,true],['action',11,true,.4,false,false],['unclear',20,true,.3,true,true]]);
   assert.ok(back.events.every(e=>e.sourceId===id('a')));assert.ok(text.length<700,`${text.length}`);
 });
+test('a clip with a foreign name that cannot be cut away is not even downloaded while there are others',async()=>{
+  const back=(names:Facts['names'])=>parseFacts({version:1,clips:{[id('a')]:JSON.parse(JSON.stringify(packFacts(facts(FEW,{names}))))}}).get(id('a'))!;
+  assert.deepEqual(back({cut:.1234,left:true}).names,{cut:.123,left:true});assert.deepEqual(back({cut:0,left:false}).names,{cut:0,left:false});assert.equal('names' in back(undefined),false);
+  assert.equal(parseFacts({version:1,clips:{[id('a')]:{...packFacts(facts(FEW)) as object,n:[3,0]}}}).size,0);
+  const plain=[5,9,15,21,30,37,44,50],real={rich:facts(best),plain:facts(plain),deep:facts(plain.map(t=>t+1.4))},w=world(real,{rich:{...real.rich,names:{cut:.1,left:true}},plain:{...real.plain,names:{cut:.12,left:false}},deep:{...real.deep,names:{cut:.19,left:false}}});
+  await w.runner.auto();assert.deepEqual(w.log.slice(0,1),['plain']);assert.deepEqual(w.used(),['plain']);
+});
 test('a damaged or strange clip stays unknown, and no answer is not an error',async()=>{
   const good=packFacts(facts(FEW)) as Record<string,unknown>,clips={[id('a')]:good,[id('b')]:{...good,d:'60'},[id('c')]:{...good,e:[[9,1,1,1,1,1,1,1]]},[id('d')]:{...good,s:[[1,2,3]]},[id('e')]:{r:0,x:2,y:1},[id('f')]:null,'../x':good,[id('g')]:{...good,j:[1e9]}};
   assert.deepEqual([...parseFacts({version:1,clips}).keys()],[id('a')]);

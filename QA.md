@@ -2,18 +2,22 @@
 
 ## Automated checks
 
-- 517 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 525 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
 
-## Foreign names (v1.21.0)
+## Foreign names and stickers (v1.22.0)
 
-A look through all 53 recordings of the feed on 24 December 2026 showed somebody's Telegram channel in three of them and the name of another cheat or a sticker at the top of about twenty more. `src/auto/names.ts` finds them: up to forty small pictures of the upper 30 % of the visible middle, and in them the edges that stay in one place in at least 60 % of the looks (85 % where the compass slides). Close edges form one line; the map and the buttons on the right do not count.
+A look through all 53 recordings of the feed on 24 December 2026 showed somebody's Telegram channel in three of them and the name of another cheat or a sticker at the top of about twenty more. Version 1.21 looked for them over the whole recording. One of its five videos made on the public site still showed the name of another cheat for two seconds, because the game had pushed it lower for a while, and large foreign letters low in the picture.
 
-**On fourteen looks of 52 recordings of the feed** every channel and every cheat name seen by eye was found. 19 recordings need nothing, 20 lose 7 to 15 % at the top, and 13 are taken last because the words stand too low or too much would go. A cheat's own large counter of enemies is cut as well, because the kill counter stands there. One mini-map that its player had moved to the left was taken for such words; that recording is then only a later choice. Words that change or appear only for a while are not found.
+Now `src/auto/names.ts` looks only at the pieces that will be shown, nine times each, over the whole visible middle. In a fight the world never keeps still: in 180 pieces of 27 recordings only what was laid over the picture had the same edges in all nine looks. Close edges form one line. At the top such lines are cut away, a large number of enemies under a name goes with them. Lower down, dense large letters, a square sticker or a menu that is there in at least 60 % of the pieces makes the recording a last choice; weapons, buttons, the map and the circle of the aim do not count.
 
-**Four recordings with foreign names**, one press each: 46, 37, 39 and 40 s, no name left in the overview of the finished file. The rows to cut were 11 to 15 % of the height, so a 720-line recording is enlarged about 3.0 times instead of 2.7.
+**On the 27 recordings that can carry the voice** every name seen by eye went away. 22 of them can be used, with 0 to 17.5 % cut at the top. Five are taken last: a face, large letters, a menu, a status line below 20 % and one name that would cost 19.5 %. The look at an edit takes about 1.3 s. The job on GitHub does the same, so the page knows beforehand which recordings to leave alone; on three recordings its answer was the same as that of the page's rule on separately taken frames.
+
+Not found: thin words that change during the fight, and small labels.
+
+**The recording with the lowered name** and **one with a channel in three lines**, one press each: 34 and 48 s, no name left in the overview of the finished file.
 
 **Preview against MP4** with the cut, seven moments: mean difference 3.6–6.9 of 255. **Fast exporter against FFmpeg alone**, five moments: 2.1–3.8 over the full screen, 3.3–6.2 over the blurred fill. All three calculate from the same numbers in `src/picture.ts`, which a unit test compares for every way of framing.
 

@@ -86,6 +86,13 @@ test('another edit of a used clip is looked for in the numbers first',async()=>{
   await w.runner.auto();await w.runner.auto();w.log.length=0;
   assert.equal(await w.runner.again(),true);assert.deepEqual(w.log,['two'],'six kills give only one edit');
 });
+test('of all used clips the strongest other edit is made first, and the least used one of equals',async()=>{
+  const real={plain:facts([3.7,10.2,18.9,25.3,33.1,41.8,49.4]),rich:facts(best),soft:facts([2.4,7.7,14.9,19.2,27.3,33.8,41.1,50.3,53.6],{height:480,width:854})},w=world(real,real);
+  for(let i=0;i<3;i++)assert.equal(await w.runner.auto(),true);
+  assert.equal(await w.runner.auto(),false);assert.equal(w.runner.get().problem?.offer,'again');w.log.length=0;
+  assert.equal(await w.runner.again(),true);assert.deepEqual(w.log,['rich'],'no weaker clip is downloaded before it');
+  const reels=w.memory().reels.filter(r=>r.clips[0]==='rich');assert.equal(new Set(reels.map(r=>r.signature)).size,2);
+});
 test('stopping while the clips are compared ends the work',async()=>{
   const real=Object.fromEntries(Array.from({length:30},(_,i)=>['c'+i,facts(best.map(t=>t+i*.3))])),w=world(real,real);
   const work=w.runner.auto();await new Promise(done=>setTimeout(done));w.runner.cancel();

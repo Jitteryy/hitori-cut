@@ -326,16 +326,18 @@ export function createRunner(deps: Deps) {
         try { [library, known] = await Promise.all([deps.library(signal), deps.known?.(signal) ?? known]); } catch (error) { if (signal.aborted) throw error; throw new Stop(SILENT); }
         // An edit that differs from every earlier one of the same clip.
         const other = (seen: Seen, clip: Clip) => { const before = state.memory.reels.filter(r => r.clips.includes(clip.id)); return plans([seen], setup.opened.voice, setup.rules, 24).find(e => before.every(r => differs(pastScenes(r.signature, e), e.scenes))); };
-        const list: Clip[] = [];
-        // Where the kills are counted it is clear without a download that nothing else can be made.
-        for (const clip of shortlist(library.filter(c => times.has(c.id)), deps.feedback(), failed, setup.rules, reelSeconds(setup.opened.voice.duration, 30), poorClips(state.memory), Infinity).sort((a, b) => times.get(a.id)! - times.get(b.id)!)) {
-          const scan = known.get(clip.id);
-          if (!scan || other({ source: { id: clip.id }, scan, clip }, clip)) list.push(clip);
+        const list: { clip: Clip; level: number; value: number }[] = [], score = (c: Clip) => known.get(c.id)?.score ?? -1, seldom = (a: Clip, b: Clip) => times.get(a.id)! - times.get(b.id)!;
+        // The strongest first. Where the kills are counted it is clear without a download that nothing else can be made.
+        for (const clip of shortlist(library.filter(c => times.has(c.id)), deps.feedback(), failed, setup.rules, reelSeconds(setup.opened.voice.duration, 30), poorClips(state.memory), Infinity).sort((a, b) => score(b) - score(a) || seldom(a, b))) {
+          const scan = known.get(clip.id), edit = scan && other({ source: { id: clip.id }, scan, clip }, clip);
+          if (scan && edit) list.push({ clip, level: !crisp(scan) ? 0 : strong(edit) ? 3 : 2, value: worth(edit, scan, clip) });
+          else if (!scan) list.push({ clip, level: 1, value: 0 });
           if (list.length >= MAX_ORIGINALS) break;
           await quick(signal);
         }
+        list.sort((a, b) => b.level - a.level || seldom(a.clip, b.clip) || b.value - a.value);
         let spare: { found: Material; edit: AutoEdit } | undefined, silent = 0;
-        for (const [i, clip] of list.entries()) {
+        for (const [i, { clip }] of list.entries()) {
           const where = `Ролик ${i + 1}`;
           step('download', `${where}: скачиваю`, 0);
           let found: Material;

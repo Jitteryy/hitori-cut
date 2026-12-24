@@ -115,10 +115,13 @@ export function findShots(looks: readonly Look[], duration: number): { shots: Ra
     const near = looks.slice(Math.max(0, i - around), i + around + 1).filter(l => l.light >= 9);
     return look.sharp < median(near.map(l => l.sharp)) * .5 ? 'blur' : null;
   });
-  const sudden: number[] = [];
+  const sudden: number[] = [], faint: number[] = [];
   for (let i = 2; i < count - 2; i++) {
-    const look = looks[i], beside = Math.max(looks[i - 2].change, looks[i - 1].change, looks[i + 1].change, looks[i + 2].change);
-    if (!kinds[i] && look.change > 14 && look.change > beside * 1.9 && look.jump > 12) sudden.push(i);
+    const look = looks[i], beside = Math.max(looks[i - 2].change, looks[i - 1].change, looks[i + 1].change, looks[i + 2].change), dim = Math.min(looks[i - 1].light, looks[i + 1].light);
+    if (kinds[i] || look.change <= beside * 1.9) continue;
+    if (look.change > 14 && look.jump > 12) sudden.push(i);
+    // In a dark place a weaker change is just as plain, such as the bag. A piece keeps its edges away from it, but it is never a cut.
+    else if (look.change > Math.max(7, dim * .45) && look.jump > Math.max(6, dim * .4)) faint.push(i);
   }
   // Leaving the scope also replaces the whole picture in one frame, but the map stays.
   const { map, still } = findMap(looks), replaced = (map.length ? map : still).map(c => sudden.map(i => Math.min(Math.abs(looks[i - 2].corner[c] - looks[i + 1].corner[c]), Math.abs(looks[Math.max(0, i - 3)].corner[c] - looks[Math.min(count - 1, i + 3)].corner[c])) > 12));
@@ -141,7 +144,7 @@ export function findShots(looks: readonly Look[], duration: number): { shots: Ra
     i = last;
   }
   if (duration - start >= .25) shots.push({ start, end: duration });
-  return { shots, cuts, jumps: sudden.map(i => looks[i].time) };
+  return { shots, cuts, jumps: [...sudden, ...faint].sort((a, b) => a - b).map(i => looks[i].time) };
 }
 
 /**

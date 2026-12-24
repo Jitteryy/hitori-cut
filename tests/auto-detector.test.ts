@@ -144,15 +144,15 @@ test('shots raise the certainty of a notice but prove nothing alone',()=>{
 });
 
 /** Grey frames with a moving world and a mini-map that keeps still. */
-function look(plan:(i:number)=>{view:number;map:number;blur?:boolean;light?:number;flash?:boolean},count:number){
+function look(plan:(i:number)=>{view:number;map:number;blur?:boolean;light?:number;flash?:boolean;bag?:boolean},count:number){
   const cache=new Map<number,Uint8Array>(),looker=createLooker();
   const blocks=(seed:number)=>{let b=cache.get(seed);if(!b){const next=random(seed*31+5);b=Uint8Array.from({length:64*64},()=>30+next()*190);cache.set(seed,b);}return b;};
   for(let i=0;i<count;i++){
-    const {view,map,blur,light=1,flash}=plan(i),world=blocks(view),corner=blocks(1000),grey=new Uint8Array(LOOK.width*LOOK.height);
+    const {view,map,blur,light=1,flash,bag}=plan(i),world=blocks(view),corner=blocks(1000),grey=new Uint8Array(LOOK.width*LOOK.height);
     for(let y=0;y<LOOK.height;y++)for(let x=0;x<LOOK.width;x++){
       const onMap=x>=102&&x<158&&y<27,at=y*LOOK.width+x;
       const v=onMap?Math.abs((map===1?0:255)-(corner[(y>>2)*64+((x-101)>>2)]<125?60:195)):blur?120:world[((y>>2)%64)*64+(((x+(i>>1))>>2)%64)];
-      grey[at]=Math.min(255,(flash?70+v*.8:v)*light);
+      grey[at]=bag&&x>=50&&x<110&&y>=40&&y<56?200:Math.min(255,(flash?70+v*.8:v)*light);
     }
     looker.add(i/30,grey);
   }
@@ -164,6 +164,11 @@ test('a cut changes the map too, a scope or a flash does not',()=>{
   assert.equal(cut.shots.length,2);assert.ok(cut.shots[0].end<=2&&cut.shots[1].start>=1.98);
   assert.equal(look(i=>({view:i<60?1:2,map:1}),150).cuts.length,0,'scope');
   assert.equal(look(i=>({view:1,map:1,flash:i===70}),150).cuts.length,0,'flash');
+});
+test('in a dark place even a small blink is known, but it is never a cut',()=>{
+  const night=look(i=>({view:1,map:1,light:.16,bag:i>=70&&i<76}),150),day=look(i=>({view:1,map:1,bag:i>=70&&i<76}),150);
+  assert.equal(night.cuts.length,0);assert.equal(night.shots.length,1);assert.deepEqual(night.jumps.map(t=>Math.round(t*30)),[70,76]);
+  assert.deepEqual(day.jumps,[],'the same bag is hardly noticed by day');
 });
 test('the map is found among buttons that react to every scope and under a picture that never reacts',()=>{
   // Only a part of the corner is the map; it moves on a little all the time, like in the game.

@@ -2,7 +2,7 @@
 
 ## Automated checks
 
-- 486 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 488 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
@@ -28,6 +28,8 @@ The rules of 1.18 were first measured on 10 recordings (52 of 52 eliminations). 
 
 **Foreign cuts**, 20 recordings, 65 cuts marked by eye: 64 found, and 2 of 169 scopes, flashes and fast turns were taken for a cut. The rule before it found 22. In the best edits of 14 recordings the pieces that began or ended with a scrap of another picture (under 0.26 s) went from 27 to 3. Since 1.19 the edges also avoid pieces of up to half a second: in 71 edits of 38 recordings 104 of them under 0.46 s became 22.
 
+**The public site with 1.19**, a new visitor, one press: the strongest clip of the feed at once, one download, 1 min 12 s to a finished file with 8 kills. Without the counted kills the same press downloads 4 clips and takes 1 min 23 s. A local file: 46 s. With the whole feed used up, another edit of an earlier clip: 45 s. The kills in these files were counted by eye and agree with their titles.
+
 **Paths** (checked with 1.18), each to a decoded, playable file: automatic choice (45 s to 1 min 50 s, mostly the download), a clip of the feed, an imported link, a local file (20–46 s), recordings open in the editor, a repeated run after a browser restart with another clip and title, a remake with another opening, manual changes of a reopened reel and a second export. The ordinary whole-video export still works.
 
 **Refusals and stops**: feed offline, media hosts unreachable, 403, a file cut short, MPEG-4 Part 2, a recording without fights, loud noise without fights, too few kills, deleted narration. Each has its own message, and the last good reel stays. A silent clip gives a normal reel. Stopping takes 0.1–0.2 seconds during analysis, rendering and a remake, and leaves the history unchanged.
@@ -37,6 +39,16 @@ The rules of 1.18 were first measured on 10 recordings (52 of 52 eliminations). 
 **Somebody else's words over the picture**: the share of the title's place that keeps the same edges for the whole recording was 34% and 37% in the two covered recordings and 0.1–6.9% in the nine others. The limit is 18%.
 
 **Output**: 18.47 s for an 18.07 s narration, H.264 High yuv420p 1080×1920, 30 or 60 fps like the source, AAC 48 kHz about 260 kbit/s. Preview and MP4 compared at nine moments: mean difference 1.7–2.9 of 255. A 12 Mbit/s encode against a 60 Mbit/s one: PSNR 47.2 dB at 60 fps, 51.2 dB at 30 fps.
+
+**Picture**: the originals of the feed are 720p, enlarged up to 2.7 times. On identical moving and dark frames plain scaling was compared with sharpening, brightening, a large restoration network (realesr-general-x4v3, BSD-3) and twelve small ones trained to copy it on WebGPU.
+
+| | closeness to the large network | flicker of still places | time for one frame |
+| --- | --- | --- | --- |
+| plain scaling (used) | 28.5 dB | 0.27–1.74 | none |
+| small network, 24 channels, 8 blocks | 33.4 dB | 0.29–1.89 | 99 ms on an Intel HD 630 |
+| large network | | | 3.2–5.8 s on four processor cores |
+
+The small networks remove compression blocks and straighten lines, but bring no detail back. On a phone-sized picture the difference is hard to see, and a reel would take 30 to 110 seconds longer. So no network is shipped and nothing on the page claims one. Brightening a very dark fight only turns black into grey, and sharpening makes the blocks stand out.
 
 **Fixed during the checks**: two close fights could overlap in the plan and stop the edit; a repeatable generator now checks thousands of plans. A crawling server held a download for minutes; the rest of such a file is now fetched in parts (0.06 → about 2 MB/s on the same clip).
 

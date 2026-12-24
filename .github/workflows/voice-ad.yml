@@ -4,20 +4,24 @@ on:
     branches: [voice-ad]
 permissions:
   contents: read
+  actions: read
 jobs:
   say:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        part: [0,1,2,3,4,5]
+        part: [0,1,2]
     steps:
       - uses: actions/checkout@v4
       - env:
           AD_KEY: ${{ secrets.AD_KEY }}
         run: mkdir -p ~/w/out && openssl enc -d -aes-256-cbc -pbkdf2 -in job/pay.enc -pass env:AD_KEY | tar -xz -C ~/w
-      - run: bash ~/w/pay/run.sh ${{ matrix.part }}
+      - env:
+          AD_KEY: ${{ secrets.AD_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash ~/w/pay/run.sh ${{ matrix.part }}
       - if: always()
         env:
           AD_KEY: ${{ secrets.AD_KEY }}

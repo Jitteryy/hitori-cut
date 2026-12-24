@@ -7,16 +7,23 @@ export type ReelRecord = {
   /** Feed clips inside, and the moments of the kills in every recording: a repost has the same pattern. */
   clips: string[]; patterns: number[][];
   signature: string; opening: string;
+  /** The results in the video, by the time in the recording: another edit prefers the ones nobody has seen. */
+  shown?: number[];
   /** The copy in «Мои видео». */
   video?: string; name: string; duration: number; draft?: true;
   complaints: Complaint[];
 };
 /** 'file' is one bad download, 'busy' means that nothing could be downloaded at that time, 'poor' is a clip only for the lack of a clearer one. */
 export type Unsuitable = { id: string; at: number; why: 'fights' | 'codec' | 'file' | 'busy' | 'poor' };
-export type Memory = { reels: ReelRecord[]; unsuitable: Unsuitable[]; /** Complaints made before this time no longer count. */ forgiven: number };
+export type Memory = {
+  reels: ReelRecord[]; unsuitable: Unsuitable[];
+  /** Clips of videos that were made elsewhere, for example in another browser. The person gave their links. */
+  used: string[];
+  /** Complaints made before this time no longer count. */ forgiven: number;
+};
 export type MemoryStore = Pick<Storage, 'getItem' | 'setItem'>;
 
-const KEY = 'hitori-cut:auto-memory:v1', MAX_REELS = 150, MAX_UNSUITABLE = 400;
+const KEY = 'hitori-cut:auto-memory:v1', MAX_REELS = 150, MAX_UNSUITABLE = 400, MAX_USED = 2000;
 const LASTS: Record<Unsuitable['why'], number> = { fights: Infinity, codec: Infinity, file: 86_400_000, busy: 600_000, poor: 0 };
 const COMPLAINTS: readonly Complaint[] = ['kills', 'gaps', 'quality', 'effects'];
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.slice(0, max) : '';
@@ -32,23 +39,34 @@ export function readMemory(store: MemoryStore | undefined = globalThis.localStor
       clips: rows(r.clips, 10).flatMap(id => typeof id === 'string' ? [(id as string).slice(0, 64)] : []),
       patterns: rows(r.patterns, 10).map(p => Array.isArray(p) ? (p as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) : []),
       signature: text(r.signature, 600), opening: text(r.opening, 120), ...(text(r.video, 128) ? { video: text(r.video, 128) } : {}), ...(text(r.invite, 60) ? { invite: text(r.invite, 60) } : {}), ...(r.draft === true ? { draft: true as const } : {}),
+      ...(Array.isArray(r.shown) ? { shown: (r.shown as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) } : {}),
       complaints: COMPLAINTS.filter(c => Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
     }] : []),
     unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && Object.hasOwn(LASTS, String(r.why)) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'] }] : []),
+    used: (rows(raw.used, MAX_USED) as unknown[]).filter((id): id is string => typeof id === 'string' && /^3x[a-z0-9]{13}$/.test(id)),
     forgiven: time(raw.forgiven),
   };
 }
 /** Private browsing may refuse storage. The edit itself must not fail because of that. */
 export function writeMemory(memory: Memory, store: MemoryStore | undefined = globalThis.localStorage): boolean {
-  try { store?.setItem(KEY, JSON.stringify({ reels: memory.reels.slice(-MAX_REELS), unsuitable: memory.unsuitable.slice(-MAX_UNSUITABLE), forgiven: memory.forgiven })); return true; }
+  try { store?.setItem(KEY, JSON.stringify({ reels: memory.reels.slice(-MAX_REELS), unsuitable: memory.unsuitable.slice(-MAX_UNSUITABLE), used: memory.used.slice(-MAX_USED), forgiven: memory.forgiven })); return true; }
   catch { return false; }
 }
 
 export const addReel = (memory: Memory, reel: ReelRecord): Memory => ({ ...memory, reels: [...memory.reels.filter(r => r.id !== reel.id), reel] });
 export const addUnsuitable = (memory: Memory, item: Unsuitable): Memory => ({ ...memory, unsuitable: [...memory.unsuitable.filter(u => u.id !== item.id), item] });
+/** Links to clips in any text, such as `used-sources.txt`. */
+export const linkedClips = (text: string): string[] => [...new Set(Array.from(text.matchAll(/short-video\/(3x[a-z0-9]{13})(?![A-Za-z0-9_-])/g), m => m[1]))];
+export const addUsed = (memory: Memory, ids: readonly string[]): Memory => ({ ...memory, used: [...new Set([...memory.used, ...ids])] });
+/** Every clip that is already in a video, with the number of the videos made here. */
+export function usedClips(memory: Memory): Map<string, number> {
+  const times = new Map(memory.used.map(id => [id, 1]));
+  for (const id of memory.reels.flatMap(r => r.clips)) times.set(id, (times.get(id) ?? 0) + 1);
+  return times;
+}
 /** Used clips never come back by themselves. A failed download may be tried again later. */
 export function avoidedClips(memory: Memory, now = Date.now()): Set<string> {
-  return new Set([...memory.reels.flatMap(r => r.clips), ...memory.unsuitable.filter(u => now - u.at < LASTS[u.why]).map(u => u.id)]);
+  return new Set([...usedClips(memory).keys(), ...memory.unsuitable.filter(u => now - u.at < LASTS[u.why]).map(u => u.id)]);
 }
 /** Seen before and left for a clearer one: they come last. */
 export const poorClips = (memory: Memory): Set<string> => new Set(memory.unsuitable.filter(u => u.why === 'poor').map(u => u.id));

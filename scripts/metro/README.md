@@ -1,6 +1,6 @@
 # Clip judge
 
-A small network that looks at single frames and answers: is a cheat overlay drawn on this picture, is it Metro Royale, is it a fight, or is it the game's own report review. `scripts/metro_index.py` is the only user. It runs on a GitHub runner; the site and the offline bundle never load it.
+A small network that looks at single frames and answers: is a cheat overlay drawn on this picture, is it Metro Royale, is it a fight, or is it the game's own report review. `scripts/metro_index.py` uses it to find clips, `scripts/metro_visible.py` to tell how clearly the cheat is drawn right before every kill. Both run on a GitHub runner; the site and the offline bundle never load it.
 
 - `overlay-1.onnx`: input `frames` (n × 3 × 448 × 800, RGB, 0–255). Outputs `overlay` (n), `scene` (n × 3: Metro Royale, fight, report review), `style` (n × 96, the look of the overlay) and `area` (n, the painted share of the picture, used only to order the feed).
 - `metro.json`: thresholds, the centre of the style space and the style vectors of the owner's 13 own edits. A vector is 96 numbers and cannot be turned back into a picture. The videos themselves are not in this repository.

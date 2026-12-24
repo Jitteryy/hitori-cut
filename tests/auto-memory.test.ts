@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EMPTY_KIT,KitProblem,openKit,parseWordsFile,pickSetupFiles,readKit,speechLevel,withVoice,wordsFile,writeKit,type VoiceKit} from '../src/auto/kit';
-import {addReel,addUnsuitable,alreadyUsed,avoidedClips,countRatings,forgetRatings,readMemory,toggleComplaint,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
+import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,forgetRatings,linkedClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
 import {BATCH,shortlist} from '../src/auto/pick';
 import {DEFAULT_TASTE} from '../src/auto/plan';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
@@ -12,7 +12,7 @@ import type {Clip} from '../src/metro-feed';
 
 const store=(initial:Record<string,string>={})=>{const data=new Map(Object.entries(initial));return {data,getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}};};
 const none={kills:0,gaps:0,quality:0,effects:0};
-const empty:Memory={reels:[],unsuitable:[],forgiven:0};
+const empty:Memory={reels:[],unsuitable:[],used:[],forgiven:0};
 const reel=(id:string,extra:Partial<ReelRecord>={}):ReelRecord=>({id,at:1000,title:'Т',phrase:'Т',name:'т.mp4',duration:18.5,clips:['clip-'+id],patterns:[[3,8,13,19,26]],signature:'s',opening:'o',complaints:[],...extra});
 
 test('history survives a restart, a damaged note starts over, and a full disk does not break the edit',()=>{
@@ -29,6 +29,16 @@ test('used clips never come back, a failed download only waits',()=>{
   assert.deepEqual(at(5),['boring','broken','clip-1','down']);
   assert.deepEqual(at(11),['boring','broken','clip-1']);
   assert.deepEqual(at(25*60),['boring','clip-1']);
+});
+test('links from a list of finished videos are remembered as used clips',()=>{
+  const a='3x'+'a'.repeat(13),b='3x'+'b'.repeat(13),text=`24.12.2026 | https://www.kuaishou.com/short-video/${a} | Готовые видео/Автомонтаж 24.12.2026 03-18-58 Парой пришли.mp4\r\n24.12.2026 | https://www.kuaishou.com/short-video/${b}?share=1 | x.mp4\r\n${a} short-video/${a}`;
+  assert.deepEqual(linkedClips(text),[a,b]);
+  assert.deepEqual(linkedClips(`https://www.kuaishou.com/short-video/${a}zz https://www.kuaishou.com/short-video/3xSHORT ничего`),[]);
+  const disk=store(),memory=addUsed(addUsed(addReel(empty,reel('1',{clips:[a],shown:[3.21,8.1]})),[a]),[b,b]);
+  writeMemory(memory,disk);assert.deepEqual(readMemory(disk),memory);assert.deepEqual(readMemory(disk).used,[a,b]);
+  assert.deepEqual([...usedClips(memory)],[[a,2],[b,1]]);assert.deepEqual([...avoidedClips(memory,9e9)].sort(),[a,b]);
+  // A strange note does not get in.
+  assert.deepEqual(readMemory(store({'hitori-cut:auto-memory:v1':JSON.stringify({used:[a,5,null,'x','3x../../etc'],reels:[{...reel('1'),shown:[1,'2',null,3]}]})})),{...empty,used:[a],reels:[reel('1',{shown:[1,3]})]});
 });
 test('the same fights under another ID are recognised, other fights are not',()=>{
   const fights=[3.2,8.1,13.4,19,26.6];

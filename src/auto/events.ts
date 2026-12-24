@@ -21,6 +21,8 @@ export type FightEvent = {
   own: boolean;
   /** Where the game writes the result, so nothing covers it. */
   area: Area | null;
+  /** How clearly a cheat is drawn right before the result, 0..1, when the finder's network has looked at it. */
+  visible?: number;
 };
 
 type Episode = {

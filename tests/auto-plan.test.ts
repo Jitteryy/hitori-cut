@@ -4,7 +4,7 @@ import {exportRequest,gameVolume,outputFps,reelSeconds,reelSettings,type Voice} 
 import {steadyWords,suggestAccents,tidyWords} from '../src/auto/captions';
 import type {FightEvent,FightKind} from '../src/auto/events';
 import {chooseLook} from '../src/auto/layout';
-import {confirmed,DEFAULT_TASTE,differs,DRAFT_TASTES,findScenes,grounded,planEdits,shortage,type Footage} from '../src/auto/plan';
+import {confirmed,DEFAULT_TASTE,differs,DRAFT_TASTES,familiar,findScenes,grounded,planEdits,shortage,type Footage} from '../src/auto/plan';
 import type {Scan} from '../src/auto/scan';
 import {validateEditedVideo} from '../src/full-video';
 import {BUILT_IN_PHRASES,chooseTitle,isBuiltIn,parsePhrases,phraseFits,plural,titleLines,type Observed} from '../src/auto/titles';
@@ -18,6 +18,15 @@ const footage=(events:FightEvent[],extra:Partial<Footage>={}):Footage=>({sourceI
 const LENGTH=18.4667;
 const eight=footage([4,10,16,22,28,34,40,46].map(t=>event(t)));
 
+test('another edit takes the kills nobody has seen before it repeats the old ones',()=>{
+  const many=footage(Array.from({length:16},(_,i)=>event(3+i*3.5))),events=(e:{scenes:{events:FightEvent[]}[]})=>e.scenes.flatMap(s=>s.events),first=planEdits([many],LENGTH,30)[0];
+  const shown=events(first).map(e=>({at:e.result+.2})),second=planEdits([many],LENGTH,30,DEFAULT_TASTE,24,shown).find(e=>differs(first.scenes,e.scenes))!;
+  assert.equal(familiar(events(first),shown),1);assert.ok(familiar(events(second),shown)<=.3,`${familiar(events(second),shown)}`);assert.ok(second.eliminations>=4);
+  // The same time in another recording is another kill.
+  assert.equal(familiar(events(first),shown.map(s=>({...s,sourceId:'b'}))),0);
+  // With nothing new left the old kills still make a video.
+  assert.ok(planEdits([many],LENGTH,30,DEFAULT_TASTE,24,many.events.map(e=>({at:e.result}))).length);
+});
 test('the edit fills the voice to the frame, pays off at once and shows no moment twice',()=>{
   for(const fps of [30,48,60] as const){
     const edits=planEdits([eight],LENGTH,fps);

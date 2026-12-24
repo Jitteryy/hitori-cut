@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,useSyncExternalStore,type DragEvent,type Input
 import {runner} from './auto/live';
 import {addVoice,openKit,readKit,useVoice,voiceCandidates,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from './auto/kit';
 import {DEFAULT_INVITE,DEFAULT_POST,MAX_POST,parseHeadings,postText,type InviteTexts} from './auto/invite';
-import {countRatings,type Complaint,type ReelRecord} from './auto/memory';
+import {countRatings,usedClips,type Complaint,type ReelRecord} from './auto/memory';
 import {describeRules} from './auto/ratings';
 import type {Chosen,Reel,Stage} from './auto/runner';
 import {BUILT_IN_PHRASES,parsePhrases,plural} from './auto/titles';
@@ -86,7 +86,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
       </div>
       <div className="auto-side">
         {job?<Working/>:past?<Past record={past.record} url={past.url} post={postText(kit.post,past.record.title,past.record.invite)} onBack={()=>setPast(null)}/>:reel?<Finished reel={reel} post={postText(kit.post,reel.title,reel.invite)} busy={busy} onEdit={()=>void edit()} rate={memory.reels.find(r=>r.id===reel.id)?.complaints??[]} rules={describeRules(countRatings(memory))}/>:null}
-        {(problem||trouble)&&!job&&<div className="auto-problem" role="alert"><p>{trouble||problem!.text}</p>{!trouble&&problem!.offer&&<button type="button" className="auto-offer" disabled={busy} onClick={()=>start(problem!.offer==='again'?runner.again:runner.draft)}><Icon name={problem!.offer==='again'?'again':'cut'}/>{problem!.offer==='again'?'Собрать из прошлых роликов':'Собрать черновик по звуку'}</button>}<button type="button" className="text-button" onClick={()=>{setTrouble('');runner.dismiss();}}>Понятно</button></div>}
+        {(problem||trouble)&&!job&&<div className="auto-problem" role="alert"><p>{trouble||problem!.text}</p>{!trouble&&problem!.offer&&<button type="button" className="auto-offer" disabled={busy} onClick={()=>start(problem!.offer==='again'?runner.again:runner.draft)}><Icon name={problem!.offer==='again'?'again':'cut'}/>{problem!.offer==='again'?'Собрать из прошлых роликов':'Собрать черновик по звуку'}</button>}{!trouble&&problem!.rest&&<button type="button" className="auto-offer" disabled={busy} onClick={()=>start(()=>runner.auto(true))}><Icon name="next"/>Взять новый как есть</button>}<button type="button" className="text-button" onClick={()=>{setTrouble('');runner.dismiss();}}>Понятно</button></div>}
         {notice&&!job&&<p className="auto-note" role="status">{notice}</p>}
         {!job&&<div className="auto-actions" data-first={!reel&&!past||undefined}>
           <button type="button" className="auto-go" disabled={busy} onClick={()=>start(runner.auto)}><Icon name={reel?'next':'star'}/><span><strong>{reel?'Найти другой':'Автомонтаж'}</strong><small>{reel?'Возьму новый ролик из ленты':'Сам найду ролик и соберу видео'}</small></span></button>
@@ -152,6 +152,8 @@ function Past({record,url,post,onBack}:{record:ReelRecord;url:string;post:string
   </div>;
 }
 
+/** The list of clips that are already in finished videos lies next to the voice. Without it another browser would take the same fights again. */
+async function takeUsed(files:readonly File[]){for(const f of files)if(/^used-sources.*\.txt$/i.test(f.name)&&f.size<1e6)runner.markUsed(await f.text());}
 function useVoicePicker(onReady:(kit:Kit)=>void){
   const [status,setStatus]=useState(''),[problem,setProblem]=useState(''),work=useRef<AbortController|null>(null);
   useEffect(()=>()=>work.current?.abort(),[]);
@@ -163,7 +165,7 @@ function useVoicePicker(onReady:(kit:Kit)=>void){
     finally{work.current=null;setStatus('');}
   }
   return {status,problem,stop:()=>work.current?.abort(),
-    files:(list:FileList|null)=>{const files=Array.from(list??[]);if(files.length)void run(signal=>addVoice(files,signal,setStatus));},
+    files:(list:FileList|null)=>{const files=Array.from(list??[]);if(files.length)void run(async signal=>{await takeUsed(files);return addVoice(files,signal,setStatus);});},
     saved:(sound:SavedSound)=>void run(async signal=>useVoice(sound,await loadSound(sound.id),[],signal,setStatus))};
 }
 
@@ -175,12 +177,12 @@ function Setup({kit,lost,blocked,onReady}:{kit:Kit;lost:string;blocked:boolean;o
     <Icon name="voice"/>
     <h2>{lost?'Озвучка пропала из браузера':'Один раз выбери озвучку'}</h2>
     <p>{lost||'Она ляжет под каждый ролик целиком, без изменений. Файл останется в этом браузере, второй раз выбирать не придётся. Логотип hsoftt уже есть на сайте.'}</p>
-    <input ref={files} type="file" multiple hidden accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac,.json" onChange={e=>{pick.files(e.target.files);e.target.value='';}}/>
+    <input ref={files} type="file" multiple hidden accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac,.json,.txt" onChange={e=>{pick.files(e.target.files);e.target.value='';}}/>
     <input ref={dir} type="file" hidden {...folder} onChange={e=>{pick.files(e.target.files);e.target.value='';}}/>
     {pick.status?<div className="auto-setup-work"><p role="status">{pick.status}</p><progress aria-label="Готовлю озвучку"/><button type="button" onClick={pick.stop}>Остановить</button></div>:<>
       <div className="auto-setup-actions">
         <button type="button" className="auto-go" disabled={blocked} onClick={()=>files.current?.click()}><Icon name="file"/><span><strong>Выбрать файл озвучки</strong><small>MP3, WAV или M4A</small></span></button>
-        <button type="button" disabled={blocked} onClick={()=>dir.current?.click()}><ToolIcon name="videos" size={20}/><span><strong>Выбрать всю папку</strong><small>Возьму только озвучку и её слова</small></span></button>
+        <button type="button" disabled={blocked} onClick={()=>dir.current?.click()}><ToolIcon name="videos" size={20}/><span><strong>Выбрать всю папку</strong><small>Возьму озвучку, её слова и список прошлых роликов</small></span></button>
       </div>
       {sounds.length>0&&<div className="auto-setup-saved"><span>Или возьми из «Твоих звуков»:</span>{sounds.slice(0,6).map(s=><button type="button" key={s.id} disabled={blocked} onClick={()=>pick.saved(s)}>{s.name} · {Math.round(s.duration)} с</button>)}</div>}
       {kit.voices.length===0&&<small>Слова для субтитров распознаются здесь же, на устройстве. В первый раз загрузится модель речи, 225 МБ. Если рядом с озвучкой лежит файл со словами, выбери и его, тогда модель не нужна.</small>}
@@ -199,7 +201,7 @@ function Settings({kit,voice,busy,onChange,onVoice}:{kit:Kit;voice:VoiceKit;busy
     <fieldset disabled={busy}>
       <section><h3>Озвучка</h3>
         <p>«{voice.name}», {amount(voice.duration,2)} с. Звучит целиком и на своей скорости.</p>
-        <input ref={files} type="file" multiple hidden accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac,.json" onChange={e=>{pick.files(e.target.files);e.target.value='';}}/>
+        <input ref={files} type="file" multiple hidden accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac,.json,.txt" onChange={e=>{pick.files(e.target.files);e.target.value='';}}/>
         {pick.status?<p role="status">{pick.status} <button type="button" className="text-button" onClick={pick.stop}>Остановить</button></p>:<div className="auto-row"><button type="button" onClick={()=>files.current?.click()}>Сменить озвучку</button><button type="button" onClick={saveWords}>Сохранить слова в файл</button></div>}
         {pick.problem&&<p className="auto-problem" role="alert">{pick.problem}</p>}
         <Words key={voice.soundId} voice={voice} onChange={words=>onChange(withVoice(kit,{...voice,words}))}/>
@@ -221,12 +223,29 @@ function Settings({kit,voice,busy,onChange,onVoice}:{kit:Kit;voice:VoiceKit;busy
         <button type="button" className="text-button" onClick={()=>{setPhrases(BUILT_IN_PHRASES.join('\n'));onChange({...kit,phrases:[...BUILT_IN_PHRASES]});}}>Вернуть исходный список</button>
       </section>
       <Invitation kit={kit} onChange={onChange}/>
+      <UsedClips/>
       <section><h3>Твои оценки</h3>
         {rules.length?<><ul>{rules.map(r=><li key={r}>{r}</li>)}</ul><button type="button" className="text-button" onClick={runner.resetRatings}>Сбросить оценки</button></>:<p>Пока пусто. Отметь под готовым роликом, что не понравилось, и правила отбора изменятся.</p>}
         <small>Это простые правила в этом браузере, нейросеть на оценках не учится.</small>
       </section>
     </fieldset>
   </details>;
+}
+
+/** Videos made in another browser are unknown here until the person brings the links. */
+function UsedClips(){
+  const {memory}=useAuto(),input=useRef<HTMLInputElement>(null),[said,setSaid]=useState(''),count=usedClips(memory).size;
+  async function take(file:File|undefined){
+    if(!file)return;
+    try{const found=file.size<1e6?runner.markUsed(await file.text()):0;setSaid(found?`Нашёл ${found} ${plural(found,'ссылку','ссылки','ссылок')} и отметил.`:'В этом файле нет ссылок на ролики Kuaishou.');}
+    catch(error){setSaid(messageOf(error));}
+  }
+  return <section><h3>Уже использованные ролики</h3>
+    <p>{count?`Отмечено: ${count}. Новый монтаж их не берёт.`:'Каждый ролик из ленты идёт в монтаж один раз.'} Если собирал видео в другом браузере, загрузи файл со ссылками, например used-sources.txt.</p>
+    <input ref={input} type="file" hidden accept=".txt,text/plain" onChange={e=>{const file=e.target.files?.[0];e.target.value='';void take(file);}}/>
+    <div className="auto-row"><button type="button" onClick={()=>input.current?.click()}>Загрузить список</button></div>
+    {said&&<p role="status">{said}</p>}
+  </section>;
 }
 
 const inviteLabels:Record<keyof InviteTexts,string>={name:'Имя канала',note:'Строка под именем',button:'Надпись на кнопке',link:'Строка под карточкой'};

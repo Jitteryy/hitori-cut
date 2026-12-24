@@ -1,6 +1,6 @@
 // Counts kills in the clips of the public library with the site's own rules, so the site can take the best clip at once.
 // Runs on a GitHub runner after every search. Downloads only clips that are already in the library, keeps numbers and never a picture.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -54,6 +54,14 @@ export async function analyse(file: string, id: string): Promise<Scan | null> {
   const duration = looks / LOOKS, sound: Loudness | null = heard ? meter.finish() : null;
   return observer.finish(duration, frames / duration, sound);
 }
+/** The finder's own network says how clearly a cheat is drawn before every result. The page has no such network and takes these numbers. */
+export async function sights(file: string, scan: Scan): Promise<Scan> {
+  if (!scan.events.length) return scan;
+  const text = await new Promise<string>((resolve, reject) => execFile(process.env.PYTHON ?? 'python3', [path.join(import.meta.dirname, 'metro_visible.py'), file, ...scan.events.map(e => e.result.toFixed(2))],
+    { timeout: 300_000, maxBuffer: 1 << 20 }, (error, answer, log) => error ? reject(new Error(`network: ${log.slice(-200) || error.message}`)) : resolve(answer)));
+  const seen = JSON.parse(text) as (number | null)[];
+  return { ...scan, events: scan.events.map((e, i) => typeof seen[i] === 'number' ? { ...e, visible: seen[i] } : e) };
+}
 /** The same close look at the pieces of an edit as on the page. */
 export async function inspect(file: string, { width, height }: Pick<Scan, 'width' | 'height'>, pieces: readonly Range[]): Promise<Names> {
   if (!windowOf(width, height)) return CLEAN;
@@ -93,12 +101,13 @@ async function main(folder: string): Promise<void> {
       const answer = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(180_000) });
       if (!answer.ok || Number(answer.headers.get('content-length')) > LARGEST) throw new Error(`answer ${answer.status}`);
       await writeFile(copy, new Uint8Array(await answer.arrayBuffer()));
-      const loaded = Date.now(), scan = await analyse(copy, item.id);
-      if (!scan) throw new Error('nothing to look at');
+      const loaded = Date.now(), fights = await analyse(copy, item.id);
+      if (!fights) throw new Error('nothing to look at');
+      const scan = await sights(copy, fights);
       const found = await facts(scan, copy, item.id, item.m ?? []), kills = scan.events.filter(e => e.own && e.kind === 'elimination').length;
       clips[item.id] = { r: RULES, ...packFacts(found) as object };
       done++;
-      console.log(item.id, `${scan.width}x${scan.height} ${scan.fps.toFixed(0)} fps ${scan.duration.toFixed(0)} s, ${(await stat(copy)).size >> 20} MB, kills ${kills}, score ${found.score.toFixed(2)}${found.names ? `, cut ${(found.names.cut * 100).toFixed(0)} %${found.names.left ? ' and more' : ''}` : ''}, ${((loaded - begun) / 1000).toFixed(0)}+${((Date.now() - loaded) / 1000).toFixed(0)} s`);
+      console.log(item.id, `${scan.width}x${scan.height} ${scan.fps.toFixed(0)} fps ${scan.duration.toFixed(0)} s, ${(await stat(copy)).size >> 20} MB, kills ${kills}, cheat seen at ${scan.events.filter(e => e.own && e.kind !== 'action' && (e.visible ?? 0) >= .6).length} of ${scan.events.filter(e => e.own && e.kind !== 'action').length}, score ${found.score.toFixed(2)}${found.names ? `, cut ${(found.names.cut * 100).toFixed(0)} %${found.names.left ? ' and more' : ''}` : ''}, ${((loaded - begun) / 1000).toFixed(0)}+${((Date.now() - loaded) / 1000).toFixed(0)} s`);
     } catch (error) {
       failed++;
       // Older numbers stay useful; a clip that cannot be read is not tried for ever.

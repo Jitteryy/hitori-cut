@@ -94,7 +94,10 @@ export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scen
     const values = group.map(worth).sort((a, b) => b - a);
     let strength = values.reduce((sum, v, i) => sum + v * [1, .55, .4][Math.min(i, 2)], 0);
     if (tail < TAIL) strength *= .7;
-    if (moments?.some(m => m > first - 2.5 && m < last + .6)) strength *= 1.12;
+    // The viewer should see what the video is about: a kill where the cheat is drawn is worth more than two without it.
+    const sights = group.flatMap(e => e.visible ?? []);
+    if (sights.length) strength *= .5 + .7 * sights.reduce((a, b) => a + b, 0) / sights.length;
+    else if (moments?.some(m => m > first - 2.5 && m < last + .6)) strength *= 1.12;
     strength *= seen(light, first - 1.6, last + .6);
     // Of two equal fights the one without somebody's words looks better.
     if (words?.some(w => w.start < last + .5 && w.end > first - 1.2)) strength *= .85;
@@ -199,11 +202,17 @@ function build(order: readonly Scene[], frames: number, fps: number, taste: Tast
 const REPEAT = .8;
 /** By the number of scenes. Four to seven leave time to see the aiming; an eighth has to be worth a whole kill. */
 const SIZES = [-9, -6, -2.2, -.7, 0, .25, .3, .15, -.9, -1.9];
-/** Different edits of the same footage, the best one first. Each differs in its opening and in what follows. */
-export function planEdits(footage: readonly Footage[], length: number, fps: OutputFps, taste: Taste = DEFAULT_TASTE, limit = 6): AutoEdit[] {
+/** A kill that was already shown in another edit counts for this part of its strength, so the ones nobody has seen come first. */
+const SHOWN = .6;
+/** A result that an earlier edit has shown. A new look at the recording may date it a little differently. */
+export type Shown = { sourceId?: string; at: number };
+/** The part of these events that was shown before. */
+export const familiar = (events: readonly Pick<FightEvent, 'sourceId' | 'result'>[], shown: readonly Shown[]): number => events.filter(e => shown.some(s => (s.sourceId ?? e.sourceId) === e.sourceId && Math.abs(s.at - e.result) < .45)).length / Math.max(1, events.length);
+/** Different edits of the same footage, the best one first. Each differs in its opening and in what follows. `shown` is what earlier edits have used up. */
+export function planEdits(footage: readonly Footage[], length: number, fps: OutputFps, taste: Taste = DEFAULT_TASTE, limit = 6, shown: readonly Shown[] = []): AutoEdit[] {
   const frames = Math.round(length * fps), order = new Map(footage.map((f, i) => [f.sourceId, i]));
   const byTime = (a: Scene, b: Scene) => order.get(a.sourceId)! - order.get(b.sourceId)! || a.first - b.first;
-  const scenes = footage.flatMap(f => findScenes(f, taste)).sort((a, b) => b.strength - a.strength).slice(0, 13).sort(byTime);
+  const scenes = footage.flatMap(f => findScenes(f, taste)).map(s => shown.length ? { ...s, strength: s.strength * (1 - (1 - SHOWN) * familiar(s.events, shown)) } : s).sort((a, b) => b.strength - a.strength).slice(0, 13).sort(byTime);
   const plain = scenes.map(s => { const l = limits(s, taste, false), body = s.last - s.first; return [0, 1, 2].map(i => body + l.lead[i] + l.tail[i]); });
   const ahead = scenes.map(s => { const l = limits(s, taste, true), body = s.last - s.first; return [0, 1, 2].map(i => body + l.lead[i] + l.tail[i]); });
   // An old line is only natural right after its own scene.

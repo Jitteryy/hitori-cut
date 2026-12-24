@@ -2,10 +2,24 @@
 
 ## Automated checks
 
-- 525 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 533 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
+
+## When the clear clips run out (v1.23.0)
+
+On 24 December 2026 the feed had 53 recordings, 27 of them could carry the voice and 13 of those were clear. Sixty presses in a row were calculated on the published numbers, with the time of a look taken from the public site.
+
+**The same choice, less waiting.** The first thirteen presses took the same clips as version 1.22. One of them went through five recordings before, 104 s by calculation and 119 s on the public site, although the numbers already said that the other four were weaker. Now it takes one, 34 s by calculation.
+
+**The fourteenth press** used to take a recording with somebody's words without asking. Now it asks, before any download.
+
+**Another edit of the same recording** showed one new scene of seven. Now kills nobody has seen come before the shown ones of about the same strength. The first try preferred them so much that a video of the recording with twenty results was made of knocks far away; it was thrown away after a look at the finished file, and the preference was softened. A recording with fewer than about ten results gives one video.
+
+## The cheat should be seen (v1.23.0)
+
+The finder's network looked at three pictures before each of the 315 results in the 27 recordings that can carry the voice. Its numbers were compared by eye with the pictures of two recordings, 32 results: bright marked enemies got 0.8 to 1, scenes without a mark 0.1 to 0.4. In 18 recordings the cheat is seen at nearly every kill of the best edit (0.9 on average or more), so nothing changes there. Nine have fights without it. They now count for less and stand lower in the order: the first recording taken shows the cheat at all 13 results, the one that led before at 10 of 14.
 
 ## Foreign names and stickers (v1.22.0)
 

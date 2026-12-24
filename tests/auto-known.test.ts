@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {FightEvent,FightKind} from '../src/auto/events';
-import {fetchFacts,packFacts,parseFacts,type Facts} from '../src/auto/known';
+import {fetchFacts,packFacts,parseFacts,withSight,type Facts} from '../src/auto/known';
 import {EMPTY_KIT,openKit,withVoice} from '../src/auto/kit';
 import {readMemory,writeMemory,type Memory} from '../src/auto/memory';
 import {createRunner,type Deps} from '../src/auto/runner';
@@ -29,6 +29,24 @@ test('a clip with a foreign name that cannot be cut away is not even downloaded 
   assert.equal(parseFacts({version:1,clips:{[id('a')]:{...packFacts(facts(FEW)) as object,n:[3,0]}}}).size,0);
   const plain=[5,9,15,21,30,37,44,50],real={rich:facts(best),plain:facts(plain),deep:facts(plain.map(t=>t+1.4))},w=world(real,{rich:{...real.rich,names:{cut:.1,left:true}},plain:{...real.plain,names:{cut:.12,left:false}},deep:{...real.deep,names:{cut:.19,left:false}}});
   await w.runner.auto();assert.deepEqual(w.log.slice(0,1),['plain']);assert.deepEqual(w.used(),['plain']);
+});
+test('how clearly the cheat is drawn travels with the kills and is found again by the time',()=>{
+  const seen=facts([],{events:[event(5,'elimination',{visible:.934}),event(12,'knock',{visible:0}),event(20)]}),row=JSON.parse(JSON.stringify(packFacts(seen)));
+  const back=parseFacts({version:1,clips:{[id('a')]:row}}).get(id('a'))!;
+  assert.deepEqual(back.events.map(e=>e.visible),[.93,0,undefined]);assert.equal('v' in (packFacts(facts(FEW)) as object),false);
+  assert.equal(parseFacts({version:1,clips:{[id('a')]:{...row,v:[5,'x',1]}}}).size,0);
+  // The page dates its own fights: the same kill may be a little earlier or later there, and a kill only the page found stays unjudged.
+  const {score,...rest}=facts([5.3,11.8,20,31]),own=withSight({...rest,sound:null,cuts:[]},back);
+  assert.deepEqual(own.events.map(e=>e.visible),[.93,0,undefined,undefined]);
+  const bare={...rest,sound:null,cuts:[]};assert.equal(withSight(bare,undefined),bare);assert.equal(withSight(bare,facts([5])),bare);
+});
+test('of two equal clips the one where the cheat is seen is taken, and the page keeps that in mind when it cuts',async()=>{
+  const judged=(visible:(i:number)=>number,shift=0)=>facts([],{events:Array.from({length:14},(_,i)=>event(4+shift+i*4,'elimination',{visible:visible(i)}))}),bare=(f:Facts):Facts=>({...f,events:f.events.map(({visible,...e})=>e)});
+  const known={hidden:judged(()=>.1),half:judged(i=>i%2,.9)},w=world({hidden:bare(known.hidden),half:bare(known.half)},known);
+  assert.equal(await w.runner.auto(),true);assert.deepEqual(w.used(),['half']);
+  const shown=w.memory().reels[0].shown!,seen=shown.filter(t=>known.half.events.some(e=>e.visible===1&&Math.abs(e.result-t)<.1)).length;assert.ok(seen>=shown.length*.8,`${seen} of ${shown.length}`);
+  // The same knowledge helps when the person picks the clip.
+  const chosen=world({half:bare(known.half)},known);assert.equal(await chosen.runner.edit([{clip:clip('half')}]),true);assert.deepEqual(chosen.memory().reels[0].shown,shown);
 });
 test('a damaged or strange clip stays unknown, and no answer is not an error',async()=>{
   const good=packFacts(facts(FEW)) as Record<string,unknown>,clips={[id('a')]:good,[id('b')]:{...good,d:'60'},[id('c')]:{...good,e:[[9,1,1,1,1,1,1,1]]},[id('d')]:{...good,s:[[1,2,3]]},[id('e')]:{r:0,x:2,y:1},[id('f')]:null,'../x':good,[id('g')]:{...good,j:[1e9]}};
@@ -95,10 +113,39 @@ test('another edit of a used clip is looked for in the numbers first',async()=>{
 });
 test('of all used clips the strongest other edit is made first, and the least used one of equals',async()=>{
   const real={plain:facts([3.7,10.2,18.9,25.3,33.1,41.8,49.4]),rich:facts(best),soft:facts([2.4,7.7,14.9,19.2,27.3,33.8,41.1,50.3,53.6],{height:480,width:854})},w=world(real,real);
-  for(let i=0;i<3;i++)assert.equal(await w.runner.auto(),true);
-  assert.equal(await w.runner.auto(),false);assert.equal(w.runner.get().problem?.offer,'again');w.log.length=0;
+  for(let i=0;i<3;i++)assert.equal(await w.runner.auto(true),true);
+  assert.equal(await w.runner.auto(),false);assert.equal(w.runner.get().problem?.offer,'again');assert.equal(w.runner.get().problem?.rest,undefined,'nothing is left aside');w.log.length=0;
   assert.equal(await w.runner.again(),true);assert.deepEqual(w.log,['rich'],'no weaker clip is downloaded before it');
   const reels=w.memory().reels.filter(r=>r.clips[0]==='rich');assert.equal(new Set(reels.map(r=>r.signature)).size,2);
+});
+const plain=(kills:number,knocks:number,shift=0)=>facts([],{events:Array.from({length:kills+knocks},(_,i)=>event(4+shift+i*6,i%3===0&&i/3<kills?'elimination':'knock'))});
+test('counted kills keep their word: nothing weaker is downloaded only to compare it',async()=>{
+  const real={second:plain(2,5,1.3),first:plain(3,6),soft:facts(best,{height:480,width:854})},w=world(real,real);
+  assert.equal(await w.runner.auto(),true);assert.deepEqual(w.used(),['first']);assert.equal(w.log[0],'first');assert.ok(w.log.length<=2,w.log.join());
+  // A clip nobody has counted may still be stronger, so that one is looked at.
+  const some=world({...real,fresh:facts(RICH.map(t=>t+.7))},real);assert.equal(await some.runner.auto(),true);assert.deepEqual(some.used(),['fresh']);
+});
+test('with only soft or covered clips left the page asks before it takes one, and offers another edit of the best earlier one',async()=>{
+  const a=id('a'),b=id('b'),real={[a]:facts([...best,51,54,57]),[b]:facts(RICH.map(t=>t+.7),{names:{cut:.1,left:true}})},w=world(real,real);
+  assert.equal(w.runner.markUsed(`24.12.2026 | https://www.kuaishou.com/short-video/${a} | Готовые видео/x.mp4`),1);
+  assert.equal(await w.runner.auto(),false);let {problem}=w.runner.get();
+  assert.deepEqual([problem?.kind,problem?.offer,problem?.rest],['empty','again',true]);assert.match(problem!.text,/Чистые новые ролики кончились/);assert.deepEqual(w.log,[],'the question costs no download');
+  assert.equal(await w.runner.again(),true);assert.deepEqual(w.used(),[a]);assert.equal(w.runner.get().problem,null);
+  assert.equal(await w.runner.auto(true),true);assert.deepEqual(w.used(),[a,b]);
+  // Nothing to edit again: the clip that is left is taken without a question, and the page says what is wrong with it.
+  const alone=world({[b]:real[b]},{[b]:real[b]});assert.equal(await alone.runner.auto(),true);assert.deepEqual(alone.used(),[b]);
+});
+test('a repost of a clip from the list of links is passed over too',async()=>{
+  const a=id('a'),real={[a]:facts(best),repost:facts(best.map(t=>t+.8)),next:facts(RICH)},w=world(real,real);
+  w.runner.markUsed(`https://www.kuaishou.com/short-video/${a}`);
+  assert.equal(await w.runner.auto(),true);assert.deepEqual(w.used(),['next']);assert.ok(!w.log.includes('repost'));
+});
+test('another edit and a remake show first of all the kills nobody has seen',async()=>{
+  const real={one:facts(Array.from({length:16},(_,i)=>3+i*3.5))},w=world(real,real),fresh=(before:number[],now:number[])=>now.filter(t=>!before.some(b=>Math.abs(b-t)<.45)).length/now.length;
+  await w.runner.auto();await w.runner.again();
+  const [first,second]=w.memory().reels.map(r=>r.shown!);assert.ok(first.length>=5);assert.ok(fresh(first,second)>=.7,`${first} | ${second}`);
+  const other=world(real,real);await other.runner.auto();assert.equal(await other.runner.remake(),true);
+  const [start,again]=other.memory().reels.map(r=>r.shown!);assert.ok(fresh(start,again)>=.7,`${start} | ${again}`);
 });
 test('stopping while the clips are compared ends the work',async()=>{
   const real=Object.fromEntries(Array.from({length:30},(_,i)=>['c'+i,facts(best.map(t=>t+i*.3))])),w=world(real,real);

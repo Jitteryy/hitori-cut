@@ -50,7 +50,7 @@ test('the settings of the invitation survive, and damaged ones return to the ori
 });
 test('the history knows the question, and two complaints about effects also remove the counter',()=>{
   const disk=store(),reel={id:'1',at:1,title:'Т',phrase:'Т',invite:'Хочешь так же?',name:'т.mp4',duration:18.5,clips:[],patterns:[],signature:'s',opening:'o',complaints:[]};
-  writeMemory({reels:[reel],unsuitable:[],forgiven:0},disk);assert.equal(readMemory(disk).reels[0].invite,'Хочешь так же?');
+  writeMemory({reels:[reel],unsuitable:[],used:[],forgiven:0},disk);assert.equal(readMemory(disk).reels[0].invite,'Хочешь так же?');
   const none={kills:0,gaps:0,quality:0,effects:0};
   assert.deepEqual([0,1,2].map(effects=>rulesFrom({...none,effects}).counter),[true,true,false]);assert.match(describeRules({...none,effects:2})[0],/счётчика/);
 });

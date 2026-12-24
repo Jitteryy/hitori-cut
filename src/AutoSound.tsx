@@ -8,7 +8,7 @@ import {listSounds,type SavedSound} from './sound-library';
 
 const messageOf=(error:unknown)=>error instanceof Error?error.message:String(error);
 /** One reading of chosen files at a time, with its words for the person. */
-export function useSoundWork(onReady:(kit:Kit,note?:string)=>void){
+export function useSoundWork(onReady:(kit:Kit,note?:string,tunes?:Tune[])=>void){
   const [status,setStatus]=useState(''),[problem,setProblem]=useState(''),[note,setNote]=useState(''),work=useRef<AbortController|null>(null),ready=useRef(onReady);
   ready.current=onReady;
   useEffect(()=>()=>work.current?.abort(),[]);
@@ -16,14 +16,14 @@ export function useSoundWork(onReady:(kit:Kit,note?:string)=>void){
     async run(task:(signal:AbortSignal,report:(message:string)=>void)=>Promise<Added>){
       if(work.current)return;
       const controller=work.current=new AbortController();setProblem('');setNote('');setStatus('Открываю…');
-      try{const done=await task(controller.signal,setStatus);setNote(done.note??'');ready.current(done.kit,done.note);}
+      try{const done=await task(controller.signal,setStatus);setNote(done.note??'');ready.current(done.kit,done.note,done.tunes);}
       catch(error){if(!controller.signal.aborted)setProblem(messageOf(error));}
       finally{work.current=null;setStatus('');}
     }};
 }
 
 /** Sounds of the browser's library. Nothing while they are not read yet. */
-function useLibrary(kit:Kit,open=true){
+export function useLibrary(kit:Pick<Kit,'tunes'>,open=true){
   const [sounds,setSounds]=useState<SavedSound[]>();
   useEffect(()=>{if(!open)return;let live=true;void listSounds().then(list=>{if(live)setSounds(list);}).catch(()=>{});return()=>{live=false;};},[open,kit.tunes]);
   return sounds;
@@ -39,10 +39,10 @@ export function Volume({label,name,value,disabled,onChange}:{label:string;/** Fo
 }
 
 /** The button with its file picker, and what became of the files. */
-export function AddTune({disabled,main,onAdded}:{disabled?:boolean;main?:boolean;onAdded:(kit:Kit,note?:string)=>void}){
+export function AddTune({disabled,main,aside,onAdded}:{disabled?:boolean;main?:boolean;/** The tune of the short video stays as it is. */aside?:boolean;onAdded:(kit:Kit,note?:string,tunes?:Tune[])=>void}){
   const input=useRef<HTMLInputElement>(null),work=useSoundWork(onAdded);
   return <div className="auto-add-tune">
-    <input ref={input} type="file" multiple hidden accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac" onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';if(files.length)void work.run((signal,report)=>addTunes(files,signal,report));}}/>
+    <input ref={input} type="file" multiple hidden accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac" onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';if(files.length)void work.run((signal,report)=>addTunes(files,signal,report,aside));}}/>
     {work.status?<p role="status">{work.status} <button type="button" className="text-button" onClick={work.stop}>Остановить</button></p>:
       <button type="button" className={main?'auto-main':undefined} disabled={disabled} onClick={()=>input.current?.click()}><Icon name="plus"/>Добавить мелодию</button>}
     {work.problem&&<p className="auto-problem" role="alert">{work.problem}</p>}{work.note&&<p className="auto-note" role="status">{work.note}</p>}
@@ -50,7 +50,7 @@ export function AddTune({disabled,main,onAdded}:{disabled?:boolean;main?:boolean
 }
 
 /** The added tunes, silence, and under them the sounds that are already in the browser. */
-function TuneSelect({kit,sounds,value,also,disabled,onPick}:{kit:Kit;sounds?:SavedSound[];value:string|null;/** A tune of the reel that is no longer in the list. */also?:Tune|null;disabled?:boolean;onPick:(tune:Tune|null)=>void}){
+export function TuneSelect({kit,sounds,value,also,disabled,onPick}:{kit:Pick<Kit,'voices'|'tunes'>;sounds?:SavedSound[];value:string|null;/** The chosen tune, when it is no longer in the list. */also?:Tune|null;disabled?:boolean;onPick:(tune:Tune|null)=>void}){
   const own=also&&!kit.tunes.some(t=>t.soundId===also.soundId)?[...kit.tunes,also]:kit.tunes,more=tunesAmong(sounds??[],{voices:kit.voices,tunes:own}),gone=(id:string)=>!!sounds&&!sounds.some(s=>s.id===id);
   return <select aria-label="Мелодия" value={value??''} disabled={disabled} onChange={e=>onPick([...own,...more].find(t=>t.soundId===e.target.value)??null)}>
     {own.map(t=><option key={t.soundId} value={t.soundId} disabled={gone(t.soundId)}>{t.name}{gone(t.soundId)&&' (нет в браузере)'}</option>)}
@@ -96,8 +96,9 @@ export function ReelSound({sound,job,kit,disabled,onKit}:{sound:Reel['sound'];jo
     try{
       while(wanted.current&&timer.current===undefined){
         const want=wanted.current,now=runner.get().reel?.sound,change=now?soundChange(wishOf(now),want):null;
-        if(change)onKit(keepChange(readKit(),change,known.current));
-        if(change&&await runner.resound(change)||wanted.current!==want)continue;
+        // Only what really sounds in the reel stays for the next ones.
+        if(change&&await runner.resound(change)){onKit(keepChange(readKit(),change,known.current));continue;}
+        if(wanted.current!==want)continue;
         // The reel is as it was. What went wrong is said here, beside the volumes.
         if(change){setFailed(runner.get().problem?.text??'');runner.dismiss();}
         wanted.current=null;setAsked(null);

@@ -23,9 +23,10 @@ async function decodeTune({ file, name }: NonNullable<SoundRequest['tune']>): Pr
   try { return (await decode(file)).sound; } catch { throw new Error(`Мелодия «${name}» не открывается. Выбери другую или сохрани её в MP3.`); }
 }
 
-let guns: Promise<{ sprite: Float32Array; kit: GunKit }> | null = null;
+export type Guns = { sprite: Float32Array; kit: GunKit };
+let guns: Promise<Guns> | null = null;
 /** The clean gunshots of the site, read once. */
-function loadGuns(): Promise<{ sprite: Float32Array; kit: GunKit }> {
+export function loadGuns(): Promise<Guns> {
   const asset = async (name: string) => { const answer = await fetch(`${import.meta.env.BASE_URL}sounds/${name}`); if (!answer.ok) throw new Error(String(answer.status)); return answer; };
   guns ??= (async () => {
     const [kit, sound] = await Promise.all([asset('gunshots.json').then(a => a.json() as Promise<GunKit>), asset('gunshots.ogg').then(a => a.blob())]);

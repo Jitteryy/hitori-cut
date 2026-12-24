@@ -6,7 +6,7 @@ import {FilmLandscape} from './FilmLandscape';
 import {elapsedLabel,progressLabel} from './editor-ui';
 import {ToolIcon} from './StudioControls';
 
-export function NewMontage({busy,onAuto,onAdd,onOpen,onImport,onArchive}:{busy:boolean;onAuto:()=>void;onAdd:()=>void;onOpen:()=>void;onImport:()=>void;onArchive:()=>void}){
+export function NewMontage({busy,onAuto,onFilm,onAdd,onOpen,onImport,onArchive}:{busy:boolean;onAuto:()=>void;onFilm:()=>void;onAdd:()=>void;onOpen:()=>void;onImport:()=>void;onArchive:()=>void}){
   const [over,setOver]=useState(false);
   return <section className={'new-montage'+(over?' drag-target':'')} aria-labelledby="new-title"
     onDragOver={e=>{if(!busy&&e.dataTransfer.types.includes('Files'))setOver(true);}}
@@ -26,6 +26,7 @@ export function NewMontage({busy,onAuto,onAdd,onOpen,onImport,onArchive}:{busy:b
     </div>
     <small className="start-limits">До 10 видео · 5 минут суммарно · до 1,5 ГБ на файл</small>
     <div className="start-links">
+      <button type="button" disabled={busy} title="Длинное видео из целых матчей или из ленты, с диктором" onClick={onFilm}><ToolIcon name="auto"/>Видео для YouTube</button>
       <button type="button" disabled={busy} onClick={onImport}><ToolIcon name="import"/>Из Kuaishou</button>
       <button type="button" disabled={busy} onClick={onArchive}><ToolIcon name="videos"/>Из моих видео</button>
     </div>

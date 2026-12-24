@@ -1,9 +1,10 @@
 import { sameLetters, sameText, sameVictim, type Badge, type Box, type PlateReading } from './plates';
+import { sentenceLines, type Sentence } from './sentence';
 import type { Sign } from './signs';
 import { median, type Range } from './shots';
 
 /** What the game itself reported at one moment, about ten times a second. */
-export type Sample = { time: number; plates: PlateReading };
+export type Sample = { time: number; plates: PlateReading; /** The Chinese client writes a white sentence instead. */ sentence?: Sentence | null };
 
 /** 'unclear' is a reward without a readable line: loot, or a kill nobody can tell. It is never shown as a highlight. */
 export type FightKind = 'elimination' | 'knock' | 'action' | 'unclear';
@@ -215,7 +216,9 @@ export type Notice = { time: number; until: number; kind: 'elimination' | 'knock
   /** What the line itself says, and whether the reward for it was on screen. */
   sign: Sign | null; reward: boolean;
   /** False when the line went before it could be read, or when only one of two signs of a kill is there. */
-  certain: boolean };
+  certain: boolean;
+  /** A whole sentence: it begins with "you" and has a word for what happened. */
+  said?: boolean };
 /** Two readings of one name; other names stay clearly below. Under another number only a very good match is the same player. */
 export const SAME_NAME = .8;
 const SAME_NAME_ELSEWHERE = .93;
@@ -296,6 +299,18 @@ export function readNotices(samples: readonly Sample[], cuts: readonly number[] 
 }
 const plain = ({ time, until, kind, badge, counter, own, name, box, sign, reward, certain }: Notice): Notice => ({ time, until, kind, badge, counter, own, name, box, sign, reward, certain });
 
+/** What was read with the sentences of the Chinese client added as the same dated results. They name nobody but the player. */
+function withSentences(notices: readonly Notice[], samples: readonly Sample[], cuts: readonly number[]): Notice[] {
+  const lines = sentenceLines(samples), breaks = [samples[0]?.time ?? 0, ...cuts];
+  // As with the other line: what stood there already when the shot began happened in footage that was cut off.
+  const said = lines.filter(line => !breaks.some(cut => line.from - cut >= -.05 && line.from - cut <= .4)).map(({ from, until, readings }): Notice => ({
+    time: from, until, kind: readings[0].kind, badge: null, counter: false, own: true, name: null, box: around(readings.map(r => r.box)), sign: null, reward: false, said: true,
+    certain: readings.filter(r => r.sure >= .7).length >= 3,
+  }));
+  // Whatever else seems to stand in the place of a sentence is a part of it, also of one that is left out.
+  return [...notices.filter(n => !lines.some(line => n.time <= line.until && n.until >= line.from)), ...said].sort((a, b) => a.time - b.time);
+}
+
 /** A burst of shots nobody confirmed. Useful only as a hint for a labelled draft. */
 function bursts(shots: readonly number[]): Range[] {
   const found: Range[] = [];
@@ -328,7 +343,7 @@ export function openingShot(gunshots: readonly number[], result: number, begin =
 export type Observations = { samples: readonly Sample[]; shots: readonly Range[]; cuts: readonly number[]; gunshots: readonly number[]; width: number; height: number };
 /** Puts the independent observations together. The game's own notice decides; sound only supports it. */
 export function fightEvents(sourceId: string, { samples, shots, cuts, gunshots, width, height }: Observations): FightEvent[] {
-  const notices = readNotices(samples, [...cuts, ...shots.map(s => s.start)]), events: FightEvent[] = [];
+  const breaks = [...cuts, ...shots.map(s => s.start)], notices = withSentences(readNotices(samples, breaks), samples, breaks), events: FightEvent[] = [];
   const shotOf = (time: number) => shots.find(s => time >= s.start - .05 && time <= s.end + .05);
   for (const notice of notices) {
     const shot = shotOf(notice.time);
@@ -336,19 +351,19 @@ export function fightEvents(sourceId: string, { samples, shots, cuts, gunshots, 
     const near = gunshots.filter(t => t > notice.time - 2.2 && t < notice.time + .05), fight = openingShot(gunshots, notice.time, shot.start), evidence: Evidence[] = [];
     if (notice.sign) evidence.push('sign');
     if (notice.reward) evidence.push('reward');
-    if (notice.sign || notice.badge) evidence.push('notice');
+    if (notice.sign || notice.badge || notice.said) evidence.push('notice');
     if (notice.badge) evidence.push('badge');
     if (notice.counter) evidence.push('counter');
     if (near.length) evidence.push('shots');
-    const base = notice.kind === 'elimination' ? .8 : .66;
+    const base = notice.kind === 'elimination' || notice.said ? .8 : .66;
     const unit = notice.box ? notice.box.height : 0;
     events.push({
       id: `${sourceId}-${Math.round(notice.time * 100)}`, sourceId, kind: notice.kind,
       start: Math.max(shot.start, fight ? Math.min(fight.from, notice.time) : notice.time - .9), ...(fight ? { calm: Math.round(fight.calm * 100) / 100 } : {}),
       action: Math.max(shot.start, near.length ? near[near.length - 1] : notice.time - .15), result: notice.time, end: Math.min(notice.until, shot.end),
       confidence: notice.kind === 'unclear' ? .3 : notice.certain ? Math.min(1, base + (notice.badge ? .06 : 0) + (notice.counter ? .1 : 0) + (near.length ? .04 : 0)) : .74, evidence, own: notice.own,
-      // The red counter is drawn right under the line and belongs to the result.
-      area: notice.box && { left: Math.max(0, notice.box.x / width), top: notice.box.y / height, right: Math.min(1, (notice.box.x + notice.box.width) / width), bottom: Math.min(1, (notice.box.y + notice.box.height + (notice.kind === 'elimination' ? unit * .62 : 0)) / height) },
+      // The red counter is drawn right under the line, further down under a sentence, and belongs to the result.
+      area: notice.box && { left: Math.max(0, notice.box.x / width), top: notice.box.y / height, right: Math.min(1, (notice.box.x + notice.box.width) / width), bottom: Math.min(1, (notice.box.y + notice.box.height + (notice.kind === 'elimination' ? unit * (notice.said ? 2 : .62) : 0)) / height) },
     });
   }
   for (const burst of bursts(gunshots)) {

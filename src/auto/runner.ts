@@ -71,6 +71,8 @@ export type Deps = {
   used?(clips: Clip[]): void;
   url(blob: Blob): string; revoke(url: string): void;
   now(): number;
+  /** What else is being made on this device right now, in words. */
+  occupied?(): string | null;
 };
 /** Originals one press may download. The next press goes on from there. */
 export const MAX_ORIGINALS = 12;
@@ -102,8 +104,8 @@ const better = (next: Promised | undefined, best: { crisp: boolean; value: numbe
   if (next.level > 2 || (next.level === 2) !== best.crisp) return next.level >= 2;
   return next.value > best.value;
 };
-const patternOf = (scan: Pick<Scan, 'events'>) => scan.events.filter(e => e.kind === 'elimination' || e.kind === 'knock').map(e => Math.round(e.result * 100) / 100);
-const traceOf = (scan: Pick<Scan, 'events' | 'light'>): Trace => ({ times: patternOf(scan), light: scan.light });
+export const patternOf = (scan: Pick<Scan, 'events'>) => scan.events.filter(e => e.kind === 'elimination' || e.kind === 'knock').map(e => Math.round(e.result * 100) / 100);
+export const traceOf = (scan: Pick<Scan, 'events' | 'light'>): Trace => ({ times: patternOf(scan), light: scan.light });
 
 const pastTimes = (signature: string) => signature.split('|').map(key => Number(key.slice(key.lastIndexOf(':') + 1)));
 /** The scenes of an earlier reel, found again in a new analysis: a result may be dated a little differently. */
@@ -125,10 +127,10 @@ export function observe(edit: AutoEdit, material: readonly Material[], length: n
     overlay: order.some(e => (e.visible ?? 0) >= .7) || edit.segments.some(s => clips.get(s.sourceId)?.moments.some(m => m >= s.start && m <= s.start + s.duration)),
   };
 }
-export function reelName(title: string, now: number): string {
+export function reelName(title: string, now: number, kind = 'Автомонтаж'): string {
   const d = new Date(now), two = (n: number) => String(n).padStart(2, '0');
   const clean = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(/\s+/g, ' ').replace(/[. ]+$/, '').trim().slice(0, 80);
-  return `Автомонтаж ${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} ${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}${clean ? ' ' + clean : ''}.mp4`;
+  return `${kind} ${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} ${two(d.getHours())}-${two(d.getMinutes())}-${two(d.getSeconds())}${clean ? ' ' + clean : ''}.mp4`;
 }
 
 export function createRunner(deps: Deps) {
@@ -142,6 +144,8 @@ export function createRunner(deps: Deps) {
   /** One job at a time. A stopped or finished job can no longer change anything. */
   async function run(mode: Job['mode'], work: (signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void) => Promise<Reel>): Promise<boolean> {
     if (state.job) return false;
+    const other = deps.occupied?.();
+    if (other) { set({ problem: { kind: 'render', text: other }, notice: '' }); return false; }
     const controller = new AbortController(), id = ++serial, startedAt = deps.now();
     current = controller;
     const live = () => id === serial && !controller.signal.aborted;
@@ -565,6 +569,8 @@ export function createRunner(deps: Deps) {
     resetRatings(): void { remember(forgetRatings(state.memory, deps.now())); },
     /** Clips from a list of links are already in somebody's videos: the search leaves them alone. Says how many links there were. */
     markUsed(text: string): number { const ids = linkedClips(text); if (ids.length) remember(addUsed(state.memory, ids)); return ids.length; },
+    /** The long video takes the same clips and shares this memory. */
+    note(change: (memory: Memory) => Memory): void { remember(change(state.memory)); },
     dismiss(): void { set({ problem: null, notice: '' }); },
     /** An ordinary project with the same pieces and settings. */
     project() {

@@ -170,7 +170,7 @@ type EncoderChoice = {
   hardwareAcceleration: NonNullable<VideoEncodingAdditionalOptions['hardwareAcceleration']>;
   bitrateMode: 'constant' | 'variable';
 };
-async function chooseEncoder(width: number, height: number, bitrate: number, fps: OutputFps,
+export async function chooseEncoder(width: number, height: number, bitrate: number, fps: OutputFps,
   wait: <T>(p: Promise<T>) => Promise<T>): Promise<EncoderChoice | null> {
   // Unlike Mediabunny's automatic AVC level selection, account for macroblocks *per second* at 60fps.
   const blocksPerSecond = Math.ceil(width / 16) * Math.ceil(height / 16) * fps;

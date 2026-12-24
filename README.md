@@ -91,6 +91,21 @@ Only the automatic choice and feed clips: the list comes from the `metro-index` 
 
 The output is 1080×1920 H.264 High with AAC 48 kHz. The frame rate follows the recording: 60 fps only when it really has them, 48 for the few made at 38 to 49, 30 otherwise. Most originals are 720p: they are scaled, not restored, and the screen states the source size. Denoising, sharpening and deblocking were compared with plain scaling on dark, moving, distant and 60 fps scenes; the difference was not visible, so the simpler way stays. There is one lossy encode, at up to 12 Mbit/s.
 
+## Video for YouTube
+
+The second choice on the automatic montage tab makes a horizontal video of several minutes: a teaser, all fights with the boring parts cut or sped up, slow motion on the decisive kill, a kill counter, chapters, a Russian narrator, clean gunshots, ducked music and the invitation from the settings of the short video. Everything happens on this device.
+
+- **Собрать из ленты** takes the clearest unused clips of the feed, as many as the length needs (up to 8 of at most 14 downloads). They count as used afterwards, also for the short video.
+- **Из своих записей** takes up to 8 files of up to 40 minutes each, whole matches as well. A broken file among good ones is left out and named, and so is the same match given twice. Whether the enemies are highlighted cannot be read from a recording: the person says it with a checkbox, and without it neither the narrator nor the description mentions it.
+- **Звук игры** is «Только выстрелы» unless the person chooses otherwise: the songs, voices and noises of the recordings are not even opened, and every shot is a clean recorded one from the kit of the reel, at the moment the ammo counter falls. The shots follow the picture through slow motion and hurried pieces, and under a held picture nobody shoots. «Как в записи» keeps the sound of the recordings, with everything that was mixed into it. Under the video stands how the shots were found, and a recording without any is named.
+- **Музыка** offers the tunes of the reel and the long sounds of the library. **Добавить мелодию** works here as well: the tune is then offered in both places, and the reel goes on playing its own. Without a tune the video has no music.
+- Length 3, 5 or 8 minutes, narrator, 1080p (60 fps when most of the shown footage has it) or 720p30. When there are not enough fights the video gets shorter and says why; nothing is stretched.
+- A foreign name at the top is cut away over the whole width. A feed clip with one that cannot be cut away is passed over; in a person's own recording it stays and the page says so.
+- The result has a title, a description, chapters and `.srt` to copy, and every phrase can be changed and spoken again. When another tune or game sound is chosen under a finished video, **Пересобрать готовое видео с этим звуком** puts it into the same video; the changed phrases go with it. The narrator is a synthetic voice (`public/models/PROVENANCE.md`), 22 MB the first time.
+- The file is opened again and checked (length, size, sound, first and last frame) before it is offered. A copy goes to **Мои видео** when it fits there; otherwise it lives only until the page is closed or the next video is finished.
+
+`src/youtube/` holds the parts: `closer.ts` (the frame at which every kill is written), `story.ts` (what is shown and said), `fire.ts` (which stretches are read for shots and where a shot stands in the video; finding and playing them is the work of `src/auto/sound`), `render.ts` (picture and sound), `speech.ts` (the narrator), `runner.ts` (the job from beginning to end, tested without a browser), `live.ts` (the real parts). `src/one-job.ts` lets only one video be made at a time.
+
 ## Find footage with visible overlays
 
 Open [Kuaishou](https://jitteryy.github.io/hitori-cut/#kuaishou) for an endless vertical feed of PUBG Mobile Metro Royale fights in which cheat overlays are visible on screen. The clip plays in the centre and opens just before the first visible overlay. Clips with a large overlay and a look close to the owner's own edits come first. Scroll, swipe, use ↑ / ↓ or the arrows.

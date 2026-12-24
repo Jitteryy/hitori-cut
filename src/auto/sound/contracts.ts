@@ -11,7 +11,7 @@ export type ReelShot = { time: number; gun: GunClass; /** Decibels. */ gain?: nu
 export type ShotsFound = { shots: ReelShot[]; /** Where the times come from: the ammo counter, the light at the muzzle, both, or only the sound, which may be out of step with the picture. */ by: 'counter' | 'flash' | 'mixed' | 'sound' | 'none' };
 
 /** A piece of a recording as it stands in the reel. */
-export type SoundPiece = { file: File; /** Seconds in the recording. */ start: number; duration: number; /** Seconds in the reel. */ at: number; /** Pictures a second in the reel. */ fps?: number; /** Places where the recording itself was already cut, in its own time. */ joints?: readonly number[]; /** How loud the recording is, for pieces without a readable counter. It is only looked at and never gets into the reel. */ sound?: Loudness | null };
+export type SoundPiece = { file: File; /** Seconds in the recording. */ start: number; duration: number; /** Seconds in the reel. */ at: number; /** Pictures a second in the reel. */ fps?: number; /** How fast the picture runs, 1 when it is left out. The shots come nearer together or further apart with it, each one sounds as always. */ speed?: number; /** The speed of the piece before, when the picture goes on from it without a cut. */ joined?: number; /** Of its shots, in decibels. */ gain?: number; /** Places where the recording itself was already cut, in its own time. */ joints?: readonly number[]; /** How loud the recording is, for pieces without a readable counter. It is only looked at and never gets into the reel. */ sound?: Loudness | null };
 
 /** 1 is the automatic balance, 0 switches a track off, 2 is the loudest. */
 export type TrackVolumes = { shots: number; music: number };

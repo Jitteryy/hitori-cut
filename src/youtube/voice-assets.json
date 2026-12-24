@@ -1,0 +1,9 @@
+{
+  "revision": "406538817cc365e55b6571c12b81ca74e4cb878c",
+  "code": "ce5da767253437bc7dba4c1bf1d6cfc11091b865",
+  "files": {
+    "model.onnx": { "size": 21398935, "sha256": "52427c7cba5cd0ae92634d93fd52ed7fb42935617bb3393f0d89a9d069210f42" },
+    "stress.bin": { "size": 1436313, "sha256": "5db248f5131abe59bf7b20a6ee1ffec8f946bfeb7e5bb69cbe6c6a6a1735e539" },
+    "accent.onnx": { "size": 803402, "sha256": "4e393144e45626f6f1062a0784ef06f921b97321a8e7b87ac2a09a892286500a" }
+  }
+}

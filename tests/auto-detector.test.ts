@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fightEvents,openingShot,SAME_NAME,type Sample} from '../src/auto/events';
 import {createLoudness,gunshots,loudnessBetween} from '../src/auto/gunfire';
+import {createPanels} from '../src/auto/panels';
 import {EMPTY_READING,NOTICE_AREA,readPlates,sameText,sameVictim,type Crop} from '../src/auto/plates';
 import {covered,createScreen} from '../src/auto/screen';
+import type {Scan} from '../src/auto/scan';
 import {brightness,createLooker,createOverlay,findShots,LIGHT_STEP,LOOK,without} from '../src/auto/shots';
+import {CLOSE_READS,closeWindows,refine} from '../src/youtube/closer';
 
 // Everything here is drawn by code. Real recordings never enter the repository.
 const random=(seed:number)=>()=>{seed=(seed*1664525+1013904223)>>>0;return seed/2**32;};
@@ -287,4 +290,69 @@ test('a fight begins with the first shot after a pause, and nothing before a cut
   const steady=openingShot(Array.from({length:60},(_,i)=>4+i*.1),9.9)!;assert.equal(steady.calm,0);assert.ok(steady.from>8.2&&steady.from<8.6);
   // The recording was cut at 8.5: shots before it are another fight, and the time to look begins there.
   const cut=openingShot([7,8,9.4,9.6],10,8.5)!;assert.equal(cut.from,9.4);assert.ok(Math.abs(cut.calm-.9)<1e-9);
+});
+
+/* The closer look of the long video: the same line read at nearly every frame. */
+const frames=(seconds:number,entries:[number,number,Sample['plates']][]):Sample[]=>Array.from({length:Math.round(seconds*CLOSE_READS)},(_,i)=>{const time=i/CLOSE_READS;return {time,plates:entries.find(([from,to])=>time>=from-1e-9&&time<to-1e-9)?.[2]??EMPTY_READING};});
+const first=(at:number,end:number,extra:Partial<Scan['events'][number]>={}):Scan['events'][number]=>({id:`a-${at}`,sourceId:'a',kind:'elimination',start:at-1,action:at-.3,result:at,end,confidence:.9,evidence:['reward','notice'],own:true,area:null,...extra});
+const looked=(events:Scan['events'],extra:Partial<Scan>={}):Scan=>({duration:20,width:W,height:H,fps:60,sound:null,clutter:0,words:{times:[],top:0,bottom:0} as Scan['words'],shots:[{start:0,end:20}],cuts:[],jumps:[],light:Array(40).fill(90),events,...extra});
+const again=(scan:Scan,entries:[number,number,Sample['plates']][])=>refine(scan,frames(20,entries),{width:W,height:H}),dated=(scan:Scan)=>scan.events.map(e=>[e.kind,Math.round(e.result*10)/10,e.own]);
+
+test('a closer look dates a kill by its line and not by the fire before it',()=>{
+  const near=again(looked([first(5.2,9.2)]),[[5.2,5.28,kill(2,{lower:-60})],[5.9,9.2,kill(2)]]);
+  assert.deepEqual(dated(near),[['elimination',5.9,true]]);
+  // Nothing to read there: the first date stays, and so does everything about the others.
+  const others=[first(5.2,9.2),first(12,14,{own:false}),first(15,16,{kind:'unclear'})]; assert.deepEqual(again(looked(others),[]).events,others);
+  assert.deepEqual(closeWindows(looked(others)).map(w=>[w.start,w.end].map(v=>Math.round(v*10)/10)),[[3.9,10.7]],'only the player\'s own results are read again');
+});
+test('kills whose lines replace each other at once are all found, a trembling line stays one',()=>{
+  const quick:[number,number,Sample['plates']][]=[[5,5.9,kill(2)],[6,6.9,kill(3)],[7,10.2,kill(4)]];
+  assert.deepEqual(dated(again(looked([first(5,10.2)]),quick)),[['elimination',5,true],['elimination',6,true],['elimination',7,true]]);
+  // Leaves behind the letters change them for a moment, without a hole between the lines.
+  assert.equal(again(looked([first(5,9)]),[[5,6.5,kill(2)],[6.5,6.9,kill(2,{cover:[110,150]})],[6.9,9,kill(2)]]).events.length,1);
+  // The first look gave one line two dates.
+  assert.deepEqual(dated(again(looked([first(5,5.4),first(5.5,8.6)]),[[5.3,8.6,kill(2)]])),[['elimination',5.3,true]]);
+});
+test('two names of one length are two kills when the line went away between them',()=>{
+  // As alike as two real lines of one match, read in the browser: the usual comparison takes them for one.
+  const one=kill(2),other=kill(5),twin=Array.from({length:one.text!.length},(_,from)=>({...other,name:one.name,text:one.text!.map((v,i)=>i<from?v:other.text![i])})).find(p=>sameText(p.text,one.text)>.86)!,gone=readPlates(draw({reward:true}));
+  assert.ok(sameText(twin.text,one.text)<.91);
+  const near=(line:Sample['plates'],from=6.27)=>dated(again(looked([first(5,9.6)]),[[5,6,kill(2)],[6,from,gone],[from,9.6,line]]));
+  assert.deepEqual(near(twin),[['elimination',5,true],['elimination',6.3,true]]);
+  assert.deepEqual(near(kill(2)),[['elimination',5,true]],'the same line comes back'); assert.deepEqual(near(twin,6.1),[['elimination',5,true]],'a flash is shorter');
+});
+test('a line whose end is covered at first is the same kill when it stands there whole',()=>{
+  // The weapon behind the line hides the sign and the victim, a few readings show all but the sign, and one odd reading comes before the clear ones.
+  const line=kill(2),gone=readPlates(draw({reward:true})),half=kill(2,{cover:[-30,170]}),pale={...line,sign:null,victim:null},odd=kill(9,{bare:true,sign:'none'});
+  assert.ok(sameText(half.text,line.text)<.8&&!half.sign);
+  const near=(late:Sample['plates'])=>dated(again(looked([first(5,8.6)]),[[5,5.1,gone],[5.1,5.2,half],[5.2,5.27,pale],[5.27,5.4,half],[5.4,5.44,odd],[5.44,8.6,late]]));
+  assert.deepEqual(near(line),[['elimination',5,true]]);
+  assert.deepEqual(near(kill(3)),[['elimination',5,true],['elimination',5.4,true]],'another victim is another kill');
+});
+test('a jump of the picture under a reward that stays is no cut',()=>{
+  const scan=looked([first(5,6)],{cuts:[7],shots:[{start:0,end:6.97},{start:7,end:20}]}),near=again(scan,[[5,5.9,kill(2)],[6,6.9,kill(3)],[6.9,10.2,kill(4)]]);
+  assert.deepEqual([near.cuts,near.shots],[[],[{start:0,end:20}]]); assert.equal(near.events.length,3);
+  const real=again(scan,[[5,6.9,kill(2)]]); assert.deepEqual([real.cuts,real.shots.length],[[7],2]);
+});
+
+/** The world in the small grey look, and a dark see-through sheet with light tiles on it. */
+function world(time:number,sheet?:{x:number;y:number;width:number;height:number;/** Its first row is as light as the world. */top?:boolean}):Uint8Array{
+  const g=new Uint8Array(LOOK.width*LOOK.height),grain=random(Math.round(time*10)+1);
+  for(let y=0;y<LOOK.height;y++)for(let x=0;x<LOOK.width;x++){
+    const v=125+45*Math.sin((x+time*31)/40)+25*Math.cos((y+time*17)/25)+grain()*6,inside=sheet&&x>=sheet.x&&x<sheet.x+sheet.width&&y>=sheet.y&&y<sheet.y+sheet.height;
+    g[y*LOOK.width+x]=!inside?v:sheet!.top&&y<sheet!.y+6?v+12:v*.45+((x-sheet!.x)%9>2&&(y-sheet!.y)%9>2&&x<sheet!.x+30?25:0);
+  }
+  return g;
+}
+const opened=(sheet:(time:number)=>Parameters<typeof world>[1])=>{const panels=createPanels(2.23);for(let i=0;i<200;i++)panels.add(i/10,world(i/10,sheet(i/10)));return panels.open();};
+test('the window with things to take is found where it opens again and again, a wall that passes is not',()=>{
+  const box:NonNullable<Parameters<typeof world>[1]>={x:62,y:36,width:64,height:28},found=opened(t=>t>=5&&t<7||t>=12&&t<13.5?box:undefined);
+  assert.equal(found.length,2);
+  // From the ring that opens it until it is closed.
+  for(const [i,[from,to]] of [[4,7],[11,13.5]].entries()){assert.ok(Math.abs(found[i].start-from)<.35,`${found[i].start}`);assert.ok(found[i].end>=to-.1&&found[i].end<to+.6,`${found[i].end}`);}
+  // While the list is moved light tiles lie over its upper border.
+  const moved=opened(t=>t>=5&&t<7?box:t>=7&&t<10?{...box,top:true}:undefined); assert.equal(moved.length,1); assert.ok(moved[0].end>=9.9&&moved[0].end<10.6,`${moved[0].end}`);
+  assert.deepEqual(opened(()=>undefined),[]);
+  assert.deepEqual(opened(t=>({...box,x:30+Math.round(t*12)})),[],'a wall moves when somebody turns');
+  assert.deepEqual(opened(t=>t>5&&t<5.4?box:undefined),[],'a moment says nothing');
 });

@@ -28,15 +28,17 @@ export function placeShown(pieces: readonly Place[], bursts: readonly (readonly 
     return sure.flatMap(s => inside(piece, s.even, guns[i], late));
   })));
 }
-type Place = Pick<SoundPiece, 'start' | 'duration' | 'at' | 'fps'>;
+type Place = Pick<SoundPiece, 'start' | 'duration' | 'at' | 'fps' | 'speed' | 'joined' | 'gain'>;
 /** The reel has whole frames, and a picture of the recording comes up at the next one. By so much a burst is seen later than it was recorded, on the average. */
-function lateness({ start, duration, fps }: Place, shots: readonly Shot[]): number {
-  const waits = shots.filter(s => fps && s.time > start && s.time < start + duration).map(({ time }) => Math.max(0, Math.ceil((time - start - 1e-7) * fps!) / fps! - (time - start)));
+function lateness({ start, duration, fps, speed = 1 }: Place, shots: readonly Shot[]): number {
+  const waits = shots.filter(s => fps && s.time > start && s.time < start + duration).map(({ time }) => Math.max(0, Math.ceil((time - start - 1e-7) / speed * fps!) / fps! - (time - start) / speed));
   return waits.reduce((a, b) => a + b, 0) / (waits.length || 1);
 }
-const inside = ({ start, duration, at }: Place, time: number, gun: GunClass, late = 0): ReelShot[] =>
-  // The first picture of a piece may already show a shot that was fired a moment before it.
-  time > start - .012 && time + late < start + duration - .004 ? [{ time: at + Math.max(0, time - start + late), gun }] : [];
+function inside({ start, duration, at, fps, speed = 1, joined, gain }: Place, time: number, gun: GunClass, late = 0): ReelShot[] {
+  // The first picture of a piece may already show a shot that was fired a moment before it. Where the picture goes on, the last one of the piece before did not show it yet.
+  const early = (joined && fps ? joined / fps + .004 : .012) / speed, shown = (time - start) / speed;
+  return shown > -early && shown + late < duration / speed - .004 ? [{ time: at + Math.max(0, shown + late), gun, ...(gain !== undefined ? { gain } : {}) }] : [];
+}
 /** In order, and one shot is not played twice. */
 export const merged = (shots: readonly ReelShot[]): ReelShot[] => [...shots].sort((a, b) => a.time - b.time).filter((s, i, all) => !i || s.time - all[i - 1].time > ONE_SHOT);
 
@@ -68,7 +70,7 @@ export type Recording = { own: number[]; seen: Seen[] | null };
  * 3. Only if nothing at all was seen in the whole reel, automatic fire is laid over the loud stretches, so that a reel full of shooting is not silent.
  *    How late the sound of such a recording is nobody knows, so the person is asked to check it.
  */
-export function arrange(pieces: readonly SoundPiece[], recordings: readonly Recording[]): ShotsFound {
+export function arrange(pieces: readonly Omit<SoundPiece, 'file'>[], recordings: readonly Recording[]): ShotsFound {
   const bursts: Burst[][] = pieces.map(() => []), guns: GunClass[] = pieces.map(() => 'mk14'), ways = new Set<'counter' | 'flash'>(), blind: number[] = [];
   for (const { own, seen } of recordings) {
     const all = own.map((_, n) => seen?.[n] ?? null), kinds = gunsOf(all);

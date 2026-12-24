@@ -144,7 +144,7 @@ export async function pickSetupFiles(files: readonly File[], idOf: (file: File) 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 type Report = (message: string) => void;
 /** What came out of the chosen files. The note tells what was left out. */
-export type Added = { kit: Kit; note?: string };
+export type Added = { kit: Kit; note?: string; /** The tunes that were chosen, also when one was in the list before. */ tunes?: Tune[] };
 const checkVoice = (duration: number) => {
   if (duration > MAX_VOICE * 1.5) throw new Error(`Это похоже на мелодию: она длится ${Math.round(duration)} секунд. Сначала нужна озвучка, от ${MIN_VOICE} до ${MAX_VOICE} секунд. Мелодию можно выбрать вместе с ней.`);
   if (duration < MIN_VOICE || duration > MAX_VOICE) throw new Error(`Озвучка должна быть от ${MIN_VOICE} до ${MAX_VOICE} секунд. Эта длится ${Math.round(duration)}.`);
@@ -168,15 +168,15 @@ export async function addSetup(files: readonly File[], signal: AbortSignal, repo
 }
 /** The tune the person listens to now stays the current one, the new ones stand after it. */
 export const joinTunes = (kit: Kit, tunes: readonly Tune[]): Kit => ({ ...kit, tunes: [...kit.tunes, ...tunes.filter(t => !kit.tunes.some(x => x.soundId === t.soundId))].slice(0, MAX_TUNES) });
-/** The person chose these files as background tunes. The first one becomes the current tune. */
-export async function addTunes(files: readonly File[], signal: AbortSignal, report: Report): Promise<Added> {
+/** The person chose these files as background tunes. The first one becomes the current tune, unless they are for the long video: then the short one keeps its own. */
+export async function addTunes(files: readonly File[], signal: AbortSignal, report: Report, aside = false): Promise<Added> {
   const sounds = files.filter(isAudio);
   if (!sounds.length) throw new Error('Нужен звуковой файл: MP3, WAV или M4A.');
   const { saved, problems, short } = await saveTunes(sounds, signal, report);
   if (!saved.length) throw new Error(problems[0] ?? (short ? `Мелодия слишком короткая. Нужно хотя бы ${MIN_TUNE} секунд.` : 'Это озвучка, она уже стоит. Выбери файл с музыкой.'));
-  const kit = [...saved].reverse().reduce(withTune, readKit());
+  const kit = aside ? joinTunes(readKit(), saved) : [...saved].reverse().reduce(withTune, readKit());
   writeKit(kit);
-  return { kit, note: problems[0] };
+  return { kit, note: problems[0], tunes: saved };
 }
 async function saveTunes(files: readonly File[], signal: AbortSignal, report: Report): Promise<{ saved: Tune[]; problems: string[]; short: boolean }> {
   const voices = new Set(readKit().voices.map(v => v.soundId)), saved: Tune[] = [], problems: string[] = [];

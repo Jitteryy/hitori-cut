@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { LIMITS, StoryProblem, type Line } from '../src/youtube/contracts';
+import { cardinal, ordinal, plural } from '../src/youtube/numbers';
+import { checkLines, speak } from '../src/youtube/speech';
+import { level, LOUDNESS, loudnessOf, PEAK, RATE, trimSilence } from '../src/youtube/speech-engine';
+import { accentuate, finished, fold, readDictionary, splitSentences, tokenize, wordsToLookUp } from '../src/youtube/speech-text';
+import { readable } from '../src/youtube/speech-words';
+
+const reference = JSON.parse(readFileSync(new URL('./youtube-speech.json', import.meta.url), 'utf8')) as { words: string; sentences: [string, ...[string, string][]][] };
+const sentences = (text: string) => splitSentences(finished(text));
+const dictionary = readDictionary(reference.words, new Set(reference.sentences.flatMap(([text]) => sentences(text)).flatMap(s => [...wordsToLookUp(s)])));
+const plain = (text: string) => text.replaceAll('+', '');
+
+test('forty sentences get the very sounds and stresses of the original program', async () => {
+  assert.ok(reference.sentences.length >= 30);
+  for (const [text, ...expected] of reference.sentences) {
+    const got = await Promise.all(sentences(text).map(async s => tokenize(await accentuate(s, dictionary, word => assert.fail(`${word} is not in the dictionary`)))!));
+    assert.deepEqual(got.map(t => [t.ids.join(' '), t.stress.join(' ')]), expected, text);
+  }
+});
+
+test('marks written by hand win, words without them get theirs from the dictionary', async () => {
+  const small = readDictionary('з+амок зам+ок\n+уже уж+е\nвсё\n+его ег+о', new Set(['замок', 'уже', 'все', 'его'].map(fold)));
+  assert.equal(await accentuate('Замок и зам+ок', small), 'З+амок и зам+ок');
+  assert.equal(await accentuate('кот', small), 'к+от');
+  assert.equal(await accentuate('абырвалг', small, () => 'абырв+алг'), 'абырв+алг', 'an unknown word is asked for');
+  assert.equal(await accentuate('абырвалг', small), 'абырвалг', 'and may stay without a stress');
+});
+
+test('figures and Latin words a person types are read as Russian words', () => {
+  for (const [typed, said] of [['3 килла за 5 секунд', 'три килла за пять секунд'], ['21 килл', 'двадцать один килл'], ['Забрали 2 бочки', 'Забрали две бочки']]) assert.equal(plain(readable(typed)).toLowerCase(), said.toLowerCase());
+  assert.doesNotMatch(readable('Metro Royale, 7 киллов, PUBG'), /[a-z0-9]/i);
+});
+
+test('numbers have their cases and genders', () => {
+  assert.deepEqual([1, 2, 5, 11, 21, 22, 112].map(n => plural(n, 'килл', 'килла', 'киллов')), ['килл', 'килла', 'киллов', 'киллов', 'килл', 'килла', 'киллов']);
+  assert.deepEqual([cardinal(2, 'nom', 'f'), cardinal(1, 'acc', 'f'), cardinal(3, 'gen'), cardinal(40, 'ins'), cardinal(21, 'acc', 'f')].map(plain), ['две', 'одну', 'трёх', 'сорока', 'двадцать одну']);
+  assert.deepEqual([ordinal(3), ordinal(7), ordinal(12), ordinal(23)].map(plain), ['третий', 'седьмой', 'двенадцатый', 'двадцать третий']);
+  for (let n = 0; n <= 120; n++) for (const word of cardinal(n).split(' ')) if ((plain(word).match(/[аеёиоуыэюя]/g) ?? []).length > 1) assert.match(word, /\+[аеиоуыэюя]|ё/, word);
+});
+
+test('a phrase loses its silence and always gets the same loudness', () => {
+  const tone = (gain: number) => Float32Array.from({ length: RATE * 2 }, (_, i) => i < RATE * .4 || i > RATE * 1.6 ? 0 : gain * Math.sin(i / RATE * 2 * Math.PI * 220) * (.6 + .4 * Math.sin(i / 900)));
+  for (const gain of [.02, .2, .9]) {
+    const heard = trimSilence(tone(gain), RATE), even = level(heard, RATE);
+    assert.ok(heard.length > RATE * 1.15 && heard.length < RATE * 1.5, `${heard.length / RATE} s are left`);
+    assert.ok(Math.abs(loudnessOf(even, RATE) - LOUDNESS) < .7, `${loudnessOf(even, RATE)} LUFS`);
+    assert.ok(even.every(v => Math.abs(v) <= PEAK + .02));
+  }
+  assert.equal(trimSilence(new Float32Array(RATE), RATE).length, 0);
+});
+
+const line = (spoken: string): Line => ({ id: 'a', spoken, shown: plain(spoken), style: 'calm' });
+test('phrases that are too long are named, phrases without words are left out', async () => {
+  assert.throws(() => checkLines([line('коротко'), line('слово '.repeat(60))]), (e: unknown) => e instanceof StoryProblem && /Фраза 2/.test(e.message) && e.message.includes(String(LIMITS.phrase)));
+  assert.equal(checkLines([line('+'.repeat(300) + 'а')]).length, 1, 'marks do not count');
+  assert.deepEqual(checkLines([line(''), line('...'), line('Да.')]).map(l => l.spoken), ['Да.']);
+  assert.deepEqual(await speak([line('—')], new AbortController().signal, () => {}), []);
+  await assert.rejects(speak([line('Да.')], AbortSignal.abort(), () => {}), { name: 'AbortError' });
+});
+
+test('the voice is part of the site: pinned, checked while building, and never fetched from elsewhere', () => {
+  const root = new URL('../', import.meta.url), assets = JSON.parse(readFileSync(new URL('src/youtube/voice-assets.json', root), 'utf8')), scripts = JSON.parse(readFileSync(new URL('package.json', root), 'utf8')).scripts;
+  assert.match(assets.revision, /^[0-9a-f]{40}$/);
+  assert.ok(JSON.stringify(assets).match(/[0-9a-f]{64}/g)!.length >= 3, 'every file has a checksum');
+  assert.match(scripts.prebuild, /vendor-voice/); assert.match(scripts.predev, /vendor-voice/);
+  assert.match(readFileSync(new URL('.gitignore', root), 'utf8'), /public\/models\/voice-\*/);
+  for (const name of readdirSync(new URL('src/youtube/', root)).filter(n => n.startsWith('speech'))) assert.ok(!/['"`]https?:/i.test(readFileSync(new URL(`src/youtube/${name}`, root), 'utf8')), `${name} has an address of its own`);
+});

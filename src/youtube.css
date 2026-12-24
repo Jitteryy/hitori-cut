@@ -1,0 +1,81 @@
+.montage-kinds {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-width:640px;margin:0 auto clamp(20px,2.6vw,34px);padding:6px;border-radius:18px;background:var(--studio-soft)}
+.montage-kinds button {display:flex;align-items:center;gap:12px;min-height:60px;padding:9px 16px;border:1px solid transparent;border-radius:13px;background:transparent;color:var(--studio-ink);font:inherit;text-align:left;cursor:pointer}
+.montage-kinds svg {flex:none;opacity:.7}
+.montage-kinds :is(strong,small) {display:block}
+.montage-kinds strong {font-size:16px;font-weight:750;letter-spacing:-.02em}
+.montage-kinds small {margin-top:1px;font-size:12.5px;font-weight:550;line-height:1.35;color:var(--studio-muted)}
+.montage-kinds button:hover {border-color:var(--studio-line)}
+.montage-kinds button[aria-pressed=true] {background:#fff;border-color:var(--studio-blue)}
+:root[data-theme=night] .montage-kinds {background:var(--n-panel)}
+:root[data-theme=night] .montage-kinds button {background:transparent}
+:root[data-theme=night] .montage-kinds button[aria-pressed=true] {background:var(--n-raised);border-color:var(--studio-blue)}
+.montage-kinds button[aria-pressed=true] svg {opacity:1;color:var(--studio-blue)}
+.montage-kinds button {position:relative}
+.montage-kinds .job-badge {position:absolute;top:8px;right:10px}
+.job-badge {display:inline-grid;place-items:center;flex:none;min-width:36px;height:20px;padding:0 6px;border-radius:10px;box-sizing:border-box;background:var(--studio-blue);color:#fff;font-size:12px;font-style:normal;font-weight:750;line-height:1;font-variant-numeric:tabular-nums}
+.job-badge[data-dot] {min-width:9px;width:9px;height:9px;padding:0;border-radius:50%}
+:root[data-theme=night] .job-badge {color:#11131a}
+.montage-kinds :focus-visible {outline:3px solid var(--studio-blue);outline-offset:2px}
+
+.film-desk {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:clamp(20px,2.8vw,44px);align-items:start}
+.film-screen {position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#08090d;box-shadow:0 0 0 1px var(--a-line)}
+.film-screen video {display:block;width:100%;height:100%;object-fit:contain;background:#000}
+.film-order {display:grid;gap:16px}
+.film-order fieldset {display:grid;gap:12px;margin:0;padding:0;border:0;min-width:0;font-size:14px}
+.film-order fieldset:disabled {opacity:.6}
+.film-lengths {display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.film-lengths>span,.film-select>span {flex:0 0 84px;font-weight:650}
+.film-lengths label {position:relative;display:inline-flex}
+.film-lengths input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.film-lengths label>span {display:inline-flex;align-items:center;min-height:42px;padding:7px 14px;border:1px solid var(--a-line);border-radius:11px;background:var(--a-raised);font-weight:650}
+.film-lengths input:checked+span {border-color:var(--a-key);background:var(--studio-soft);box-shadow:inset 0 0 0 1px var(--a-key)}
+.film-lengths input:focus-visible+span {outline:3px solid var(--a-key);outline-offset:3px}
+.film-order .auto-check {display:flex;align-items:center;gap:10px;min-height:32px;font-weight:650}
+.film-order .auto-check small {display:block;font-weight:550;font-size:12.5px;color:var(--a-muted)}
+.film-select {display:flex;align-items:center;gap:7px;min-width:0}
+.film-select select {flex:1;min-width:0;min-height:42px;padding:8px 12px;border:1px solid var(--a-line);border-radius:10px;font:inherit;font-weight:550;color:var(--a-ink);background:var(--a-raised)}
+.film-order .film-sound {justify-self:start;text-align:left}
+.film-notes {display:grid;gap:6px;margin:0;padding-left:18px;color:var(--a-warn);font-size:14px;line-height:1.5}
+.film h2 {letter-spacing:-.03em}
+.film-texts,.film-next,.film-words {margin-top:clamp(26px,3.2vw,46px)}
+.film-texts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.film-texts>h2,.film-next>h2 {grid-column:1/-1;margin:0;font-size:20px;font-weight:750}
+.film-next>h2 {margin-bottom:14px}
+.film-texts>div {display:grid;gap:14px}
+.film-texts h3 {margin:0;font-size:14px;font-weight:750}
+.film-texts .auto-post p {max-height:340px;overflow:auto}
+.film-texts .auto-download {justify-self:start}
+.film-next .film-order {grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px clamp(20px,2.8vw,44px)}
+.film-next .film-order>.auto-note {grid-column:1/-1}
+.film-words {border-top:1px solid var(--a-line)}
+.film-words>summary {display:flex;align-items:center;gap:10px;min-height:56px;cursor:pointer;font-weight:750;font-size:16px}
+.film-words>summary small {margin-left:auto;color:var(--a-muted);font-weight:550;font-size:13px}
+.film-words ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:10px 24px;margin:16px 0;padding:0;list-style:none}
+.film-words label {display:grid;grid-template-columns:46px minmax(0,1fr);gap:8px;align-items:start}
+.film-words label>span {padding-top:11px;color:var(--a-muted);font-size:13px;font-variant-numeric:tabular-nums}
+.film-words textarea {width:100%;min-height:60px;padding:9px 12px;border:1px solid var(--a-line);border-radius:10px;box-sizing:border-box;font:inherit;font-size:14.5px;line-height:1.45;color:var(--a-ink);background:var(--a-raised);resize:vertical}
+.film-words li[data-changed] textarea {border-color:var(--a-key)}
+.film-words li>small {display:block;margin:4px 0 0 54px;color:var(--a-warn);font-size:12.5px}
+.film-words-go {display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding-bottom:18px}
+.film-words-go .auto-go:enabled,.film .film-words-go .auto-go:hover:enabled {background:var(--a-key);border-color:transparent;color:var(--a-on)}
+.film-small {display:grid;gap:6px;margin-top:clamp(28px,3.4vw,48px);padding-top:18px;border-top:1px solid var(--a-line);color:var(--a-muted);font-size:13px;line-height:1.55}
+.film-small p {margin:0;max-width:86ch}
+@media (max-width:900px) {
+  .film-desk,.film-texts,.film-next .film-order {grid-template-columns:minmax(0,1fr)}
+  .film-desk:not(:has(video)) .film-screen {display:none}
+}
+/* Here the names of the tabs stand under their icons. */
+@media (max-width:700px) {
+  .work-tabs button:has(.job-badge) {position:relative}
+  .work-tabs .job-badge {position:absolute;top:3px;left:calc(50% + 12px)}
+}
+@media (max-width:480px) {
+  .montage-kinds button {gap:9px;padding:9px 10px}
+  .montage-kinds svg {width:26px;height:26px}
+  .montage-kinds small {display:none}
+  .montage-kinds .job-badge {top:4px;right:6px}
+  .film-lengths>span,.film-select>span {flex-basis:100%}
+  .film-select {flex-wrap:wrap}
+  .film-words label {grid-template-columns:38px minmax(0,1fr)}
+  .film-words li>small {margin-left:46px}
+}

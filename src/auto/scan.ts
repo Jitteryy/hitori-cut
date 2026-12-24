@@ -21,6 +21,8 @@ export type Scan = {
   /** Average brightness of every half second, 0..255. */
   light: number[];
   events: FightEvent[];
+  /** When a window with things to take covers the middle. Only the long video looks at it: it needs calm footage. */
+  loot?: Range[];
 };
 export type ScanTrouble = 'codec' | 'damaged' | 'empty' | 'browser';
 export type ScanMessage = { type: 'progress'; progress: number } | { type: 'done'; scan: Scan } | { type: 'problem'; kind: ScanTrouble; codec?: string; detail?: string };
@@ -58,8 +60,8 @@ export function scanVideo(file: File, id: string, signal: AbortSignal, onProgres
   });
 }
 
-/** What somebody laid over these pieces. Never an error: a recording that cannot be looked at closely counts as clean. */
-export function inspectPieces(file: File, pieces: readonly Range[], signal: AbortSignal): Promise<Names> {
+/** What somebody laid over these pieces: in the middle that a phone shows, or over the whole width. Never an error: a recording that cannot be looked at closely counts as clean. */
+export function inspectPieces(file: File, pieces: readonly Range[], signal: AbortSignal, wide = false): Promise<Names> {
   if (signal.aborted) return Promise.reject(abortError());
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./names.worker.ts', import.meta.url), { type: 'module' });
@@ -70,6 +72,6 @@ export function inspectPieces(file: File, pieces: readonly Range[], signal: Abor
     signal.addEventListener('abort', stop, { once: true });
     worker.onmessage = ({ data }: MessageEvent<NamesMessage>) => { if (data.names) finish(() => resolve(data.names)); else unknown(data.problem); };
     worker.onerror = event => unknown(event.message);
-    worker.postMessage({ file, pieces });
+    worker.postMessage({ file, pieces, wide });
   });
 }

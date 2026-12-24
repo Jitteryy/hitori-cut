@@ -106,6 +106,14 @@ test('a tune that was added by hand plays at once, a wrong file is explained',as
   assert.deepEqual(readKit(),kit,'nothing of that changed the settings');
   const stop=new AbortController();stop.abort();await assert.rejects(addTunes([file('ещё 90с.mp3')],stop.signal,quiet),{name:'AbortError'});assert.deepEqual(readKit(),kit);
 });
+test('a tune added for the long video is offered in the reel and does not change what plays there',async()=>{
+  writeKit({...EMPTY_KIT,tunes:[tune('b')],music:{on:false,volume:.6}});
+  const {kit,tunes,note}=await addTunes([file('долгая 200с.mp3'),file('битый.mp3')],go,quiet,true);
+  assert.deepEqual(kit.tunes.map(t=>t.name),['мелодия b','долгая 200с']);assert.deepEqual(kit.music,{on:false,volume:.6});assert.deepEqual(readKit(),kit);
+  assert.deepEqual(tunes,[{soundId:hash('долгая 200с.mp3'),name:'долгая 200с'}]);assert.match(note!,/«битый» не добавилась/);
+  // The same file once more: it is chosen again, the list stays.
+  const again=await addTunes([file('долгая 200с.mp3')],go,quiet,true);assert.deepEqual([again.kit.tunes.length,again.tunes],[2,tunes]);
+});
 test('a wrong choice of the narration is explained and saves nothing',async()=>{
   await assert.rejects(addSetup([file('night drive 114с.mp3')],go,quiet),/похоже на мелодию.*114 секунд.*Сначала нужна озвучка/);
   await assert.rejects(addSetup([file('voice 4с.mp3')],go,quiet),/от 6 до 60 секунд\. Эта длится 4/);

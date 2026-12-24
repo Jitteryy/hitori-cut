@@ -27,6 +27,11 @@ jobs:
         with:
           path: public/models/gigaam-*/
           key: gigaam-${{ hashFiles('src/gigaam-assets.json') }}
+      - name: Cache the pinned Russian voice
+        uses: actions/cache@v4
+        with:
+          path: public/models/voice-*/
+          key: voice-${{ hashFiles('src/youtube/voice-assets.json') }}
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

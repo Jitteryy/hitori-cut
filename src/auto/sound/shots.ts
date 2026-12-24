@@ -9,7 +9,7 @@ export type ShotsMessage = { type: 'progress'; progress: number } | { type: 'job
 const abortError = () => new DOMException('Звук остановлен.', 'AbortError');
 
 /** Runs in its own thread. Without an answer the reel is made without these shots: that is better than no reel. */
-function readCounter(jobs: ShotsOrder['jobs'], signal: AbortSignal, progress: (value: number) => void): Promise<(Seen[] | null)[]> {
+export function readCounter(jobs: ShotsOrder['jobs'], signal: AbortSignal, progress: (value: number) => void): Promise<(Seen[] | null)[]> {
   const seen: (Seen[] | null)[] = jobs.map(() => null);
   if (signal.aborted) return Promise.reject(abortError());
   if (!jobs.length || typeof VideoDecoder === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') return Promise.resolve(seen);

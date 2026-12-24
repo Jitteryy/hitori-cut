@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chooseLook } from '../src/auto/layout';
-import { CLEAN, createNames, LOOKS_A_PIECE, momentsOf, WINDOW, windowOf, type Names } from '../src/auto/names';
+import { CLEAN, createNames, LOOKS_A_PIECE, momentsOf, nameless, WINDOW, windowOf, windowsOf, type Names } from '../src/auto/names';
 import { crisp } from '../src/auto/runner';
 import { drawNativeFrame, validateNativeGeometry } from '../src/native-video-quality';
 import { MAX_CUT_TOP, pictureClip, pictureStyle, pictureWindow } from '../src/picture';
@@ -13,12 +13,12 @@ import { buildVideoFilter, validateExportRequest } from '../src/render';
 const { width: W, height: H } = WINDOW;
 /** A world that moves, a compass that slides, and signs that stay. Signs are rows of upright strokes, like letters: left and right as shares, top and bottom in percent of the height. */
 type Sign = { left: number; right: number; top: number; bottom: number; colour?: [number, number, number]; /** Only in these pieces. */ pieces?: number[]; /** Width of a stroke and of the gap after it. */ step?: number; /** Only the outline, like a button of the game. */ frame?: boolean };
-function looks(signs: readonly Sign[], pieces = 6, each = LOOKS_A_PIECE): Names {
-  const names = createNames(), data = new Uint8ClampedArray(W * H * 4).fill(255);
+function looks(middle: readonly Sign[], pieces = 6, each = LOOKS_A_PIECE, /** The same for the windows next to the middle one. */ beside: readonly (readonly Sign[])[] = []): Names {
+  const names = createNames(1 + beside.length), data = new Uint8ClampedArray(W * H * 4).fill(255);
   const paint = (x: number, y: number, [r, g, b]: readonly number[]) => { const at = (y * W + x) * 4; data[at] = r; data[at + 1] = g; data[at + 2] = b; };
   for (let p = 0, n = 0; p < pieces; p++) {
     names.piece();
-    for (let k = 0; k < each; k++, n++) {
+    for (let k = 0; k < each; k++, n++) for (const [window, signs] of [middle, ...beside].entries()) {
       const across = Array.from({ length: W }, (_, x) => 110 + 50 * Math.sin((x + n * 37) / 9)), down = Array.from({ length: H }, (_, y) => 40 * Math.cos((y * 1.3 + n * 23) / 7));
       for (let y = 0, at = 0; y < H; y++) for (let x = 0; x < W; x++, at += 4) { data[at] = data[at + 1] = across[x] + down[y]; data[at + 2] = data[at] * .9; }
       for (let y = 0; y < H * .06; y++) for (let x = 0; x < W; x++) if (y > H * .03 && y < H * .055 && (x + n * 11) % 23 < 3 || y > H * .02 && Math.abs(x / W - .5) < .03 && x % 4 < 2) paint(x, y, [240, 240, 240]);
@@ -27,7 +27,7 @@ function looks(signs: readonly Sign[], pieces = 6, each = LOOKS_A_PIECE): Names 
         const x0 = Math.ceil(left * W), x1 = Math.ceil(right * W), y0 = Math.ceil(top / 100 * H), y1 = Math.ceil(bottom / 100 * H);
         for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (frame ? x < x0 + 2 || x >= x1 - 2 || y < y0 + 2 || y >= y1 - 2 : x % step < step / 2 && y % 5 !== 4) paint(x, y, colour);
       }
-      names.add(data);
+      names.add(data, window);
     }
   }
   return names.finish();
@@ -74,6 +74,27 @@ test('large letters, a face or a menu lower in the picture cannot be cut away, a
   near(much.cut, .188); assert.equal(much.left, false);
   const scan = { width: 1600, height: 720, fps: 60, clutter: 0, duration: 60, words: { times: [], top: 0, bottom: 0 } };
   assert.equal(crisp(scan), true); assert.equal(crisp(scan, CLEAN), true); assert.equal(crisp(scan, { cut: .16, left: false }), true); assert.equal(crisp(scan, { cut: 0, left: true }), false); assert.equal(crisp(scan, much), false);
+});
+test('a wide picture is looked at next to the middle as well', () => {
+  const wide = (left: readonly Sign[], right: readonly Sign[], middle: readonly Sign[] = []) => looks(middle, 6, LOOKS_A_PIECE, [left, right]), logo: Sign = { left: .05, right: .24, top: 4, bottom: 15.7, step: 4 };
+  const cut = wide([], [logo]); near(cut.cut, .16); assert.deepEqual([cut.left, nameless(cut)], [false, true]);
+  near(wide([logo], [], [{ left: .38, right: .62, top: 7, bottom: 9.5 }]).cut, .16);
+  // Too low to be cut away: no use here, though the short video shows nothing of it.
+  const caption = wide([], [{ left: .02, right: .6, top: 26, bottom: 32.5, step: 4 }]); assert.deepEqual([caption.left, caption.beside, nameless(caption)], [true, true, false]);
+  // The third window is the right one: its shares begin at 4 until the worker knows how wide the recording is.
+  assert.equal(caption.stays?.length, 1); near(caption.stays![0].left, 4.02); near(caption.stays![0].bottom, .325); assert.equal(cut.stays, undefined);
+  assert.deepEqual(wide([{ left: .1, right: .45, top: 81, bottom: 84.4, step: 4 }], []).beside, true);
+  // The line of kills with the name of the game, the map with the small line under it, round buttons.
+  const game: Sign[] = [{ left: 0, right: .7, top: .5, bottom: 4, step: 4 }, { left: .2, right: .6, top: 0, bottom: 24, frame: true }, { left: .24, right: .5, top: 25, bottom: 28 }, { left: .7, right: .85, top: 54, bottom: 62, frame: true }];
+  assert.deepEqual(wide(game, game), { ...CLEAN, lone: 0 });
+  // The green sign of a way out with its number hangs on the compass. While nobody turns it stands still, in one piece or in most of them.
+  const exit: Sign = { left: .35, right: .4, top: 6.7, bottom: 11.3, colour: [60, 210, 90], step: 4 };
+  assert.equal(wide([], [], [{ ...exit, pieces: [1, 2, 4, 5] }]).cut, 0);
+  // Somebody's name is there again and again. What a single piece has is only passed on: the game writes messages there too.
+  const channel: Sign = { left: .1, right: .9, top: 9, bottom: 12 };
+  near(wide([], [], [{ ...channel, pieces: [1, 4] }]).cut, .123);
+  const once = wide([], [], [{ ...channel, pieces: [2] }]); assert.equal(once.cut, 0); near(once.lone!, .123);
+  assert.deepEqual(windowsOf(1600, 720).map(w => [w.x, w.width]), [[597.5, 405], [192.5, 405], [1002.5, 405]]); assert.deepEqual(windowsOf(960, 720).map(w => w.x), [277.5, 0, 555]); assert.deepEqual(windowsOf(720, 1556), []);
 });
 test('only the part that will be seen is looked at, nine times a piece', () => {
   assert.deepEqual(windowOf(1600, 720), { x: (1600 - 405) / 2, width: 405 });

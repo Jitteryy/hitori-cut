@@ -21,6 +21,7 @@
 :root[data-theme="night"] :where(input,textarea)::placeholder {color:#989db2}
 :root[data-theme="night"] a {color:var(--n-accent)}
 :root[data-theme="night"] a:hover {color:#d7ccff}
+:root[data-theme="night"] a.skip {color:var(--n-on)}
 :root[data-theme="night"] kbd {color:var(--n-text);background:var(--n-raised);border-color:var(--n-line)}
 :root[data-theme="night"] :is(button,a,input,select,summary,textarea,[tabindex]):focus-visible {outline:2px solid #c2acff;outline-offset:3px}
 :root[data-theme="night"] .workspace-grid > :is(.source-bin,.settings-panel,.audio-shelf,.preview-panel) {color:var(--n-text);background:var(--n-panel);border:1px solid #262832;border-radius:16px;box-shadow:none}

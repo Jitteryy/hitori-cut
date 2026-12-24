@@ -2,10 +2,67 @@
 
 ## Automated checks
 
-- 595 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 727 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
+
+## Video for YouTube (v1.27.0)
+
+**Two recordings in Chrome on the built site** (300 s of footage, 720p30, 3 minutes ordered, narrator on, no music, still with the sound of the recordings): 2:55 of video with 20 kills after 180 s of work, −14.2 LUFS, peak −1.8 dBFS, no stretch below −45 dBFS longer than 0.15 s. Around all 20 kills the counter changes within two frames of the game's own line. The voice model came to 22 MB, 51 phrases took 21 s. Changing two phrases and making a video again took 75 s before the last changes.
+
+**Only the shots.** The game is now made of the reel's clean gunshots, and the sound of the recordings is not opened at all. The largest check is a video of 7:25 from eight recordings with 69 kills, made on the built site (720p30, narrator, no tune): 929 shots, 52 of them in a recording without a readable counter, by the flashes.
+
+- *Nothing of the recordings gets in.* The sound of the MP4 was compared with the mix that the plan promises, computed again outside the browser: no delay, a match of 0.9997 or better in ten places, and 36 dB below the whole is left, the loss of the AAC. In 68 places that rest was searched for the sound the recording has there: the best match has a gain of -55 dB, the middle one -77 dB.
+- *The shots stand with their pictures.* Against the frame of the video that shows the number fall: off by 0.0 to 2.1 ms on average, 4 to 12 ms either way, 95 % within 33 ms, at worst 42 ms. The even rhythm of a weapon differs from the frames of the recording itself by about as much. In another video the counter was read once more in the finished MP4: 413 falls, 407 with a sound within 70 ms, -0.5 ms on average.
+- *Slow motion.* Ten rounds of a machine pistol fall into a piece at half speed. Their sounds come every 105 ms instead of 52, 2.5 ms late on average and 20 ms either way. Seen in the frames, the number stands still for twice as long there as well. In three videos no shot sounds under a held picture. No hurried piece with shots came up in these videos; that part is only covered by tests.
+- *Loudness.* A track of shots is silent most of the time, so its loudness is a bad measure: with the rule for recordings one shot came out 1.4 dB over the voice in dense fire and 3.4 dB when five of six shots were taken away. Now the single shot is set. Over 40 ms it is 2.9 dB over the voice between phrases and 10.2 dB under it while somebody speaks, however many there are. In the parts of speech that have a shot in them the voice leads by 15 dB, in the band of the consonants by 10 dB, and by 5 dB in the worst tenth. The whole is at -14.1 LUFS with a true peak of -1.5 dBFS; a video with a tune came to -14.6 LUFS and -1.8 dBFS. A video without a narrator and with a few lone shots stays at -18 to -19 LUFS (computed, not made in a browser), because -14 would press every shot flat.
+- *Silence.* Without a tune 111 s of the 7:25 are quieter than -50 dBFS, the longest stretch 5 s. The page says so next to the choice of the tune. With a tune there was none.
+- *Time and memory.* Reading 447 s of footage took 160 s, about 0.36 s for a second; mixing and building 123 s. Only the stretches in the video are read. In a video of 1:19 three changed phrases needed 8.5 s to be read instead of 77, and the video was made again in 31 s. The small pictures of the counter are let go after some 6000 of them, and shots, speech and tune are laid down second by second: the largest process of Chrome had 436 MB, the page 48 MB. Stopping during «Ловлю выстрелы» took 9 ms.
+- *The reader is shared with the reel* and was changed for long videos: counters are read in groups, and the shapes of the weapons come back from the graphics card in batches. On three recordings with 25 pieces both ways gave the same shots and weapons.
+
+**The last check on the built site.** Three minutes at 1080p with the narrator, from two recordings with a tune (2:32, 16 kills, 365 shots, 244 s of work) and from the feed in an empty browser (2:55, 25 kills, 466 shots, 413 s): −14.5 and −14.1 LUFS, −1.5 and −1.6 dBFS, all phrases complete and in their places. Nine bursts of the two were compared by eye, frame by frame, one of them in slow motion: 108 falls of the number, 108 shots, within about one frame. The sound of the recordings was at the level of chance. The kind of weapon is a guess: a shotgun sounds like a marksman rifle, and one weapon may change its voice between two pieces. A finished video used to keep its old tune when it was made again. Now the tune and the game sound that are chosen go into it; that took 90 s for 2:57, with 1.5 s for the shots. Two reels came out as in 1.26: the same 85 and 104 shots at the same times, the narration at 0 ms, −12.7 LUFS. A reel and a video refuse each other politely, and a tune that was refused is no longer kept for the next reels. Settings stored by 1.25 and 1.26 open without a loss.
+
+Nobody has listened to these videos: everything above is measured.
+
+**Foreign logos beside the middle.** The look for names used to see only the middle 9:16, which is all a phone shows. The first video for YouTube therefore still carried half of a cheat's logo at 66 % of the width. Now a wide picture is looked at through three such windows. On what stands still before the kills in 37 horizontal clips of the feed the rule finds logos, menus and captions in seven and takes none of the game's own signs for one. The short video keeps the old look and its results.
+
+**Kills read a second time.** Ten readings a second missed kills whose lines follow at once and dated others by the fire before them, up to half a second early. The long video therefore reads the seconds around every own result again at 30 a second (`closer.ts`, 13 and 16 s for the two recordings above); the short video keeps its look and its results. The browser's own readings of six recordings give 55 kills. The 20 of the video and every one on which Chrome and ffmpeg disagree were looked at in the picture: none is invented, one of two within a third of a second is missed. Chrome and ffmpeg scale a picture differently, so a rule has to hold for the browser's readings.
+
+**Boxes that are searched.** The window with loot is a sheet with straight edges that stands still while the world moves (`panels.ts`). It was found on the one recording that shows it and nowhere in five others.
+
+**The browser's own check** of its codecs took 20 and 40 s in a freshly opened Chrome, so the first recording is looked through meanwhile.
+
+## The white sentence of the Chinese client (v1.27.0)
+
+The detector knew only the light blue line of the international game. The Chinese client writes a white sentence in the middle of the screen, "you with this weapon knocked (or eliminated) that name", and every recording of it gave nothing but guesses from the sound. `src/auto/sentence.ts` reads the first word and the verb from the same ten pictures a second, by comparing them with three small pictures of these letters.
+
+**Compared with the pictures by eye**, every line of four recordings: 59 sentences, at 640 and 720 lines, with letters of 14 to 18 pixels.
+
+| Recording | sentences | read | events | false |
+| --- | --- | --- | --- | --- |
+| 49 s, phone, 1280×640 | 19 | 19 | 19 | 0 |
+| 52 s, phone, 1280×640 | 14 | 14 | 13 | 0 |
+| 185 s, computer, 1280×720 | 25 | 25 | 24 | 0 |
+| 17 s, phone, 1016×720 | 1 | 1 | 1 | 0 |
+
+The two sentences without an event came with a cut or within 0.2 s after what the finder took for one, and the older rule leaves such results out for both kinds of line. One event is doubtful (0.74): its line was cut off after two readings.
+
+**The first moment.** A line fades in within one picture, and a floor with a pattern hides it for a little longer. So the reader looks back at the pictures right before it: four of the 59 results are now dated 0.1 or 0.2 s earlier, and in the pictures the line stands there already. In about six others the last picture before shows a trace too faint for it, 0.1 s earlier.
+
+**Other sizes and poor pictures**: pieces of 8 to 10 s with 14 of these lines, not every piece at every size. At 1920×1080, 1080×540, 854×480 and with a heavy recompression (CRF 34) at the first size every line is read once, and so are the lines of the two 2:1 recordings at 1600×716; one of them, with an enemy drawn over its first word, up to 0.4 s late. At 640×360 one of four small lines is lost. **The limit** is 854×480 at CRF 34: four of 13 lines are lost and three come 0.4 to 1.7 s late. Letters out of shape are a limit as well: of a 16:9 recording stretched to 1600×716 three of four lines are read, all of them as doubtful, and of the 1016×720 one stretched to 16:9 or wider its only line is not.
+
+**One line or two.** The game centres every line, so another weapon or a longer name moves the words by more than they ever stray by themselves (0.06 of a letter). Only a name of the same width keeps them in place, and then the letters decide. Put one right after the other in the same place, 357 of 426 pairs of real lines are two results (84 %); the rest look too much alike and count as one. The door panel that the game draws behind a name, laid over 43 real lines at five places and two heights, made two results out of one in 10 of 860 cases. Something drawn over the name for half a second did so in 30 of 430. When it stays to the end of the line, nothing tells it from a new name of the same width: about half are counted twice.
+
+**Refused**, as they should be: a mate knocked or eliminated somebody, somebody knocked the player or a mate, first-aid kits and drinks in use, and the white Chinese captions of two other recordings. Of 3,600 made-up captions in three Chinese fonts over real pictures one passed; it began with "you" and held the verb. A nickname that ends with the very letter of "you", written right in front of "using", would pass too; the game leaves a space there. **Not read:** "that name was eliminated in the end", three times in the third recording. It does not say by whom, but the points beside it and the knocks before show that these were the player's as well.
+
+**The usual HUD** gives the same as before: everything the finder says about 17 recordings without this sentence is identical, to the last digit, 206 events in all, and no sentence was read in 10,776 pictures of the 14 of them that have at least 540 lines.
+
+**The part of the picture that is read** is wider now where the frame is narrower than about 2:1, because the size of the letters follows the height: in the 1016×720 recording the sentence begins left of the old part. The older reader still gets exactly its own part.
+
+**Time of a reading** in Node on a busy laptop: 1.9 to 2.2 ms in the median with a sentence, 0.4 to 1.0 ms without one; the older reader takes 4.4 to 8.3 ms in the same run. Eight pictures are kept to look back at, about 9 MB.
+
+`RULES` went from 4 to 5: a recording of the feed with this sentence stands there with no kills until it is counted again.
 
 ## Three sound tracks, and nothing of the recording's own sound (v1.26.0)
 

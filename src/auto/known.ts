@@ -13,7 +13,7 @@ export type Facts = Pick<Scan, 'duration' | 'width' | 'height' | 'fps' | 'clutte
   /** What somebody laid over the pieces of that edit. */
   names?: Names };
 /** Raise it when the rules change: every clip is then looked through again, and until then older numbers still help to choose. */
-export const RULES = 4;
+export const RULES = 5;
 const KINDS: readonly FightKind[] = ['elimination', 'knock', 'action', 'unclear'];
 const LIBRARY = 'https://raw.githubusercontent.com/Jitteryy/hitori-cut/metro-fights/fights.json';
 

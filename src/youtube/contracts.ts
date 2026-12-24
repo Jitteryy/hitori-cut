@@ -1,0 +1,109 @@
+import type { Outro } from '../outro';
+import type { Clip } from '../metro-feed';
+import type { Area } from '../auto/events';
+import type { Scan } from '../auto/scan';
+import type { Loudness } from '../auto/gunfire';
+import type { Fire } from './fire';
+
+/**
+ * A long horizontal video for YouTube: the fights of whole matches in order, a Russian narrator, music and accent words.
+ * Everything in this folder stands beside the short vertical reel and shares only its detector and its drawing.
+ *
+ *   recordings -> scan -> outline (what is told and shown) -> speech -> layout (seconds) -> render
+ */
+
+/** One recording that was looked through. */
+export type Material = { id: string; name: string; file: File; scan: Scan; /** Known when it came from the feed. */ clip?: Clip; /** The person says that the cheat is drawn in their recording. The detector cannot see that. */ sight?: boolean };
+
+/** Seconds of one recording at one speed. Slow motion and a held picture are pieces of their own, so neighbours join without a jump. */
+export type Shot = {
+  id: string; sourceId: string;
+  /** Source seconds. For a held picture both are the same moment. */
+  from: number; to: number;
+  /** .4 to 4. */
+  speed: number;
+  /** Seconds to hold the picture at `from`. Absent for moving pictures. */
+  hold?: number;
+  /** A slow camera: scale at the first and the last frame, and the point it goes to as shares of the picture. */
+  zoom?: { from: number; to: number; x: number; y: number };
+  /** Source times of confirmed eliminations of the player. They are counted on the picture. */
+  kills?: number[];
+  /** Gain of the game's sound, 0..1.5. Slow motion plays the sound of a recording slower, under a held picture and a hurried piece it runs on at its own speed. Clean shots follow the picture (fire.ts). */
+  sound: number;
+};
+
+/** One phrase of the narrator. */
+export type Line = {
+  id: string;
+  /** What is spoken. A plus stands before a stressed vowel, numbers are written as words. */
+  spoken: string;
+  /** The same phrase for the subtitles file, with normal numbers and without marks. */
+  shown: string;
+  style: 'calm' | 'lively';
+};
+/** Speech of one phrase, one channel, -1..1, silence at both ends cut off. */
+export type Spoken = { id: string; pcm: Float32Array<ArrayBuffer>; rate: number };
+
+/** A phrase at its place in the finished video. */
+export type Narration = Line & { at: number; seconds: number };
+/** Big words over the picture. `chapter` is a title in the lower left, `accent` two or three words above the crosshair: lower down stand the kill notice and the weapons. */
+export type Card = { kind: 'chapter' | 'accent'; at: number; seconds: number; text: string; /** A smaller line under a chapter title. */ note?: string };
+/** Quiet built-in sounds, made in code. */
+export type Cue = { kind: 'whoosh' | 'hit' | 'pop'; at: number; gain: number };
+export type Chapter = { at: number; title: string };
+
+/** Everything the renderer needs besides the files. Plain data. */
+export type YouTubeProject = {
+  version: 1;
+  width: 1920 | 1280; height: 1080 | 720; fps: 30 | 60;
+  shots: Shot[];
+  /** Share of the height that goes at the top of a recording, by its id: somebody else's name stands there. */
+  trims?: Record<string, number>;
+  /** Where somebody's words stay in the picture of a recording, by its id, as shares of it. Accents keep away from them. */
+  marks?: Record<string, Area[]>;
+  narration: Narration[];
+  cards: Card[]; cues: Cue[]; chapters: Chapter[];
+  /** Gain of the music alone and under speech, null without music. The track repeats when it is shorter than the video. */
+  music: { alone: number; under: number } | null;
+  /** Gain of the game under speech relative to its own gain. */
+  gameUnder: number;
+  logoOpacity: number; counter: boolean;
+  /** The invitation over the last seconds. */
+  outro: Outro | null;
+  title: string;
+};
+
+export type Outline = {
+  title: string;
+  /** Every phrase in order. The person may change the words before the video is made. */
+  lines: Line[];
+  /** Private to story.ts: which pictures belong to which phrases. */
+  beats: readonly unknown[];
+  /** Facts for the panel. */
+  facts: { eliminations: number; knocks: number; recordings: number; /** The length of the video with guessed lengths of speech. */ seconds: number };
+};
+export type StoryOptions = { /** Wanted length in seconds. Shorter when there is not enough to show, nothing is shown twice except the teaser. */ length: number; narrator: boolean; look: number; logoOpacity: number; counter: boolean; outro: Outro | null; music: boolean };
+
+export type Progress = (progress: number, note: string) => void;
+export type RenderFiles = {
+  recordings: ReadonlyMap<string, File>; speech: readonly Spoken[]; music?: File;
+  /** With this the game is made of clean shots at these moments, and the sound of the recordings is not even opened. Without it the recordings are heard as they are. */
+  fire?: { seen: Fire; loud?: ReadonlyMap<string, Loudness | null> };
+};
+export type Rendered = { file: Blob; seconds: number; width: number; height: number; fps: number };
+
+/** The limits of this mode. */
+export const LIMITS = { recordings: 8, recordingSeconds: 40 * 60, minimum: 45, maximum: 12 * 60, phrase: 260 } as const;
+/** The person has to do something. The text says what. */
+export class StoryProblem extends Error {}
+/** The length of a shot in the finished video. */
+export const shotSeconds = (shot: Pick<Shot, 'from' | 'to' | 'speed' | 'hold'>): number => shot.hold ?? (shot.to - shot.from) / shot.speed;
+
+/* Signatures the parts agree on:
+ *   story.ts     outlineStory(material: readonly Material[], options: StoryOptions, seed?: number): Outline      throws StoryProblem
+ *                layOut(outline: Outline, material: readonly Material[], spoken: readonly Spoken[], options: StoryOptions): YouTubeProject
+ *   texts.ts     srt(project): string; chapterList(project): string; description(project, material): string
+ *   speech.ts    speak(lines: readonly Line[], signal: AbortSignal, onProgress: Progress): Promise<Spoken[]>
+ *   timeline.ts  place(project): { shot: Shot; start: number; seconds: number }[]; lengthOf(project): number; checkProject(project, seconds of every recording): void (throws)
+ *   render.ts    renderYouTube(project, files: RenderFiles, options: { signal: AbortSignal; onProgress: Progress }): Promise<Rendered>
+ */

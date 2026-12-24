@@ -8,6 +8,8 @@ import { LOOK } from './shots';
 const post = (message: ScanMessage) => (self as unknown as { postMessage(m: ScanMessage): void }).postMessage(message);
 // Pictures are gathered on a sheet and read back together: every read makes the graphics card finish its queue.
 const LOOK_ROWS = 16, CROP_ROWS = 6;
+/** The part of the work that is the sound of the whole recording. The page gives up on a worker that is silent for long, so a long recording has to speak up here as well. */
+const HEARD = .06;
 
 onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string }>) => {
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: 8 * 1024 * 1024 }) });
@@ -43,6 +45,7 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
       cropTimes.forEach((time, row) => observer.read(time, data.subarray(row * size, (row + 1) * size)));
       cropTimes.length = 0;
     };
+    const begun = sound ? HEARD : 0;
     let frames = 0, nextLook = 0, nextRead = 0, told = 0, first = -1, last = 0;
     for await (const sample of new VideoSampleSink(video).samples()) {
       try {
@@ -64,10 +67,12 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
           if (cropTimes.push(time) === CROP_ROWS) readCrops();
         }
         const now = performance.now();
-        if (now - told > 120) { told = now; post({ type: 'progress', progress: Math.min(1, time / stated) }); }
+        if (now - told > 120) { told = now; post({ type: 'progress', progress: begun + (1 - begun) * Math.min(1, time / stated) }); }
       } finally { sample.close(); }
     }
     readLooks(); readCrops();
+    // Putting a long recording together takes a while too.
+    post({ type: 'progress', progress: 1 });
     // Nothing is planned beyond the last frame that really opened.
     const fps = frames > 1 ? (frames - 1) / (last - first) : 0, scan = observer.finish(fps ? Math.min(stated, last + 1 / fps) : stated, fps, sound);
     post(scan ? { type: 'done', scan } : { type: 'problem', kind: 'empty' });
@@ -80,7 +85,7 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
 async function listen(input: Input, duration: number): Promise<Loudness | null> {
   const track = await input.getPrimaryAudioTrack();
   if (!track || !await track.canDecode()) return null;
-  let meter: ReturnType<typeof createLoudness> | undefined;
+  let meter: ReturnType<typeof createLoudness> | undefined, told = performance.now();
   try {
     for await (const sample of new AudioSampleSink(track).samples()) {
       try {
@@ -92,6 +97,8 @@ async function listen(input: Input, duration: number): Promise<Loudness | null> 
           for (let i = 0; i < mono.length; i++) mono[i] += plane[i] / channels;
         }
         meter.add(mono);
+        const now = performance.now();
+        if (now - told > 800) { told = now; post({ type: 'progress', progress: HEARD * Math.min(1, sample.timestamp / duration) }); }
       } finally { sample.close(); }
     }
   } catch { /* A damaged sound track must not stop the picture. */ }

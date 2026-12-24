@@ -38,6 +38,8 @@ import AutoPanel,{useAuto} from './AutoPanel';
 import {runner} from './auto/live';
 import {readKit} from './auto/kit';
 import type {Chosen} from './auto/runner';
+import MontageModes,{showMontage,useFilm} from './YouTubePanel';
+import {announce,occupied} from './one-job';
 import {saveVideo} from './video-archive';
 import {audioRanges,audioLength,audioPoint,cutAudioRange} from './audio-timeline';
 import PreviewFullscreen from './PreviewFullscreen';
@@ -100,7 +102,7 @@ async function waitForMedia(media:HTMLMediaElement,eventName:string,ready:()=>bo
 
 function App(){
   const [tab,setTab]=useState<StudioTab>(()=>tabOf(location.hash));
-  const autoJob=useAuto().job;
+  const autoJob=useAuto().job,filmJob=useFilm().job;
   const [archiveBusy,setArchiveBusy]=useState(false);
   const [shelf,setShelf]=useState<ShelfMode|null>(null),[projectBusy,setProjectBusy]=useState(false);
   const [activeProject,setActiveProject]=useState<LocalProjectInfo|null>(null);
@@ -345,7 +347,8 @@ function App(){
     window.addEventListener('dragover',over);window.addEventListener('drop',drop);return()=>{window.removeEventListener('dragover',over);window.removeEventListener('drop',drop);};
   });
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;abortRef.current?.abort();sourceUrls.clear();cancelEncoder();};},[sourceUrls]);
-  useEffect(()=>{const before=(event:BeforeUnloadEvent)=>{if(busy||autoJob){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',before);return()=>window.removeEventListener('beforeunload',before);},[busy,!!autoJob]);
+  useEffect(()=>{const before=(event:BeforeUnloadEvent)=>{if(busy||autoJob||filmJob){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',before);return()=>window.removeEventListener('beforeunload',before);},[busy,!!autoJob,!!filmJob]);
+  useEffect(()=>announce('editor',()=>job==='export'),[job]);
   useEffect(()=>{if(!('serviceWorker' in navigator))return;navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL).then(reg=>setOffline(Boolean(reg?.active))).catch(()=>{});const listener=(event:MessageEvent)=>{if(event.data?.type==='offline-progress')setOfflineMessage(event.data.done===event.data.total?'Офлайн-копия готова. Для новых ссылок Kuaishou всё равно нужен интернет.':`Сохраняю приложение: ${event.data.done} из ${event.data.total} файлов`);};navigator.serviceWorker.addEventListener('message',listener);return()=>navigator.serviceWorker.removeEventListener('message',listener);},[]);
 
   function applyConnectedSources(accepted:Source[],returning?:{id:string;kept:Segment[]}){
@@ -523,7 +526,7 @@ function App(){
     setSegments(items=>items.map(item=>item.id===segment.id?{...item,sourceId:pick.source.id,start:pick.start,score:pick.candidate.score,reason:pick.candidate.reason}:item));
   }
   async function encodeMontage(videos:Source[],clips:Segment[],options:EditSettings,controller:AbortController){
-    if(runner.get().job)throw new Error('Сейчас собирается автомонтаж. Дождись его или останови, потом сохрани это видео.');
+    const other=occupied('editor');if(other)throw new Error(other);
     setJob('export');setProgress({progress:0,message:'Готовлю MP4…'});
     requestAnimationFrame(()=>document.querySelector('#edit-panel .task-panel')?.scrollIntoView({block:'nearest'}));
     const soundLayers=await Promise.all((options.soundLayers??[]).map(async layer=>{
@@ -771,6 +774,7 @@ function App(){
   /** One button. Without a clip it finds one itself; a chosen clip is never replaced. */
   function startAuto(chosen?:Chosen[]){
     if(busy)return;
+    showMontage('reel');
     if(readKit().voices.length)void(chosen?runner.edit(chosen):runner.auto());else setAutoWaiting({chosen});
     changeTab('auto');
   }
@@ -852,11 +856,11 @@ function App(){
         <button className="quiet copies-button" onClick={openBackups} disabled={busy}><ToolIcon name="backup"/><span className="header-wide-label">Мои копии</span><span className="header-compact-label">Копии</span></button>
       </div>
     </header>
-    <WorkTabs tab={tab} select={changeTab} disabled={busy}/>
+    <WorkTabs tab={tab} select={changeTab} disabled={busy} job={filmJob??autoJob}/>
     <main id="workspace">
       {offlineMessage&&<p className="offline-status" role="status"><ToolIcon name="offline"/>{offlineMessage}<button className="dismiss-tool" aria-label="Закрыть статус офлайн-копии" onClick={()=>setOfflineMessage('')}><ToolIcon name="close"/></button></p>}
       <div id="videos-panel" role="tabpanel" aria-labelledby="tab-videos" hidden={tab!=='videos'}>{tab==='videos'&&<VideoArchive onBusyChange={setArchiveBusy} onUseInEditor={useArchiveVideo} onOpenEditor={()=>changeTab('edit')}/>}</div>
-      <div id="auto-panel" role="tabpanel" aria-labelledby="tab-auto" hidden={tab!=='auto'}>{tab==='auto'&&<AutoPanel blocked={busy} waiting={autoWaiting} onWaited={()=>setAutoWaiting(null)} onEdit={editReel} onFeed={()=>changeTab('import')}/>}</div>
+      <div id="auto-panel" role="tabpanel" aria-labelledby="tab-auto" hidden={tab!=='auto'}>{tab==='auto'&&<MontageModes blocked={busy}><AutoPanel blocked={busy} waiting={autoWaiting} onWaited={()=>setAutoWaiting(null)} onEdit={editReel} onFeed={()=>changeTab('import')}/></MontageModes>}</div>
       <div id="import-panel" role="tabpanel" aria-labelledby="tab-import" hidden={tab!=='import'}><KuaishouPanel active={tab==='import'} onAuto={chosen=>startAuto([chosen])} onBusyChange={setImportBusy} onUseInEditor={async(files,separate,reviewAt)=>{
         if(reviewAt!==undefined&&pending)throw new Error('Сначала подключи исходники открытого проекта во вкладке «Видео».');
         const existing=reviewAt!==undefined&&files.length===1?sources.find(s=>s.id===sourceKey(files[0])):undefined;
@@ -880,7 +884,7 @@ function App(){
         setDetached(null);if(separate){stopPreview();invalidate();historyReset.current=true;restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');history.replaceState(null,'',location.pathname+location.search);}}/></div>
       <div id="edit-panel" className={starting?'studio-start':'cut-workspace-open'} role="tabpanel" aria-labelledby="tab-edit" hidden={tab!=='edit'}>
       {starting?
-        <NewMontage busy={busy} onAuto={()=>startAuto()} onAdd={()=>fileInput.current?.click()} onOpen={()=>showProjects('open')} onImport={()=>changeTab('import')} onArchive={()=>changeTab('videos')}/>:
+        <NewMontage busy={busy} onAuto={()=>startAuto()} onFilm={()=>{showMontage('film');changeTab('auto');}} onAdd={()=>fileInput.current?.click()} onOpen={()=>showProjects('open')} onImport={()=>changeTab('import')} onArchive={()=>changeTab('videos')}/>:
         <div className="page-title">
           <div className="desk-identity"><h1 title={activeProject?.name}>{activeProject?.name??'Видеоредактор'}</h1><span>{pending?'Подключи исходники':`${clock(outputTotal,true)} · ${settings.resolution}p · ${settings.fps} fps`}</span></div>
           <div className="project-actions">
@@ -959,7 +963,7 @@ function App(){
       {result&&<section id="montage-output" className="output-panel" aria-label="Готовый ролик"><div><div className="success-label"><Icon name="check" size={18}/>Готово. Это твой файл.</div><h2>{clock(result.duration,true)} · {sizeLabel(result.size)}</h2><div className="export-options-summary"><span>{result.width}×{result.height}</span><span>{result.fps} fps · H.264 / AAC</span><span>{result.hasLogo?'Твой логотип hsoftt':'Без добавленного логотипа'}</span></div>{result.archiveIssue?<p role="alert">Не удалось добавить в «Мои видео»: {result.archiveIssue} Проверь загрузки браузера.</p>:<p>Копия в этом браузере: <button type="button" className="text-button" disabled={busy} onClick={()=>changeTab('videos')}>Открыть «Мои видео»</button></p>}<a className="export-button download-ready" href={result.url} download={result.name}><Icon name="download" size={20}/>Скачать ещё раз</a></div><video className="output-video" src={result.url} controls playsInline preload="metadata"/></section>}
       <section className="help-panel"><details><summary>Как пользоваться и что важно знать</summary><div className="help-grid"><div><h3>Три простых шага</h3><ol><li>Добавь видео с компьютера или получи его из Kuaishou.</li><li>Нажми на видео в месте разреза и выбери «Разделить» (Ctrl+B или S). Повтори в конце ненужной части. Нажми на эту часть и выбери «Удалить» (Delete). Края можно тянуть мышью или пальцем.</li><li>Для точного выделения нажми «Интервал» и протяни по видео. На музыкальной дорожке выделяй сразу. Вторая дорожка не изменится.</li><li>Нажми «Скачать MP4». Загрузка начнётся автоматически после обработки. Публикуешь его ты сам.</li></ol></div><div><h3>Честно про ограничения</h3><p>Без ручных вырезок записи сохраняются целиком в порядке добавления. Автоматического поиска киллов и удаления голосов здесь нет. Общая длительность — до 5 минут; если лимит превышен, выдаём ошибку, а не обрезанный файл.</p><p>1080p / 60 fps требует много памяти и времени. Лучше Chrome или Edge на компьютере. Если вкладка не справляется, выбери 720p / 30 fps. Держи её открытой до конца.</p></div><div><h3>Качество и музыка</h3><p>Кодирование с высоким качеством, но не побитовое копирование. 60 fps не превратит исходные 30 в настоящие 60. Соцсети дополнительно пережимают загрузки.</p><p>Используй музыку, которую тебе разрешено публиковать. Сайт не даёт прав на трек и не гарантирует отсутствие блокировок площадок.</p></div><div><h3>Как оставить себе надолго</h3><p>Сохрани приложение офлайн, скачай исходники с GitHub и резервную копию звуков в «Моих копиях». Кэш браузера может быть очищен, бесплатный хостинг может изменить условия. Для постоянной копии запускай проект локально по инструкции в README.</p><p>Проект JSON хранит только настройки, имена и таймкоды. Исходные видео и музыку сохраняй отдельно.</p></div></div></details></section>
       </div>
-    </main><footer className="app-footer"><span>HITORI CUT · 1.26</span><a href="https://github.com/Jitteryy/hitori-cut" target="_blank" rel="noopener noreferrer">Код и инструкция</a></footer>
+    </main><footer className="app-footer"><span>HITORI CUT · 1.27</span><a href="https://github.com/Jitteryy/hitori-cut" target="_blank" rel="noopener noreferrer">Код и инструкция</a></footer>
   </>;
 }
 createRoot(document.getElementById('root')!).render(<AppBoundary><App/></AppBoundary>);

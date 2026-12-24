@@ -23,7 +23,9 @@ export function ToolIcon({name,size=18}:{name:keyof typeof icons;size?:number}){
 }
 const tabs=['edit','auto','videos','import'] as const;
 type Tab=typeof tabs[number];
-export function WorkTabs({tab,select,disabled}:{tab:Tab;select:(tab:Tab)=>void;disabled:boolean}){
+/** A job that goes on out of sight. Without a number only a dot. */
+export const JobBadge=({progress}:{progress:number|null})=><i className="job-badge" data-dot={progress===null||undefined}>{progress!==null&&`${Math.round(progress*100)}%`}<span className="sr-only">{progress===null?', видео собирается':' готово'}</span></i>;
+export function WorkTabs({tab,select,disabled,job}:{tab:Tab;select:(tab:Tab)=>void;disabled:boolean;/** The montage that is being made. */job?:{progress:number|null}|null}){
   const track=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
     const list=track.current!, selected=list.querySelector<HTMLElement>('[aria-selected=true]')!;
@@ -44,7 +46,7 @@ export function WorkTabs({tab,select,disabled}:{tab:Tab;select:(tab:Tab)=>void;d
     event.preventDefault();select(tabs[next]);document.getElementById('tab-'+tabs[next])?.focus();
   }
   return <nav className="work-tabs" aria-label="Навигация по студии"><div ref={track} className="work-tab-list" role="tablist" aria-label="Инструменты" onKeyDown={move}>
-    {tabs.map((id,i)=><button key={id} id={'tab-'+id} role="tab" tabIndex={tab===id?0:-1} aria-selected={tab===id} aria-controls={id+'-panel'} disabled={disabled} onClick={()=>select(id)}><ToolIcon name={id}/>{['Видео','Автомонтаж','Мои видео','Kuaishou'][i]}</button>)}
+    {tabs.map((id,i)=><button key={id} id={'tab-'+id} role="tab" tabIndex={tab===id?0:-1} aria-selected={tab===id} aria-controls={id+'-panel'} disabled={disabled} onClick={()=>select(id)}><ToolIcon name={id}/>{['Видео','Автомонтаж','Мои видео','Kuaishou'][i]}{id==='auto'&&job&&tab!=='auto'&&<JobBadge progress={job.progress}/>}</button>)}
   </div></nav>;
 }
 

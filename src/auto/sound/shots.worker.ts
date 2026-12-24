@@ -15,6 +15,8 @@ const LOOKS = 18, GROUP = 6;
 const KEYS = 36;
 /** Frames that are read back from the graphics card together, and seconds from one look at the weapon's shape to the next. */
 const SHEET = 32, SHAPES = .25;
+/** So many small pictures of the counter, ten kilobytes each, are waited for before they are read. A reel stays below that, a long video would fill the memory. */
+const HELD = 6000;
 /** Not willReadFrequently: the frame stays on the graphics card, only the small picture is read back. */
 const sheet = (width: number, height: number) => { const canvas = new OffscreenCanvas(width, height).getContext('2d', { alpha: false, willReadFrequently: false })!; canvas.imageSmoothingQuality = 'medium'; return canvas; };
 
@@ -46,10 +48,23 @@ async function look({ file, pieces, joints }: ShotsOrder['jobs'][number], progre
       panels = await find([...keys].sort((a, b) => a - b), false, .2, .25);
       if (!panels.length) panels = await find(moments, true, .25, .3);
     }
-    const places = panels.map(p => scaled(digitsOf(p))), glow = glowBox(width, height), row = DIGITS.height * panels.length, size = DIGITS.width * DIGITS.height * 4, bright = GLOW.width * GLOW.height * 4;
-    const crops = panels.length ? sheet(DIGITS.width, row * SHEET) : null, light = sheet(GLOW.width, GLOW.height * SHEET), small = sheet(SHAPE.width, SHAPE.height), times: number[] = [], steps: number[] = [];
-    const read = pieces.map(({ start, end }) => ({ start: Math.max(0, start - AROUND), end: end + AROUND, times: [] as number[], crops: [] as Uint8ClampedArray[][], light: [] as Float32Array[], shapes: panels.map(() => [] as Uint8ClampedArray[]) }));
-    for (const [n, piece] of read.entries()) {
+    const places = panels.map(p => scaled(digitsOf(p))), glow = glowBox(width, height), row = DIGITS.height * panels.length, size = DIGITS.width * DIGITS.height * 4, bright = GLOW.width * GLOW.height * 4, form = SHAPE.width * SHAPE.height * 4;
+    const crops = panels.length ? sheet(DIGITS.width, row * SHEET) : null, light = sheet(GLOW.width, GLOW.height * SHEET), forms = panels.length ? sheet(SHAPE.width, SHAPE.height * panels.length * SHEET) : null, times: number[] = [], steps: number[] = [];
+    let read: { start: number; end: number; times: number[]; crops: Uint8ClampedArray[][]; light: Float32Array[]; shapes: Uint8ClampedArray[][] }[] = [], held = 0, looks = 0;
+    const count = (): Seen[] => {
+      const frame = [...steps].sort((a, b) => a - b)[steps.length >> 1] ?? 1 / 30, counter = createShotCounter(panels, frame);
+      for (const piece of read) { counter.piece(piece.start, piece.end); piece.times.forEach((time, i) => counter.add(time, piece.crops[i])); piece.crops = []; }
+      return counter.finish(joints).map((piece, i) => {
+        // The counter is right whenever it can be read, also when it stands still. Light counts only without one: it may belong to somebody else.
+        const { panel, bursts: counted, numbers } = piece, rows = flashesIn(read[i].light, read[i].times, frame), bursts = withFlashes(piece, rows);
+        if (!panel) return { from: rows.length ? 'flash' : null, bursts, weapon: null };
+        const { kind, sure } = weaponOf(read[i].shapes[panels.indexOf(panel)] ?? [], KNOWN, counted, numbers.reduce((a, b) => Math.max(a, b), 0));
+        return { from: 'counter', bursts, weapon: { kind, sure } };
+      });
+    }, all: Seen[] = [];
+    for (const [n, { start, end }] of pieces.entries()) {
+      const piece: typeof read[number] = { start: Math.max(0, start - AROUND), end: end + AROUND, times: [], crops: [], light: [], shapes: panels.map(() => []) };
+      read.push(piece);
       const take = () => {
         if (!times.length) return;
         const data = crops?.getImageData(0, 0, DIGITS.width, row * times.length).data, glows = light.getImageData(0, 0, GLOW.width, GLOW.height * times.length).data;
@@ -57,32 +72,27 @@ async function look({ file, pieces, joints }: ShotsOrder['jobs'][number], progre
           piece.times.push(time); piece.light.push(lightOf(glows.subarray(r * bright, (r + 1) * bright)));
           piece.crops.push(panels.map((_, p) => data!.subarray((r * panels.length + p) * size, (r * panels.length + p + 1) * size)));
         });
-        times.length = 0;
+        if (forms && looks) { const drawn = forms.getImageData(0, 0, SHAPE.width, SHAPE.height * panels.length * looks).data; for (let l = 0; l < looks; l++) piece.shapes.forEach((own, p) => own.push(drawn.subarray((l * panels.length + p) * form, (l * panels.length + p + 1) * form))); }
+        times.length = looks = 0;
+        progress(.3 + .7 * (n + Math.min(1, Math.max(0, piece.times[piece.times.length - 1] - start) / (end - start)) * .9) / pieces.length);
       };
-      let last = NaN, shape = pieces[n].start;
+      let last = NaN, shape = start;
       for await (const sample of sink.samples(piece.start, piece.end)) {
         const { timestamp } = sample;
         try {
           places.forEach((place, p) => sample.draw(crops!, ...place, 0, times.length * row + p * DIGITS.height, DIGITS.width, DIGITS.height));
           sample.draw(light, glow.x, glow.y, glow.width, glow.height, 0, times.length * GLOW.height, GLOW.width, GLOW.height);
-          if (timestamp >= shape && timestamp < pieces[n].end) { shape = timestamp + SHAPES; panels.forEach((panel, p) => { sample.draw(small, ...scaled(panel), 0, 0, SHAPE.width, SHAPE.height); piece.shapes[p].push(small.getImageData(0, 0, SHAPE.width, SHAPE.height).data); }); }
+          if (forms && timestamp >= shape && timestamp < end) { shape = timestamp + SHAPES; panels.forEach((panel, p) => sample.draw(forms, ...scaled(panel), 0, (looks * panels.length + p) * SHAPE.height, SHAPE.width, SHAPE.height)); looks++; }
         } finally { sample.close(); }
         if (timestamp > last) steps.push(timestamp - last);
         last = timestamp;
         if (times.push(last) === SHEET) take();
       }
       take();
-      progress(.3 + .6 * (n + 1) / read.length);
+      held += piece.times.length * panels.length;
+      if (held >= HELD || n === pieces.length - 1) { all.push(...count()); read = []; held = 0; progress(.3 + .7 * (n + 1) / pieces.length); }
     }
-    const frame = steps.sort((a, b) => a - b)[steps.length >> 1] ?? 1 / 30, counter = createShotCounter(panels, frame);
-    for (const piece of read) { counter.piece(piece.start, piece.end); piece.times.forEach((time, i) => counter.add(time, piece.crops[i])); }
-    return counter.finish(joints).map((piece, i) => {
-      // The counter is right whenever it can be read, also when it stands still. Light counts only without one: it may belong to somebody else.
-      const { panel, bursts: counted, numbers } = piece, rows = flashesIn(read[i].light, read[i].times, frame), bursts = withFlashes(piece, rows);
-      if (!panel) return { from: rows.length ? 'flash' : null, bursts, weapon: null };
-      const { kind, sure } = weaponOf(read[i].shapes[panels.indexOf(panel)] ?? [], KNOWN, counted, numbers.reduce((a, b) => Math.max(a, b), 0));
-      return { from: 'counter', bursts, weapon: { kind, sure } };
-    });
+    return all;
   } finally { input.dispose(); }
 }
 

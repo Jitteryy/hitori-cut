@@ -5,6 +5,7 @@ public/audio-models/
 public/onnx/
 public/models/gigaam-*/
 public/models/ort-*/
+public/models/voice-*/
 backend/data/
 __pycache__/
 *.pyc

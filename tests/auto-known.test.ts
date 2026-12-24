@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type {FightEvent,FightKind} from '../src/auto/events';
+import {fetchFacts,packFacts,parseFacts,type Facts} from '../src/auto/known';
+import {EMPTY_KIT,openKit,withVoice} from '../src/auto/kit';
+import {readMemory,writeMemory,type Memory} from '../src/auto/memory';
+import {createRunner,type Deps} from '../src/auto/runner';
+import type {Scan} from '../src/auto/scan';
+import type {ExportRequest,ExportResult} from '../src/contracts';
+import type {Clip} from '../src/metro-feed';
+
+const id=(letter:string)=>'3x'+letter.repeat(13),SILENCE={times:[],top:0,bottom:0};
+const event=(result:number,kind:FightKind='elimination',extra:Partial<FightEvent>={}):FightEvent=>({id:'e'+result,sourceId:'a',kind,start:result-1.4,action:result-.3,result,end:result+1.5,confidence:.9,evidence:['reward','notice'],own:true,area:{left:.4,top:.7,right:.6,bottom:.76},...extra});
+const facts=(times:number[],extra:Partial<Facts>={}):Facts=>({duration:60,width:1556,height:720,fps:30,clutter:.03,words:SILENCE,shots:[{start:0,end:60}],jumps:[],light:[],events:times.map(t=>event(t)),score:times.length,...extra});
+const RICH=[4,10,16,22,28,34,40,46],FEW=[5,14,23,32,41];
+
+test('counted kills travel as short numbers and come back the same',()=>{
+  const full=facts(RICH,{clutter:.0312,words:{times:[{start:1.234,end:5}],top:.78,bottom:.861},shots:[{start:0,end:20.126},{start:20.2,end:60}],jumps:[3.337,20.15],light:[12,80,255],score:9.128,
+    events:[event(4),event(7,'knock',{own:false,confidence:.66,evidence:['notice']}),event(11,'action',{evidence:['shots'],area:null,confidence:.4}),event(20,'unclear',{confidence:.3})]});
+  const text=JSON.stringify({version:1,clips:{[id('a')]:{r:1,...packFacts(full) as object}}}),back=parseFacts(JSON.parse(text)).get(id('a'))!;
+  assert.deepEqual([back.duration,back.width,back.height,back.fps,back.clutter,back.score],[60,1556,720,30,.031,9.13]);
+  assert.deepEqual(back.words,{times:[{start:1.23,end:5}],top:.78,bottom:.861});assert.deepEqual(back.shots,[{start:0,end:20.13},{start:20.2,end:60}]);assert.deepEqual(back.jumps,[3.34,20.15]);assert.deepEqual(back.light,[12,80,255]);
+  assert.deepEqual(back.events.map(e=>[e.kind,e.result,e.own,e.confidence,e.evidence.includes('reward'),!!e.area]),[['elimination',4,true,.9,true,true],['knock',7,false,.66,false,true],['action',11,true,.4,false,false],['unclear',20,true,.3,true,true]]);
+  assert.ok(back.events.every(e=>e.sourceId===id('a')));assert.ok(text.length<700,`${text.length}`);
+});
+test('a damaged or strange clip stays unknown, and no answer is not an error',async()=>{
+  const good=packFacts(facts(FEW)) as Record<string,unknown>,clips={[id('a')]:good,[id('b')]:{...good,d:'60'},[id('c')]:{...good,e:[[9,1,1,1,1,1,1,1]]},[id('d')]:{...good,s:[[1,2,3]]},[id('e')]:{r:0,x:2,y:1},[id('f')]:null,'../x':good,[id('g')]:{...good,j:[1e9]}};
+  assert.deepEqual([...parseFacts({version:1,clips}).keys()],[id('a')]);
+  for(const value of [null,5,'x',{},{version:2,clips},{version:1,clips:7}])assert.equal(parseFacts(value).size,0);
+  const before=globalThis.fetch,signal=new AbortController().signal;
+  try{
+    globalThis.fetch=async()=>{throw new TypeError('offline');};assert.equal((await fetchFacts(signal)).size,0);
+    globalThis.fetch=async()=>new Response('no',{status:404});assert.equal((await fetchFacts(signal)).size,0);
+    globalThis.fetch=async()=>new Response('{"version":1');assert.equal((await fetchFacts(signal)).size,0);
+    globalThis.fetch=async()=>Response.json({version:1,clips});assert.equal((await fetchFacts(signal)).size,1);
+  }finally{globalThis.fetch=before;}
+});
+
+const LENGTH=18.6,soundId='sound-'+'a'.repeat(64);
+const clip=(name:string,extra:Partial<Clip>={}):Clip=>({id:name,url:'https://www.kuaishou.com/short-video/'+name,title:name,author:name,duration:60,preview:'https://a.kwimgs.com/upic/a.mp4',added:1_700_000_000,clarity:.9,size:.8,coverage:.8,fight:.9,likeness:.8,ratio:16/9,moments:[2,8,14,20,26,32,38,44],style:[],...extra});
+const file=(name:string)=>new File([name],name+'.mp4',{type:'video/mp4',lastModified:name.length});
+/** `real` is what a clip contains, `known` what was counted beforehand. The feed lists the clips from the most to the least promising preview. */
+function world(real:Record<string,Facts>,known:Record<string,Facts>|undefined,change:Partial<Deps>={}){
+  const data=new Map<string,string>(),disk={getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}},log:string[]=[];let clock=1_798_000_000_000,urls=0;
+  const kit=withVoice(EMPTY_KIT,{soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]});
+  const runner=createRunner({
+    kit:()=>kit,open:k=>openKit(k,async()=>new File(['voice'],'voice.mp3')),feedback:()=>({approved:[],rejected:[]}),
+    library:async()=>Object.keys(real).map((name,i)=>clip(name,{clarity:1-i*.02})),...(known?{known:async()=>new Map(Object.entries(known))}:{}),
+    download:async c=>{log.push(c.id);return file(c.id);},fetch:async c=>file(c.id),
+    scan:async(f,scanId):Promise<Scan>=>{const {score,...rest}=real[f.name.replace('.mp4','')];return {...rest,sound:null,cuts:[],events:rest.events.map(e=>({...e,sourceId:scanId}))};},
+    render:async(request:ExportRequest)=>({blob:new Blob(['mp4']),width:1080,height:1920,duration:request.segments.reduce((n,s)=>n+s.duration,0)}) as unknown as ExportResult,
+    stopRender(){},verify:async()=>({duration:LENGTH,width:1080,height:1920}),archive:async()=>({id:'video-'+(++urls)}),
+    readMemory:()=>readMemory(disk),writeMemory:m=>writeMemory(m,disk),url:()=>'blob:'+(++urls),revoke(){},now:()=>clock+=10,...change,
+  });
+  return {runner,log,memory:():Memory=>readMemory(disk),used:()=>readMemory(disk).reels.map(r=>r.clips[0])};
+}
+const best=[3,5.2,9,11,16,22,24,30,32,38,40.5,46,48];
+test('with the kills counted the best clip is taken at once, whatever its preview promises',async()=>{
+  const real={first:facts(FEW.concat(50)),second:facts(RICH),best:facts(best),last:facts(RICH.map(t=>t+2))},w=world(real,real);
+  assert.equal(await w.runner.auto(),true);
+  assert.deepEqual(w.used(),['best']);assert.equal(w.log[0],'best');assert.ok(w.log.length<=2,'only the next one may be on its way');
+  // Without the numbers the first good preview wins, as before.
+  const plain=world(real,undefined);await plain.runner.auto();assert.equal(plain.log[0],'first');
+});
+test('clips without enough kills and reposts of used fights are not even downloaded',async()=>{
+  const real={calm:facts([]),poor:facts([9]),good:facts(best),repost:facts(best.map(t=>t+.8)),next:facts(RICH)},w=world(real,real);
+  await w.runner.auto();await w.runner.auto();
+  assert.deepEqual(w.used(),['good','next']);assert.ok(!w.log.includes('calm')&&!w.log.includes('poor')&&!w.log.slice(2).includes('repost'),w.log.join());
+  assert.equal(await w.runner.auto(),false);const {problem}=w.runner.get();
+  assert.equal(problem?.kind,'empty');assert.match(problem!.text,/мало киллов/);assert.equal(problem?.offer,'again');
+});
+test('a clip nobody counted yet goes after the strong ones and before the weak ones, and the page checks everything itself',async()=>{
+  const real={weak:facts([6,20,34],{shots:[{start:0,end:60}]}),fresh:facts([4,11,17,23,29,37,44,51]),strong:facts([])},known={weak:facts([4,10,16,22,28,34],{width:960,height:430,fps:25}),strong:facts(best)};
+  const w=world(real,known);
+  assert.equal(await w.runner.auto(),true);
+  assert.deepEqual(w.log.slice(0,2),['strong','fresh']);assert.deepEqual(w.used(),['fresh'],'the promised kills were not there');
+  assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why]),[['strong','fights']]);
+});
+test('two short clips are found by their numbers and carry the voice together',async()=>{
+  const real={calm:facts([]),a:facts([4,9,14],{duration:18,shots:[{start:0,end:18}]}),b:facts([3,8,12.5],{duration:16,shots:[{start:0,end:16}]})},w=world(real,real);
+  assert.equal(await w.runner.auto(),true);
+  assert.deepEqual(w.memory().reels[0].clips.sort(),['a','b']);assert.ok(!w.log.includes('calm'));
+});
+test('another edit of a used clip is looked for in the numbers first',async()=>{
+  const six=facts([4,8,12,16,20,24],{duration:26,shots:[{start:0,end:26}]}),real={one:six,two:facts(RICH)},w=world(real,real);
+  await w.runner.auto();await w.runner.auto();w.log.length=0;
+  assert.equal(await w.runner.again(),true);assert.deepEqual(w.log,['two'],'six kills give only one edit');
+});
+test('stopping while the clips are compared ends the work',async()=>{
+  const real=Object.fromEntries(Array.from({length:30},(_,i)=>['c'+i,facts(best.map(t=>t+i*.3))])),w=world(real,real);
+  const work=w.runner.auto();await new Promise(done=>setTimeout(done));w.runner.cancel();
+  assert.equal(await work,false);assert.equal(w.runner.get().job,null);assert.deepEqual(w.log,[]);
+});

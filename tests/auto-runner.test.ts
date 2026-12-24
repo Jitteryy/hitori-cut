@@ -11,7 +11,8 @@ import {parseProject} from '../src/project';
 
 const LENGTH=18.6,soundId='sound-'+'a'.repeat(64);
 const event=(result:number,kind:FightKind='elimination',confidence=.9):FightEvent=>({id:`${kind}-${result}`,sourceId:'a',kind,start:result-1.4,action:result-.3,result,end:result+1.5,confidence,evidence:['reward','notice'],own:true,area:null});
-const scan=(times:number[],extra:Partial<Scan>={}):Scan=>({duration:60,width:1556,height:720,fps:30,clutter:.03,sound:null,shots:[{start:0,end:60}],cuts:[],jumps:[],events:times.map(t=>event(t)),...extra});
+const SILENCE={times:[],top:0,bottom:0};
+const scan=(times:number[],extra:Partial<Scan>={}):Scan=>({duration:60,width:1556,height:720,fps:30,clutter:.03,words:SILENCE,sound:null,shots:[{start:0,end:60}],cuts:[],jumps:[],light:[],events:times.map(t=>event(t)),...extra});
 const RICH=[4,10,16,22,28,34,40,46];
 const clip=(name:string,extra:Partial<Clip>={}):Clip=>({id:name,url:'https://www.kuaishou.com/short-video/'+name,title:name,author:name,duration:60,preview:'https://a.kwimgs.com/upic/a.mp4',added:1_700_000_000,clarity:.9,size:.8,coverage:.8,fight:.9,likeness:.8,ratio:16/9,moments:[2,8,14,20,26,32,38,44],style:[],...extra});
 const file=(name:string)=>new File([name],name+'.mp4',{type:'video/mp4',lastModified:name.length});
@@ -63,7 +64,9 @@ test('clips without fights, in an unknown format or damaged are skipped one by o
   assert.deepEqual(w.memory().reels[0].clips,['good']);
 });
 test('a soft or jerky recording is used only when nothing clear was found',async()=>{
-  assert.equal(crisp({width:960,height:430,fps:25,clutter:0}),false);assert.equal(crisp({width:720,height:1280,fps:30,clutter:.07}),true);
+  const whole=scan([],{width:720,height:1280,clutter:.07}),said={times:[{start:5,end:40}],top:.78,bottom:.86};
+  assert.equal(crisp(whole),true);assert.equal(crisp({...whole,width:960,height:430,fps:25}),false);assert.equal(crisp({...whole,fps:25}),false);
+  assert.equal(crisp({...whole,words:said}),false,'subtitles under most of the video');assert.equal(crisp({...whole,words:{...said,times:[{start:5,end:15}]}}),true);
   const w=world({soft:scan(RICH,{width:960,height:430,fps:25}),clear:scan([5,9,15,21,30,37,44,50])});
   await w.runner.auto();assert.deepEqual(w.memory().reels[0].clips,['clear']);
   await w.runner.auto();assert.deepEqual(w.memory().reels[1].clips,['soft']);
@@ -131,13 +134,36 @@ test('a chosen file works without the network and may be edited again',async()=>
   for(let i=0;i<2;i++)assert.equal(await w.runner.edit([{file:file('mine')}]),true);
   assert.equal(w.memory().reels.length,2);assert.equal(w.log.filter(l=>l.startsWith('scan')).length,1,'the analysis is not repeated');
 });
-test('few kills in a chosen recording give a labelled draft, noise alone gives a labelled guess',async()=>{
+test('few kills in a chosen recording give a labelled draft',async()=>{
   const slow=world({mine:scan([8,24,40])});
   assert.equal(await slow.runner.edit([{file:file('mine')}]),true);
   assert.equal(slow.runner.get().reel?.draft,true);assert.equal(slow.runner.get().reel?.edit.guesses,0);assert.equal(slow.memory().reels[0].draft,true);
-  const noise=world({mine:scan([],{events:[6,14,22,30,38,46].map(t=>event(t,'action',.4))})});
-  assert.equal(await noise.runner.edit([{file:file('mine')}]),true);
-  const reel=noise.runner.get().reel!;assert.equal(reel.draft,true);assert.ok(reel.edit.guesses>0);assert.doesNotMatch(reel.title,/\d/,'no kills are claimed');
+});
+test('noise alone is refused, and a guess is made only when the person asks for it',async()=>{
+  const noise=world({mine:scan([],{events:[6,14,22,30,38,46].map(t=>event(t,'action',.4))}),quiet:scan([])});
+  assert.equal(await noise.runner.edit([{file:file('mine')}]),false);
+  assert.deepEqual([noise.runner.get().problem?.kind,noise.runner.get().problem?.offer],['fights','sound']);assert.match(noise.runner.get().problem!.text,/не нашлось киллов.*черновик по звуку/s);assert.deepEqual(noise.memory().reels,[]);
+  assert.equal(await noise.runner.draft(),true);
+  const reel=noise.runner.get().reel!;assert.equal(reel.draft,true);assert.ok(reel.edit.guesses>0);assert.doesNotMatch(reel.title,/\d/,'no kills are claimed');assert.equal(noise.memory().reels[0].draft,true);
+  assert.equal(noise.log.filter(l=>l.startsWith('scan')).length,1,'the recording is not looked through again');
+  // Two kills in half a minute of noise: most of the video would be a guess.
+  const mixed=world({mine:scan([],{events:[event(6),...[14,22,30,38,46].map(t=>event(t,'action',.4))]})});
+  assert.equal(await mixed.runner.edit([{file:file('mine')}]),false);assert.equal(mixed.runner.get().problem?.offer,'sound');assert.match(mixed.runner.get().problem!.text,/Киллов здесь мало: 1 момент/);
+  assert.equal(await noise.runner.edit([{file:file('quiet')}]),false);assert.equal(noise.runner.get().problem?.offer,undefined);assert.equal(await noise.runner.draft(),false,'nothing to build from');
+});
+test('with nothing new in the feed the used clips give another edit, but only on request',async()=>{
+  const w=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50])});
+  await w.runner.auto();await w.runner.auto();const before=w.memory().reels.map(r=>r.signature);
+  assert.equal(await w.runner.auto(),false);assert.deepEqual([w.runner.get().problem?.kind,w.runner.get().problem?.offer],['empty','again']);
+  assert.equal(await w.runner.again(),true);assert.equal(await w.runner.again(),true);
+  const reels=w.memory().reels;
+  assert.deepEqual(reels.map(r=>r.clips[0]).slice(2).sort(),['one','two'],'the least used one goes first');
+  assert.equal(new Set(reels.map(r=>r.signature)).size,4);assert.ok(!before.includes(reels[2].signature));
+  for(const id of ['one','two']){const [first,next]=reels.filter(r=>r.clips[0]===id);assert.notEqual(first.opening,next.opening);}
+  for(let i=0;i<30&&await w.runner.again();i++);
+  assert.equal(w.runner.get().problem?.kind,'same');
+  // Without earlier reels there is nothing to offer.
+  const none=world({});await none.runner.auto();assert.equal(none.runner.get().problem?.offer,undefined);
 });
 test('a remake uses other moments of the same recording and ends with an honest answer',async()=>{
   const w=world({mine:scan(RICH)});await w.runner.edit([{file:file('mine')}]);

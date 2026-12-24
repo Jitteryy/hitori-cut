@@ -4,10 +4,10 @@ import {exportRequest,gameVolume,outputFps,reelSeconds,reelSettings,type Voice} 
 import {steadyWords,suggestAccents,tidyWords} from '../src/auto/captions';
 import type {FightEvent,FightKind} from '../src/auto/events';
 import {chooseLook} from '../src/auto/layout';
-import {confirmed,DEFAULT_TASTE,differs,DRAFT_TASTES,findScenes,planEdits,shortage,type Footage} from '../src/auto/plan';
+import {confirmed,DEFAULT_TASTE,differs,DRAFT_TASTES,findScenes,grounded,planEdits,shortage,type Footage} from '../src/auto/plan';
 import type {Scan} from '../src/auto/scan';
 import {validateEditedVideo} from '../src/full-video';
-import {BUILT_IN_PHRASES,chooseTitle,parsePhrases,phraseFits,plural,titleLines,type Observed} from '../src/auto/titles';
+import {BUILT_IN_PHRASES,chooseTitle,isBuiltIn,parsePhrases,phraseFits,plural,titleLines,type Observed} from '../src/auto/titles';
 import {PUNCH_SECONDS,pictureStyle,pictureWindow,punchScale} from '../src/picture';
 import {parseProject,serializeProject,sourceKey} from '../src/project';
 import {buildFinalCommand,buildVideoFilter,validateExportRequest} from '../src/render';
@@ -38,7 +38,7 @@ test('the edit fills the voice to the frame, pays off at once and shows no momen
 test('whatever the pauses between the fights are, the timeline accepts every edit and no result is seen twice',()=>{
   // A small repeatable generator: crowded and empty recordings, squad results, transitions, one or two files, both frame rates.
   let seed=20261224;const random=()=>{seed=Math.imul(seed^seed>>>15,1|seed)+0x6d2b79f5|0;return ((seed^seed>>>14)>>>0)/4294967296;};
-  let made=0,close=0,glitches=0,before=0;
+  let made=0,close=0,glitches=0,wide=0,wideBefore=0,before=0;
   for(let round=0;round<700;round++){
     const files=Array.from({length:random()<.8?1:2},(_,n):Footage=>{
       const duration=12+random()*50,busy=.5+random()*6,events:FightEvent[]=[];
@@ -49,9 +49,9 @@ test('whatever the pauses between the fights are, the timeline accepts every edi
     });
     const sources=files.map(f=>({id:f.sourceId,duration:f.duration})),fps=random()<.5?30:60 as const;
     // The first or the last picture of a piece must not be a scrap of another one.
-    const scraps=(edit:{segments:{sourceId:string;start:number;duration:number}[]})=>edit.segments.reduce((sum,s)=>sum+files.find(f=>f.sourceId===s.sourceId)!.jumps!.filter(j=>j>s.start+.002&&j<s.start+.26||j<s.start+s.duration-.002&&j>s.start+s.duration-.26).length,0);
-    for(const edit of planEdits(files.map(f=>({...f,jumps:[]})),LENGTH,fps,DEFAULT_TASTE,1))before+=scraps(edit);
-    for(const edit of planEdits(files,LENGTH,fps,DEFAULT_TASTE,1))glitches+=scraps(edit);
+    const scraps=(edit:{segments:{sourceId:string;start:number;duration:number}[]},least=.26)=>edit.segments.reduce((sum,s)=>sum+files.find(f=>f.sourceId===s.sourceId)!.jumps!.filter(j=>j>s.start+.002&&j<s.start+least||j<s.start+s.duration-.002&&j>s.start+s.duration-least).length,0);
+    for(const edit of planEdits(files.map(f=>({...f,jumps:[]})),LENGTH,fps,DEFAULT_TASTE,1)){before+=scraps(edit);wideBefore+=scraps(edit,.46);}
+    for(const edit of planEdits(files,LENGTH,fps,DEFAULT_TASTE,1)){glitches+=scraps(edit);wide+=scraps(edit,.46);}
     for(const taste of [DEFAULT_TASTE,...DRAFT_TASTES])for(const edit of planEdits(files,LENGTH,fps,taste,3)){
       made++;
       assert.equal(validateEditedVideo(sources,edit.segments),null,`round ${round}`);
@@ -60,7 +60,7 @@ test('whatever the pauses between the fights are, the timeline accepts every edi
       edit.scenes.forEach((scene,i)=>{const s=edit.segments[i];assert.ok(scene.events.every(e=>e.result>s.start+.5&&e.result<s.start+s.duration-.25),`round ${round}: a result at the very edge`);});
     }
   }
-  assert.ok(made>1000&&close>made);assert.ok(before>150&&glitches<before*.3,`${glitches} of ${before} scraps are left`);
+  assert.ok(made>1000&&close>made);assert.ok(before>150&&glitches<before*.3,`${glitches} of ${before} scraps are left`);assert.ok(wide<wideBefore*.4,`${wide} of ${wideBefore} pieces under half a second are left`);
 });
 test('a scope or a cut right at the edge of a piece moves the edge, and the length stays the same',()=>{
   const plain=planEdits([eight],LENGTH,60)[0],ends=plain.segments.map(s=>s.start+s.duration);
@@ -80,6 +80,33 @@ test('two kills in a row stay one scene, the result before it is not shown again
   // A kill of a squad mate in between splits the scene and ends the first one.
   const split=findScenes(footage([event(5),event(6,'knock',{own:false}),event(7.2)]));
   assert.deepEqual(split.map(s=>s.events.length),[1,1]);assert.ok(5+split[0].tail<6);
+});
+test('a scene does not begin with the line of the kill before, or it follows that kill directly',()=>{
+  // The first line is on screen until 8.3, so the second scene waits for it to go.
+  const [,later]=findScenes(footage([event(5,'elimination',{end:8.3}),event(12)]));
+  assert.ok(12-later.lead>=8.3);assert.equal(later.follows,undefined);
+  // Here the wait would leave no time to see the aiming: the old line is allowed, and the scene says whose it is.
+  const [first,close]=findScenes(footage([event(5,'elimination',{end:8.3}),event(8.6)]));
+  assert.equal(close.follows,first.key);assert.ok(8.6-close.lead<8.3);
+  const kills=[5,8.6,14,17.6,24,30,36,42,48].map((t,i,all)=>event(t,'elimination',{end:Math.min(t+3.3,(all[i+1]??60)-.1)})),list=footage(kills);
+  const direct=(edit:ReturnType<typeof planEdits>[number])=>edit.scenes.every((s,i)=>!s.follows||!edit.scenes.some(o=>o.key===s.follows)||edit.scenes[i-1]?.key===s.follows);
+  assert.ok(planEdits([list],LENGTH,30,DEFAULT_TASTE,3).every(direct),'one kill is not shown twice');
+});
+test('a fight in the dark gives way to the same fight in the light',()=>{
+  const light=Array.from({length:120},(_,i)=>i<60?20:110),scenes=findScenes({...eight,light}),plain=findScenes(eight);
+  assert.ok(scenes[0].strength<plain[0].strength*.7&&scenes[0].strength>plain[0].strength*.6);assert.ok(Math.abs(scenes[7].strength-plain[7].strength)<1e-9);
+  const twelve=footage([3,8,13,18,23,28,33,38,43,48,53,57].map(t=>event(t)),{light}),share=(list:Footage)=>{const {scenes}=planEdits([list],LENGTH,30)[0];return scenes.filter(s=>s.first<30).length/scenes.length;};
+  assert.ok(share(twelve)<=.25&&share({...twelve,light:undefined})>.4,`${share(twelve)}`);
+  assert.ok(planEdits([{...twelve,light:Array(120).fill(20)}],LENGTH,30).length>0,'a dark recording can still be used');
+});
+test('an unclear reward is never shown as a highlight, but it ends the scene before it',()=>{
+  const scenes=findScenes(footage([event(5),event(6.2,'unclear',{confidence:.3}),event(12)]));
+  assert.deepEqual(scenes.map(s=>s.events.map(e=>e.kind)),[['elimination'],['elimination']]);
+});
+test('a draft needs at least two results and no more guesses than scenes with a result',()=>{
+  const draft=(events:FightEvent[])=>planEdits([footage(events)],LENGTH,30,DRAFT_TASTES[3])[0];
+  assert.equal(grounded(draft([6,14,22,30,38,46].map(t=>event(t,'action')))),false);
+  assert.equal(grounded(draft([event(6),event(20),event(34)])),true);
 });
 test('squad results, cut-off results and foreign transitions never enter an edit',()=>{
   const shots=[{start:0,end:9.8},{start:10,end:24},{start:24.3,end:60}];
@@ -136,7 +163,7 @@ test('only what the game confirmed is counted aloud',()=>{
   assert.equal(confirmed(event(1,'knock')),false);
 });
 
-const seen=(extra:Partial<Observed>={}):Observed=>({eliminations:5,exact:true,double:false,knocks:0,seconds:18.47,metro:true,overlay:true,...extra});
+const seen=(extra:Partial<Observed>={}):Observed=>({eliminations:5,exact:true,double:false,triple:false,quick:false,ending:false,knocks:0,seconds:18.47,metro:true,overlay:true,...extra});
 test('titles say only what the edit shows and do not repeat',()=>{
   assert.equal(phraseFits('Парой пришли, парой легли',seen()),false);
   assert.equal(phraseFits('Минус {число} за {секунды}',seen({eliminations:3})),false);
@@ -152,6 +179,27 @@ test('titles say only what the edit shows and do not repeat',()=>{
   assert.ok(!/\d/.test(chooseTitle(['Минус {число} за {секунды}'],seen({eliminations:0}),[]).title));
   assert.deepEqual([1,2,5,11,21].map(n=>plural(n,'килл','килла','киллов')),['килл','килла','киллов','киллов','килл']);
   for(const text of BUILT_IN_PHRASES){const n=text.replace(/\{\S+?\}/g,'7 киллов').split(/\s+/).length;assert.ok(n>=3&&n<=6,text);}
+});
+test('a claim about the first, the last or three in a row is checked against the edit',()=>{
+  for(const [text,key] of [['Трое подряд, не моргай','triple'],['Начинаю сразу с килла','quick'],['Досмотри до последнего килла','ending'],['Двое в одном прицеле','double']] as const)assert.deepEqual([phraseFits(text,seen()),phraseFits(text,seen({[key]:true}))],[false,true],text);
+  assert.equal(phraseFits('Раз, два, кто третий?',seen({double:true,triple:true})),false,'the third one is right there');
+});
+test('the title says what is most special about the edit',()=>{
+  const first=(extra:Partial<Observed>,seed=0,used:string[]=[])=>chooseTitle(BUILT_IN_PHRASES,seen(extra),used,seed).phrase,many={eliminations:8,double:true,quick:true,ending:true,knocks:2};
+  for(let seed=0;seed<60;seed+=7){
+    assert.match(first(many,seed),/\{/,'eight kills are named');
+    assert.match(first({...many,exact:false,triple:true},seed),/Трое|третий/,'three in a row when the number is in doubt');
+    assert.doesNotMatch(first({...many,exact:false},seed),/Парой|Двое|Раз, два|второй следом|Два килла/,'two in a row are nothing next to eight');
+    assert.match(first({eliminations:4,double:true},seed),/Парой|Двое|Раз, два|второй следом|Два килла/);
+    assert.doesNotMatch(first({eliminations:2,exact:false,overlay:false,quick:true},seed),/метро/i);
+  }
+  const used:string[]=[];for(let i=0;i<20;i++)used.push(first(many,i,used));
+  assert.equal(new Set(used).size,20);assert.equal(used.slice(0,3).filter(p=>p.includes('{')).length,3);
+});
+test('the list of titles from the first version gives way to the present one, an edited list stays',()=>{
+  assert.equal(isBuiltIn(BUILT_IN_PHRASES),true);assert.equal(isBuiltIn(BUILT_IN_PHRASES.slice(0,22)),true);
+  assert.equal(isBuiltIn(BUILT_IN_PHRASES.slice(0,9)),false,'the person removed some lines');assert.equal(isBuiltIn([...BUILT_IN_PHRASES.slice(0,21),'Моя строка тут']),false);
+  assert.ok(BUILT_IN_PHRASES.length>=45);assert.equal(new Set(BUILT_IN_PHRASES).size,BUILT_IN_PHRASES.length);
 });
 test('the person\'s own list is cleaned, and an empty one returns the original',()=>{
   assert.deepEqual(parsePhrases('  Раз два три \n\nраз два три\nДругая   строка '),['Раз два три','Другая строка']);
@@ -190,6 +238,10 @@ test('the words cover neither the result nor the logo, and a small recording is 
   assert.equal(chooseLook([{width:1556,height:720}],[],'whole').pictureShape,undefined);
   assert.equal(chooseLook([{width:720,height:1280}],[]).fit,'crop');
 });
+test('somebody\'s subtitles that stay in the picture are not covered by ours',()=>{
+  const source=[{width:1556,height:720}],free=chooseLook(source,[]).captions!.y,moved=chooseLook(source,[],'auto',[{top:.72,bottom:.79}]).captions!.y;
+  assert.ok(free>.7&&free<.8);assert.ok(moved<.72||moved-.04>.79,`${moved}`);
+});
 test('the preview, the canvas and FFmpeg share one picture',()=>{
   const box=pictureWindow(1080,1920,960,430,'blur',.75);
   assert.ok(Math.abs(box.width/box.height-.75)<1e-9&&box.y>0&&box.x===0);
@@ -205,7 +257,7 @@ test('the preview, the canvas and FFmpeg share one picture',()=>{
 
 const file=new File(['recording'],'fight.mp4',{lastModified:5,type:'video/mp4'}),id=sourceKey(file),voiceFile=new File(['voice'],'voice.mp3',{type:'audio/mpeg'}),soundId='sound-'+'a'.repeat(64);
 const source={id,file,url:'',name:file.name,duration:60,width:1556,height:720,candidates:[],analyzed:true,audioAvailable:true};
-const scan=(fps=30,level=-20):Scan=>({duration:60,width:1556,height:720,fps,clutter:0,sound:{rate:100,all:new Float32Array(6000).fill(level),sharp:new Float32Array(6000).fill(level)},shots:[{start:0,end:60}],cuts:[],jumps:[],events:[]});
+const scan=(fps=30,level=-20):Scan=>({duration:60,width:1556,height:720,fps,clutter:0,words:{times:[],top:0,bottom:0},light:[],sound:{rate:100,all:new Float32Array(6000).fill(level),sharp:new Float32Array(6000).fill(level)},shots:[{start:0,end:60}],cuts:[],jumps:[],events:[]});
 const voice:Voice={soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'},{start:.5,end:1,text:'вечером',accent:true}]};
 const reel=(fps:30|60=30,style:Partial<Parameters<typeof reelSettings>[3]>={})=>{
   const edit=planEdits([{...eight,sourceId:id,events:eight.events.map(e=>({...e,sourceId:id}))}],reelSeconds(voice.duration,fps),fps)[0];
@@ -232,6 +284,11 @@ test('the reel passes the renderer\'s own checks and the voice is added once, wh
     assert.match(line,/-ss 0 -t 18\.\d+ -i voice/);assert.doesNotMatch(line,/atempo|aloop|stream_loop/);
     assert.match(line,/alimiter=limit=0\.95/);assert.match(line,/-b:a 256k -ar 48000/);
   }
+});
+test('captions make room only for subtitles that are really in the chosen pieces',()=>{
+  const {edit}=reel(),place=(times:{start:number;end:number}[])=>reelSettings(edit,new Map([[id,{...scan(),words:{times,top:.64,bottom:.7}}]]),voice,{logoOpacity:.45,frame:'auto',volume:'auto',music:null},'Кто тут ещё живой?',30).captions!.y;
+  const {start,duration}=edit.segments[1],none=place([]);
+  assert.equal(place([{start:58,end:60}]),none);assert.notEqual(place([{start,end:start+duration}]),none);
 });
 test('the voice and its words do not depend on the chosen moments',()=>{
   const edits=planEdits([{...eight,sourceId:id,events:eight.events.map(e=>({...e,sourceId:id}))}],reelSeconds(voice.duration,30),30,DEFAULT_TASTE,4);

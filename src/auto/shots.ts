@@ -83,6 +83,24 @@ export function createOverlay(ratio: number) {
   };
 }
 
+/** Seconds behind one value of the brightness curve. */
+export const LIGHT_STEP = .5;
+/** How bright the recording is over time. */
+export function brightness(looks: readonly Look[], duration: number): number[] {
+  const sums = new Float64Array(Math.max(1, Math.ceil(duration / LIGHT_STEP))), counts = new Uint32Array(sums.length);
+  for (const { time, light } of looks) { const i = Math.min(sums.length - 1, Math.max(0, Math.floor(time / LIGHT_STEP))); sums[i] += light; counts[i]++; }
+  // Where no frame was looked at, the picture before it still stands.
+  let last = 0;
+  return Array.from(sums, (sum, i) => last = counts[i] ? Math.round(sum / counts[i]) : last);
+}
+
+/** What is left of the stretches when some moments are taken out, with a little air around them. */
+export function without(shots: readonly Range[], hidden: readonly Range[], air = .05): Range[] {
+  let left = shots.map(s => ({ ...s }));
+  for (const { start, end } of hidden) left = left.flatMap(s => start - air >= s.end || end + air <= s.start ? [s] : [{ start: s.start, end: start - air }, { start: end + air, end: s.end }].filter(part => part.end - part.start >= .25));
+  return left;
+}
+
 export type Cut = { time: number; kind: 'hard' | 'blur' | 'dark' };
 /**
  * Continuous stretches of the recording, and what separates them.

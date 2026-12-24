@@ -2,29 +2,37 @@
 
 ## Automated checks
 
-- 245 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 486 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
 
-## Automatic edit (v1.18.0)
+## Automatic edit (v1.19.0)
 
 Checked in desktop Chrome on Windows with a private narration and public clips. No media, transcript or finished video is in the repository; unit tests use fixtures drawn by code.
 
-**Detector against manual marks**, 10 recordings, 15–109 seconds, the site's own analysis:
+**Detector against manual marks**, 53 recordings of the feed (13 to 293 seconds, nine languages of names), every line marked by eye:
 
 | | marked | found | missed | extra |
 | --- | --- | --- | --- | --- |
-| Eliminations | 52 | 52 | 0 | 1 |
-| Knocks | 23 | 21 | 2 | 0 |
+| Eliminations | 259 | 249 | 10 | 3 |
+| Knocks | 156 | 150 | 6 | 5 |
 
-The extra one is a knock that stood there when the reward of the next kill came; it is shown as doubtful. Before rewards were paired with their own lines, kills within half a second were joined and 48 were found. A kill whose line cannot be read in time is marked as doubtful, and then the title names no number. The recordings show the usual Metro Royale HUD; other modes and languages were not measured.
+None of the three extra eliminations is invented: two are one line dated twice, one is a knock and its kill marked as a single line. The owner of a line was wrong 4 times. Six lines that were already on screen right after somebody's cut are left out on purpose. **The rules were tuned on these same recordings, so expect less on new ones.** Only the sign classifier has an honest check, learnt without the recording it is tested on: 376 of 392 lines right, 2 wrong, the rest not readable.
 
-**Foreign cuts**, 20 recordings, 65 cuts marked by eye: 64 found, and 2 of 169 scopes, flashes and fast turns were taken for a cut. The rule before it found 22. In the best edits of 14 recordings the pieces that began or ended with a scrap of another picture (under 0.26 s) went from 27 to 3.
+The rules of 1.18 were first measured on 10 recordings (52 of 52 eliminations). A wider sample of 36 showed what that hid: 24 of 156 eliminations missed, 10 false ones, and 50 false knocks beside 80 real ones. Loot rewards were the main reason, so a reward alone no longer counts.
 
-**Paths**, each to a decoded, playable file: automatic choice (45 s to 1 min 50 s, mostly the download), a clip of the feed, an imported link, a local file (20–46 s), recordings open in the editor, a repeated run after a browser restart with another clip and title, a remake with another opening, manual changes of a reopened reel and a second export. The ordinary whole-video export still works.
+**Kills counted on GitHub against the browser**, the same 53 recordings through FFmpeg and through Chrome: 361 results in both, 18 only in the browser, 13 only on the server. The order of the best clips is the same but for close races. In two dark recordings the mini-map is not recognised on the server, so they are cut into more pieces and only rated too low. 53 clips take about 11 minutes on one runner.
+
+**Edits of all 53 recordings** made by the whole engine in Chrome on GitHub runners: 25 ordinary reels, 13 labelled drafts, 15 refusals because the recording has too few kills for the narration. The contact sheets were looked at one by one.
+
+**Foreign cuts**, 20 recordings, 65 cuts marked by eye: 64 found, and 2 of 169 scopes, flashes and fast turns were taken for a cut. The rule before it found 22. In the best edits of 14 recordings the pieces that began or ended with a scrap of another picture (under 0.26 s) went from 27 to 3. Since 1.19 the edges also avoid pieces of up to half a second: in 71 edits of 38 recordings 104 of them under 0.46 s became 22.
+
+**Paths** (checked with 1.18), each to a decoded, playable file: automatic choice (45 s to 1 min 50 s, mostly the download), a clip of the feed, an imported link, a local file (20–46 s), recordings open in the editor, a repeated run after a browser restart with another clip and title, a remake with another opening, manual changes of a reopened reel and a second export. The ordinary whole-video export still works.
 
 **Refusals and stops**: feed offline, media hosts unreachable, 403, a file cut short, MPEG-4 Part 2, a recording without fights, loud noise without fights, too few kills, deleted narration. Each has its own message, and the last good reel stays. A silent clip gives a normal reel. Stopping takes 0.1–0.2 seconds during analysis, rendering and a remake, and leaves the history unchanged.
+
+**Somebody's subtitles low in the picture**: found in 11 of 13 recordings that have them, never where there are none.
 
 **Somebody else's words over the picture**: the share of the title's place that keeps the same edges for the whole recording was 34% and 37% in the two covered recordings and 0.1–6.9% in the nine others. The limit is 18%.
 

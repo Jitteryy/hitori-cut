@@ -5,6 +5,7 @@ import { fetchLibrary } from '../metro-feed';
 import { cancelEncoder, exportVideo } from '../render';
 import { saveVideo } from '../video-archive';
 import { openKit, readKit } from './kit';
+import { fetchFacts } from './known';
 import { readMemory, writeMemory } from './memory';
 import { createRunner } from './runner';
 import { scanVideo } from './scan';
@@ -13,7 +14,7 @@ import { scanVideo } from './scan';
 export const runner = createRunner({
   kit: readKit, open: openKit,
   library: async signal => (await fetchLibrary(AbortSignal.any([signal, AbortSignal.timeout(20_000)]))).clips,
-  feedback: loadFeedback,
+  known: fetchFacts, feedback: loadFeedback,
   download: downloadClip,
   fetch: async (clip, signal, report) => (await importClip(clip, signal, (message, _canStop, progress) => report(message, progress))).file,
   scan: scanVideo, render: exportVideo, stopRender: cancelEncoder,

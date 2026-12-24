@@ -5,6 +5,7 @@ import { loudnessBetween } from './gunfire';
 import { chooseLook, type FrameChoice } from './layout';
 import type { AutoEdit } from './plan';
 import type { Scan } from './scan';
+import { covered } from './screen';
 import { titleLines } from './titles';
 
 /** The narration plus a short live ending, in whole frames. */
@@ -30,7 +31,9 @@ export type Style = { logoOpacity: number; frame: FrameChoice; volume: number | 
 /** The settings of an ordinary project. The editor opens the same edit, so nothing here is special to this mode. */
 export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, voice: Voice, style: Style, title: string, fps: 30 | 60): EditSettings {
   const used = [...new Set(edit.segments.map(s => s.sourceId))].map(id => scans.get(id)!);
-  const { titleY, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame);
+  // Somebody's subtitles that stay in the picture need their place too.
+  const foreign = [...new Set(edit.segments.map(s => s.sourceId))].flatMap(id => { const { words } = scans.get(id)!; return covered(words, edit.segments.filter(s => s.sourceId === id).map(s => ({ start: s.start, end: s.start + s.duration }))) > .1 ? [words] : []; });
+  const { titleY, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame, foreign);
   return {
     ...DEFAULT_SETTINGS, keepFullVideo: true, videoCuts: true, format: 'vertical', resolution: 1080, fps,
     ...look, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: titleLines(title), y: titleY },

@@ -2,23 +2,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fightEvents,SAME_NAME,type Sample} from '../src/auto/events';
 import {createLoudness,gunshots,loudnessBetween} from '../src/auto/gunfire';
-import {EMPTY_READING,NOTICE_AREA,readPlates,sameText,type Crop} from '../src/auto/plates';
-import {createLooker,createOverlay,findShots,LOOK} from '../src/auto/shots';
+import {EMPTY_READING,NOTICE_AREA,readPlates,sameText,sameVictim,type Crop} from '../src/auto/plates';
+import {covered,createScreen} from '../src/auto/screen';
+import {brightness,createLooker,createOverlay,findShots,LIGHT_STEP,LOOK,without} from '../src/auto/shots';
 
 // Everything here is drawn by code. Real recordings never enter the repository.
 const random=(seed:number)=>()=>{seed=(seed*1664525+1013904223)>>>0;return seed/2**32;};
 const W=1280,H=720,left=Math.round(W*NOTICE_AREA.left),top=Math.round(H*NOTICE_AREA.top),width=Math.round(W*(NOTICE_AREA.right-NOTICE_AREA.left)),height=Math.round(H*(NOTICE_AREA.bottom-NOTICE_AREA.top));
 type Colour=[number,number,number];
-type Drawing={reward?:boolean;killer?:number;victim?:number;badge?:Colour;counter?:boolean;flash?:boolean;red?:boolean;/** Something dark runs in front, from here to there around the middle. */cover?:[number,number]};
-const YELLOW:Colour=[232,204,52],BLUE:Colour=[50,110,235];
+type Drawing={reward?:boolean;killer?:number;victim?:number;badge?:Colour;counter?:boolean;flash?:boolean;red?:boolean;/** Something dark runs in front, from here to there around the middle. */cover?:[number,number];
+  /** What the line says about the victim: a kill when there is a reward, otherwise a knock. */sign?:keyof typeof SIGNS|'none';/** The other enemies of a finished squad die without a weapon in the line. */bare?:boolean;/** Rows below the usual place. */lower?:number};
+/** The signs between the two names, 14 pixels high like the letters. */
+const SIGNS={
+  dead:['...########...','..##########..','..##########..','..###.##.###..','..##########..','..##########..','..##.####.##..','..##########..','..##########..','..##########..','..##########..','##############','##############','..............'],
+  aim:['......##......','......##......','....######....','...##.##.##...','..##..##..##..','..#........#..','####..##..####','####..##..####','..#........#..','..##..##..##..','...##.##.##...','....######....','......##......','......##......'],
+  down:['..................','..................','..................','..........########','..........########','......############','......############','....##############','....##############','#############.##..','#############.##..','#########.........','#########.........','..................'],
+} as const;
+const YELLOW:Colour=[232,204,52],BLUE:Colour=[50,110,235],/** No number at all: the colour of the ground. */NONE:Colour=[60,64,54];
 /** The two rows the game draws in the lower middle of the screen. */
-function draw({reward,killer,victim=1,badge=YELLOW,counter,flash,red,cover}:Drawing):Crop{
-  const data=new Uint8ClampedArray(width*height*4),noise=random(7),middle=W/2-left,row=170;
+function draw({reward,killer,victim=1,badge=YELLOW,counter,flash,red,cover,sign=reward?'dead':'down',bare,lower=0}:Drawing):Crop{
+  const data=new Uint8ClampedArray(width*height*4),noise=random(7),middle=W/2-left,row=170+lower;
   for(let i=0;i<data.length;i+=4){const v=52+noise()*22;data[i]=v;data[i+1]=v+4;data[i+2]=v-6;data[i+3]=255;}
   const box=(x:number,y:number,w:number,h:number,[r,g,b]:Colour)=>{for(let j=Math.round(y);j<y+h;j++)for(let i=Math.round(x);i<x+w;i++){const p=(j*width+i)*4;data[p]=r;data[p+1]=g;data[p+2]=b;}};
   const letters=(x:number,to:number,y:number,h:number,colour:Colour,seed:number)=>{const next=random(seed*977+13);while(x<to){const w=2+Math.floor(next()*3);const low=next()<.3,half=low||next()<.5;if(next()<.8)box(x,y+(low?h/2:0),w,half?h/2:h,colour);x+=w+2+Math.floor(next()*3);}};
   if(reward){box(middle-97,row,36,20,[240,160,44]);box(middle-86,row+4,3,12,[60,40,20]);box(middle-74,row+4,3,12,[60,40,20]);letters(middle-54,middle+70,row+3,14,[244,244,240],5);}
-  if(killer!==undefined){const colour:Colour=red?[220,60,70]:[92,196,224];box(middle-158,row+28,14,14,badge);letters(middle-134,middle-50,row+28,14,colour,killer);box(middle-40,row+32,34,6,colour);letters(middle+6,middle+116+victim%3*8,row+28,14,colour,100+victim);}
+  // The game centres every line.
+  if(killer!==undefined){const colour:Colour=red?[220,60,70]:[92,196,224],shift=8-victim%3*4+(bare?21:0),from=middle+shift;box(from-158,row+28,14,14,badge);letters(from-134,from-50,row+28,14,colour,killer);if(!bare)box(from-40,row+32,34,6,colour);
+    // The victim's name begins right of the sign.
+    const at=bare?from-38:from+4;
+    if(sign!=='none')SIGNS[sign].forEach((line,y)=>[...line].forEach((c,x)=>{if(c==='#')box(at+x,row+28+y,1,1,colour);}));
+    letters(at+28,at+138+victim%3*8,row+28,14,colour,100+victim);}
   if(counter)letters(middle-40,middle+40,row+48,16,[226,54,40],9);
   if(flash)box(middle-90,row-6,70,60,[255,196,90]);
   if(cover)box(middle+cover[0],row+22,cover[1]-cover[0],40,[58,52,44]);
@@ -70,18 +83,47 @@ test('a second kill right after the first one is counted, even when the line fad
   assert.deepEqual(brief(observe(samples,{shots:[{start:0,end:4.2},{start:4.3,end:20}],cuts:[4.25]})),expected);
 });
 test('a reward above the line of a knock belongs to the line that follows',()=>{
-  const fading=readPlates(draw({reward:true})),over=kill(2,{counter:false});
+  const fading=readPlates(draw({reward:true})),over=kill(2,{counter:false,sign:'down'});
   const samples=timeline(20,[[3,4,knock(2)],[4,4.3,over],[4.3,4.4,fading],[4.4,6,kill(3)],[9,11,kill(4)]]);
   assert.deepEqual(brief(observe(samples)),[['knock',3,true],['elimination',4,true],['elimination',9,true]]);
-  // The old line is gone for longer: another line stood there unread. It is kept as a doubtful kill, not as a sure one.
+  // The old line is gone for longer. What the game wrote there nobody can tell, so only what was read is counted.
   const unread=observe(timeline(20,[[3,4,knock(2)],[4,4.1,over],[4.1,4.6,fading],[4.6,6,kill(3)],[9,11,kill(4)]]));
-  assert.deepEqual(brief(unread),[['knock',3,true],['elimination',4,true],['elimination',4.6,true],['elimination',9,true]]);
-  assert.deepEqual(unread.map(e=>e.kind==='elimination'&&e.confidence<.8),[false,true,false,false]);
+  assert.deepEqual(brief(unread),[['knock',3,true],['elimination',4.6,true],['elimination',9,true]]);
 });
 test('somebody running in front of a line does not make another result of it',()=>{
   const hidden=(from:number,to:number)=>kill(2,{cover:[from,to]});
   const samples=timeline(20,[[3,3.4,kill(2)],[3.4,3.6,hidden(-140,-60)],[3.6,3.8,hidden(-100,-20)],[3.8,4.1,hidden(-60,30)],[4.1,4.4,hidden(20,80)],[4.4,5,hidden(70,140)],[9,11,kill(4)]]);
   assert.deepEqual(brief(observe(samples)),[['elimination',3,true],['elimination',9,true]]);
+});
+test('the sign in the line decides, with or without a reward, and a few misread ones change nothing',()=>{
+  const dead=readPlates(draw({killer:1,victim:2,sign:'dead'})),aim=readPlates(draw({killer:1,victim:5,sign:'aim'}));
+  assert.deepEqual([knock(2).sign,dead.sign,aim.sign,kill(2).sign,readPlates(draw({killer:1,sign:'none'})).sign],['down','dead','dead','dead',null]);
+  assert.deepEqual(brief(observe(timeline(20,[[3,5,dead],[8,10,aim],[13,15,knock(3)]]))),[['elimination',3,true],['elimination',8,true],['knock',13,true]]);
+  assert.deepEqual(brief(observe(timeline(20,[[3,4,knock(2)],[4,4.2,dead],[4.2,5.5,knock(2)]]))),[['knock',3,true]]);
+});
+test('a reward without a line proves nothing, because loot is paid for too',()=>{
+  const loot=readPlates(draw({reward:true})),reds=readPlates(draw({reward:true,counter:true})),expected=[['elimination',3,true],['unclear',9,true]];
+  assert.deepEqual(brief(observe(timeline(20,[[3,5,kill(2)],[9,11,loot]]))),expected);
+  assert.deepEqual(brief(observe(timeline(20,[[3,5,kill(2)],[9,9.4,loot],[9.4,10.2,reds]]))),expected,'red things in the open bag are no counter');
+  assert.ok(observe(timeline(20,[[3,5,kill(2)],[9,11,loot]])).every(e=>e.kind!=='unclear'||e.confidence<.5));
+});
+test('a line that was out of sight for a moment is one result, the same line much later is another',()=>{
+  assert.deepEqual(brief(observe(timeline(20,[[3,4,kill(2)],[4.9,6,kill(2)]]))),[['elimination',3,true]]);
+  // A line stays for a little over three seconds, so what stands there for longer was written twice.
+  assert.deepEqual(brief(observe(timeline(20,[[3,5.6,kill(2)],[6.8,9,kill(2)]]))),[['elimination',3,true],['elimination',6.8,true]]);
+});
+test('the rest of a finished squad dies without a weapon in the line, and every one counts',()=>{
+  assert.deepEqual(brief(observe(timeline(20,[[3,3.5,kill(2,{bare:true})],[3.5,3.9,kill(3,{bare:true})],[3.9,6.5,kill(4)]]))),[['elimination',3,true],['elimination',3.5,true],['elimination',3.9,true]]);
+});
+test('the reward tells whose kill it is when the number in the squad was another one',()=>{
+  const other=(reward:boolean)=>readPlates(draw({reward,killer:4,victim:6,badge:BLUE,sign:'dead'}));
+  assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[8,10,kill(3)],[13,15,other(true)],[18,20,other(false)]]))),[['elimination',3,true],['elimination',8,true],['elimination',13,true],['elimination',18,false]]);
+});
+test('letters in another row are not the line of the game',()=>{
+  const stray=(lower:number)=>readPlates(draw({killer:7,victim:9,badge:NONE,lower})),events=(lower:number)=>brief(observe(timeline(20,[[3,5,kill(2)],[8,9.5,stray(lower)],[13,15,kill(3)]])));
+  assert.ok(stray(34).notice);assert.equal(stray(34).badge,null);
+  assert.deepEqual(events(34),[['elimination',3,true],['elimination',13,true]]);
+  assert.deepEqual(events(0),[['elimination',3,true],['knock',8,true],['elimination',13,true]],'the same letters where the game writes');
 });
 test('a line of a squad mate is kept apart',()=>{
   const mate=readPlates(draw({killer:4,victim:6,badge:BLUE}));
@@ -175,6 +217,40 @@ test('words that stay over a moving picture are noticed, a moving picture alone 
   assert.ok(covered(16/9,(x,y)=>y>19&&y<23&&x>70&&x<90&&x%4<2)<.18,'one short line leaves room');
   assert.ok(covered(16/9,(x,y)=>x<40&&words(x,y))<.02,'words outside of the visible middle do not matter');
   assert.ok(covered(9/16,(x,y)=>x<80&&words(x,y))>.12,'a vertical recording is seen in its whole width');
+});
+
+/** Ten looks a second at a moving world with buttons that never change. `over` draws on top of it. */
+function film(count:number,over:(x:number,y:number,i:number)=>number|null){
+  const screen=createScreen(16/9),next=random(11),world=Uint8Array.from({length:97*61},()=>70+next()*90);
+  for(let i=0;i<count;i++){
+    const grey=new Uint8Array(LOOK.width*LOOK.height);
+    for(let y=0;y<LOOK.height;y++)for(let x=0;x<LOOK.width;x++)grey[y*LOOK.width+x]=over(x,y,i)??(y<56&&x%4===1&&y%4===2?250:world[(((y+(i>>1))>>2)%61)*97+(((x+i*3)>>2)%97)]);
+    screen.add(i/10,grey);
+  }
+  return screen;
+}
+/** Letters of one line of subtitles: another text every two seconds. */
+const text=(x:number,y:number,line:number)=>Math.imul(Math.imul((x>>1)*73856093^(y>>1)*19349663^line*83492791,0x5bd1e995)>>>13^line,0x5bd1e995)&0x4000?245:20;
+test('a menu or a picture over the game is taken out of the shots, and a flash is not',()=>{
+  const menu=film(150,(x,y,i)=>i>=60&&i<90?90+(x+y)%3:null).hidden();
+  assert.equal(menu.length,1);assert.ok(Math.abs(menu[0].start-6)<.2&&Math.abs(menu[0].end-9)<.2,JSON.stringify(menu));
+  assert.deepEqual(film(150,(_x,_y,i)=>i===70?255:null).hidden(),[]);
+  const left=without([{start:0,end:5},{start:5.2,end:12},{start:12.1,end:15}],menu);
+  assert.deepEqual(left.map(s=>[Math.round(s.start*10)/10,Math.round(s.end*10)/10]),[[0,5],[5.2,5.9],[9,12],[12.1,15]]);
+  assert.deepEqual(without([{start:1,end:3}],[{start:.9,end:2.9}]),[],'a scrap is not a shot');
+});
+test('somebody\'s subtitles are found with their rows and times, the game\'s own line is not taken for them',()=>{
+  const said=film(200,(x,y,i)=>y>=72&&y<78&&i>=40&&i<140?text(x,y,Math.floor(i/20)):null),words=said.words();
+  assert.ok(words.times.length>=1&&Math.abs(words.times[0].start-4)<.5&&Math.abs(words.times[words.times.length-1].end-14)<.5,JSON.stringify(words));
+  assert.ok(words.top>.74&&words.top<=.8&&words.bottom>=.866&&words.bottom<.92,JSON.stringify(words));
+  assert.ok(covered(words,[{start:0,end:20}])>.4&&covered(words,[{start:0,end:20}])<.6);assert.ok(covered(words,[{start:5,end:7},{start:9,end:10}])>.9);assert.equal(covered(words,[{start:15,end:18}]),0);
+  assert.deepEqual(said.words([{top:.7,bottom:.93}]).times,[],'the row of the game itself');
+  assert.deepEqual(film(200,()=>null).words(),{times:[],top:0,bottom:0});
+});
+test('brightness is kept for every half second',()=>{
+  const looker=createLooker();
+  for(let i=0;i<60;i++)looker.add(i/30,new Uint8Array(LOOK.width*LOOK.height).fill(i<30?40:120));
+  assert.deepEqual(brightness(looker.looks,2.4),[40,40,120,120,120]);assert.equal(LIGHT_STEP,.5);
 });
 
 function sound(seconds:number,level:(t:number)=>number){

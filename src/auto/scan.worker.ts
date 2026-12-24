@@ -1,13 +1,11 @@
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input, VideoSampleSink } from 'mediabunny';
-import { fightEvents, type Sample } from './events';
-import { createLoudness, gunshots, type Loudness } from './gunfire';
-import { NOTICE_AREA, readPlates } from './plates';
-import type { Scan, ScanMessage } from './scan';
-import { createLooker, createOverlay, findShots, LOOK } from './shots';
+import { createLoudness, type Loudness } from './gunfire';
+import { createObserver, LOOKS, READS } from './observe';
+import type { ScanMessage } from './scan';
+import { LOOK } from './shots';
 
 // Reads the whole recording once, on this device. Only small grids stay in memory, never the frames.
 const post = (message: ScanMessage) => (self as unknown as { postMessage(m: ScanMessage): void }).postMessage(message);
-const LOOKS = 30, READS = 10;
 // Pictures are gathered on a sheet and read back together: every read makes the graphics card finish its queue.
 const LOOK_ROWS = 16, CROP_ROWS = 6;
 
@@ -25,26 +23,24 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
     // Not willReadFrequently: the frame stays on the graphics card, only the small picture is read back (four times faster).
     const small = new OffscreenCanvas(LOOK.width, LOOK.height * LOOK_ROWS).getContext('2d', { alpha: false, willReadFrequently: false })!;
     small.imageSmoothingQuality = 'high';
-    const scale = Math.min(1, 720 / height), fw = Math.round(width * scale), fh = Math.round(height * scale);
-    const x = Math.round(fw * NOTICE_AREA.left), y = Math.round(fh * NOTICE_AREA.top), w = Math.round(fw * (NOTICE_AREA.right - NOTICE_AREA.left)), h = Math.round(fh * (NOTICE_AREA.bottom - NOTICE_AREA.top));
+    const observer = createObserver(id, width, height), { frame, crop: { x, y, width: w, height: h } } = observer;
     const crop = new OffscreenCanvas(w, h * CROP_ROWS).getContext('2d', { alpha: false, willReadFrequently: false })!;
     crop.imageSmoothingQuality = 'high';
-    const looker = createLooker(), overlay = createOverlay(width / height), samples: Sample[] = [], grey = new Uint8Array(LOOK.width * LOOK.height);
+    const grey = new Uint8Array(LOOK.width * LOOK.height);
     const lookTimes: number[] = [], cropTimes: number[] = [];
     const readLooks = () => {
       if (!lookTimes.length) return;
       const { data } = small.getImageData(0, 0, LOOK.width, LOOK.height * lookTimes.length);
       lookTimes.forEach((time, row) => {
         for (let i = 0, p = row * grey.length * 4; i < grey.length; i++, p += 4) grey[i] = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
-        if (looker.looks.length % 3 === 0) overlay.add(grey);
-        looker.add(time, grey);
+        observer.look(time, grey);
       });
       lookTimes.length = 0;
     };
     const readCrops = () => {
       if (!cropTimes.length) return;
       const { data } = crop.getImageData(0, 0, w, h * cropTimes.length), size = w * h * 4;
-      cropTimes.forEach((time, row) => samples.push({ time, plates: readPlates({ data: data.subarray(row * size, (row + 1) * size), width: w, height: h, x, y, frameWidth: fw, frameHeight: fh }) }));
+      cropTimes.forEach((time, row) => observer.read(time, data.subarray(row * size, (row + 1) * size)));
       cropTimes.length = 0;
     };
     let frames = 0, nextLook = 0, nextRead = 0, told = 0, first = -1, last = 0;
@@ -63,7 +59,7 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
           nextRead = Math.max(nextRead + 1 / READS, time + .5 / READS);
           const top = cropTimes.length * h;
           crop.save(); crop.beginPath(); crop.rect(0, top, w, h); crop.clip();
-          sample.draw(crop, -x, top - y, fw, fh);
+          sample.draw(crop, -x, top - y, frame.width, frame.height);
           crop.restore();
           if (cropTimes.push(time) === CROP_ROWS) readCrops();
         }
@@ -72,16 +68,9 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
       } finally { sample.close(); }
     }
     readLooks(); readCrops();
-    if (!samples.length) return post({ type: 'problem', kind: 'empty' });
     // Nothing is planned beyond the last frame that really opened.
-    const fps = frames > 1 ? (frames - 1) / (last - first) : 0, duration = fps ? Math.min(stated, last + 1 / fps) : stated;
-    const { shots, cuts, jumps } = findShots(looker.looks, duration);
-    const scan: Scan = {
-      duration, width, height, fps, sound, clutter: overlay.share(),
-      shots, cuts: cuts.map(c => c.time), jumps,
-      events: fightEvents(id, { samples, shots, cuts: cuts.map(c => c.time), gunshots: gunshots(sound), width: fw, height: fh }),
-    };
-    post({ type: 'done', scan });
+    const fps = frames > 1 ? (frames - 1) / (last - first) : 0, scan = observer.finish(fps ? Math.min(stated, last + 1 / fps) : stated, fps, sound);
+    post(scan ? { type: 'done', scan } : { type: 'problem', kind: 'empty' });
   } catch (error) {
     post({ type: 'problem', kind: 'damaged', detail: error instanceof Error ? error.message : String(error) });
   } finally { input.dispose(); }

@@ -1,9 +1,13 @@
+import { compareSign, type Sign } from './signs';
+
 /** Reads the game's own kill notices from a crop of the lower middle of the screen.
  *
  * PUBG Mobile draws two rows there, whatever the language or the HUD size:
- *   [orange tag] Honor Obtained: +83        only after an elimination that counts for the player
- *   [team badge] name  weapon  icon  name   light blue text for the squad's knocks and eliminations,
+ *   [orange tag] Honor Obtained: +83        after an elimination that counts for the player, but also for loot,
+ *                                           and without the tag when the player has no double honour
+ *   [team badge] name  weapon  sign  name   light blue text for the squad's knocks and eliminations,
  *                                           red text when a team mate goes down (never a highlight)
+ *                                           The sign says what happened, in every language.
  * and a red kill counter below them, which only follows the player's own elimination.
  * Everything here is plain pixel counting, so it runs in a worker, in tests and in the evaluation script. */
 
@@ -26,13 +30,17 @@ export type PlateReading = {
   text: Uint8Array | null;
   /** The first name of the line: who did it. */
   name: Uint8Array | null;
+  /** What happened to the second name, and that name: the letters right of the sign. */
+  sign: Sign | null; victim: Uint8Array | null;
 };
-export const EMPTY_READING: PlateReading = { reward: null, notice: null, badge: null, counter: 0, text: null, name: null };
+export const EMPTY_READING: PlateReading = { reward: null, notice: null, badge: null, counter: 0, text: null, name: null, sign: null, victim: null };
 
 /** The part of the picture where the notices can appear. */
 export const NOTICE_AREA = { left: .22, right: .78, top: .5, bottom: .94 } as const;
 
-const ORANGE = 1, CYAN = 2, RED = 4, WHITE = 8, YELLOW = 16;
+const ORANGE = 1, CYAN = 2, RED = 4, WHITE = 8, YELLOW = 16, VIVID = 32;
+/** How light blue a pixel is. */
+const blueness = (r: number, g: number, b: number) => Math.min(g, b) - r;
 
 function classify(crop: Crop): Uint8Array {
   const { data, width, height } = crop, out = new Uint8Array(width * height);
@@ -44,6 +52,8 @@ function classify(crop: Crop): Uint8Array {
     else if (r > 135 && r - g > 62 && r - b > 62) kind = RED;
     else if (r > 178 && g > 178 && b > 165 && Math.max(r, g, b) - Math.min(r, g, b) < 46) kind = WHITE;
     if (r > 150 && g > 140 && b < 110 && Math.abs(r - g) < 45 && Math.min(r, g) - b > 60) kind |= YELLOW;
+    // The letters themselves, when the ground behind them is blue as well.
+    if (g > 118 && b > 118 && blueness(r, g, b) > 46 && Math.abs(g - b) < 62) kind |= VIVID;
     out[i] = kind;
   }
   return out;
@@ -107,14 +117,14 @@ function findReward(crop: Crop, kind: Uint8Array): Blob | null {
 }
 
 /** A row of light blue letters: dense, short, with calm rows above and below. */
-function findNotice(crop: Crop, kind: Uint8Array, reward: Blob | null): Blob | null {
+function findNotice(crop: Crop, kind: Uint8Array, reward: Blob | null, colour: number): Blob | null {
   const { width, height, frameWidth, frameHeight } = crop, middle = frameWidth / 2 - crop.x;
   const reach = Math.min(width / 2, frameHeight * .34), left = Math.max(0, Math.round(middle - reach)), right = Math.min(width, Math.round(middle + reach));
   const rows = new Float32Array(height), runs = new Uint16Array(height);
   for (let y = 0; y < height; y++) {
     let count = 0, changes = 0, before = 0;
     for (let x = left, at = y * width + left; x < right; x++, at++) {
-      const on = kind[at] & CYAN ? 1 : 0;
+      const on = kind[at] & colour ? 1 : 0;
       count += on; if (on && !before) changes++; before = on;
     }
     rows[y] = count; runs[y] = changes;
@@ -137,7 +147,7 @@ function findNotice(crop: Crop, kind: Uint8Array, reward: Blob | null): Blob | n
     // Horizontal extent of the letters, ignoring stray pixels.
     const columns = new Uint8Array(right - left);
     let ink = 0;
-    for (let y = y0; y <= y1; y++) for (let x = left, at = y * width + left; x < right; x++, at++) if (kind[at] & CYAN) { columns[x - left] = Math.min(255, columns[x - left] + 1); ink++; }
+    for (let y = y0; y <= y1; y++) for (let x = left, at = y * width + left; x < right; x++, at++) if (kind[at] & colour) { columns[x - left] = Math.min(255, columns[x - left] + 1); ink++; }
     let x0 = -1, x1 = -1, runStart = -1, last = -1, bestInk = 0, sum = 0;
     const gap = h * 4.2;
     const close = () => { if (runStart >= 0 && sum > bestInk) { bestInk = sum; x0 = runStart; x1 = last; } };
@@ -150,7 +160,7 @@ function findNotice(crop: Crop, kind: Uint8Array, reward: Blob | null): Blob | n
     if (x0 < 0) continue;
     const w = x1 - x0 + 1, density = bestInk / (w * h), centre = left + (x0 + x1) / 2 - middle;
     if (w < h * 5 || w > h * 42 || density < .1 || density > .8 || Math.abs(centre) > frameHeight * .115) continue;
-    const above = share(kind, width, height, CYAN, left + x0, y0 - h * .7, left + x1 + 1, y0 - 1), below = share(kind, width, height, CYAN, left + x0, y1 + 2, left + x1 + 1, y1 + 1 + h * .7);
+    const above = share(kind, width, height, colour, left + x0, y0 - h * .7, left + x1 + 1, y0 - 1), below = share(kind, width, height, colour, left + x0, y1 + 2, left + x1 + 1, y1 + 1 + h * .7);
     if (Math.max(above, below) > density * .45) continue;
     const score = density * Math.min(1, w / (h * 12)) * (1 - Math.max(above, below) / density);
     if (score > bestScore) { bestScore = score; best = { x0: left + x0, x1: left + x1, y0, y1, count: bestInk }; }
@@ -179,6 +189,8 @@ function readBadge(crop: Crop, notice: Blob): Badge | null {
 }
 
 const TEXT_COLUMNS = 96, NAME_COLUMNS = 22;
+/** The name of the victim is kept as a small picture: this many cells, and its width in heights of the line. */
+const VICTIM = { columns: 48, rows: 4, width: 8 } as const;
 /** Letters of one colour as columns between two edges, the upper and the lower half separately. */
 function letters(kind: Uint8Array, width: number, blob: Blob, colour: number, from: number, to: number, columns: number): Uint8Array {
   const out = new Uint8Array(columns * 2), h = blob.y1 - blob.y0 + 1, split = blob.y0 + h / 2;
@@ -200,6 +212,35 @@ export function sameText(a: Uint8Array | null, b: Uint8Array | null): number {
   return first && second ? both / Math.sqrt(first * second) : 0;
 }
 
+/** A picture of the name right of the sign, 0..255 for how light blue each cell is. */
+function picture(light: (x: number, y: number) => number, left: number, top: number, h: number): Uint8Array {
+  const { columns, rows, width } = VICTIM, out = new Uint8Array(columns * rows), stepX = width * h / columns, stepY = h / rows;
+  for (let row = 0, i = 0; row < rows; row++) for (let column = 0; column < columns; column++, i++) {
+    let sum = 0, count = 0;
+    for (let v = .25; v < 1; v += .5) for (let u = .25; u < 1; u += .5) {
+      const x = left + (column + u) * stepX - .5, y = top + (row + v) * stepY - .5, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+      sum += (light(x0, y0) * (1 - fx) + light(x0 + 1, y0) * fx) * (1 - fy) + (light(x0, y0 + 1) * (1 - fx) + light(x0 + 1, y0 + 1) * fx) * fy; count++;
+    }
+    out[i] = Math.round(sum / count * 255);
+  }
+  return out;
+}
+/** 1 for the same name, near 0 for another one, whatever the script. The sign it is measured from may be read a little wider or narrower: by so many cells. */
+export function sameVictim(a: Uint8Array, b: Uint8Array, reach = 2): number {
+  const { columns, rows } = VICTIM;
+  let best = 0;
+  for (let shift = -reach; shift <= reach; shift++) {
+    let n = 0, sa = 0, sb = 0, aa = 0, bb = 0, ab = 0;
+    for (let row = 0; row < rows; row++) for (let column = Math.max(0, -shift); column < Math.min(columns, columns - shift); column++) {
+      const p = a[row * columns + column], q = b[row * columns + column + shift];
+      n++; sa += p; sb += q; aa += p * p; bb += q * q; ab += p * q;
+    }
+    const spread = Math.sqrt(Math.max(0, n * aa - sa * sa) * Math.max(0, n * bb - sb * sb));
+    if (spread > 0) best = Math.max(best, (n * ab - sa * sb) / spread);
+  }
+  return best;
+}
+
 /** One of the two readings may be partly hidden: the letters seen in both still agree, on the left and on the right. */
 export function sameLetters(a: Uint8Array, b: Uint8Array): boolean {
   const least = Math.max(...a, ...b) / 4, sides = [{ apart: 0, all: 0, columns: 0 }, { apart: 0, all: 0, columns: 0 }];
@@ -211,9 +252,45 @@ export function sameLetters(a: Uint8Array, b: Uint8Array): boolean {
   return seen.length > 0 && seen.every(side => side.apart <= side.all * .27);
 }
 
+/** Lone blocks of the line. One of them is the sign: it follows the picture of the weapon, which is wide. */
+function readSign(crop: Crop, kind: Uint8Array, notice: Blob, colour: number): { sign: Sign; victim: Uint8Array } | null {
+  const { data, width, height } = crop, h = notice.y1 - notice.y0 + 1, need = Math.max(1, Math.round(h * .12)), gap = Math.max(2, h * .36), blocks: [number, number][] = [];
+  for (let x = Math.max(0, notice.x0), last = -Infinity; x <= Math.min(width - 1, notice.x1); x++) {
+    let count = 0;
+    for (let y = notice.y0; y <= notice.y1; y++) if (kind[y * width + x] & colour) count++;
+    if (count < need) continue;
+    if (x - last > gap) blocks.push([x, x]); else blocks[blocks.length - 1][1] = x;
+    last = x;
+  }
+  const light = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return 0;
+    const p = (y * width + x) * 4;
+    return Math.min(1, Math.max(0, blueness(data[p], data[p + 1], data[p + 2]) / 70));
+  };
+  // The sign may stand a little higher or lower than the letters.
+  const top = Math.max(0, Math.round(notice.y0 - h * .4)), bottom = Math.min(height, Math.ceil(notice.y0 + h * 1.4));
+  let best: Sign | null = null, right = 0, sure = 0;
+  for (let i = 1; i < blocks.length; i++) {
+    const [from, to] = blocks[i], w = to - from + 1, [start, end] = blocks[i - 1], next = blocks[i + 1], after = end - start + 1 >= h * 2;
+    if (w < h * .6 || w > h * 1.9 || from - end - 1 < h * .4 || next && next[0] - to - 1 < h * .4 || !next && !after) continue;
+    let first = -1, last = -1;
+    for (let y = top; y < bottom; y++) {
+      let count = 0;
+      for (let x = from; x <= to; x++) if (kind[y * width + x] & colour) count++;
+      if (count >= Math.max(1, w * .12)) { if (first < 0) first = y; last = y; }
+    }
+    const { dead, down } = compareSign(light, { left: from, right: to + 1, top: first, bottom: last + 1 }, { top: notice.y0, height: h });
+    const likely = Math.max(dead, down);
+    // Elsewhere in the line a letter of another script may look like a sign.
+    if (likely >= Math.max(sure, after ? .6 : .93)) { sure = likely; best = dead > down ? 'dead' : 'down'; right = to + 1; }
+  }
+  return best && { sign: best, victim: picture(light, right, notice.y0, h) };
+}
+
 export function readPlates(crop: Crop): PlateReading {
-  const kind = classify(crop), { width, height } = crop;
-  const reward = findReward(crop, kind), notice = findNotice(crop, kind, reward);
+  const kind = classify(crop), { width, height } = crop, reward = findReward(crop, kind);
+  let colour = CYAN, notice = findNotice(crop, kind, reward, colour);
+  if (!notice) notice = findNotice(crop, kind, reward, colour = VIVID);
   if (!reward && !notice) return EMPTY_READING;
   const box = (b: Blob): Box => ({ x: b.x0 + crop.x, y: b.y0 + crop.y, width: b.x1 - b.x0 + 1, height: b.y1 - b.y0 + 1 });
   const middle = crop.frameWidth / 2 - crop.x;
@@ -221,9 +298,11 @@ export function readPlates(crop: Crop): PlateReading {
   const unit = reward ? reward.y1 - reward.y0 + 1 : (notice!.y1 - notice!.y0 + 1) * 1.2;
   const base = notice ? notice.y1 : reward!.y1 + unit * 1.5;
   const counter = share(kind, width, height, RED, middle - unit * 3.2, base + unit * .25, middle + unit * 3.2, base + unit * 1.75);
+  const sign = notice && readSign(crop, kind, notice, colour), h = notice ? notice.y1 - notice.y0 + 1 : 0;
   return {
     reward: reward && box(reward), notice: notice && box(notice), badge: notice ? readBadge(crop, notice) : null, counter,
-    text: notice ? letters(kind, width, notice, CYAN, middle - crop.frameHeight * .3, middle + crop.frameHeight * .3, TEXT_COLUMNS) : null,
-    name: notice ? letters(kind, width, notice, CYAN, notice.x0, notice.x0 + (notice.y1 - notice.y0 + 1) * 5.5, NAME_COLUMNS) : null,
+    text: notice ? letters(kind, width, notice, colour, middle - crop.frameHeight * .3, middle + crop.frameHeight * .3, TEXT_COLUMNS) : null,
+    name: notice ? letters(kind, width, notice, colour, notice.x0, notice.x0 + h * 5.5, NAME_COLUMNS) : null,
+    sign: sign && sign.sign, victim: sign && sign.victim,
   };
 }

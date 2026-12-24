@@ -84,7 +84,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
       </div>
       <div className="auto-side">
         {job?<Working/>:past?<Past record={past.record} url={past.url} onBack={()=>setPast(null)}/>:reel?<Finished reel={reel} busy={busy} onEdit={()=>void edit()} rate={memory.reels.find(r=>r.id===reel.id)?.complaints??[]} rules={describeRules(countRatings(memory))}/>:null}
-        {(problem||trouble)&&!job&&<div className="auto-problem" role="alert"><p>{trouble||problem!.text}</p><button type="button" className="text-button" onClick={()=>{setTrouble('');runner.dismiss();}}>Понятно</button></div>}
+        {(problem||trouble)&&!job&&<div className="auto-problem" role="alert"><p>{trouble||problem!.text}</p>{!trouble&&problem!.offer&&<button type="button" className="auto-offer" disabled={busy} onClick={()=>start(problem!.offer==='again'?runner.again:runner.draft)}><Icon name={problem!.offer==='again'?'again':'cut'}/>{problem!.offer==='again'?'Собрать из прошлых роликов':'Собрать черновик по звуку'}</button>}<button type="button" className="text-button" onClick={()=>{setTrouble('');runner.dismiss();}}>Понятно</button></div>}
         {notice&&!job&&<p className="auto-note" role="status">{notice}</p>}
         {!job&&<div className="auto-actions" data-first={!reel&&!past||undefined}>
           <button type="button" className="auto-go" disabled={busy} onClick={()=>start(runner.auto)}><Icon name={reel?'next':'star'}/><span><strong>{reel?'Найти другой':'Автомонтаж'}</strong><small>{reel?'Возьму новый ролик из ленты':'Сам найду ролик и соберу видео'}</small></span></button>

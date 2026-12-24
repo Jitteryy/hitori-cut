@@ -1,5 +1,6 @@
 import type { FightEvent } from './events';
 import type { Loudness } from './gunfire';
+import type { Words } from './screen';
 import type { Range } from './shots';
 
 /** What one recording contains. Plain data: it can be cached and sent between threads. */
@@ -10,10 +11,14 @@ export type Scan = {
   sound: Loudness | null;
   /** Share of the place for the title that is covered by somebody else's burned-in words. */
   clutter: number;
-  /** Stretches without a transition, and the transitions somebody already made. */
+  /** Somebody's subtitles low in the picture. */
+  words: Words;
+  /** Stretches without a transition, a menu or a picture over the game, and the transitions somebody already made. */
   shots: Range[]; cuts: number[];
   /** Every moment when the whole picture changed at once: cuts, but also a scope or a flash. */
   jumps: number[];
+  /** Average brightness of every half second, 0..255. */
+  light: number[];
   events: FightEvent[];
 };
 export type ScanTrouble = 'codec' | 'damaged' | 'empty' | 'browser';

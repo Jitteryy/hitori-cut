@@ -6,6 +6,7 @@ import {BATCH,shortlist} from '../src/auto/pick';
 import {DEFAULT_TASTE} from '../src/auto/plan';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
 import {samePattern} from '../src/auto/reposts';
+import {BUILT_IN_PHRASES} from '../src/auto/titles';
 import type {Feedback} from '../src/discovery';
 import type {Clip} from '../src/metro-feed';
 
@@ -62,6 +63,11 @@ test('the setup is kept, bad parts are dropped and a new voice does not erase th
   assert.equal(withVoice(again,voice('a')).voices[0].soundId,id('a'));
   const damaged=readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[{soundId:'../x'},voice('c')],music:{soundId:'no'},logoOpacity:7,phrases:[1,'']})}));
   assert.deepEqual([damaged.voices.length,damaged.music,damaged.logoOpacity],[1,null,EMPTY_KIT.logoOpacity]);assert.ok(damaged.phrases.length>5);
+});
+test('an untouched list of titles grows with the site, a changed one stays as it was typed',()=>{
+  const read=(phrases:string[])=>readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[voice('a')],phrases})})).phrases;
+  assert.deepEqual(read(BUILT_IN_PHRASES.slice(0,22)),[...BUILT_IN_PHRASES]);
+  assert.deepEqual(read([...BUILT_IN_PHRASES.slice(0,21),'Моя строка тут']),[...BUILT_IN_PHRASES.slice(0,21),'Моя строка тут']);
 });
 test('a lost file is named, so the person knows what to connect again',async()=>{
   const file=new File(['v'],'voice.mp3'),load=async(sound:string)=>{if(sound!==id('a'))throw new Error('gone');return file;};

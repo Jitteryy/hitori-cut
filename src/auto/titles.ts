@@ -4,33 +4,66 @@ export type Observed = {
   eliminations: number;
   /** No other elimination is in doubt, so the number can be said aloud: viewers count along. */
   exact: boolean;
-  /** Two confirmed ones within one continuous scene. */
-  double: boolean;
+  /** Two or three confirmed ones that follow each other at once within one continuous scene. */
+  double: boolean; triple: boolean;
   knocks: number;
+  /** The first thing that happens is a confirmed elimination within a second and a half, and the last one closes the video. */
+  quick: boolean; ending: boolean;
   seconds: number;
   /** The mode is known: the clip came from the Metro feed or shows its reward line. */
   metro: boolean;
   /** Enemy boxes were seen on the frames that made it into the edit. */
   overlay: boolean;
 };
-type Phrase = { text: string; when?: (seen: Observed) => boolean };
+type Phrase = { text: string; when?: (seen: Observed) => boolean;
+  /** How much it says about this very edit; 1 when nothing is given, 0 for a phrase that fits any video. */
+  worth?: (seen: Observed) => number };
 
-const metro = (seen: Observed) => seen.metro, overlay = (seen: Observed) => seen.overlay;
+const metro = (seen: Observed) => seen.metro, overlay = (seen: Observed) => seen.overlay, double = (seen: Observed) => seen.double, triple = (seen: Observed) => seen.triple;
+/** Many kills are worth naming; next to them two in a row are nothing special. */
+const counted = (seen: Observed) => seen.eliminations >= 6 ? 4 : 2, pair = (seen: Observed) => seen.eliminations >= 6 ? 0 : 3, rare = () => 3, plain = () => 0;
 const PHRASES: readonly Phrase[] = [
-  { text: 'Минус {число} за {секунды}', when: seen => seen.exact && seen.eliminations >= 4 },
-  { text: 'Считай вместе со мной: {киллы}', when: seen => seen.exact && seen.eliminations >= 3 },
-  { text: 'Парой пришли, парой легли', when: seen => seen.double },
-  { text: 'Двое в одном прицеле', when: seen => seen.double },
+  { text: 'Минус {число} за {секунды}', when: seen => seen.exact && seen.eliminations >= 4, worth: counted },
+  { text: 'Считай вместе со мной: {киллы}', when: seen => seen.exact && seen.eliminations >= 3, worth: counted },
+  { text: 'Тут {киллы}, проверь сам', when: seen => seen.exact && seen.eliminations >= 3, worth: counted },
+  { text: 'Парой пришли, парой легли', when: double, worth: pair },
+  { text: 'Двое в одном прицеле', when: double, worth: pair },
+  { text: 'Раз, два, кто третий?', when: seen => seen.double && !seen.triple, worth: pair },
+  { text: 'Один лёг, второй следом', when: double, worth: pair },
+  { text: 'Два килла подряд, засекай', when: double, worth: pair },
+  { text: 'Трое подряд, не моргай', when: triple, worth: rare },
+  { text: 'Первый, второй, третий, кто дальше?', when: triple, worth: rare },
+  { text: 'Начинаю сразу с килла', when: seen => seen.quick },
+  { text: 'Без разминки, сразу в бой', when: seen => seen.quick },
+  { text: 'Досмотри до последнего килла', when: seen => seen.ending },
+  { text: 'Самое вкусное в конце', when: seen => seen.ending },
   { text: 'Сначала нок, потом вопросы', when: seen => seen.knocks > 0 },
+  { text: 'Сначала роняю, потом здороваюсь', when: seen => seen.knocks > 0 },
   { text: 'Стены тут ничего не решают', when: overlay },
   { text: 'Спрятаться тут не получится', when: overlay },
   { text: 'Вижу всех, кто спрятался', when: overlay },
   { text: 'За углом тоже видно', when: overlay },
-  { text: 'Обычный вечер в метро', when: metro },
-  { text: 'В метро сегодня неспокойно', when: metro },
-  { text: 'Метро рояль без лишних слов', when: metro },
-  { text: 'Захожу в метро на минутку', when: metro },
-  { text: 'Кто последний в метро?', when: metro },
+  { text: 'Крысы, я вас вижу', when: overlay },
+  { text: 'Угадай, кто за стеной', when: overlay },
+  { text: 'С вх всё видно заранее', when: overlay },
+  { text: 'Сквозь стены всё видно', when: overlay },
+  { text: 'Прятаться уже поздно, ребята', when: overlay },
+  { text: 'Играем в прятки, я вожу', when: overlay },
+  { text: 'POV: видишь их раньше всех', when: overlay },
+  { text: 'POV: стены больше не мешают', when: overlay },
+  { text: 'Обычный вечер в метро', when: metro, worth: plain },
+  { text: 'В метро сегодня неспокойно', when: metro, worth: plain },
+  { text: 'Метро рояль без лишних слов', when: metro, worth: plain },
+  { text: 'Захожу в метро на минутку', when: metro, worth: plain },
+  { text: 'Кто последний в метро?', when: metro, worth: plain },
+  { text: 'Следующая станция: лобби', when: metro, worth: plain },
+  { text: 'Крысы, осторожно, двери закрываются', when: metro, worth: plain },
+  { text: 'Конечная, всем выйти из метро', when: metro, worth: plain },
+  { text: 'Метро закрыто, всем на выход', when: metro, worth: plain },
+  { text: 'Проезд в метро сегодня платный', when: metro, worth: plain },
+  { text: 'Без паники, это просто метро', when: metro, worth: plain },
+  { text: 'Метро рояль на спокойном', when: metro, worth: plain },
+  { text: 'POV: обычный заход в метро', when: metro, worth: plain },
   { text: 'Как тут вообще выжить?' },
   { text: 'Сколько их тут ещё?' },
   { text: 'Лут подождёт, сначала они' },
@@ -39,8 +72,18 @@ const PHRASES: readonly Phrase[] = [
   { text: 'Они даже не поняли откуда' },
   { text: 'Тут долго не задерживаются' },
   { text: 'Кто бы тут выжил?' },
+  { text: 'Кто тут ещё живой?' },
+  { text: 'Кто следующий на выход?' },
+  { text: 'Следующий, не задерживай очередь' },
+  { text: 'Лут сам себя не заберёт' },
+  { text: 'Я только за лутом, честно' },
+  { text: 'Иду за лутом, скоро вернусь' },
+  { text: 'Захожу проверить, кто тут' },
 ];
 export const BUILT_IN_PHRASES: readonly string[] = PHRASES.map(p => p.text);
+/** Size of the list the first version stored in the browser. Untouched, it gives way to the present one. */
+const FIRST_LIST = 22;
+export const isBuiltIn = (phrases: readonly string[]): boolean => phrases.every(p => BUILT_IN_PHRASES.includes(p)) && (phrases.length === BUILT_IN_PHRASES.length || phrases.length === FIRST_LIST);
 export const MAX_PHRASES = 80, MAX_PHRASE = 60;
 
 export function plural(n: number, one: string, few: string, many: string): string {
@@ -84,14 +127,14 @@ export function parsePhrases(text: string): string[] {
 
 /**
  * The phrase that fits and was not used for the longest time. `recent` lists used phrases, the newest last.
- * Among unused ones a phrase about this very edit goes before a general one.
+ * Among unused ones the phrase that says most about this very edit goes first.
  */
 export function chooseTitle(phrases: readonly string[], seen: Observed, recent: readonly string[], seed = 0): { phrase: string; title: string } {
   const list = (phrases.length ? phrases : BUILT_IN_PHRASES).filter(text => phraseFits(text, seen));
   const usable = list.length ? list : ['Как тут вообще выжить?'];
   const ranked = usable.map((phrase, i) => {
-    const special = PHRASES.find(p => p.text === phrase)?.when && !/метро/i.test(phrase) ? 1 : 0;
-    return { phrase, used: recent.lastIndexOf(phrase), special, order: (i + seed) % usable.length };
-  }).sort((a, b) => a.used - b.used || b.special - a.special || a.order - b.order);
+    const known = PHRASES.find(p => p.text === phrase), worth = known?.worth?.(seen) ?? (known?.when ? 1 : 0);
+    return { phrase, used: recent.lastIndexOf(phrase), worth, order: (i + seed) % usable.length };
+  }).sort((a, b) => a.used - b.used || b.worth - a.worth || a.order - b.order);
   return { phrase: ranked[0].phrase, title: fill(ranked[0].phrase, seen) };
 }

@@ -1,0 +1,69 @@
+name: Count kills in Metro clips
+on:
+  # Right after every search, so a new clip is counted within minutes.
+  workflow_run:
+    workflows: [Find Metro clips]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long to look at clips
+        default: '40'
+  push:
+    branches: [main]
+    paths: ['scripts/metro-fights.ts', 'src/auto/known.ts', '.github/workflows/fights.yml']
+concurrency: metro-fights
+permissions:
+  contents: read
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: command -v ffmpeg || { sudo apt-get update -qq; sudo apt-get install -yq --no-install-recommends ffmpeg > /dev/null; }
+      - name: Take the library and the numbers counted before
+        run: |
+          mkdir data
+          git fetch --depth 1 origin refs/heads/metro-index
+          git show FETCH_HEAD:library.json > data/library.json
+          git ls-remote --heads origin metro-fights > "$RUNNER_TEMP/ref"
+          if test -s "$RUNNER_TEMP/ref"; then
+            git fetch --depth 1 origin refs/heads/metro-fights
+            if git cat-file -e FETCH_HEAD:fights.json 2>/dev/null; then git show FETCH_HEAD:fights.json > data/fights.json; fi
+          fi
+      - run: node --import tsx scripts/metro-fights.ts data
+        env:
+          MINUTES: ${{ inputs.minutes }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fights
+          path: data/fights.json
+          retention-days: 1
+          if-no-files-found: error
+  publish:
+    needs: count
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: fights
+          path: ${{ runner.temp }}/result
+      - name: Replace the numbers with one commit, never touch the editor or the library
+        run: |
+          git switch --orphan fights
+          cp "$RUNNER_TEMP/result/fights.json" .
+          git add -- fights.json
+          git -c user.name=github-actions -c user.email=github-actions[bot]@users.noreply.github.com commit -q -m 'Refresh kill counts'
+          git push --force origin HEAD:refs/heads/metro-fights

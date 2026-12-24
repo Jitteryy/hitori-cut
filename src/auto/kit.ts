@@ -6,7 +6,7 @@ import { DEFAULT_LOGO_OPACITY } from '../branding';
 import type { FrameChoice } from './layout';
 import { suggestAccents, tidyWords } from './captions';
 import { createLoudness } from './gunfire';
-import { BUILT_IN_PHRASES, MAX_PHRASE, MAX_PHRASES } from './titles';
+import { BUILT_IN_PHRASES, isBuiltIn, MAX_PHRASE, MAX_PHRASES } from './titles';
 
 /** The words belong to one exact recording: the sound ID is a hash of the file. */
 export type VoiceKit = { soundId: string; name: string; duration: number; /** Average level of the speech, in decibels. */ level: number; words: SubtitleWord[] };
@@ -41,7 +41,7 @@ export function readKit(store: KitStore | undefined = globalThis.localStorage): 
     logoOpacity: between(raw.logoOpacity, 0, 1) ? raw.logoOpacity : EMPTY_KIT.logoOpacity,
     frame: raw.frame === 'fill' || raw.frame === 'whole' ? raw.frame : 'auto',
     gameVolume: between(raw.gameVolume, 0, 1) ? raw.gameVolume : 'auto',
-    effects: raw.effects !== false, phrases: phrases.length ? phrases : [...BUILT_IN_PHRASES],
+    effects: raw.effects !== false, phrases: phrases.length && !isBuiltIn(phrases) ? phrases : [...BUILT_IN_PHRASES],
   };
 }
 export function writeKit(kit: Kit, store: KitStore | undefined = globalThis.localStorage): void {

@@ -5,11 +5,13 @@ import { serializeProject, sourceKey } from '../project';
 import { exportRequest, outputFps, reelSeconds, reelSettings, type Voice } from './assemble';
 import { steadyWords } from './captions';
 import { KitProblem, type Kit, type KitFiles, type VoiceKit } from './kit';
+import type { Facts } from './known';
 import { addReel, addUnsuitable, alreadyUsed, avoidedClips, countRatings, forgetRatings, poorClips, toggleComplaint, type Complaint, type Memory, type Unsuitable } from './memory';
-import { BATCHES, shortlist } from './pick';
-import { confirmed, differs, DRAFT_TASTES, planEdits, shortage, type AutoEdit, type Footage, type Taste } from './plan';
+import { BATCH, BATCHES, shortlist } from './pick';
+import { confirmed, differs, DRAFT_TASTES, grounded, planEdits, shortage, type AutoEdit, type Footage, type Taste } from './plan';
 import { rulesFrom, type Rules } from './ratings';
 import { ScanProblem, type Scan } from './scan';
+import { covered } from './screen';
 import { chooseTitle, plural, type Observed } from './titles';
 
 /** A recording the person chose, or a clip of the feed that still has to be downloaded. */
@@ -17,7 +19,7 @@ export type Chosen = { file: File; clip?: Clip } | { file?: undefined; clip: Cli
 export type Stage = 'search' | 'download' | 'scan' | 'render' | 'save';
 export type Job = { mode: 'auto' | 'chosen' | 'remake'; stage: Stage; note: string; /** Null while the size of the work is unknown. */ progress: number | null; startedAt: number };
 export type ProblemKind = 'setup' | 'offline' | 'empty' | 'fights' | 'download' | 'codec' | 'render' | 'same';
-export type Problem = { kind: ProblemKind; text: string };
+export type Problem = { kind: ProblemKind; text: string; /** What is still possible if the person wants it: another edit of used clips, or a draft built on the sound of shots. */ offer?: 'again' | 'sound' };
 type Material = { source: VideoSource; scan: Scan; clip?: Clip };
 export type Reel = {
   id: string; url: string; blob: Blob; name: string; title: string; width: number; height: number; fps: 30 | 60; duration: number;
@@ -32,6 +34,8 @@ export type Deps = {
   kit(): Kit;
   open(kit: Kit): Promise<KitFiles>;
   library(signal: AbortSignal): Promise<Clip[]>;
+  /** Kills already counted in the clips of the feed. Without them the search only takes longer. */
+  known?(signal: AbortSignal): Promise<ReadonlyMap<string, Facts>>;
   feedback(): Feedback;
   /** For the automatic search: the file or nothing. */
   download(clip: Clip, signal: AbortSignal, report: (message: string, progress?: number) => void): Promise<File>;
@@ -51,25 +55,41 @@ export type Deps = {
 };
 /** Originals one press may download. The next press goes on from there. */
 export const MAX_ORIGINALS = 12;
+/** So many clips are compared by their kills before the first download. */
+const COMPARED = 40;
 /** After this long a clear clip that carries the voice is taken as it is, without looking for a stronger one. */
 const PATIENCE = 60_000;
 
+/** A pause in long counting, so the page answers and the work can be stopped. */
+const quick = async (signal: AbortSignal) => { await new Promise(done => setTimeout(done)); signal.throwIfAborted(); };
 class Stop extends Error { constructor(readonly problem: Problem) { super(problem.text); } }
+const SILENT: Problem = { kind: 'offline', text: 'Лента не отвечает. Проверь интернет и нажми ещё раз. Свой файл можно смонтировать и без сети.' };
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const seconds = (n: number) => `${Math.round(n)} ${plural(Math.round(n), 'секунду', 'секунды', 'секунд')}`;
 export const strong = (edit: AutoEdit): boolean => edit.eliminations >= 4 && edit.payoff <= 1.5 && edit.scenes.length >= 3;
-/** Fewer lines or frames than this look soft and jerky on a full-height phone screen, and the title is lost among somebody else's words. */
-export const crisp = (scan: Pick<Scan, 'width' | 'height' | 'fps' | 'clutter'>): boolean => Math.min(scan.width, scan.height) >= 680 && scan.fps >= 28 && scan.clutter < .18;
-const footageOf = ({ source, scan, clip }: Material): Footage => ({ sourceId: source.id, duration: scan.duration, events: scan.events, shots: scan.shots, moments: clip?.moments, jumps: scan.jumps });
-const patternOf = (scan: Scan) => scan.events.filter(e => e.kind !== 'action').map(e => Math.round(e.result * 100) / 100);
+/** Fewer lines or frames than this look soft and jerky on a full-height phone screen, and the title and the captions are lost among somebody else's words. */
+export const crisp = (scan: Pick<Scan, 'width' | 'height' | 'fps' | 'clutter' | 'words' | 'duration'>): boolean => Math.min(scan.width, scan.height) >= 680 && scan.fps >= 28 && scan.clutter < .18 && covered(scan.words, [{ start: 0, end: scan.duration }]) < .4;
+type Seen = { source: Pick<VideoSource, 'id'>; scan: Omit<Facts, 'score'>; clip?: Clip };
+const footageOf = ({ source, scan, clip }: Seen): Footage => ({ sourceId: source.id, duration: scan.duration, events: scan.events, shots: scan.shots, moments: clip?.moments, jumps: scan.jumps, light: scan.light });
+/** Of two clips with fights the clearer one wins a close race. */
+const worth = (edit: AutoEdit, scan: Pick<Scan, 'height'>, clip: Clip): number => edit.score + clip.clarity * .5 + (scan.height >= 1000 ? .5 : 0);
+const patternOf = (scan: Pick<Scan, 'events'>) => scan.events.filter(e => e.kind === 'elimination' || e.kind === 'knock').map(e => Math.round(e.result * 100) / 100);
+
+/** The scenes of an earlier reel, found again in a new analysis: a result may be dated a little differently. */
+const pastScenes = (signature: string, edit: AutoEdit) => signature.split('|').map(key => {
+  const time = Number(key.slice(key.lastIndexOf(':') + 1));
+  return { key: edit.scenes.find(s => Math.abs(s.first - time) < .45)?.key ?? `past:${time}` };
+});
 
 /** What the chosen edit shows, for the title. Nothing here is a guess. */
 export function observe(edit: AutoEdit, material: readonly Material[], length: number): Observed {
-  const clips = new Map(material.map(m => [m.source.id, m.clip]));
+  const clips = new Map(material.map(m => [m.source.id, m.clip])), order = edit.scenes.flatMap(s => s.events), last = order[order.length - 1];
+  // The most confirmed ones in a row, each at most three seconds after the one before.
+  const run = Math.max(0, ...edit.scenes.map(s => { const kills = s.events.filter(confirmed); let row = 0, most = 0; kills.forEach((e, i) => { row = i && e.result - kills[i - 1].result <= 3 ? row + 1 : 1; most = Math.max(most, row); }); return most; }));
   return {
     eliminations: edit.scenes.flatMap(s => s.events).filter(confirmed).length,
-    exact: edit.scenes.every(s => s.events.every(e => e.kind !== 'elimination' || confirmed(e))),
-    double: edit.scenes.some(s => { const kills = s.events.filter(confirmed); return kills.some((e, i) => i > 0 && e.result - kills[i - 1].result <= 3); }),
+    exact: edit.scenes.every(s => s.events.every(e => e.kind !== 'elimination' || confirmed(e))) && !material.some(m => m.scan.events.some(e => e.kind === 'unclear' && edit.segments.some(s => s.sourceId === m.source.id && e.result >= s.start && e.result <= s.start + s.duration))),
+    double: run >= 2, triple: run >= 3, quick: edit.payoff <= 1.5 && !!order[0] && confirmed(order[0]), ending: !!last && confirmed(last),
     knocks: edit.scenes.flatMap(s => s.events).filter(e => e.kind === 'knock').length,
     seconds: length,
     metro: material.some(m => !!m.clip) || edit.scenes.some(s => s.events.some(e => e.evidence.includes('reward'))),
@@ -84,7 +104,7 @@ export function reelName(title: string, now: number): string {
 
 export function createRunner(deps: Deps) {
   let state: AutoState = { job: null, reel: null, problem: null, notice: '', memory: deps.readMemory() };
-  let current: AbortController | null = null, serial = 0;
+  let current: AbortController | null = null, serial = 0, spare: Material[] = [];
   const listeners = new Set<() => void>(), scans = new Map<string, Scan>();
   const set = (patch: Partial<AutoState>) => { state = { ...state, ...patch }; for (const tell of listeners) tell(); };
   const stopped = () => state.reel ? 'Остановлено. Прошлый ролик на месте.' : 'Остановлено.';
@@ -131,9 +151,27 @@ export function createRunner(deps: Deps) {
     return { clip, scan, source: { id, file, url: '', name: file.name, duration: scan.duration, width: scan.width, height: scan.height, candidates: [], analyzed: true, audioAvailable: scan.sound !== null } };
   }
 
-  function plans(material: readonly Material[], voice: VoiceKit, taste: Taste, limit = 6): AutoEdit[] {
+  function plans(material: readonly Seen[], voice: VoiceKit, taste: Taste, limit = 6): AutoEdit[] {
     const fps = outputFps(material.map(m => m.scan));
     return planEdits(material.map(footageOf), reelSeconds(voice.duration, fps), fps, taste, limit);
+  }
+
+  /** Best first. Where the kills are already counted the very edit decides; a preview only promises, so those come after the strong ones. */
+  async function compare(list: readonly Clip[], known: ReadonlyMap<string, Facts>, { opened, rules }: Setup, signal: AbortSignal): Promise<{ queue: Clip[]; poor: number }> {
+    const counted = list.filter(c => known.has(c.id)).sort((a, b) => known.get(b.id)!.score - known.get(a.id)!.score).slice(0, COMPARED), rated: { clip: Clip; level: number; value: number }[] = [];
+    let poor = 0;
+    for (const [i, clip] of counted.entries()) {
+      const scan = known.get(clip.id)!, seen = { source: { id: clip.id }, scan, clip };
+      if (alreadyUsed(state.memory, patternOf(scan))) continue;
+      const edit = plans([seen], opened.voice, rules, 1)[0];
+      if (edit) rated.push({ clip, level: !crisp(scan) ? 1 : strong(edit) ? 4 : 2, value: worth(edit, scan, clip) });
+      else { poor++; const { events, seconds: enough } = shortage([footageOf(seen)], rules); if (events >= 2) rated.push({ clip, level: 0, value: enough }); }
+      if (i % 4 === 3) await quick(signal);
+    }
+    for (const [i, clip] of list.entries()) if (!known.has(clip.id)) rated.push({ clip, level: 3, value: -i });
+    rated.sort((a, b) => b.level - a.level || b.value - a.value);
+    // Short of kills alone, two or three of them together may still carry the voice.
+    return { queue: [...rated.filter(r => r.level), ...rated.filter(r => !r.level).slice(0, 3)].slice(0, BATCH).map(r => r.clip), poor };
   }
 
   async function make(setup: Setup, material: Material[], edit: AutoEdit, made: AutoEdit[], draft: boolean, startedAt: number, signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void): Promise<Reel> {
@@ -178,7 +216,7 @@ export function createRunner(deps: Deps) {
     const count = { offline: 0, file: 0, codec: 0, fights: 0 };
     const note = (item: Unsuitable) => remember(addUnsuitable(state.memory, item)), refused: string[] = [];
     type Load = { clip: Clip; where: string; note: string; progress: number | null; arrival: Promise<{ file?: File; error?: unknown }> };
-    let received = false, batch = 0, queue: Clip[] = [], shown: Load | null = null, ahead: Load | null = null;
+    let received = false, batch = 0, library: Clip[] = [], known: ReadonlyMap<string, Facts> = new Map(), poor = 0, queue: Clip[] = [], shown: Load | null = null, ahead: Load | null = null;
     const rest = new AbortController(), running = AbortSignal.any([signal, rest.signal]);
     const load = (): Load | null => {
       const clip = tried.size < MAX_ORIGINALS ? queue.shift() : undefined;
@@ -195,10 +233,10 @@ export function createRunner(deps: Deps) {
     const refill = async (): Promise<Load | null> => {
       if (batch >= BATCHES || good.length || tried.size >= MAX_ORIGINALS) return null;
       step('search', batch++ ? 'Беру следующие ролики' : 'Беру свежие ролики из ленты');
-      let clips: Clip[];
-      try { clips = await deps.library(signal); }
-      catch (error) { if (signal.aborted) throw error; if (tried.size) return null; throw new Stop({ kind: 'offline', text: 'Лента не отвечает. Проверь интернет и нажми ещё раз. Свой файл можно смонтировать и без сети.' }); }
-      queue = shortlist(clips, deps.feedback(), new Set([...avoidedClips(state.memory, deps.now()), ...tried]), rules, length, poorClips(state.memory));
+      try { [library, known] = await Promise.all([deps.library(signal), known.size ? known : deps.known?.(signal) ?? known]); }
+      catch (error) { if (signal.aborted) throw error; if (tried.size) return null; throw new Stop(SILENT); }
+      if (known.size) step('search', 'Сравниваю ролики ленты по киллам');
+      ({ queue, poor } = await compare(shortlist(library, deps.feedback(), new Set([...avoidedClips(state.memory, deps.now()), ...tried]), rules, length, poorClips(state.memory), Infinity), known, setup, signal));
       return load();
     };
     try {
@@ -238,7 +276,7 @@ export function createRunner(deps: Deps) {
         const edits = plans([found], opened.voice, rules);
         if (edits.length) {
           if (!crisp(found.scan)) note({ id: clip.id, at: deps.now(), why: 'poor' });
-          good.push({ material: [found], edits, crisp: crisp(found.scan), value: edits[0].score + clip.clarity * .5 + (found.scan.height >= 1000 ? .5 : 0) });
+          good.push({ material: [found], edits, crisp: crisp(found.scan), value: worth(edits[0], found.scan, clip) });
           // Clips that are only a last resort do not take the place of a clear one.
           if (crisp(found.scan) && (strong(edits[0]) || deps.now() - startedAt > PATIENCE) || good.filter(g => g.crisp).length >= 3 || good.length >= 5) break;
         } else {
@@ -256,7 +294,10 @@ export function createRunner(deps: Deps) {
       const material = pick.map(r => r.m), edits = plans(material, opened.voice, rules);
       if (edits.length) return { material, edits };
     }
-    if (!tried.size) throw new Stop({ kind: 'empty', text: 'Новых подходящих роликов пока нет: всё найденное уже было в монтаже или отклонено. Поиск работает сам, загляни позже. Или смонтируй свой файл.' });
+    if (!tried.size) {
+      const used = new Set(state.memory.reels.flatMap(r => r.clips)), again = library.some(c => used.has(c.id));
+      throw new Stop({ kind: 'empty', text: `Новых подходящих роликов пока нет: ${poor ? 'в свежих мало киллов для твоей озвучки, остальные уже были в монтаже или отклонены' : 'всё найденное уже было в монтаже или отклонено'}. Поиск работает сам, загляни позже. ${again ? 'А пока могу собрать новый монтаж из прошлых роликов: с другими киллами.' : 'Или смонтируй свой файл.'}`, ...(again ? { offer: 'again' as const } : {}) });
+    }
     if (count.fights) throw new Stop({ kind: 'fights', text: `Проверено роликов: ${tried.size}. Ни в одном не хватило киллов на всю озвучку. Нажми ещё раз, и я проверю следующие.` });
     if (count.codec) throw new Stop({ kind: 'codec', text: 'Браузер не читает видео в формате этих роликов. Открой сайт в свежем Chrome или Edge на компьютере.' });
     throw new Stop({ kind: 'download', text: count.offline ? 'Ролики не скачались: нет связи с Kuaishou. Проверь интернет и нажми ещё раз. Или выбери свой файл.' : 'Ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже или выбери свой файл.' });
@@ -272,6 +313,41 @@ export function createRunner(deps: Deps) {
         const setup = await begin();
         const { material, edits } = await search(setup, startedAt, signal, step);
         return make(setup, material, edits[0], [], false, startedAt, signal, step);
+      });
+    },
+    /** On request, when the feed has nothing new: another edit of a clip that was already used, with other kills and another opening. */
+    again(): Promise<boolean> {
+      const startedAt = deps.now();
+      return run('auto', async (signal, step) => {
+        const setup = await begin(), times = new Map<string, number>(), failed = new Set(state.memory.unsuitable.filter(u => u.why === 'codec').map(u => u.id));
+        for (const id of state.memory.reels.flatMap(r => r.clips)) times.set(id, (times.get(id) ?? 0) + 1);
+        step('search', 'Смотрю прошлые ролики');
+        let library: Clip[], known: ReadonlyMap<string, Facts> = new Map();
+        try { [library, known] = await Promise.all([deps.library(signal), deps.known?.(signal) ?? known]); } catch (error) { if (signal.aborted) throw error; throw new Stop(SILENT); }
+        // An edit that differs from every earlier one of the same clip.
+        const other = (seen: Seen, clip: Clip) => { const before = state.memory.reels.filter(r => r.clips.includes(clip.id)); return plans([seen], setup.opened.voice, setup.rules, 24).find(e => before.every(r => differs(pastScenes(r.signature, e), e.scenes))); };
+        const list: Clip[] = [];
+        // Where the kills are counted it is clear without a download that nothing else can be made.
+        for (const clip of shortlist(library.filter(c => times.has(c.id)), deps.feedback(), failed, setup.rules, reelSeconds(setup.opened.voice.duration, 30), poorClips(state.memory), Infinity).sort((a, b) => times.get(a.id)! - times.get(b.id)!)) {
+          const scan = known.get(clip.id);
+          if (!scan || other({ source: { id: clip.id }, scan, clip }, clip)) list.push(clip);
+          if (list.length >= MAX_ORIGINALS) break;
+          await quick(signal);
+        }
+        let spare: { found: Material; edit: AutoEdit } | undefined, silent = 0;
+        for (const [i, clip] of list.entries()) {
+          const where = `Ролик ${i + 1}`;
+          step('download', `${where}: скачиваю`, 0);
+          let found: Material;
+          try { found = await analyse(await deps.download(clip, signal, (_text, progress) => step('download', `${where}: скачиваю`, progress ?? null)), clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу другие киллы`); }
+          catch (error) { if (signal.aborted) throw error; if (error instanceof ScanProblem) continue; if (++silent >= 4) break; continue; }
+          const edit = other(found, clip);
+          if (!edit) continue;
+          if (crisp(found.scan)) return make(setup, [found], edit, [], false, startedAt, signal, step);
+          spare ??= { found, edit };
+        }
+        if (spare) return make(setup, [spare.found], spare.edit, [], false, startedAt, signal, step);
+        throw new Stop(silent ? { kind: 'download', text: 'Прошлые ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже или выбери свой файл.' } : { kind: 'same', text: 'Из прошлых роликов другого монтажа уже не собрать: остальные киллы слабее или повторяются. Загляни позже или смонтируй свой файл.' });
       });
     },
     /** The same edit from what the person chose. The choice is never replaced by another clip. */
@@ -293,12 +369,26 @@ export function createRunner(deps: Deps) {
         if (material.some(m => m.scan.duration > 301)) throw new Stop({ kind: 'fights', text: 'Запись длиннее 5 минут. Сначала вырежи из неё нужный кусок в редакторе.' });
         let edits = plans(material, setup.opened.voice, setup.rules);
         const draft = !edits.length;
-        for (const taste of DRAFT_TASTES) if (!edits.length) edits = plans(material, setup.opened.voice, taste);
+        for (const taste of DRAFT_TASTES) if (!edits.length) edits = plans(material, setup.opened.voice, taste, 24).filter(grounded);
         if (!edits.length) {
-          const { events, seconds: enough } = shortage(material.map(footageOf), DRAFT_TASTES[1]);
-          throw new Stop({ kind: 'fights', text: events ? `Киллов здесь мало: ${events} ${plural(events, 'момент', 'момента', 'моментов')}, это примерно на ${seconds(enough)} из ${Math.round(reelSeconds(setup.opened.voice.duration, 30))}. Возьми запись подлиннее или несколько файлов сразу.` : 'В этой записи не нашлось киллов. Нужна запись боя, где игра показывает надпись о килле внизу экрана.' });
+          const { events, seconds: enough } = shortage(material.map(footageOf), DRAFT_TASTES[1]), noise = DRAFT_TASTES.some(taste => plans(material, setup.opened.voice, taste, 1).length > 0);
+          spare = noise ? material : [];
+          const more = noise ? ' Или соберу черновик по звуку выстрелов, но его придётся проверить руками.' : '';
+          throw new Stop({ ...(noise ? { offer: 'sound' as const } : {}), kind: 'fights', text: events ? `Киллов здесь мало: ${events} ${plural(events, 'момент', 'момента', 'моментов')}, это примерно на ${seconds(enough)} из ${Math.round(reelSeconds(setup.opened.voice.duration, 30))}. Возьми запись подлиннее или несколько файлов сразу.${more}` : `В этой записи не нашлось киллов. Нужна запись боя, где игра показывает надпись о килле внизу экрана.${more}` });
         }
         return make(setup, material, edits[0], [], draft, startedAt, signal, step);
+      });
+    },
+    /** Only on request: scenes chosen by the sound of shots, always labelled as a draft. */
+    draft(): Promise<boolean> {
+      const startedAt = deps.now(), material = spare;
+      if (!material.length || state.job) return Promise.resolve(false);
+      return run('chosen', async (signal, step) => {
+        const setup = await begin();
+        let edits: AutoEdit[] = [];
+        for (const taste of DRAFT_TASTES) if (!edits.length) edits = plans(material, setup.opened.voice, taste);
+        if (!edits.length) throw new Stop({ kind: 'fights', text: 'Из этой записи не собрать даже черновик: выстрелов почти не слышно.' });
+        return make(setup, material, edits[0], [], true, startedAt, signal, step);
       });
     },
     /** Another edit of the same footage: a new opening and other moments. */

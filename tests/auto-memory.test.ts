@@ -77,6 +77,9 @@ test('complaints move plain numbers, are explained in words and can be put back'
   assert.equal(describeRules(countRatings(memory)).length,3);
   assert.equal(countRatings(toggleComplaint(memory,'1','gaps')).gaps,0,'pressed again');
   assert.equal(rulesFrom({...none,kills:2}).knocks,false);
+  // The person's own wish for the look before the shot, and pauses shorten it.
+  assert.equal(rulesFrom(none).look,DEFAULT_TASTE.look);assert.equal(rulesFrom(none,true,2).look,2);assert.equal(rulesFrom({...none,gaps:1},true,2).look,.9);assert.equal(rulesFrom({...none,gaps:1},true,.6).look,.6);
+  assert.equal(readKit({getItem:()=>JSON.stringify({look:1.8}),setItem(){}}).look,1.8);assert.equal(readKit({getItem:()=>JSON.stringify({look:9}),setItem(){}}).look,DEFAULT_TASTE.look);
   assert.equal(rulesFrom({...none,effects:1}).punch,false);assert.equal(rulesFrom({...none,effects:2}).accents,false);assert.equal(rulesFrom(none,false).punch,false);
   assert.deepEqual(countRatings(forgetRatings(memory,3000)),none);
 });

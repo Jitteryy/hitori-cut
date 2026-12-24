@@ -35,7 +35,7 @@ test('the edit fills the voice to the frame, pays off at once and shows no momen
       const frames=edit.segments.map(s=>s.duration*fps);
       assert.ok(frames.every(n=>Math.abs(n-Math.round(n))<1e-6));
       assert.equal(Math.round(frames.reduce((a,b)=>a+b,0)),Math.round(LENGTH*fps));
-      assert.ok(edit.payoff<=1.5&&edit.payoff>=.6);
+      assert.ok(edit.payoff<=2.8&&edit.payoff>=.6);
       const order=[...edit.segments].sort((a,b)=>a.start-b.start);
       order.forEach((s,i)=>assert.ok(!i||s.start>=order[i-1].start+order[i-1].duration-1e-6,'overlap'));
       // Every piece contains its own result with something before and after it.
@@ -78,8 +78,19 @@ test('a scope or a cut right at the edge of a piece moves the edge, and the leng
   assert.deepEqual(edit.scenes.map(s=>s.key),plain.scenes.map(s=>s.key));
   for(const s of edit.segments)for(const j of jumps)assert.ok(!(j>s.start&&j<s.start+.28||j<s.start+s.duration&&j>s.start+s.duration-.28),`${j} in ${s.start}-${s.start+s.duration}`);
   assert.equal(Math.round(edit.segments.reduce((sum,s)=>sum+s.duration*60,0)),Math.round(LENGTH*60));
-  assert.ok(edit.payoff<=1.5);
+  assert.ok(edit.payoff<=2.8);
   edit.segments.forEach((s,i)=>assert.ok(Math.abs(s.start-plain.segments[i].start)<.6,'a small move'));
+});
+test('the enemy is seen before the first shot, and no earlier shooting comes into the scene',()=>{
+  // Every fight: the first shot 0.9 s before the kill, two quiet seconds before it.
+  const calm=footage([6,13,20,27,34,41,48].map(t=>event(t,'elimination',{start:t-.9,calm:2}))),looks=(edit:ReturnType<typeof planEdits>[0])=>edit.segments.map((s,i)=>edit.scenes[i].events[0].start-s.start);
+  const usual=planEdits([calm],LENGTH,30)[0];assert.ok(looks(usual).every(v=>v>=.85&&v<=1.95),looks(usual).join());
+  const longer=planEdits([calm],LENGTH,30,{...DEFAULT_TASTE,look:2,maxLook:2.9,maxLead:5.5,maxOpening:3.5})[0];assert.ok(looks(longer).every(v=>v>=1.35&&v<=1.95),looks(longer).join());
+  // Half a second of silence: the scene still lasts long enough to understand it.
+  const busy=footage([6,13,20,27,34,41,48,55].map(t=>event(t,'elimination',{start:t-.4,calm:.5})));
+  for(const [i,s] of planEdits([busy],LENGTH,30)[0].segments.entries())assert.ok(planEdits([busy],LENGTH,30)[0].scenes[i].first-s.start>=1.2);
+  // Of two equal kills the one with time to look is worth more.
+  const [ready,sudden]=findScenes(footage([event(10,'elimination',{start:8.6,calm:2}),event(30,'elimination',{start:28.6,calm:0})]));assert.ok(ready.strength>sudden.strength*1.3);
 });
 test('two kills in a row stay one scene, the result before it is not shown again',()=>{
   const scenes=findScenes(footage([event(5),event(6.5),event(8.2),event(20)]));

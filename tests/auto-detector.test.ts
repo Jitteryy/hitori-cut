@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fightEvents,SAME_NAME,type Sample} from '../src/auto/events';
+import {fightEvents,openingShot,SAME_NAME,type Sample} from '../src/auto/events';
 import {createLoudness,gunshots,loudnessBetween} from '../src/auto/gunfire';
 import {EMPTY_READING,NOTICE_AREA,readPlates,sameText,sameVictim,type Crop} from '../src/auto/plates';
 import {covered,createScreen} from '../src/auto/screen';
@@ -276,4 +276,15 @@ test('loudness is measured without drift and silence counts as silence',()=>{
   assert.ok(Math.abs(loudnessBetween(noise,0,1.9)-loudnessBetween(noise,2.1,4)-20)<.6);
   assert.equal(loudnessBetween(null,0,1),-100);
   const meter=createLoudness(44100);meter.skip(1);meter.add(new Float32Array(44100));assert.equal(meter.finish().all.length,200);
+});
+test('a fight begins with the first shot after a pause, and nothing before a cut belongs to it',()=>{
+  assert.equal(openingShot([],10),null);assert.equal(openingShot([5,6],10),null);
+  // One burst after three quiet seconds.
+  const burst=openingShot([6,9.2,9.3,9.4,9.8],10)!;assert.equal(burst.from,9.2);assert.ok(Math.abs(burst.calm-3.2)<1e-9);
+  // A long pause a little earlier is better than a short one right before the kill.
+  assert.equal(openingShot([5,7.6,7.9,8.2,8.8,9.6,9.9],10)!.from,7.6);
+  // The shooting never stops: the last second and a half of it.
+  const steady=openingShot(Array.from({length:60},(_,i)=>4+i*.1),9.9)!;assert.equal(steady.calm,0);assert.ok(steady.from>8.2&&steady.from<8.6);
+  // The recording was cut at 8.5: shots before it are another fight, and the time to look begins there.
+  const cut=openingShot([7,8,9.4,9.6],10,8.5)!;assert.equal(cut.from,9.4);assert.ok(Math.abs(cut.calm-.9)<1e-9);
 });

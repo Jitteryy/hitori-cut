@@ -16,10 +16,11 @@ const RICH=[4,10,16,22,28,34,40,46],FEW=[5,14,23,32,41];
 
 test('counted kills travel as short numbers and come back the same',()=>{
   const full=facts(RICH,{clutter:.0312,words:{times:[{start:1.234,end:5}],top:.78,bottom:.861},shots:[{start:0,end:20.126},{start:20.2,end:60}],jumps:[3.337,20.15],light:[12,80,255],score:9.128,
-    events:[event(4),event(7,'knock',{own:false,confidence:.66,evidence:['notice']}),event(11,'action',{evidence:['shots'],area:null,confidence:.4}),event(20,'unclear',{confidence:.3})]});
+    events:[event(4,'elimination',{calm:1.25}),event(7,'knock',{own:false,confidence:.66,evidence:['notice']}),event(11,'action',{evidence:['shots'],area:null,confidence:.4}),event(20,'unclear',{confidence:.3})]});
   const text=JSON.stringify({version:1,clips:{[id('a')]:{r:1,...packFacts(full) as object}}}),back=parseFacts(JSON.parse(text)).get(id('a'))!;
   assert.deepEqual([back.duration,back.width,back.height,back.fps,back.clutter,back.score],[60,1556,720,30,.031,9.13]);
   assert.deepEqual(back.words,{times:[{start:1.23,end:5}],top:.78,bottom:.861});assert.deepEqual(back.shots,[{start:0,end:20.13},{start:20.2,end:60}]);assert.deepEqual(back.jumps,[3.34,20.15]);assert.deepEqual(back.light,[12,80,255]);
+  assert.deepEqual(back.events.map(e=>e.calm),[1.25,undefined,undefined,undefined]);
   assert.deepEqual(back.events.map(e=>[e.kind,e.result,e.own,e.confidence,e.evidence.includes('reward'),!!e.area]),[['elimination',4,true,.9,true,true],['knock',7,false,.66,false,true],['action',11,true,.4,false,false],['unclear',20,true,.3,true,true]]);
   assert.ok(back.events.every(e=>e.sourceId===id('a')));assert.ok(text.length<700,`${text.length}`);
 });
@@ -50,7 +51,7 @@ test('of two equal clips the one where the cheat is seen is taken, and the page 
 });
 test('a tenth of a second does not cost a promised clip: the counted dates are used where the page falls short',async()=>{
   // Eight kills in half a minute. The page dates the last one a little later, too close to the end of the recording to be shown.
-  const times=[3.9,5.2,8.5,11.9,16.9,20.4,24.1],known={short:facts([...times,28.4],{duration:28.8,shots:[{start:0,end:28.8}]})},own={short:facts([...times,28.52],{duration:28.8,shots:[{start:0,end:12.4},{start:12.9,end:17.2},{start:17.9,end:21.3},{start:21.6,end:28.8}]})};
+  const times=[3.9,5.2,8.5,11.9,16.9,20.4,24.1],known={short:facts([...times,28.4],{duration:28.8,shots:[{start:0,end:28.8}]})},own={short:facts([...times,28.52],{duration:28.8,shots:[{start:2.6,end:12.4},{start:15.6,end:17.7},{start:19.2,end:21.3},{start:22.9,end:28.8}]})};
   const bare=world(own,undefined);assert.equal(await bare.runner.auto(),false,'by its own look the page has too little');
   const w=world(own,known);assert.equal(await w.runner.auto(),true);assert.deepEqual(w.used(),['short']);assert.ok(w.memory().reels[0].shown!.includes(28.4));assert.deepEqual(w.memory().unsuitable,[]);
   // The same when the person picks this clip: no draft.

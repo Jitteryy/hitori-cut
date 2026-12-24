@@ -6,17 +6,18 @@ import { LIGHT_STEP, type Range } from './shots';
 export type Footage = { sourceId: string; duration: number; events: readonly FightEvent[]; shots: readonly Range[]; /** Times with a clearly visible overlay, when the feed knows them. */ moments?: readonly number[]; /** Moments when the whole picture changes at once: a cut, a scope, a flash. */ jumps?: readonly number[]; /** Average brightness, 0..255, of every LIGHT_STEP seconds. */ light?: readonly number[]; /** When somebody's subtitles are on the screen. */ words?: readonly Range[] };
 /** Rules the ratings can move. They are plain numbers, not a trained model. */
 export type Taste = {
-  /** Longest lead-in before a result, in seconds. Shorter means fewer pauses. */
-  maxLead: number;
-  /** The same for the very first result, and the longest look after any result. */
-  maxOpening: number; maxTail: number;
+  /** How long the enemy is seen before the first shot, in seconds: usually and at most. The very first scene takes two thirds of it. */
+  look: number; maxLook: number;
+  /** Longest lead-in before a result, look and shooting together. The same for the very first result, and the longest look after any result. */
+  maxLead: number; maxOpening: number; maxTail: number;
   minConfidence: number;
   knocks: boolean;
   /** One small push into the picture on the last kill. */
   punch: boolean;
 };
-export const DEFAULT_TASTE: Taste = { maxLead: 2.6, maxOpening: 1.3, maxTail: 1.3, minConfidence: .6, knocks: true, punch: true };
-const DRAFT_TASTE: Taste = { ...DEFAULT_TASTE, maxLead: 4.6, punch: false }, LOOSE_TASTE: Taste = { ...DRAFT_TASTE, maxLead: 7, maxOpening: 2.6, maxTail: 2.6 };
+export const DEFAULT_LOOK = 1.3;
+export const DEFAULT_TASTE: Taste = { look: DEFAULT_LOOK, maxLook: 2.2, maxLead: 4.8, maxOpening: 2.8, maxTail: 1.3, minConfidence: .6, knocks: true, punch: true };
+const DRAFT_TASTE: Taste = { ...DEFAULT_TASTE, maxLook: 4, maxLead: 6, punch: false }, LOOSE_TASTE: Taste = { ...DRAFT_TASTE, maxLook: 6.5, maxLead: 8, maxOpening: 4, maxTail: 2.6 };
 /**
  * For a recording the person chose, when the usual rules give nothing: first longer lead-ins to real kills,
  * only then moments known by their sound alone. The result is always labelled as a draft.
@@ -57,6 +58,9 @@ const seen = (light: readonly number[] | undefined, from: number, to: number): n
 };
 const worth = (e: FightEvent) => (e.kind === 'elimination' ? 1 : e.kind === 'knock' ? .7 : .3) * (.6 + .4 * e.confidence);
 
+/** From the first shot to the result. */
+const fireOf = (e: FightEvent) => Math.max(0, e.result - e.start);
+
 /** Kills that follow each other at once stay one continuous scene. */
 export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scene[] {
   const { sourceId, shots, moments, light, words, jumps = [] } = footage, all = footage.events.filter(e => e.kind !== 'unclear').sort((a, b) => a.result - b.result);
@@ -86,7 +90,7 @@ export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scen
     const first = group[0].result, last = group[group.length - 1].result, from = all.indexOf(group[0]), to = all.indexOf(group[group.length - 1]);
     // An earlier result must not be shown twice, a later one must not be spoiled.
     // The line of an earlier result stays for a while. The scene begins without it where the lead-in allows that.
-    const before = all[from - 1], gone = before ? before.end + .06 : 0, old = !!before && first - gone < FRESH;
+    const before = all[from - 1], gone = before ? before.end + .06 : 0, old = !!before && first - gone < Math.max(FRESH, fireOf(group[0]) + Math.min(taste.look * .7, group[0].calm ?? Infinity));
     const floor = Math.max(shot.start + EDGE, before ? old ? before.result + .45 : gone : 0, i ? border(parts[i - 1], group) + EDGE / 2 : 0);
     const ceiling = Math.min(shot.end - EDGE, footage.duration - EDGE, all[to + 1] ? all[to + 1].result - .1 : Infinity, parts[i + 1] ? border(group, parts[i + 1]) - EDGE / 2 : Infinity);
     const lead = first - floor, tail = ceiling - last;
@@ -99,6 +103,8 @@ export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scen
     if (sights.length) strength *= .5 + .7 * sights.reduce((a, b) => a + b, 0) / sights.length;
     else if (moments?.some(m => m > first - 2.5 && m < last + .6)) strength *= 1.12;
     strength *= seen(light, first - 1.6, last + .6);
+    // A scene that can only begin with the shooting itself leaves no time to find the enemy.
+    strength *= .6 + .4 * clamp(Math.min(first - floor - fireOf(group[0]), group[0].calm ?? Infinity) / .8, 0, 1);
     // Of two equal fights the one without somebody's words looks better.
     if (words?.some(w => w.start < last + .5 && w.end > first - 1.2)) strength *= .85;
     const key = (e: FightEvent) => `${sourceId}:${e.result.toFixed(2)}`, follows = old && i && parts[i - 1].includes(before) ? { follows: key(parts[i - 1][0]) } : {};
@@ -108,12 +114,13 @@ export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scen
 
 type Part = { lead: number; tail: number };
 type Limits = { lead: [number, number, number]; tail: [number, number, number] };
-/** Least, comfortable and longest time before and after the result. The opening pays off at once. */
+/** Least, comfortable and longest time before and after the result. Before the first shot there is time to see the enemy, and no earlier shooting unless the scene would be over at once. The opening pays off sooner. */
 function limits(scene: Scene, taste: Taste, opening: boolean): Limits {
-  const max = Math.min(scene.lead, opening ? taste.maxOpening : taste.maxLead), wanted = scene.events[0].result - scene.events[0].start;
-  const min = Math.min(max, Math.max(LEAD, Math.min(1.2, scene.first - scene.events[0].action + .45)));
+  const event = scene.events[0], fire = fireOf(event), before = (look: number) => fire + Math.max(Math.min(look, (event.calm ?? Infinity) - .12), Math.min(look, 1.6 - fire), .3);
+  const max = Math.min(scene.lead, opening ? taste.maxOpening : taste.maxLead, Math.max(LEAD, before(opening ? taste.look : taste.maxLook))), wanted = before(taste.look * (opening ? .67 : 1));
+  const min = Math.min(max, Math.max(LEAD, Math.min(1.2, scene.first - event.action + .45), Math.min(before(taste.look * .7), 4.2)));
   const top = Math.min(scene.tail, taste.maxTail), low = Math.min(scene.tail, TAIL);
-  return { lead: [min, clamp(opening ? 1.1 : clamp(wanted, 1.1, 2), min, max), max], tail: [low, clamp(.8, low, top), top] };
+  return { lead: [min, clamp(Math.max(1.1, wanted), min, max), max], tail: [low, clamp(.8, low, top), top] };
 }
 
 /** Exact lengths in output frames, or null when the footage cannot fill the time. */
@@ -200,6 +207,8 @@ function build(order: readonly Scene[], frames: number, fps: number, taste: Tast
 
 /** The price of showing one result twice. */
 const REPEAT = .8;
+/** An opening that takes longer than this to its first result is worth a little less for every second more. */
+const PROMPT = 1.6, WAIT = .35;
 /** By the number of scenes. Four to seven leave time to see the aiming; an eighth has to be worth a whole kill. */
 const SIZES = [-9, -6, -2.2, -.7, 0, .25, .3, .15, -.9, -1.9];
 /** A kill that was already shown in another edit counts for this part of its strength, so the ones nobody has seen come first. */
@@ -215,6 +224,7 @@ export function planEdits(footage: readonly Footage[], length: number, fps: Outp
   const scenes = footage.flatMap(f => findScenes(f, taste)).map(s => shown.length ? { ...s, strength: s.strength * (1 - (1 - SHOWN) * familiar(s.events, shown)) } : s).sort((a, b) => b.strength - a.strength).slice(0, 13).sort(byTime);
   const plain = scenes.map(s => { const l = limits(s, taste, false), body = s.last - s.first; return [0, 1, 2].map(i => body + l.lead[i] + l.tail[i]); });
   const ahead = scenes.map(s => { const l = limits(s, taste, true), body = s.last - s.first; return [0, 1, 2].map(i => body + l.lead[i] + l.tail[i]); });
+  const first = scenes.map(s => limits(s, taste, true).lead[1]);
   // An old line is only natural right after its own scene.
   const pairs = scenes.flatMap((s, i) => { const before = s.follows ? scenes.findIndex(o => o.key === s.follows) : -1; return before < 0 ? [] : [[before, i]]; });
   const found: { mask: number; opening: number; final: number; score: number }[] = [];
@@ -231,7 +241,7 @@ export function planEdits(footage: readonly Footage[], length: number, fps: Outp
       const pause = Math.max(0, length - wanted) / length, rush = Math.max(0, wanted - length) / length;
       const place = (i: number) => i === opening ? -1 : i === final ? members.length : members.filter(m => m < i && m !== opening && m !== final).length;
       const repeats = pairs.filter(([a, b]) => mask & 1 << a && mask & 1 << b && !(place(a) < place(b) && !members.some(m => place(m) > place(a) && place(m) < place(b)))).length;
-      found.push({ mask, opening, final, score: strength + .9 * scenes[opening].strength + (others.length ? .6 * scenes[final].strength : 0) - 4.2 * pause - 1.6 * rush - REPEAT * repeats + SIZES[members.length] });
+      found.push({ mask, opening, final, score: strength + .9 * scenes[opening].strength + (others.length ? .6 * scenes[final].strength : 0) - 4.2 * pause - 5 * rush - WAIT * Math.max(0, first[opening] - PROMPT) - REPEAT * repeats + SIZES[members.length] });
     }
   }
   found.sort((a, b) => b.score - a.score || a.mask - b.mask || a.opening - b.opening);

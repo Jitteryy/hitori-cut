@@ -47,14 +47,15 @@ All of it can be changed or turned off in **Настройки автомонт�
 
 ### How moments are found
 
-Everything runs in the browser. A worker decodes the recording and reads the place where the game itself reports a result: the notice line with its squad badge and the small sign between the two names, the reward row and the red kill counter. Gunfire in the sound track shows where the fight begins.
+Everything runs in the browser. A worker decodes the recording and reads the place where the game itself reports a result: the notice line with its squad badge and the small sign between the two names, the reward row and the red kill counter. Gunfire in the sound track shows where the fight begins: with the first shot after a pause.
 
 - The sign in the line decides: a gravestone or a cross-hair is an **elimination**, a crawling man is a **knock** and is never called a kill. A small linear classifier learnt from marked lines reads it. The game rewards loot as well, so a reward without a readable line proves nothing. Where only the sign cannot be read, the reward that came with the line, or the red counter, decides. Badge and shots only make a result more certain. Lines of a squad mate are ignored, unless the game rewards the player for them: that enemy was knocked by the player and only finished by the mate. A notice that stays on screen is counted once, also when somebody runs in front of it or the recording is slowed down. The game writes the reward at once and its own line up to 0.4 seconds later, so an old line under a new reward is not one more kill.
 - Sound or movement alone gives a guess, used only in a labelled draft. The screen shows confirmed kills, knocks and doubtful moments separately, and the title counts only confirmed kills. It names a number only when no kill in the video is in doubt.
 - Cuts already present in the recording are found first, and a piece never crosses one. When the whole picture changes at once, the mini-map tells whether it was a cut or only a scope: the map is the part of the corner that hardly moves from frame to frame and still differs over the whole recording.
 - A piece does not begin or end with a scrap of another picture. If a cut, a scope or a flash lies within half a second of its edge, the edges of all pieces move a little and the length stays the same. Neighbouring pieces cannot overlap, so nothing is shown twice.
 - **The cheat should be seen.** For the clips of the feed the finder's network looks at three pictures right before every kill and says how clearly an enemy is marked there. A kill where nothing of the cheat is seen counts for about half, so the video and the choice of the clip go to the fights that show it. In your own files nobody has looked, there every kill counts the same.
-- The opening pays off within 1.5 seconds, a strong moment closes the video, and four to seven scenes are preferred. A fight in the dark counts for less, because little of it is seen on a phone. The last kill gets one small push into the picture, which can be turned off.
+- **First the enemy, then the shot.** A scene begins about 1.3 s before the first shot (**Настройки автомонтажа → Картинка → Смотреть на врага до выстрела**, 0.5 to 2.5 s), but not in an earlier burst and never before a cut of the recording. Where the shooting never pauses, the kill comes at least about a second and a half after the beginning. A scene without such a look counts for less.
+- The first kill comes within 2.8 seconds, sooner where the footage allows it, a strong moment closes the video, and four to seven scenes are preferred. A fight in the dark counts for less, because little of it is seen on a phone. The last kill gets one small push into the picture, which can be turned off.
 - Menus, the bag and pictures laid over the game are left out. If somebody's subtitles stay in the picture, the captions move away from them.
 
 It reads the game's own HUD. Recordings with a hidden, covered or very small HUD give nothing. When kills follow each other so fast that a line cannot be read, that kill is marked as doubtful.
@@ -66,7 +67,7 @@ Under a finished video, up to four remarks can be marked. They are plain numbers
 | Remark | 1st | 2nd | 3rd |
 | --- | --- | --- | --- |
 | Слабые киллы: least confidence | 0.7 | 0.8, no knocks | |
-| Есть паузы: longest lead-in (2.6 s) | 2.1 s | 1.75 s | 1.5 s |
+| Есть паузы: look at the enemy before the first shot (1.3 s, a setting) / whole lead-in (4.8 s) | 0.9 / 3.5 s | 0.7 / 2.8 s | 0.5 / 2.2 s |
 | Плохая картинка: least share of sharp frames in a feed clip (50%) | 80% | 90% | 95% |
 | Много эффектов | no push | no coloured words, no kill counter | |
 

@@ -13,8 +13,10 @@ export type Evidence = 'sign' | 'reward' | 'notice' | 'counter' | 'badge' | 'sho
 export type Area = { left: number; top: number; right: number; bottom: number };
 export type FightEvent = {
   id: string; sourceId: string; kind: FightKind;
-  /** Where the readable fight begins, the decisive shot, when the result is on screen, and where the result ends. */
+  /** The first shot of the fight, the decisive one, when the result is on screen, and where the result ends. */
   start: number; action: number; result: number; end: number;
+  /** Seconds without a shot before the fight: the time to look at the enemy. 0 when the shooting never paused, nothing when no shot was heard. */
+  calm?: number;
   /** 0..1. An elimination shown by the game starts at .8, .74 when the line changed too fast to be sure; a guess from sound alone never exceeds .5. */
   confidence: number; evidence: Evidence[];
   /** False when the line names a squad mate. */
@@ -306,6 +308,23 @@ function bursts(shots: readonly number[]): Range[] {
   return found;
 }
 
+/** Shooting this long before a result still belongs to it. */
+const FIGHT = 4.2;
+/** Where to enter the fight: the first shot after a pause, so that the enemy is seen before it. A long pause is worth a longer fight. Nothing before `begin` belongs to it: there the recording itself was cut. */
+export function openingShot(gunshots: readonly number[], result: number, begin = 0): { from: number; calm: number } | null {
+  let i = gunshots.length - 1;
+  while (i >= 0 && gunshots[i] >= result + .05) i--;
+  if (i < 0 || gunshots[i] <= Math.max(result - 2.2, begin)) return null;
+  const last = gunshots[i];
+  let best: { from: number; calm: number; value: number } | null = null, near = last;
+  for (; i >= 0 && gunshots[i] >= Math.max(result - FIGHT, begin); i--) {
+    const from = gunshots[i], calm = Math.min(9, from - Math.max(gunshots[i - 1] ?? 0, begin)), value = Math.min(calm, 1.5) - .25 * Math.max(0, result - from - 1);
+    if (last - from < 1.6) near = from;
+    if (calm >= .45 && (!best || value > best.value)) best = { from, calm, value };
+  }
+  return best ? { from: best.from, calm: best.calm } : { from: near, calm: 0 };
+}
+
 export type Observations = { samples: readonly Sample[]; shots: readonly Range[]; cuts: readonly number[]; gunshots: readonly number[]; width: number; height: number };
 /** Puts the independent observations together. The game's own notice decides; sound only supports it. */
 export function fightEvents(sourceId: string, { samples, shots, cuts, gunshots, width, height }: Observations): FightEvent[] {
@@ -314,7 +333,7 @@ export function fightEvents(sourceId: string, { samples, shots, cuts, gunshots, 
   for (const notice of notices) {
     const shot = shotOf(notice.time);
     if (!shot) continue;
-    const near = gunshots.filter(t => t > notice.time - 2.2 && t < notice.time + .05), evidence: Evidence[] = [];
+    const near = gunshots.filter(t => t > notice.time - 2.2 && t < notice.time + .05), fight = openingShot(gunshots, notice.time, shot.start), evidence: Evidence[] = [];
     if (notice.sign) evidence.push('sign');
     if (notice.reward) evidence.push('reward');
     if (notice.sign || notice.badge) evidence.push('notice');
@@ -325,7 +344,7 @@ export function fightEvents(sourceId: string, { samples, shots, cuts, gunshots, 
     const unit = notice.box ? notice.box.height : 0;
     events.push({
       id: `${sourceId}-${Math.round(notice.time * 100)}`, sourceId, kind: notice.kind,
-      start: Math.max(shot.start, (near.length ? near.find(t => near[near.length - 1] - t < 1.6)! : notice.time - 1.2) - .35),
+      start: Math.max(shot.start, fight ? Math.min(fight.from, notice.time) : notice.time - .9), ...(fight ? { calm: Math.round(fight.calm * 100) / 100 } : {}),
       action: Math.max(shot.start, near.length ? near[near.length - 1] : notice.time - .15), result: notice.time, end: Math.min(notice.until, shot.end),
       confidence: notice.kind === 'unclear' ? .3 : notice.certain ? Math.min(1, base + (notice.badge ? .06 : 0) + (notice.counter ? .1 : 0) + (near.length ? .04 : 0)) : .74, evidence, own: notice.own,
       // The red counter is drawn right under the line and belongs to the result.

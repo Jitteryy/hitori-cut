@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,useSyncExternalStore,type DragEvent,type InputHTMLAttributes} from 'react';
 import {runner} from './auto/live';
-import {addVoice,openKit,readKit,useVoice,voiceCandidates,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from './auto/kit';
+import {addVoice,MAX_LOOK,MIN_LOOK,openKit,readKit,useVoice,voiceCandidates,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from './auto/kit';
 import {DEFAULT_INVITE,DEFAULT_POST,MAX_POST,parseHeadings,postText,type InviteTexts} from './auto/invite';
 import {countRatings,usedClips,type Complaint,type ReelRecord} from './auto/memory';
 import {describeRules} from './auto/ratings';
@@ -193,7 +193,7 @@ function Setup({kit,lost,blocked,onReady}:{kit:Kit;lost:string;blocked:boolean;o
 
 function Settings({kit,voice,busy,onChange,onVoice}:{kit:Kit;voice:VoiceKit;busy:boolean;onChange:(kit:Kit)=>void;onVoice:(kit:Kit)=>void}){
   const {memory}=useAuto(),files=useRef<HTMLInputElement>(null),pick=useVoicePicker(onVoice),[sounds,setSounds]=useState<SavedSound[]>([]),[phrases,setPhrases]=useState(()=>kit.phrases.join('\n'));
-  const [open,setOpen]=useState(false),rules=describeRules(countRatings(memory));
+  const [open,setOpen]=useState(false),rules=describeRules(countRatings(memory),kit.look);
   useEffect(()=>{if(!open)return;let live=true;void listSounds().then(list=>{if(live)setSounds(list);}).catch(()=>{});return()=>{live=false;};},[open]);
   function saveWords(){const url=URL.createObjectURL(new Blob([wordsFile(voice)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=`${voice.name}-слова.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   return <details className="auto-settings" onToggle={e=>setOpen(e.currentTarget.open)}>
@@ -208,6 +208,7 @@ function Settings({kit,voice,busy,onChange,onVoice}:{kit:Kit;voice:VoiceKit;busy
       </section>
       <section><h3>Картинка</h3>
         <label>Кадр<select value={kit.frame} onChange={e=>onChange({...kit,frame:e.target.value as Kit['frame']})}><option value="auto">Сам подберу по записи</option><option value="fill">На весь экран</option><option value="whole">Весь кадр и размытый фон</option></select></label>
+        <label>Смотреть на врага до выстрела <output>{amount(kit.look)} с</output><input type="range" min={MIN_LOOK} max={MAX_LOOK} step=".1" value={kit.look} onChange={e=>onChange({...kit,look:Number(e.target.value)})}/></label>
         <label>Заметность логотипа <output>{Math.round(kit.logoOpacity*100)}%</output><input type="range" min="0" max="1" step=".05" value={kit.logoOpacity} onChange={e=>onChange({...kit,logoOpacity:Number(e.target.value)})}/></label>
         <label className="auto-check"><input type="checkbox" checked={kit.effects} onChange={e=>onChange({...kit,effects:e.target.checked})}/>Лёгкое приближение на последнем килле</label>
       </section>

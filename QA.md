@@ -2,10 +2,20 @@
 
 ## Automated checks
 
-- 536 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 538 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
+
+## First the enemy, then the shot (v1.25.0)
+
+Scenes used to begin with the shooting itself. In 15 clear recordings half of the scenes began less than 0.31 s before the first shot, and most openings in the middle of the fire, so nobody could find the enemy in time.
+
+**Where a fight begins** was the oldest shot within 1.6 s of the last one. The sound of six recordings with 83 kills shows that the fire lasts longer: 0.7 s in the median, 3.6 s for one kill in four. Now the first shot after a pause is searched within 4.2 s, a long pause is worth a longer fight, and a cut inside the recording ends the search.
+
+**The planner keeps time for a look** before that shot: about 1.3 s, 0.9 s in the opening, not reaching back into earlier shooting. Longer scenes leave room for fewer of them, five or six instead of seven. That was the point of the change.
+
+**Checked by eye** on picture strips of 20 scenes from three recordings: the marked enemy stands in the picture before the first shot in nearly all of them. Where the recording itself was cut right before the fight nothing earlier exists, and such a scene counts for less. No recording that carried a voice before was lost, three more carry one now.
 
 ## Good clips that were turned away (v1.24.0)
 

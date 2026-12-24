@@ -72,7 +72,7 @@ class Stop extends Error { constructor(readonly problem: Problem) { super(proble
 const SILENT: Problem = { kind: 'offline', text: 'Лента не отвечает. Проверь интернет и нажми ещё раз. Свой файл можно смонтировать и без сети.' };
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const seconds = (n: number) => `${Math.round(n)} ${plural(Math.round(n), 'секунду', 'секунды', 'секунд')}`;
-export const strong = (edit: AutoEdit): boolean => edit.eliminations >= 4 && edit.payoff <= 1.5 && edit.scenes.length >= 3;
+export const strong = (edit: AutoEdit): boolean => edit.eliminations >= 4 && edit.payoff <= 2.8 && edit.scenes.length >= 3;
 /** Fewer lines or frames than this look soft and jerky on a full-height phone screen, and the title and the captions are lost among somebody else's words. A foreign name that cannot be cut away advertises somebody else. */
 export const crisp = (scan: Pick<Scan, 'width' | 'height' | 'fps' | 'clutter' | 'words' | 'duration'>, names?: Names): boolean => Math.min(scan.width, scan.height) >= 680 && nameless(names) && scan.fps >= 28 && scan.clutter < .18 && covered(scan.words, [{ start: 0, end: scan.duration }]) < .4;
 type Seen = { source: Pick<VideoSource, 'id'>; scan: Omit<Facts, 'score'>; clip?: Clip };
@@ -148,7 +148,7 @@ export function createRunner(deps: Deps) {
   }
 
   async function begin() {
-    const kit = deps.kit(), opened = await deps.open(kit), rules = rulesFrom(countRatings(state.memory), kit.effects);
+    const kit = deps.kit(), opened = await deps.open(kit), rules = rulesFrom(countRatings(state.memory), kit.effects, kit.look);
     return { kit, opened, rules };
   }
   type Setup = Awaited<ReturnType<typeof begin>>;

@@ -1,4 +1,4 @@
-import type { EditSettings, ExportRequest, MusicSource, VideoSource } from '../contracts';
+import type { EditSettings, ExportRequest, MusicSource, OutputFps, VideoSource } from '../contracts';
 import type { SubtitleWord } from '../subtitles';
 import { DEFAULT_SETTINGS } from '../project';
 import { loudnessBetween } from './gunfire';
@@ -9,9 +9,12 @@ import { covered } from './screen';
 import { titleLines } from './titles';
 
 /** The narration plus a short live ending, in whole frames. */
-export function reelSeconds(voice: number, fps: 30 | 60): number { return Math.round((voice + .4) * fps) / fps; }
-/** Sixty frames only when the recording really has them; thirty otherwise, so no frame is shown twice to look smoother. */
-export const outputFps = (scans: readonly Pick<Scan, 'fps'>[]): 30 | 60 => Math.min(...scans.map(s => s.fps)) >= 50 ? 60 : 30;
+export function reelSeconds(voice: number, fps: OutputFps): number { return Math.round((voice + .4) * fps) / fps; }
+/**
+ * The rate of the recording itself: sixty frames only when it really has them, so nothing is shown twice to look smoother.
+ * A few recordings have 39 to 48. Thirty would throw every third frame away and the camera would turn in jerks.
+ */
+export const outputFps = (scans: readonly Pick<Scan, 'fps'>[]): OutputFps => { const rate = Math.min(...scans.map(s => s.fps)); return rate >= 50 ? 60 : rate >= 38 ? 48 : 30; };
 
 /** Game sound that stays under the voice whatever the recording's own level was. */
 export function gameVolume(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, voiceLevel: number): number {
@@ -29,7 +32,7 @@ export type Voice = { soundId: string; name: string; duration: number; words: Su
 export type Style = { logoOpacity: number; frame: FrameChoice; volume: number | 'auto'; music?: { soundId: string; name: string; volume: number } | null };
 
 /** The settings of an ordinary project. The editor opens the same edit, so nothing here is special to this mode. */
-export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, voice: Voice, style: Style, title: string, fps: 30 | 60): EditSettings {
+export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, voice: Voice, style: Style, title: string, fps: OutputFps): EditSettings {
   const used = [...new Set(edit.segments.map(s => s.sourceId))].map(id => scans.get(id)!);
   // Somebody's subtitles that stay in the picture need their place too.
   const foreign = [...new Set(edit.segments.map(s => s.sourceId))].flatMap(id => { const { words } = scans.get(id)!; return covered(words, edit.segments.filter(s => s.sourceId === id).map(s => ({ start: s.start, end: s.start + s.duration }))) > .1 ? [words] : []; });

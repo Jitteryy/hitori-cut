@@ -1,5 +1,5 @@
 import type { FFmpeg, LogEvent, ProgressEvent } from '@ffmpeg/ffmpeg';
-import { ceilingFrame, fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
+import { ceilingFrame, fullVideoBitrate, FULL_INTERMEDIATE_LIMIT, isOutputFps } from './edited-timing';
 export { fullVideoBitrate, FULL_INTERMEDIATE_LIMIT } from './edited-timing';
 import { audioLength, audioRanges } from './audio-timeline';
 import { validateEditedVideo, validateFullVideo } from './full-video';
@@ -10,7 +10,7 @@ import {activeIntroText,INTRO_TITLE_FADE_SECONDS,INTRO_TITLE_SECONDS,introTitleP
 import {parseCaptionStyle} from './subtitles';
 import {parsePunch,pictureRatio,PUNCH_SECONDS} from './picture';
 import type {
-  EditSettings, ExportRequest, ExportResult, ProgressCallback, Punch, Segment, VideoSource,
+  EditSettings, ExportRequest, ExportResult, ProgressCallback, Punch, Segment, VideoSource, OutputFps,
 } from './contracts';
 
 // WORKERFS reads slices of the original Blob in the worker. Never copy a large
@@ -44,7 +44,7 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
   if(settings.introTitle!==undefined)parseIntroTitle(settings.introTitle);
   if(settings.captions!==undefined)parseCaptionStyle(settings.captions);
   if(settings.pictureShape!==undefined)bounded(settings.pictureShape,.4,4,'Picture shape');
-  if (settings.fps !== 30 && settings.fps !== 60) throw new Error('Output FPS must be 30 or 60.');
+  if (!isOutputFps(settings.fps)) throw new Error('Output FPS must be 30, 48 or 60.');
   if (!['blur', 'contain', 'crop'].includes(settings.fit)) throw new Error('Invalid fit mode.');
   const full = settings.keepFullVideo === true;
   if (full) {
@@ -350,7 +350,7 @@ export function parseProbeDuration(message: string): number | null {
   return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
 }
 
-export function validateFullOutputDuration(actual: number, planned: number, sources: readonly Pick<VideoSource, 'duration'>[], fps: 30 | 60): void {
+export function validateFullOutputDuration(actual: number, planned: number, sources: readonly Pick<VideoSource, 'duration'>[], fps: OutputFps): void {
   const original = sources.reduce((sum, source) => sum + source.duration, 0);
   // FFmpeg metadata is rounded to 10ms; AAC may extend the container by one packet.
   // Video itself is CFR and verified natively per packet / via the software frame filter.

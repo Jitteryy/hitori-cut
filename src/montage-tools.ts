@@ -1,6 +1,6 @@
 import type { EditSettings, MusicSource, Segment, VideoSource } from './contracts';
 import { validateSegments } from './planner';
-import {editedOutputIssue} from './edited-timing';
+import {editedOutputIssue,isOutputFps} from './edited-timing';
 import {audioLength, audioRanges} from './audio-timeline';
 import {nativeFrameCount} from './native-video-quality';
 import {validateEditedVideo,validateFullVideo} from './full-video';
@@ -102,7 +102,7 @@ export function inspectMontage(sources: VideoSource[], segments: Segment[], musi
       }
     }
   }
-  if (full && !segmentError && (settings.fps === 30 || settings.fps === 60)) {
+  if (full && !segmentError && isOutputFps(settings.fps)) {
     const videoSeconds = edited ? total : segments.reduce((sum, s) => sum + nativeFrameCount(s.duration, settings.fps), 0) / settings.fps;
     const issue = editedOutputIssue(videoSeconds, endWithVideo ? 0 : musicSeconds, settings.fps);
     if (issue) add('edited-output-budget', 'error', issue);

@@ -19,7 +19,7 @@ const LENGTH=18.4667;
 const eight=footage([4,10,16,22,28,34,40,46].map(t=>event(t)));
 
 test('the edit fills the voice to the frame, pays off at once and shows no moment twice',()=>{
-  for(const fps of [30,60] as const){
+  for(const fps of [30,48,60] as const){
     const edits=planEdits([eight],LENGTH,fps);
     assert.ok(edits.length);
     for(const edit of edits){
@@ -259,20 +259,20 @@ const file=new File(['recording'],'fight.mp4',{lastModified:5,type:'video/mp4'})
 const source={id,file,url:'',name:file.name,duration:60,width:1556,height:720,candidates:[],analyzed:true,audioAvailable:true};
 const scan=(fps=30,level=-20):Scan=>({duration:60,width:1556,height:720,fps,clutter:0,words:{times:[],top:0,bottom:0},light:[],sound:{rate:100,all:new Float32Array(6000).fill(level),sharp:new Float32Array(6000).fill(level)},shots:[{start:0,end:60}],cuts:[],jumps:[],events:[]});
 const voice:Voice={soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'},{start:.5,end:1,text:'вечером',accent:true}]};
-const reel=(fps:30|60=30,style:Partial<Parameters<typeof reelSettings>[3]>={})=>{
+const reel=(fps:30|48|60=30,style:Partial<Parameters<typeof reelSettings>[3]>={})=>{
   const edit=planEdits([{...eight,sourceId:id,events:eight.events.map(e=>({...e,sourceId:id}))}],reelSeconds(voice.duration,fps),fps)[0];
   return {edit,settings:reelSettings(edit,new Map([[id,scan(fps)]]),voice,{logoOpacity:.45,frame:'auto',volume:'auto',music:null,...style},'Считай вместе со мной: 5 киллов',fps)};
 };
 test('length, frame rate and game sound follow the voice and the recording',()=>{
   assert.ok(reelSeconds(18.2,30)>=18.3&&reelSeconds(18.2,60)<=18.7);
-  assert.equal(outputFps([{fps:59.8}]),60);assert.equal(outputFps([{fps:59.8},{fps:30}]),30);assert.equal(outputFps([{fps:47}]),30);
+  assert.equal(outputFps([{fps:59.8}]),60);assert.equal(outputFps([{fps:59.8},{fps:30}]),30);for(const fps of [39,41,46.68,48])assert.equal(outputFps([{fps},{fps:60}]),48,'the motion of the recording stays');assert.equal(outputFps([{fps:25}]),30);
   const {edit}=reel();
   const volume=(level:number)=>gameVolume(edit,new Map([[id,scan(30,level)]]),-18);
   assert.equal(volume(-8),.12);assert.equal(volume(-45),.3);assert.ok(volume(-20)>.12&&volume(-20)<.3);
   assert.equal(gameVolume(edit,new Map([[id,{...scan(),sound:null}]]),-18),.2);
 });
 test('the reel passes the renderer\'s own checks and the voice is added once, whole and unchanged',()=>{
-  for(const fps of [30,60] as const){
+  for(const fps of [30,48,60] as const){
     const {edit,settings}=reel(fps),request={...exportRequest(edit,[source],settings,voice,{voice:voiceFile}),signal:undefined,onProgress:undefined} as never;
     const plan=validateExportRequest(request);
     assert.deepEqual([plan.width,plan.height],[1080,1920]);

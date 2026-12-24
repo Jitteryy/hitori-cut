@@ -33,7 +33,7 @@ function option(args: string[], name: string): string | undefined {
 }
 
 test('full 105.19s preserves start, middle and tail with ceiling-per-clip frames', () => {
-  for (const fps of [30, 60] as const) {
+  for (const fps of [30, 48, 60] as const) {
     const sources = [source({ duration: 105.19 })];
     const plan = validateExportRequest(request({ sources, segments: fullVideoSegments(sources),
       settings: settings({ keepFullVideo: true, fps, duration: 105.19 }) }));
@@ -47,7 +47,7 @@ test('full 105.19s preserves start, middle and tail with ceiling-per-clip frames
 
 test('edited full mode removes gaps, rounds cumulative boundaries, and holds the last frame for the whole selected song even when muted', () => {
   const pieces = Array.from({ length: 24 }, (_, i) => segment({ id: String(i), start: i, duration: .211 }));
-  for (const fps of [30, 60] as const) for (const musicVolume of [0, .8]) {
+  for (const fps of [30, 48, 60] as const) for (const musicVolume of [0, .8]) {
     const music = { file: source().file, url: '', name: 'track', duration: 312.155, analysis: null };
     const plan = validateExportRequest(request({ segments: pieces, music, settings: settings({ keepFullVideo: true,
       videoCuts: true, fps, musicStart: 3, musicVolume }) }));

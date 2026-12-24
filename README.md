@@ -61,7 +61,7 @@ Only the automatic choice and feed clips: the list comes from the `metro-index` 
 
 ### Picture
 
-The output is 1080×1920 H.264 High with AAC 48 kHz. 60 fps is written only when the recording has it. Most originals are 720p: they are scaled, not restored, and the screen states the source size. Denoising, sharpening and deblocking were compared with plain scaling on dark, moving, distant and 60 fps scenes; the difference was not visible, so the simpler way stays. There is one lossy encode, at up to 12 Mbit/s.
+The output is 1080×1920 H.264 High with AAC 48 kHz. The frame rate follows the recording: 60 fps only when it really has them, 48 for the few made at 38 to 49, 30 otherwise. Most originals are 720p: they are scaled, not restored, and the screen states the source size. Denoising, sharpening and deblocking were compared with plain scaling on dark, moving, distant and 60 fps scenes; the difference was not visible, so the simpler way stays. There is one lossy encode, at up to 12 Mbit/s.
 
 ## Find footage with visible overlays
 

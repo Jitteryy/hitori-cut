@@ -5,13 +5,14 @@ import { frameSubtitle } from './subtitle-export';
 import {drawBrandLogo,loadBrandBytes,logoOpacity} from './branding';
 import {introTitleOpacity,introTitleStrip,paintIntroTitle} from './intro-title';
 import {pictureWindow,punchScale} from './picture';
-import type {Punch} from './contracts';
+import type {OutputFps,Punch} from './contracts';
+import {isOutputFps} from './edited-timing';
 
 export type NativeFraming = { fit: 'blur' | 'contain' | 'crop'; cropX: number;
   /** Width / height of the sharp picture over the blurred fill; the whole frame when absent. */
   shape?: number };
 export type NativeVideoOptions = {
-  width: number; height: number; duration: number; fps: 30 | 60;
+  width: number; height: number; duration: number; fps: OutputFps;
   /** Explicit renderer framing enables standard 720/1080 output and 30fps. Omission preserves the strict original converter. */
   framing?: NativeFraming;
   /** Editor cut: render only these source frames, then hold the last one. Gameplay audio is decoded from the original by FFmpeg. */
@@ -40,10 +41,10 @@ const FPS = 60;
 const abortError = () => new DOMException('Конвертация видео отменена.', 'AbortError');
 
 function validateFPS(fps: number): void {
-  if (fps !== 30 && fps !== 60) throw new Error('Ожидается 30 или 60 fps.');
+  if (!isOutputFps(fps)) throw new Error('Ожидается 30, 48 или 60 fps.');
 }
 
-export function nativeFrameCount(duration: number, fps: 30 | 60 = FPS): number {
+export function nativeFrameCount(duration: number, fps: OutputFps = FPS): number {
   validateFPS(fps);
   if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_SECONDS) {
     throw new Error('Допустима полная запись длительностью до 301 секунды.');
@@ -53,7 +54,7 @@ export function nativeFrameCount(duration: number, fps: 30 | 60 = FPS): number {
 }
 
 /** Rational seconds are retained by Mediabunny, rather than accumulating rounded 16667us durations. */
-export function nativeFrameTiming(index: number, fps: 30 | 60 = FPS): { timestamp: number; duration: number } {
+export function nativeFrameTiming(index: number, fps: OutputFps = FPS): { timestamp: number; duration: number } {
   validateFPS(fps);
   if (!Number.isSafeInteger(index) || index < 0 || index >= MAX_SECONDS * fps) throw new Error('Некорректный номер кадра.');
   return { timestamp: index / fps, duration: 1 / fps };
@@ -160,7 +161,7 @@ type EncoderChoice = {
   hardwareAcceleration: NonNullable<VideoEncodingAdditionalOptions['hardwareAcceleration']>;
   bitrateMode: 'constant' | 'variable';
 };
-async function chooseEncoder(width: number, height: number, bitrate: number, fps: 30 | 60,
+async function chooseEncoder(width: number, height: number, bitrate: number, fps: OutputFps,
   wait: <T>(p: Promise<T>) => Promise<T>): Promise<EncoderChoice | null> {
   // Unlike Mediabunny's automatic AVC level selection, account for macroblocks *per second* at 60fps.
   const blocksPerSecond = Math.ceil(width / 16) * Math.ceil(height / 16) * fps;

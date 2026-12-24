@@ -1,4 +1,4 @@
-import type { Segment } from '../contracts';
+import type { OutputFps, Segment } from '../contracts';
 import type { FightEvent } from './events';
 import { LIGHT_STEP, type Range } from './shots';
 
@@ -198,7 +198,7 @@ const REPEAT = .8;
 /** By the number of scenes. Four to seven leave time to see the aiming; an eighth has to be worth a whole kill. */
 const SIZES = [-9, -6, -2.2, -.7, 0, .25, .3, .15, -.9, -1.9];
 /** Different edits of the same footage, the best one first. Each differs in its opening and in what follows. */
-export function planEdits(footage: readonly Footage[], length: number, fps: 30 | 60, taste: Taste = DEFAULT_TASTE, limit = 6): AutoEdit[] {
+export function planEdits(footage: readonly Footage[], length: number, fps: OutputFps, taste: Taste = DEFAULT_TASTE, limit = 6): AutoEdit[] {
   const frames = Math.round(length * fps), order = new Map(footage.map((f, i) => [f.sourceId, i]));
   const byTime = (a: Scene, b: Scene) => order.get(a.sourceId)! - order.get(b.sourceId)! || a.first - b.first;
   const scenes = footage.flatMap(f => findScenes(f, taste)).sort((a, b) => b.strength - a.strength).slice(0, 13).sort(byTime);

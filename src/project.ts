@@ -1,6 +1,7 @@
 import type { Candidate, EditSettings, Segment, VideoSource } from './contracts';
 import {MAX_VIDEO_PIECES, validateEditedVideo, validateFullVideo} from './full-video';
 import {cloneAudioRanges} from './audio-timeline';
+import {isOutputFps} from './edited-timing';
 import {parseCaptionStyle,parseVoiceSubtitles} from './subtitles';
 import {DEFAULT_LOGO_OPACITY} from './branding';
 import {parseIntroTitle} from './intro-title';
@@ -48,7 +49,7 @@ export function parseProject(text:string):Project {
   if(s.videoCuts!==undefined&&(typeof s.videoCuts!=='boolean'||(s.videoCuts&&!full)))throw new Error('В проекте недопустимый режим вырезки.');
   const edited=full&&s.videoCuts===true;
   if(s.logoOpacity!==undefined&&!finite(s.logoOpacity,0,1))throw new Error('В проекте недопустимая заметность логотипа.');
-  if(!finite(s.duration,20,30)||!member(s.format,['vertical','landscape'])||!member(s.fit,['blur','crop','contain'])||!finite(s.cropX,0,1)||(s.resolution!==720&&s.resolution!==1080)||(s.fps!==30&&s.fps!==60)||!finite(s.musicStart,0,36000)||!finite(s.musicVolume,0,1)||!finite(s.gameVolume,0,1)||(s.bpm!==null&&!finite(s.bpm,40,240)))throw new Error('В проекте недопустимые настройки.');
+  if(!finite(s.duration,20,30)||!member(s.format,['vertical','landscape'])||!member(s.fit,['blur','crop','contain'])||!finite(s.cropX,0,1)||(s.resolution!==720&&s.resolution!==1080)||!isOutputFps(s.fps)||!finite(s.musicStart,0,36000)||!finite(s.musicVolume,0,1)||!finite(s.gameVolume,0,1)||(s.bpm!==null&&!finite(s.bpm,40,240)))throw new Error('В проекте недопустимые настройки.');
   if(value.sources.length>10||value.segments.length>(edited?MAX_VIDEO_PIECES:30))throw new Error('Слишком много записей или фрагментов в проекте.');
   const ids=new Set<string>();
   const sources:SavedSource[]=value.sources.map(raw=>{

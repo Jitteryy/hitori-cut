@@ -27,11 +27,11 @@ test('editor cut offsets and final-frame hold are bounded before querying native
   await assert.rejects(nativeEncodeVideo(file, { ...options, cut }), /границы/);
 });
 
-test('explicit framing alone enables 720/1080 vertical/landscape geometry and 30/60fps', async () => {
+test('explicit framing alone enables 720/1080 vertical/landscape geometry and 30/48/60fps', async () => {
   const framing = { fit: 'blur' as const, cropX: 0.5 };
   for (const [width, height] of [[720, 1280], [1280, 720], [1080, 1920], [1920, 1080]]) {
     assert.doesNotThrow(() => validateNativeGeometry(width, height, framing));
-    for (const fps of [30, 60] as const) {
+    for (const fps of [30, 48, 60] as const) {
       assert.equal(await nativeEncodeVideo(new File(['test'], 'source.mp4'), { ...options, width, height, fps, framing }), null);
     }
   }
@@ -48,6 +48,7 @@ test('optional 30fps timing retains the real final partial frame and exact ratio
   assert.equal(nativeFrameCount(1 + 1e-7, 30), 31);
   assert.deepEqual(nativeFrameTiming(3155, 30), { timestamp: 3155 / 30, duration: 1 / 30 });
   assert.throws(() => nativeFrameTiming(9030, 30));
+  assert.equal(nativeFrameCount(18.46875, 48), 887);
   assert.throws(() => nativeFrameCount(105, 24 as 30));
 });
 

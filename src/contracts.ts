@@ -23,6 +23,8 @@ export type Segment = { id: string; sourceId: string; start: number; duration: n
 export type AudioRange = { start: number; duration: number };
 export type SoundLayer = { soundId: string; name: string; start: number; volume: number };
 export type ExportSoundLayer = Omit<SoundLayer, 'name'> & { file: File };
+/** 48 keeps the even motion of recordings made at 38 to 49 frames a second. */
+export type OutputFps = 30 | 48 | 60;
 export type EditSettings = {
   /** Additional overlapping audio, positioned in seconds on the composed edit timeline. */
   soundLayers?: SoundLayer[];
@@ -45,7 +47,7 @@ export type EditSettings = {
   fit: FitMode;
   cropX: number;
   resolution: 720 | 1080;
-  fps: 30 | 60;
+  fps: OutputFps;
   musicStart: number;
   /** Kept spans of selected music in absolute source seconds, in playback order. */
   musicRanges?: AudioRange[];

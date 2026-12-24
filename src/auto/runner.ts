@@ -1,4 +1,4 @@
-import type { EditSettings, ExportRequest, ExportResult, VideoSource } from '../contracts';
+import type { EditSettings, ExportRequest, ExportResult, OutputFps, VideoSource } from '../contracts';
 import type { Feedback } from '../discovery';
 import type { Clip } from '../metro-feed';
 import { serializeProject, sourceKey } from '../project';
@@ -22,7 +22,7 @@ export type ProblemKind = 'setup' | 'offline' | 'empty' | 'fights' | 'download' 
 export type Problem = { kind: ProblemKind; text: string; /** What is still possible if the person wants it: another edit of used clips, or a draft built on the sound of shots. */ offer?: 'again' | 'sound' };
 type Material = { source: VideoSource; scan: Scan; clip?: Clip };
 export type Reel = {
-  id: string; url: string; blob: Blob; name: string; title: string; width: number; height: number; fps: 30 | 60; duration: number;
+  id: string; url: string; blob: Blob; name: string; title: string; width: number; height: number; fps: OutputFps; duration: number;
   edit: AutoEdit; settings: EditSettings; material: Material[]; voice: VoiceKit; files: { voice: File; music?: File };
   /** Every edit already made from this footage. A remake must differ from all of them. */
   made: AutoEdit[];

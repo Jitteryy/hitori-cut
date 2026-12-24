@@ -38,7 +38,9 @@ The rules of 1.18 were first measured on 10 recordings (52 of 52 eliminations). 
 
 **Somebody else's words over the picture**: the share of the title's place that keeps the same edges for the whole recording was 34% and 37% in the two covered recordings and 0.1–6.9% in the nine others. The limit is 18%.
 
-**Output**: 18.47 s for an 18.07 s narration, H.264 High yuv420p 1080×1920, 30 or 60 fps like the source, AAC 48 kHz about 260 kbit/s. Preview and MP4 compared at nine moments: mean difference 1.7–2.9 of 255. A 12 Mbit/s encode against a 60 Mbit/s one: PSNR 47.2 dB at 60 fps, 51.2 dB at 30 fps.
+**Output**: 18.47 s for an 18.07 s narration, H.264 High yuv420p 1080×1920, 30, 48 or 60 fps like the source, AAC 48 kHz about 260 kbit/s. Preview and MP4 compared at nine moments: mean difference 1.7–2.9 of 255. A 12 Mbit/s encode against a 60 Mbit/s one: PSNR 47.2 dB at 60 fps, 51.2 dB at 30 fps.
+
+**Frame rate**: 5 of the 53 recordings run at 39 to 48 frames a second. At 30 a reel from one of them (48) showed 25.4 different pictures a second and the slowest tenth stayed for 67 ms; at 48 it shows 33.1, and 42 ms. The file has 886 even frames, the narration starts at 0 ms, and the 9 kills and 4 knocks named on the page were counted by eye. Repeated frames in the other reels (0.7%, 13% and 20%) are in their recordings already (2.3%, 14% and 20%).
 
 **Picture**: the originals of the feed are 720p, enlarged up to 2.7 times. On identical moving and dark frames plain scaling was compared with sharpening, brightening, a large restoration network (realesr-general-x4v3, BSD-3) and twelve small ones trained to copy it on WebGPU.
 

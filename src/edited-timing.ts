@@ -1,4 +1,6 @@
+import type { OutputFps } from './contracts';
 export const FULL_INTERMEDIATE_LIMIT = 250 * 1024 * 1024;
+export const isOutputFps = (fps: unknown): fps is OutputFps => fps === 30 || fps === 48 || fps === 60;
 export const ceilingFrame = (seconds: number, fps: number) => Math.ceil(seconds * fps - 1e-9);
 
 /** Count PCM only for the gameplay; held frames need no PCM intermediate. */
@@ -12,7 +14,7 @@ export function fullVideoBitrate(duration: number, gameplayDuration = duration):
 }
 
 /** Same preflight as the renderer. musicSeconds is the selected track duration minus its start. */
-export function editedOutputIssue(videoSeconds: number, musicSeconds: number, fps: 30 | 60): string | null {
+export function editedOutputIssue(videoSeconds: number, musicSeconds: number, fps: OutputFps): string | null {
   const video = ceilingFrame(videoSeconds, fps) / fps;
   const output = Math.max(video, ceilingFrame(musicSeconds, fps) / fps);
   try { fullVideoBitrate(output, video); return null; }

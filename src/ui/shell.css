@@ -20,7 +20,7 @@
 .switch .job-badge{position:static;margin-left:2px}
 
 .more{position:fixed;left:calc(var(--rail) + 6px);bottom:10px;z-index:40;width:268px;padding:6px;border-radius:var(--r3);background:var(--panel);box-shadow:var(--pop);animation:rise var(--quick) var(--ease)}
-.more button{display:flex;align-items:center;gap:11px;width:100%;min-height:38px;padding:7px 10px;border-radius:7px;font-size:13px;font-weight:500}.more button:hover{background:var(--raise)}.more button:disabled{opacity:.45}.more .glyph{color:var(--text-2)}
+.more>button{display:flex;align-items:center;gap:11px;width:100%;min-height:38px;padding:7px 10px;border-radius:7px;font-size:13px;font-weight:500}.more>button:hover{background:var(--raise)}.more>button:disabled{opacity:.45}.more .glyph{color:var(--text-2)}
 .more small{display:block;color:var(--text-3);font-size:11.5px;font-weight:450;line-height:1.35}.more footer{padding:8px 10px 6px;margin-top:4px;border-top:1px solid var(--edge);color:var(--text-3);font-size:11.5px;line-height:1.45}
 
 #workspace{min-width:0;min-height:0;overflow:auto;position:relative}
@@ -32,7 +32,7 @@
   /* Something too wide is cut at the edge: it must not widen the page and take the bar and the rail out of sight. */
   #root{display:block;height:auto;overflow:clip visible;padding-bottom:calc(60px + env(safe-area-inset-bottom))}
   .topbar{position:sticky;top:0;z-index:30;height:var(--bar);background:var(--app);padding-right:var(--s2);gap:var(--s2)}
-  .wordmark svg{width:46px;padding:0 0 0 14px;box-sizing:border-box}.wordmark span,.bar-note{display:none}
+  .wordmark svg{width:46px;padding:0 0 0 14px;box-sizing:border-box}.wordmark span,.bar-note{display:none}#bar-right{flex:none}
   .rail{position:fixed;inset:auto 0 0;z-index:30;flex-direction:row;justify-content:space-around;height:calc(60px + env(safe-area-inset-bottom));padding:2px 4px env(safe-area-inset-bottom);border:0;border-top:1px solid var(--edge);background:var(--app)}
   .rail [role=tablist]{display:flex;flex:1;justify-content:space-around;gap:0}.rail-end{margin:0}.rail-button{width:64px;height:54px}.rail-button[aria-selected=true]{background:none}
   .more{left:auto;right:8px;bottom:calc(68px + env(safe-area-inset-bottom))}
@@ -40,4 +40,8 @@
   .offline-status{left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));max-width:none}
 }
 @media(max-width:460px){.switch>button{padding:0 9px}.switch .glyph{display:none}}
+/* A finished video needs 397 px in the bar, the archive 383 and the feed 369. Where both do not fit, the mark steps aside for the keys of the page. */
+@media(max-width:396px){.topbar:has(.auto-download,.film-all){padding-left:var(--s2)}.topbar:has(.auto-download,.film-all)>.wordmark{display:none}}
+@media(max-width:370px){.topbar:has(#bar-left>.switch):has(#bar-right>*){padding-left:var(--s2)}.topbar:has(#bar-left>.switch):has(#bar-right>*)>.wordmark{display:none}}
+@media(max-width:350px){.topbar .switch>button{padding:0 6px}.topbar:has(#bar-left>.switch) #bar-right>.btn:not(.plain){gap:6px;padding:0 10px}#bar-right>:is(.auto-download,.film-all)>.glyph{display:none}}
 @media(max-width:330px){.rail-button{width:62px}}

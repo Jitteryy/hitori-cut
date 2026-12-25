@@ -223,6 +223,17 @@ test('with nothing new in the feed the used clips give another edit, but only on
   // Without earlier reels there is nothing to offer.
   const none=world({});await none.runner.auto();assert.equal(none.runner.get().problem?.offer,undefined);
 });
+test('used clips that are too short for the narration in turn are told with a shorter one',async()=>{
+  const voice=(id:string,duration:number)=>({soundId:'sound-'+id.repeat(64),name:id,duration,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]}),brief=voice('b',8),long=voice('c',30.2);
+  let kit=withVoice(EMPTY_KIT,brief),length=0;
+  const w=world({one:scan([4,12,20,28,36,44])},{kit:()=>kit,open:(k,turns)=>openKit(k,async()=>new File(['voice'],'voice.mp3'),turns),verify:async()=>({duration:length,width:1080,height:1920}),render:async(request:ExportRequest)=>{length=request.segments.reduce((n,s)=>n+s.duration,0);return {blob:new Blob(['mp4']),fileName:'x.mp4',width:1080,height:1920,duration:length} as ExportResult;}});
+  assert.equal(await w.runner.auto(),true,JSON.stringify(w.runner.get().problem));
+  // The new one has never spoken, so it is its turn. Six kills do not last for it.
+  kit=withVoice(kit,long);w.log.length=0;
+  assert.equal(await w.runner.again(),true,JSON.stringify(w.runner.get().problem));
+  assert.deepEqual(w.memory().reels.map(r=>r.voice),[brief.soundId,brief.soundId]);assert.notEqual(w.memory().reels[1].opening,w.memory().reels[0].opening);
+  assert.deepEqual(w.log.filter(l=>/^(download|scan)/.test(l)),['download one'],'the recording comes down once');
+});
 const spread=(n:number)=>Object.fromEntries(Array.from({length:n},(_,i)=>['3x'+String.fromCharCode(97+i).repeat(13),scan(Array.from({length:8},(_,k)=>Math.round((4+k*(5.3+i*.17)+((k*7+i*3)%5)*.37)*100)/100))]));
 test('used clips whose files are gone do not stand in the way of the others',async()=>{
   const scans=spread(7),ids=Object.keys(scans),gone=new Set(ids.slice(0,4)),asked:string[]=[],w=world(scans,{download:async c=>{asked.push(c.id);if(gone.has(c.id))throw new Error('Файла больше нет.');return file(c.id);}});
@@ -376,8 +387,8 @@ test('browsers that know nothing of each other give their reels other titles and
   assert.ok(new Set(alone).size>=3,alone.join(' | '));
 });
 test('a second browser makes another reel of the same recording, only of kills the first has left, or none',async()=>{
-  const nothing=readMemory({getItem:()=>null,setItem:()=>{}}),many=Array.from({length:26},(_,i)=>4+i*5.3+(i*7%5)*.31),at=(w:ReturnType<typeof world>)=>w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result));
-  const browser=(times:number[],elsewhere:Record<string,number>,length=18.2)=>world({one:scan(times,{duration:160,shots:[{start:0,end:160}]})},{readMemory:()=>({...nothing,elsewhere}),
+  const nothing=readMemory({getItem:()=>null,setItem:()=>{}}),many=Array.from({length:44},(_,i)=>4+i*5.3+(i*7%5)*.31),at=(w:ReturnType<typeof world>)=>w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result));
+  const browser=(times:number[],elsewhere:Record<string,number>,length=18.2)=>world({one:scan(times,{duration:245,shots:[{start:0,end:245}]})},{readMemory:()=>({...nothing,elsewhere}),
     kit:()=>withVoice({...EMPTY_KIT},{soundId,name:'voice',duration:length,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]}),verify:async()=>({duration:length+.4,width:1080,height:1920}),render:async(request:ExportRequest)=>({blob:new Blob(['mp4']),width:1080,height:1920,duration:request.segments.reduce((n,s)=>n+s.duration,0)}) as unknown as ExportResult});
   // The narrations of the three have different lengths, and none knows how long the others were.
   const reels:number[][]=[];for(const [i,length] of [18.2,15.6,20.4].entries()){const w=browser(many,i?{one:i}:{},length);assert.equal(await w.runner.auto(),true,w.runner.get().problem?.text);reels.push(at(w));}
@@ -389,7 +400,7 @@ test('a second browser makes another reel of the same recording, only of kills t
 test('a second reel repeats no kill, whatever length the first had, whichever edit it was and whatever the feed counted beforehand',async()=>{
   let seed=7;const random=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648,nothing=readMemory({getItem:()=>null,setItem:()=>{}});let made=0,none=0;
   for(let n=0;n<10;n++){
-    let at=3;const many=10+n%5,times=Array.from({length:many},()=>Math.round((at+=3.2+random()*4.4)*100)/100),end=at+6,extra={duration:end,shots:[{start:0,end}]};
+    let at=3;const many=12+n%5*4,times=Array.from({length:many},()=>Math.round((at+=3.2+random()*4.4)*100)/100),end=at+6,extra={duration:end,shots:[{start:0,end}]};
     const own=scan([],{...extra,events:times.map(t=>({...event(t,random()<.75?'elimination':'knock'),visible:random()}))});
     // The feed dates the same kills a little differently and knows some that the page does not see.
     const counted={...own,score:9,events:[...own.events.map(e=>({...e,result:Math.round((e.result+random()*.16-.08)*100)/100,visible:random()})),event(times[2]+1.7)].sort((a,b)=>a.result-b.result)};
@@ -402,6 +413,13 @@ test('a second reel repeats no kill, whatever length the first had, whichever ed
     if(second){made++;assert.deepEqual(second.filter(t=>first.some(f=>Math.abs(f-t)<.45)),[],`recording ${n}`);}else none++;
   }
   assert.ok(made>=2&&none>=3,`${made} second reels, ${none} recordings without one`);
+});
+test('what an earlier version kept in one scene with a shown kill counts as shown too',async()=>{
+  // Every eight seconds a kill, and 2.7 seconds later a weaker one: until now the two were one scene, now each is one of its own.
+  const events=Array.from({length:10},(_,i)=>[{...event(5+i*8),visible:.95},{...event(7.7+i*8),visible:.8}]).flat(),recording=()=>({one:scan([],{duration:90,shots:[{start:0,end:90}],events})});
+  const w=world(recording(),{readMemory:()=>({...readMemory({getItem:()=>null,setItem:()=>{}}),elsewhere:{one:1}})});
+  assert.equal(await w.runner.auto(),false,JSON.stringify(w.runner.get().reel?.edit.scenes.map(s=>s.first)));assert.equal(w.runner.get().problem?.kind,'fights');
+  assert.equal(await world(recording()).runner.auto(),true,'nobody has seen anything of it');
 });
 test('another reel of a used recording is made of the kills nobody has seen, also where the seen ones are better',async()=>{
   const events=Array.from({length:18},(_,i)=>({...event(4+i*6.1),visible:i%2?.15:.95})),w=world({one:scan([],{duration:120,shots:[{start:0,end:120}],events})}),at=()=>w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result));

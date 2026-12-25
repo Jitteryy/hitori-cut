@@ -34,6 +34,8 @@ export type KitStore = Pick<Storage, 'getItem' | 'setItem'>;
 const KEY = 'hitori-cut:auto-kit:v1', AUTO: Track = { on: true, volume: 1 };
 export const MAX_VOICES = 24, MAX_TUNES = 8, MIN_TUNE = 15, MAX_TRACK = 2;
 export const MIN_VOICE = 6, MAX_VOICE = 60, MIN_LOOK = .5, MAX_LOOK = 2.5;
+/** The usual look of earlier versions. It was stored with everything else, so there it is nobody's choice. */
+const OLD_LOOK = 1.3;
 export const EMPTY_KIT: Kit = { voices: [], tunes: [], music: AUTO, shots: AUTO, logoOpacity: DEFAULT_LOGO_OPACITY, frame: 'auto', effects: true, phrases: [...BUILT_IN_PHRASES], look: DEFAULT_LOOK, counter: true, invite: DEFAULT_INVITE, post: DEFAULT_POST };
 
 const between = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
@@ -76,12 +78,12 @@ export function readKit(store: KitStore | undefined = siteStore()): Kit {
     logoOpacity: between(raw.logoOpacity, 0, 1) ? raw.logoOpacity : EMPTY_KIT.logoOpacity,
     frame: raw.frame === 'fill' || raw.frame === 'whole' ? raw.frame : 'auto',
     effects: raw.effects !== false, phrases: phrases.length && !isBuiltIn(phrases) ? phrases : [...BUILT_IN_PHRASES],
-    look: between(raw.look, MIN_LOOK, MAX_LOOK) ? raw.look : EMPTY_KIT.look,
+    look: between(raw.look, MIN_LOOK, MAX_LOOK) && (raw.brisk === true || raw.look !== OLD_LOOK) ? raw.look : EMPTY_KIT.look,
     counter: raw.counter !== false, invite: readInvite(raw.invite), post: typeof raw.post === 'string' && raw.post.trim() && !OLD_POSTS.includes(raw.post) ? raw.post.slice(0, MAX_POST) : DEFAULT_POST,
   };
 }
 export function writeKit(kit: Kit, store: KitStore | undefined = siteStore()): void {
-  try { store?.setItem(KEY, JSON.stringify({ ...kit, turns: true })); }
+  try { store?.setItem(KEY, JSON.stringify({ ...kit, turns: true, brisk: true })); }
   catch { throw new Error('Браузер не сохранил настройки автомонтажа. Проверь, что сайту разрешено хранить данные.'); }
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

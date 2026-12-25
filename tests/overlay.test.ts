@@ -98,6 +98,15 @@ test('a short word shares the screen with the next one, but only when nothing ge
   for(const v of shown)assert.ok(words.some(x=>x.start===v.start)&&words.some(x=>x.end===v.end));
   assert.deepEqual(parseCaptionStyle({y:.7}),{y:.7});assert.deepEqual(parseCaptionStyle({y:.7,pairs:true}),{y:.7,pairs:true});assert.throws(()=>parseCaptionStyle({y:.7,pairs:'yes'}));
 });
+test('no pair is made of the end of one phrase and the beginning of the next',()=>{
+  const row=(...said:[text:string,seconds:number][])=>{let at=0;return pairWords(said.map(([text,seconds])=>w(text,at,at+=seconds))).map(v=>v.text);};
+  assert.deepEqual(row(['снял',.3],['бы',.12],['балл',.4]),['снял бы','балл']);assert.deepEqual(row(['хочешь',.3],['так',.2],['же',.14],['ссылка',.4],['в',.08],['описании',.5]),['хочешь','так же','ссылка','в описании']);
+  assert.deepEqual(row(['хочешь',.3],['так',.17],['же?',.3],['телеграм',.4]),['хочешь','так же?','телеграм']);
+  // The pause after the last word of a phrase is a part of it by now.
+  assert.deepEqual(row(['играть',.4],['как',.2],['я',.34],['заходи',.4]),['играть','как я','заходи']);assert.deepEqual(row(['сюрприз',.4],['это',.3],['я',.3],['спорим',.4]),['сюрприз','это я','спорим']);
+  assert.deepEqual(row(['когда',.3],['я',.1],['вижу',.3]),['когда','я вижу'],'without a pause it begins what comes');assert.deepEqual(row(['вижу',.3],['и',.35],['забираю',.4]),['вижу','и забираю'],'nobody ends with «и»');
+  assert.deepEqual(row(['самоубийственном',.6],['же',.2],['метро',.4]),['самоубийственном','же','метро'],'too long for one line');
+});
 
 const file=new File(['demo'],'clip.mp4',{lastModified:123}),id=sourceKey(file);
 const source={id,file,url:'blob:x',name:file.name,duration:60,width:1920,height:1080,candidates:[],analyzed:true,audioAvailable:true};

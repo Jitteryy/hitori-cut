@@ -6,7 +6,7 @@ import { serializeProject, sourceKey } from '../project';
 import { NEED, noRoom, roomNote } from '../room';
 import type { Placed } from '../save-folder';
 import { exportRequest, followed, keepsCounting, lit, markKills, outputFps, reelSeconds, reelSettings, soundPlan, withTracks, type Voice } from './assemble';
-import { accentInvitation, steadyWords } from './captions';
+import { accentInvitation, steadyWords, tidyWords } from './captions';
 import { chooseHeading, inviteSeconds, postText } from './invite';
 import { KitProblem, kitVolumes, speaking, voiceTurns, type Kit, type KitFiles, type VoiceKit } from './kit';
 import { asCounted, withSight, type Facts } from './known';
@@ -139,7 +139,9 @@ const footageOf = ({ source, scan, clip }: Seen): Footage => ({ sourceId: source
 /** The same recording without results that were shown already. They still stand there, so no piece may run into them. */
 const without = (seen: Seen, shown: readonly number[]): Seen => ({ ...seen, scan: { ...seen.scan, events: seen.scan.events.map(e => familiar([e], shown.map(at => ({ at }))) ? { ...e, own: false } : e) } });
 /** The usual lengths of a reel, in half seconds. How long the one was that another browser made is not known, so whatever any of them would show counts as shown. */
-const LENGTHS = Array.from({ length: 17 }, (_, i) => 14.5 + i / 2);
+const LENGTHS = Array.from({ length: 19 }, (_, i) => 13.5 + i / 2);
+/** Earlier versions kept results up to so many seconds apart in one scene: whoever has seen one of them has seen the next one too. */
+const BESIDE = 3;
 /** So many edits are looked at for one without a foreign name, so any of them may be the one that was made. */
 const CLEANEST = 3;
 /** With fewer unseen kills than this a second reel of the same recording is not worth making. */
@@ -247,7 +249,7 @@ export function createRunner(deps: Deps) {
   /** The next narration in turn, or the very one that is asked for. */
   async function begin(voice?: VoiceKit) {
     // What a series set aside waits only as long as that series runs.
-    const kit = deps.kit(), turns = voice ? [voice] : voiceTurns(kit.voices, state.memory.reels, whole ? unfit : undefined), opened = await deps.open(kit, turns), rules = rulesFrom(countRatings(state.memory), kit.effects, kit.look);
+    const kit = deps.kit(), turns = voice ? [voice] : voiceTurns(kit.voices, state.memory.reels, whole ? unfit : undefined), opened = await deps.open(kit, turns), rules = { ...rulesFrom(countRatings(state.memory), kit.effects, kit.look), card: kit.invite.on };
     speaker = opened.voice.soundId;
     // Those before it are gone from the browser: a series that waits for their turn would never end.
     if (whole && !voice) for (const v of turns.slice(0, Math.max(0, turns.findIndex(v => v.soundId === speaker)))) unfit.add(v.soundId);
@@ -275,12 +277,12 @@ export function createRunner(deps: Deps) {
   const timesElsewhere = ({ clip }: Seen): number => clip && state.memory.elsewhere?.[clip.id] || 0, rests = new WeakMap<Seen['scan']['events'], Footage>();
   /** What other browsers have left of a recording: every one of them began with nothing and took the best of the rest. */
   function unspent(seen: Seen): Footage {
-    const known = rests.get(seen.scan.events), fps = outputFps([seen.scan]), taste = rulesFrom({ kills: 0, gaps: 0, quality: 0, effects: 0 });
+    const known = rests.get(seen.scan.events), fps = outputFps([seen.scan]), taste = { ...rulesFrom({ kills: 0, gaps: 0, quality: 0, effects: 0 }), card: true };
     let rest = seen;
     if (!known) for (let left = timesElsewhere(seen); left > 0; left--) {
       const shown = LENGTHS.flatMap(length => planEdits([footageOf(rest)], length, fps, taste, CLEANEST).flatMap(results)).map(r => r.at);
       // Too little for a reel of its own: then it went into one together with another recording.
-      rest = without(rest, shown.length ? shown : rest.scan.events.map(e => e.result));
+      rest = without(rest, rest.scan.events.map(e => e.result).filter(t => !shown.length || shown.some(at => Math.abs(at - t) <= BESIDE)));
     }
     const footage = known ?? footageOf(rest);
     rests.set(seen.scan.events, footage);
@@ -405,7 +407,7 @@ export function createRunner(deps: Deps) {
     const { on, headings, ...texts } = kit.invite, invite = on ? chooseHeading(headings, state.memory.reels.flatMap(r => r.invite ?? []), turn) : undefined;
     const outro = invite === undefined ? undefined : { seconds: inviteSeconds(opened.voice.words, length), heading: invite, ...texts };
     const aimed = outro ? pushBefore(planned, length - outro.seconds) : planned, edit = lit(counter ? markKills(aimed) : aimed, names.light);
-    const told = outro ? accentInvitation(opened.voice.words, length - outro.seconds) : opened.voice.words;
+    const said = tidyWords(opened.voice.words), told = outro ? accentInvitation(said, length - outro.seconds) : said;
     const words = steadyWords(told, opened.voice.duration).map(({ accent, ...word }) => accent && rules.accents ? { ...word, accent } : word);
     const voice: Voice = { ...opened.voice, words };
     const laid = (rounds?: ShotsFound['rounds']) => reelSettings(edit, new Map(used.map(m => [m.source.id, m.scan])), voice, { logoOpacity: kit.logoOpacity, frame: kit.frame, counter, outro, cut: names.cut, bars: names.bars, rounds }, title, fps);
@@ -449,7 +451,7 @@ export function createRunner(deps: Deps) {
   }
 
   /** By the file itself. Whoever asks again waits for the same answer, so nothing lies in the folder or in «Мои видео» twice. */
-  const ways = new WeakMap<Blob, Way>();
+  const ways = new WeakMap<Blob, Way>(), /** Files whose sound was changed since. */ replaced = new WeakSet<Blob>();
   function wayOf(blob: Blob): Way { const way = ways.get(blob) ?? {}; ways.set(blob, way); return way; }
   /** The answer of the folder or of the disk, as long as it is worth waiting for. */
   function within<T>(work: Promise<T>, silence: string): Promise<T> {
@@ -468,6 +470,8 @@ export function createRunner(deps: Deps) {
       const reel: Reel = { ...state.reel, ...(folder ? { folder, file, folderProblem: undefined } : {}), ...(video ? { saved: true, saveProblem: undefined } : {}) };
       set({ reel, problem: state.problem?.kind === 'unsaved' && !onlyCopy(reel) ? null : state.problem });
     }
+    // The sound was changed while the file was on its way, so the one that lies there now sounds as before.
+    else if (folder && replaced.has(blob) && state.reel?.id === id) { const now = state.reel; void renewed(now, { folder, file }).then(placed => { if (placed.folder) arrived(id, now.blob, placed); }); }
     remember(memory => ({ ...memory, reels: memory.reels.map(r => r.id === id ? { ...r, ...(folder ? { folder } : {}), ...(video ? { video } : {}) } : r) }));
   }
 
@@ -492,6 +496,12 @@ export function createRunner(deps: Deps) {
   async function rewrite(file: FileSystemFileHandle, blob: Blob, afterAll: () => void): Promise<'done' | 'failed' | 'late'> {
     const work = (async () => { const out = await file.createWritable(); try { await out.write(blob); await out.close(); } catch (error) { await out.abort().catch(() => {}); throw error; } })();
     try { await within(work, FOLDER_SILENT); return 'done'; } catch (error) { if (!(error instanceof Late)) return 'failed'; void work.then(afterAll, () => {}); return 'late'; }
+  }
+
+  /** The file that came into the folder with the old sound gets the new one. Where it cannot be written the new one lies beside it. */
+  async function renewed(reel: Reel, { folder, file }: Pick<Kept, 'folder' | 'file'>): Promise<Pick<Kept, 'folder' | 'folderProblem' | 'file'>> {
+    const written = file ? await rewrite(file, reel.blob, () => arrived(reel.id, reel.blob, { folder, file })) : 'failed';
+    return written === 'done' ? { folder, file, folderProblem: undefined } : written === 'late' ? { folderProblem: FOLDER_SILENT } : deliver(reel, deps.kit());
   }
 
   /** The copy in «Мои видео», and the file in the folder. With another sound the new one takes the place of the old one in both. A reel that lies nowhere yet also goes into the folder, which may have been chosen since. */
@@ -637,36 +647,47 @@ export function createRunner(deps: Deps) {
   function anew(loose = false, series: AbortController | null = null): Promise<boolean> {
     const startedAt = deps.now();
     return run('auto', async (signal, step) => {
-      const setup = await begin();
+      const first = await begin();
       step('search', series ? 'Свежие бои кончились, беру прошлые' : 'Смотрю прошлые ролики');
       let library: Clip[], known: ReadonlyMap<string, Facts> = new Map();
       try { [library, known] = await Promise.all([deps.library(signal), deps.known?.(signal) ?? known]); } catch (error) { if (signal.aborted) throw error; throw new Stop(SILENT); }
-      const list = await earlier(library, known, setup, signal, loose);
-      let spare: { found: Material; edit: AutoEdit; names: Names } | undefined, silent = 0, received = false;
-      const note = (clip: Clip, why: Unsuitable['why']) => remember(memory => addUnsuitable(memory, { id: clip.id, at: deps.now(), why }));
-      for (const [i, { clip }] of list.entries()) {
-        const where = `Запись ${i + 1}`;
-        step('download', `${where}: скачиваю`, 0);
-        let found: Material;
-        try { const file = await deps.download(clip, signal, (_text, progress) => step('download', `${where}: скачиваю`, progress ?? null)); received = true; found = await analyse(file, clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу другие киллы`, known.get(clip.id)); }
-        catch (error) {
-          if (signal.aborted) throw error;
-          // Not a word about the clip: the next one would be downloaded for nothing as well.
-          if (error instanceof ScanProblem && error.kind === 'browser') throw new Stop({ kind: 'codec', text: error.message });
-          if (error instanceof ScanProblem) { note(clip, error.kind === 'codec' ? 'codec' : 'file'); continue; }
-          // A clip whose file is gone waits as in the search, or it would stand in the way of the others at every press. A dead connection is not its fault.
-          if (!(error instanceof TypeError)) note(clip, received ? 'file' : 'busy');
-          if (++silent >= 4) break;
-          continue;
+      let silent = 0, received = false;
+      const had = new Map<string, Material>(), note = (clip: Clip, why: Unsuitable['why']) => remember(memory => addUnsuitable(memory, { id: clip.id, at: deps.now(), why }));
+      const told = async (setup: Setup): Promise<Reel | undefined> => {
+        let spare: { found: Material; edit: AutoEdit; names: Names } | undefined;
+        for (const [i, { clip }] of (await earlier(library, known, setup, signal, loose)).entries()) {
+          const where = `Запись ${i + 1}`;
+          let found = had.get(clip.id);
+          if (!found) try {
+            step('download', `${where}: скачиваю`, 0);
+            const file = await deps.download(clip, signal, (_text, progress) => step('download', `${where}: скачиваю`, progress ?? null));
+            received = true; found = await analyse(file, clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу другие киллы`, known.get(clip.id)); had.set(clip.id, found);
+          } catch (error) {
+            if (signal.aborted) throw error;
+            // Not a word about the clip: the next one would be downloaded for nothing as well.
+            if (error instanceof ScanProblem && error.kind === 'browser') throw new Stop({ kind: 'codec', text: error.message });
+            if (error instanceof ScanProblem) { note(clip, error.kind === 'codec' ? 'codec' : 'file'); continue; }
+            // A clip whose file is gone waits as in the search, or it would stand in the way of the others at every press. A dead connection is not its fault.
+            if (!(error instanceof TypeError)) note(clip, received ? 'file' : 'busy');
+            if (++silent >= 4) break;
+            continue;
+          }
+          const { found: best, result: edit } = either(found, known.get(clip.id), m => other(m, clip, setup, loose)?.edit);
+          if (!edit) continue;
+          const names = await look([best], edit, signal);
+          if (crisp(best.scan, names)) return make(setup, [best], edit, [], false, startedAt, signal, step, names);
+          spare ??= { found: best, edit, names };
         }
-        const { found: best, result: edit } = either(found, known.get(clip.id), m => other(m, clip, setup, loose)?.edit);
-        if (!edit) continue;
-        found = best;
-        const names = await look([found], edit, signal);
-        if (crisp(found.scan, names)) return make(setup, [found], edit, [], false, startedAt, signal, step, names);
-        spare ??= { found, edit, names };
+        return spare && make(setup, [spare.found], spare.edit, [], false, startedAt, signal, step, spare.names);
+      };
+      let reel = await told(first), least = first.opened.voice.duration;
+      // What is left of these clips may be too little for the narration in turn and enough for a shorter one. A series goes through all of them by itself.
+      for (const voice of series ? [] : voiceTurns(first.kit.voices, state.memory.reels)) {
+        if (reel || silent) break;
+        const next = voice.duration < least - .5 ? await begin(voice).catch(() => undefined) : undefined;
+        if (next) { least = voice.duration; reel = await told(next); }
       }
-      if (spare) return make(setup, [spare.found], spare.edit, [], false, startedAt, signal, step, spare.names);
+      if (reel) return reel;
       // Those that did not come down a moment ago are only left out for some minutes: a series waits for them and does not end.
       const { unsuitable } = state.memory, used = lastUses(state.memory), away = failedClips(state.memory, deps.now()), held = unsuitable.some(u => u.why === 'busy' && away.has(u.id) && used.has(u.id));
       throw new Stop(silent || held ? { kind: 'download', text: 'Прошлые ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже или выбери свой файл.' } : { kind: 'same', text: 'Из прошлых роликов другого монтажа уже не собрать: остальные киллы слабее или повторяются. Загляни позже или смонтируй свой файл.' });
@@ -820,7 +841,13 @@ export function createRunner(deps: Deps) {
         await wayOf(reel.blob).all?.then(kept => { if (state.reel?.blob === reel.blob) set({ reel: { ...state.reel, ...kept } }); });
         const now = state.reel?.blob === reel.blob ? state.reel : reel;
         // What was downloaded before sounds different.
-        return { ...now, ...heard, blob, ...await store({ ...now, blob, taken: undefined }, true), taken: undefined, url: deps.url(blob) };
+        const next: Reel = { ...now, ...heard, blob, ...await store({ ...now, blob, taken: undefined }, true), taken: undefined, url: deps.url(blob) }, { came } = wayOf(reel.blob);
+        replaced.add(reel.blob);
+        // The old one came into the folder a moment ago, too late to be found above.
+        if (!came?.folder || next.folder) return next;
+        const placed = await renewed(next, came);
+        if (placed.folder) arrived(next.id, blob, placed);
+        return { ...next, ...placed };
       });
     },
     cancel(): void {

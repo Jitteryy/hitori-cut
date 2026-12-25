@@ -82,11 +82,17 @@ export function createNames(windows = 1) {
     const [top, bottom] = [(n: number) => n, (n: number) => height - 1 - n].map(row => { let n = 0; while (n < height / 2 && blackness(row(n)) > .99) n++; return n && (n + 1) / height; });
     return top + bottom < .8 ? { top, bottom } : { top: 0, bottom: 0 };
   };
-  /** Words in the bar above the game end it for the eye. Around them it stays black, about as far down as the bar below is high. */
-  const barTop = ({ top, bottom }: Bars): number => {
-    let end = 0;
-    if (top) for (let y = Math.round(top * height); y < (bottom + .01) * height; y++) if (blackness(y) > .4) end = y + 1;
-    return end > (top + .01) * height ? (end + 1) / height : top;
+  /** Words in a bar end it for the eye. Around them it stays black down to the game, which begins with a hard edge or as far from the border as on the other side. `still` is what never moved, in shares of the recording. */
+  const behindWords = (bars: Bars, still: () => Group[]): Bars => {
+    const row = (side: number, n: number) => blackness(side ? height - 1 - n : n), from = [bars.top, bars.bottom].map(v => Math.max(0, Math.round(v * height) - 1));
+    const deep = from.map((start, side) => { let end = start; for (let n = start; n < height * .4 && n < end + height * .05; n++) if (row(side, n) > .4) end = n + 1; return end; });
+    const [top, bottom] = from.map((start, side) => {
+      const own = deep[side], other = deep[1 - side], end = Math.abs(own - other) <= 5 || row(side, own - 1) > .97 && row(side, own + 1) < .2 ? own : Math.min(own, other);
+      // A dark sky is no bar, whatever the game writes on it: the bar begins above the words, and they begin where it seemed to end. Or they stand beside the windows.
+      const words = start >= 5 && end >= start + 5 && (Array.from({ length: end - start }, (_, n) => row(side, start + n)).every(v => v > .99) || still().some(g => written(g) && Math.abs((side ? 1 - g.bottom : g.top) * height - start) <= 3));
+      return words ? (end + 1) / height : side ? bars.bottom : bars.top;
+    });
+    return { top, bottom };
   };
   let steady: Uint8Array[] | null = null, looks = 0, pieces = 0;
   /** What stood still in the piece that is over now. */
@@ -113,26 +119,29 @@ export function createNames(windows = 1) {
       for (let i = 0, at = 0; i < misses.length; i++, at += 4) { const other = Math.max(data[at], data[at + 2]); if (data[at + 1] - other <= GREEN) misses[i]++; if (other > BLACK || data[at + 1] > BLACK) black[i] = 0; }
     },
     /** `bars` are the black ones above and below the game: they are only known when everything was looked at. Whoever saw the whole width measured them better than the windows can. */
-    finish(bars: Bars = barsOf()): Names {
+    finish(measured: Bars = barsOf()): Names {
       close();
       if (!pieces) return CLEAN;
-      const top = barTop(bars), game = 1 - top - bars.bottom, reach = wide ? Math.min(REACH, (DEEPEST - AIR - top) / game) : REACH, inside = (list: Group[]) => list.map(g => ({ ...g, top: (g.top - top) / game, bottom: (g.bottom - top) / game, width: g.width / game, height: g.height / game, points: g.points / game ** 2 })), row = (y: number) => top + y * game;
+      const most = held.map(sum => sum.map(n => Number(n >= pieces * LASTING))), bars = behindWords(measured, () => most.flatMap(groups)), { top } = bars, game = 1 - top - bars.bottom, reach = wide ? Math.min(REACH, (DEEPEST - AIR - top) / game) : REACH, inside = (list: Group[]) => list.map(g => ({ ...g, top: (g.top - top) / game, bottom: (g.bottom - top) / game, width: g.width / game, height: g.height / game, points: g.points / game ** 2 })), row = (y: number) => top + y * game;
       // The edge of a bar keeps still as well. The map, the counter of kills and the compass touch it and would be one thing with it, as wide as the picture.
       const from = top && (Math.round(top * height) + 1) * width, to = (height - (bars.bottom && Math.round(bars.bottom * height) + 1)) * width, still = (points: Uint8Array) => { const rest = new Uint8Array(points.length); rest.set(points.subarray(from, to), from); return inside(groups(rest)); };
-      const [lasting, ...sides] = held.map(sum => still(sum.map(n => Number(n >= pieces * LASTING)))), beside = sides.flat().filter(badge);
+      // Thin lines stay as thick as they are in a smaller game: a button of the game is denser there and would pass for a logo.
+      const thin = (g: Group): Group => ({ ...g, points: g.points * game, dense: g.dense * Math.sqrt(game) }), logo = (g: Group) => badge(thin(g));
+      const [lasting, ...sides] = most.map(still), beside = sides.flat().filter(logo);
       // With words in it the whole bar goes, and so does what is left of them below its edge.
-      const words = top > bars.top, last = (Math.round(top * height) - 4) * width, through = words ? Math.max(0, ...[lasting, ...sides].flatMap((list, n) => list.filter(g => g.top < .01 && g.bottom <= COMPASS && dark[n].subarray(last + g.left * width, last + g.right * width).includes(0)).map(g => g.bottom))) : 0;
+      const words = top > measured.top, last = (Math.round(top * height) - 4) * width, through = words ? Math.max(0, ...[lasting, ...sides].flatMap((list, n) => list.filter(g => g.top < .01 && g.bottom <= COMPASS && dark[n].subarray(last + g.left * width, last + g.right * width).includes(0)).map(g => g.bottom))) : 0;
       // The numbers of the compass keep still too while nobody turns, so that part is judged by all pieces together.
       const lists = seen.map(points => still(points).filter(g => g.bottom > COMPASS && !(wide && marker(g)))), lone = Math.max(through, ...lists.map(list => below(list, reach)));
-      const cut = wide ? Math.max(through, repeated(lists, reach), below(lasting.filter(g => pieces > 1 && g.bottom > COMPASS && !marker(g)), reach)) : Math.max(lone, below(lasting));
-      const airy = (edge: number) => edge ? Math.round((row(edge) + AIR) * 1000) / 1000 : words ? Math.round(top * 1000) / 1000 : 0, low = lasting.filter(g => g.bottom > reach && g.bottom <= BUTTONS && (g.top < UPPER ? menu(g) : foreign(g)));
+      // In the place of the compass only what is there in most of at least three pieces is a name: nobody looks in the same direction for so long.
+      const cut = wide ? Math.max(through, repeated(lists, reach), below(lasting.filter(g => pieces > (g.bottom > COMPASS ? 1 : 2) && !marker(g)), reach)) : Math.max(lone, below(lasting));
+      const airy = (edge: number) => edge ? Math.round((row(edge) + AIR) * 1000) / 1000 : words ? Math.round(top * 1000) / 1000 : 0, low = lasting.filter(g => g.bottom > reach && g.bottom <= BUTTONS && (g.top < UPPER ? menu(thin(g)) : foreign(thin(g))));
       // A line of a cheat is there in most of the pieces. Now and then it jumps, so every place of it counts. At the top and at the lower edge it is cut away.
       const lines = green.map(all => all.map(list => inside(list).filter(g => lettered(g) && g.top > REACH && g.top + g.bottom < 2 * (1 - (wide ? GAME_LINE : STATUS_LINE))))), told = lines.filter(all => all.some(list => list.length)).length >= Math.max(2, pieces * LASTING) ? lines : [];
-      const middle: Names = { cut: airy(cut), left: low.length > 0 };
+      const middle: Names = { cut: airy(cut), left: low.length > 0, ...(!wide && (words || bars.bottom > measured.bottom) ? { bars } : {}) };
       // A phone shows the middle only, and there nothing can be covered.
       if (!wide) return told.length ? { ...middle, left: true } : middle;
       // Every window has its own shares; the worker knows where the windows stand.
-      const stays = [low, ...sides.map(side => side.filter(g => badge(g) && g.bottom > reach))].flatMap((list, window) => list.map(({ left, top, right, bottom }) => ({ left: left + window * 2, top: row(top), right: right + window * 2, bottom: row(bottom) })));
+      const stays = [low, ...sides.map(side => side.filter(g => logo(g) && g.bottom > reach))].flatMap((list, window) => list.map(({ left, top, right, bottom }) => ({ left: left + window * 2, top: row(top), right: right + window * 2, bottom: row(bottom) })));
       const covers = told.flatMap(all => all.flatMap((list, window) => list.map(({ left, top, right, bottom }) => ({ left: left + window * 2, top: row(top), right: right + window * 2, bottom: row(bottom) }))));
       Object.assign(middle, { lone: airy(lone), ...(stays.length ? { stays } : {}), ...(covers.length ? { covers } : {}) });
       if (!beside.length) return middle;

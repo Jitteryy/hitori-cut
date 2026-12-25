@@ -85,11 +85,11 @@ test('a scope or a cut right at the edge of a piece moves the edge, and the leng
 test('the enemy is seen before the first shot, and no earlier shooting comes into the scene',()=>{
   // Every fight: the first shot 0.9 s before the kill, two quiet seconds before it.
   const calm=footage([6,13,20,27,34,41,48].map(t=>event(t,'elimination',{start:t-.9,calm:2}))),looks=(edit:ReturnType<typeof planEdits>[0])=>edit.segments.map((s,i)=>edit.scenes[i].events[0].start-s.start);
-  const usual=planEdits([calm],LENGTH,30)[0];assert.ok(looks(usual).every(v=>v>=.85&&v<=1.95),looks(usual).join());
-  const longer=planEdits([calm],LENGTH,30,{...DEFAULT_TASTE,look:2,maxLook:2.9,maxLead:5.5,maxOpening:3.5})[0];assert.ok(looks(longer).every(v=>v>=1.35&&v<=1.95),looks(longer).join());
+  const usual=planEdits([calm],LENGTH,30)[0];assert.ok(looks(usual).every(v=>v>=.5&&v<=1.3),looks(usual).join());
+  const longer=planEdits([calm],LENGTH,30,{...DEFAULT_TASTE,look:2,maxLook:2.9,maxLead:5.5,maxOpening:3.5})[0];assert.ok(looks(longer).every(v=>v>=1.3&&v<=1.95),looks(longer).join());
   // Half a second of silence: the scene still lasts long enough to understand it.
   const busy=footage([6,13,20,27,34,41,48,55].map(t=>event(t,'elimination',{start:t-.4,calm:.5})));
-  for(const [i,s] of planEdits([busy],LENGTH,30)[0].segments.entries())assert.ok(planEdits([busy],LENGTH,30)[0].scenes[i].first-s.start>=1.2);
+  for(const [i,s] of planEdits([busy],LENGTH,30)[0].segments.entries())assert.ok(planEdits([busy],LENGTH,30)[0].scenes[i].first-s.start>=1.05);
   // Of two equal kills the one with time to look is worth more.
   const [ready,sudden]=findScenes(footage([event(10,'elimination',{start:8.6,calm:2}),event(30,'elimination',{start:28.6,calm:0})]));assert.ok(ready.strength>sudden.strength*1.3);
 });
@@ -145,8 +145,8 @@ test('a scene begins before the first shot, and one that is cut in the middle of
   const edits=planEdits([footage(times.map(t=>event(t,'elimination',{confidence:late.includes(t)?1:.9})),{shots})],LENGTH,30);
   assert.ok(edits.length&&early(edits[0]),JSON.stringify(edits[0]?.scenes.map(s=>s.first)));
   const few=planEdits([footage([4,10,16,34,40].map(t=>event(t)),{shots})],LENGTH,30,{...DEFAULT_TASTE,look:2.2,maxTail:1.3});assert.ok(few.length&&!early(few[0]),'better than no reel');
-  // A long burst, and a scope that opens where the piece would begin: the edge moves away from it, but not behind the first shot.
-  for(let jump=11.2;jump<12.4;jump+=.05){const long=footage([event(16,'elimination',{start:12.07,calm:2.21}),...[4,26,34,42,50].map(t=>event(t))],{jumps:[jump]});for(const e of planEdits([long],LENGTH,30))e.scenes.forEach((s,i)=>{if(s.first===16&&i)assert.ok(e.segments[i].start<12.07,`${jump}: ${e.segments[i].start}`);});}
+  // A scope that opens where the piece would begin: the edge moves away from it, but not behind the first shot.
+  for(let jump=13.4;jump<14.8;jump+=.05){const scope=footage([event(16,'elimination',{start:14.6,calm:2.21}),...[4,26,34,42,50].map(t=>event(t))],{jumps:[jump]});for(const e of planEdits([scope],LENGTH,30))e.scenes.forEach((s,i)=>{if(s.first===16&&i)assert.ok(e.segments[i].start<14.6,`${jump}: ${e.segments[i].start}`);});}
 });
 test('squad results, cut-off results and foreign transitions never enter an edit',()=>{
   const shots=[{start:0,end:9.8},{start:10,end:24},{start:24.3,end:60}];
@@ -187,15 +187,47 @@ test('another version opens differently and changes the selection, otherwise the
   // Six kills are just enough for the voice: every other set would be too short.
   assert.equal(planEdits([footage([4,8,12,16,20,24].map(t=>event(t)),{duration:26,shots:[{start:0,end:26}]})],LENGTH,30,DEFAULT_TASTE,24).length,1);
 });
-test('the strongest remaining scene closes the video with one small push',()=>{
-  const list=[event(5),event(11,'knock'),event(17),event(23),event(24.5),event(26),event(32),event(38,'knock'),event(44)];
-  const edit=planEdits([footage(list)],LENGTH,60)[0],last=edit.scenes[edit.scenes.length-1],middle=edit.scenes.slice(1,-1);
-  assert.ok(middle.every(s=>s.strength<=last.strength+1e-9));
-  const pushed=edit.segments.filter(s=>s.punch);
-  assert.equal(pushed.length,1);assert.equal(pushed[0],edit.segments[edit.segments.length-1]);
-  assert.ok(pushed[0].punch!.at>pushed[0].start&&pushed[0].punch!.at<pushed[0].start+pushed[0].duration);
+test('the picture comes much closer before somebody falls, in every piece, and stays so to its end',()=>{
+  const list=[event(5),event(11,'knock'),event(17),event(23),event(24.5),event(26),event(32),event(38,'knock'),event(44)],edit=planEdits([footage(list)],LENGTH,60)[0];
+  edit.segments.forEach((s,i)=>{
+    const {punch}=s,before=edit.scenes[i].first-punch!.at;
+    // An enemy fifty metres away is a twentieth of the width of a phone.
+    assert.ok(punch!.scale>=1.3&&punch!.scale<=1.5,`${punch!.scale}`);assert.ok(before>PUNCH_SECONDS+.2&&before<.8,`${before}`);assert.ok(punch!.at>s.start);
+  });
+  // The sound alone says nothing about who falls and when.
+  const noise=planEdits([footage([event(5,'action'),event(17,'action'),event(24)])],8,60,{...DEFAULT_TASTE,minConfidence:.25,maxLook:4,maxLead:6})[0];assert.deepEqual(noise.scenes.map(s=>s.events[0].kind==='action'),noise.segments.map(s=>!s.punch));
   assert.ok(planEdits([footage(list)],LENGTH,60,{...DEFAULT_TASTE,punch:false})[0].segments.every(s=>!s.punch));
   assert.ok(planEdits([footage(list)],LENGTH,60,{...DEFAULT_TASTE,knocks:false}).every(e=>e.knocks===0));
+});
+test('the strongest remaining scene closes the video, and with a card over the end it comes before that',()=>{
+  const list=[event(5),event(11,'knock'),event(17),event(23),event(24.5),event(26),event(32),event(38,'knock'),event(44)],strengths=(card:boolean)=>planEdits([footage(list)],LENGTH,60,{...DEFAULT_TASTE,card})[0].scenes.map(s=>s.strength);
+  const plain=strengths(false),rest=plain.slice(1);assert.equal(plain.at(-1),Math.max(...rest));
+  // The last seconds go on under the card: whoever falls there is seen by nobody.
+  const under=strengths(true);assert.equal(under.at(-1),Math.min(...under.slice(1)));assert.equal(under.at(-2),Math.max(...under.slice(1)));
+  // With three pieces every one is needed for the voice, there the best stays last.
+  const three=planEdits([footage([event(5),event(17,'knock'),event(29)])],8,60,{...DEFAULT_TASTE,card:true})[0].scenes;assert.equal(three.length,3);assert.equal(three[2].strength,Math.max(...three.slice(1).map(s=>s.strength)));
+});
+test('somebody falls about every two seconds, and nobody waits long for the first one',()=>{
+  // Fourteen kills in two minutes, each after a second and a half of shooting: enough to leave out everything between them.
+  const many=footage(Array.from({length:14},(_,i)=>event(5+i*8)),{duration:120,shots:[{start:0,end:120}]}),edit=planEdits([many],LENGTH,30)[0];
+  assert.ok(edit.scenes.length>=8,`${edit.scenes.length} scenes`);assert.ok(edit.payoff<=1.75,`${edit.payoff}`);
+  edit.segments.forEach((s,i)=>{const {first,last}=edit.scenes[i];assert.ok(first-s.start<=2,`${first-s.start} before`);assert.ok(s.start+s.duration-last<=.85,`${s.start+s.duration-last} after`);});
+  // Four seconds of shooting at a wall are not shown whole either.
+  const long=planEdits([footage(Array.from({length:14},(_,i)=>event(5+i*8,'elimination',{start:1+i*8,action:4.7+i*8})),{duration:120,shots:[{start:0,end:120}]})],LENGTH,30)[0];
+  assert.ok(long.payoff<=1.75);long.segments.forEach((s,i)=>assert.ok(long.scenes[i].first-s.start<=2.1,`${long.scenes[i].first-s.start}`));
+});
+test('where the marks tell when he comes near the aim, the scene begins just before that',()=>{
+  // Everybody is seen from far for three seconds, and only at the end the aim comes to him.
+  const far=(near?:number)=>planEdits([footage(Array.from({length:14},(_,i)=>event(5+i*8,'elimination',{start:2.5+i*8,calm:2,seen:3,...(near===undefined?{}:{near})})),{duration:120,shots:[{start:0,end:120}]})],LENGTH,30)[0],leads=(e:ReturnType<typeof far>)=>e.segments.map((s,i)=>e.scenes[i].first-s.start);
+  assert.ok(leads(far(.4)).every(v=>v>=.9&&v<=1.45),leads(far(.4)).join());assert.ok(far(.4).scenes.length>far().scenes.length);
+  assert.ok(leads(far(1.2)).slice(1).every(v=>v>=1.4&&v<=1.95),leads(far(1.2)).join());
+  // Too few of them for the voice: then a scene begins earlier, as if nothing was known.
+  const few=[4,13,22,31,40].map(t=>event(t,'elimination',{start:t-2.5,calm:2,seen:3,near:.2}));assert.equal(planEdits([footage(few)],LENGTH,30).length>0,planEdits([footage(few.map(({near:_,seen:__,...e})=>e))],LENGTH,30).length>0);
+});
+test('a fall that the viewer cannot see is no part of another scene, and counts for little by itself',()=>{
+  const sizes=(gap:number,visible:number)=>findScenes(footage([event(10,'elimination',{visible:.9}),event(10+gap,'elimination',{visible})])).map(s=>s.events.length);
+  assert.deepEqual([sizes(1.4,.9),sizes(1.4,.3),sizes(.3,.3)],[[2],[1,1],[2]],'two at once stay together');
+  const [clear,hidden]=findScenes(footage([event(10,'elimination',{visible:.95}),event(30,'elimination',{visible:.1})]));assert.ok(clear.strength>hidden.strength*2.5);
 });
 test('only what the game confirmed is counted aloud',()=>{
   assert.equal(confirmed(event(1)),true);
@@ -286,6 +318,12 @@ test('recognised words are tidied without touching corrected ones',()=>{
   assert.deepEqual(tidy.map(w=>w.text),['сегодня','вечером','во-вторых','торжественный','показ']);
   assert.deepEqual([tidy[2].start,tidy[2].end],[1.4,1.9]);
   assert.equal(tidyWords([{start:0,end:1,text:'торжественныйторжественный',recognizedText:'x',manual:true}])[0].text,'торжественныйторжественный');
+});
+test('words that the model always hears wrong are put right: the link in the description, and a cheat is no shield',()=>{
+  const heard=(...texts:string[])=>tidyWords(texts.map((text,i)=>({start:i,end:i+.5,text}))).map(w=>w.text).join(' ');
+  assert.equal(heard('ссылка','в','описанинии'),'ссылка в описании');assert.equal(heard('с','щитом','и','с','щитами'),'с читом и с читами');
+  assert.equal(heard('со','щитом','под','щитом','линии','щит'),'со щитом под щитом линии щит');
+  assert.equal(tidyWords([{start:0,end:1,text:'с'},{start:1,end:2,text:'щитом',manual:true}])[1].text,'щитом','the person wrote it');
 });
 test('captions never overlap, do not blink between words and stay inside the voice',()=>{
   const steady=steadyWords(tidyWords(words),4.35);

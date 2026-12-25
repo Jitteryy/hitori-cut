@@ -114,6 +114,9 @@ test('a wide picture is looked at next to the middle as well', () => {
   // The green sign of a way out with its number hangs on the compass. While nobody turns it stands still, in one piece or in most of them.
   const exit: Sign = { left: .35, right: .4, top: 6.7, bottom: 11.3, colour: [60, 210, 90], step: 4 };
   assert.equal(wide([], [], [{ ...exit, pieces: [1, 2, 4, 5] }]).cut, 0);
+  // A name at the very top, in the place of the compass, is there in most of the pieces. The compass keeps still where nobody turns, and that is hardly ever twice in the same direction.
+  near(wide([], [], [{ left: .26, right: .74, top: 1.5, bottom: 5.5 }]).cut, .058); near(wide([], [], [{ left: .26, right: .74, top: 1.5, bottom: 5.5, pieces: [0, 1, 3, 4] }]).cut, .058);
+  assert.equal(wide([], [], [{ left: .26, right: .74, top: 1.5, bottom: 5.5, pieces: [0, 3] }]).cut, 0);
   // Somebody's name is there again and again. What a single piece has is only passed on: the game writes messages there too.
   const channel: Sign = { left: .1, right: .9, top: 9, bottom: 12 };
   near(wide([], [], [{ ...channel, pieces: [1, 4] }]).cut, .123);
@@ -131,6 +134,13 @@ test('in a wide picture with black bars a name is cut away only as far as the lo
   near(looks([short], 6, LOOKS_A_PIECE, [[], []]).cut, .123); near(film(small).cut, .098 + .12 * k + .003); near(looks([small], 6, LOOKS_A_PIECE, [], bars).cut, .098 + .12 * k + .003);
   // A phone shows less of the width, and its reel may lose more.
   near(looks([{ ...name, top: 22, bottom: 25.2 }], 6, LOOKS_A_PIECE, [], bars).cut, .255);
+});
+test('a button of the game is no logo when the game is small between high black bars', () => {
+  // A square video with a wide game in it: the lines of a button are as thick as in a full picture, so it is far denser.
+  const bars = { top: .275, bottom: .275 }, button: Sign[] = [{ left: .4, right: .6, top: 57.6, bottom: 61, frame: true }, { left: .44, right: .56, top: 58.4, bottom: 60.2, frame: true }];
+  for (const windows of [[], [[], []]]) assert.equal(looks(button, 6, LOOKS_A_PIECE, windows, bars).left, false);
+  // Large letters at the same place are.
+  assert.equal(looks([{ left: .3, right: .7, top: 57.6, bottom: 62.5, step: 4 }], 6, LOOKS_A_PIECE, [], bars).left, true);
 });
 test('green lines of a cheat in a lower corner are found and covered, anywhere else they count as a foreign name', () => {
   const green = { colour: [40, 240, 60] as [number, number, number], step: 4 }, status: Sign = { ...green, left: .05, right: .45, top: 88, bottom: 90.5 }, expiry: Sign = { ...green, left: .05, right: .6, top: 92.6, bottom: 95 };
@@ -159,8 +169,8 @@ test('after the cut the picture still fills the screen and the words find their 
   assert.equal(plain.cutTop, undefined); assert.equal(cut.cutTop, .136); assert.equal(cut.fit, 'crop'); assert.equal(cut.pictureShape, undefined);
   const stays = .864 - STATUS_LINE, top = (.64 - .136) / stays, bottom = (.75 - .136) / stays, y = cut.captions!.y;
   assert.ok(y + .016 < top || y - .042 > bottom, `${y}`);
-  // The phone app writes its own words below this, and the fight is above it. A line that leaves no room below it has the words right above.
-  assert.ok(y > .7 && y <= .845 && plain.captions!.y > .65 && plain.captions!.y <= .845, `${y} ${plain.captions!.y}`);
+  // Below four fifths the phone app writes its own words, and in the middle is the fight. A line that leaves no room below it has the words right above.
+  assert.ok(y >= .6 && y <= .79 && plain.captions!.y > .65 && plain.captions!.y <= .79, `${y} ${plain.captions!.y}`);
 });
 test('the preview, the canvas and FFmpeg cut the same rows away', () => {
   const source = { width: 1600, height: 720 };

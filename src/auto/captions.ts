@@ -2,7 +2,7 @@ import type { SubtitleWord } from '../subtitles';
 
 const clean = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}-]/gu, '');
 
-/** Slips the speech model makes in any recording: a syllable said twice in one word, and split ordinals. */
+/** Slips the speech model makes in any recording: a syllable said twice in one word, split ordinals, and a cheat that is heard as a shield. With a shield one would say «со щитом». */
 export function tidyWords(words: readonly SubtitleWord[]): SubtitleWord[] {
   const out: SubtitleWord[] = [];
   for (const word of words) {
@@ -11,7 +11,8 @@ export function tidyWords(words: readonly SubtitleWord[]): SubtitleWord[] {
       out[out.length - 1] = { ...before, end: word.end, text: `${before.text}-${word.text}` };
       continue;
     }
-    const text = word.manual ? word.text : word.text.replace(/(\p{L}{4,})\1/gu, '$1');
+    const plain = word.manual ? word.text : word.text.replace(/(\p{L}{4,})\1/gu, '$1').replace(/(ни)\1(?=[иеяюй])/giu, '$1');
+    const text = !word.manual && before && clean(before.text) === 'с' ? plain.replace(/^щ(?=ит(?:ом|ами)(?!\p{L}))/iu, 'ч') : plain;
     out.push(text === word.text ? { ...word } : { ...word, text });
   }
   return out;

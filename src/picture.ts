@@ -32,7 +32,7 @@ export function pictureClip(zoom:number,cut=0,below=0):string {
 }
 
 export const PUNCH_SECONDS=.16;
-export const MAX_PUNCH=1.12;
+export const MAX_PUNCH=1.6;
 export function parsePunch(value:unknown):Punch {
   const punch=value as Partial<Punch>|null;
   if(!punch||typeof punch!=='object'||typeof punch.at!=='number'||!Number.isFinite(punch.at)||punch.at<0||punch.at>301

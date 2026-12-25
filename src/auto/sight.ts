@@ -93,12 +93,14 @@ export function createSight(width: number, height: number) {
 
 /** The enemy is looked for so long before a result; a mark may be hidden by smoke or a wall for a moment. */
 const BACK = 6, LATE = 1.2, GAP = .45, STEADY = .6;
+/** So near to the middle the aim is about to find him, in heights of the recording. */
+const NEAR = .1;
 /** With marks before fewer of the results than this the cheat of this recording draws in a way that is not known here. */
 const KNOWN = .5;
 const hundredths = (v: number) => Math.round(v * 100) / 100;
-/** Adds to every own result for how long its enemy was seen. */
+/** Adds to every own result for how long its enemy was seen, and for how long he stood near the aim. */
 export function withSeen(events: readonly FightEvent[], looks: readonly Seen[]): FightEvent[] {
-  const clear = looks.filter(l => l.inside).map(l => l.time);
+  const clear = looks.filter(l => l.inside).map(l => l.time), close = looks.filter(l => l.inside && Math.abs(l.x ?? 1) <= NEAR).map(l => l.time);
   const found = events.map(e => {
     if (!e.own || e.kind === 'action' || e.kind === 'unclear') return undefined;
     const before = clear.filter(t => t > e.result - BACK && t <= e.result + .06);
@@ -109,7 +111,11 @@ export function withSeen(events: readonly FightEvent[], looks: readonly Seen[]):
     for (const last = at; at >= 0 && (at === last || before[at + 1] - before[at] <= GAP); at--) if ((last - at + 1) / ((before[last] - before[at]) * SIGHTS + 1) >= STEADY && (at === last || before[at + 1] - before[at] <= 1.6 / SIGHTS)) first = at;
     const seen = Math.max(0, hundredths(e.result - before[first])), gaps: [number, number][] = [];
     for (let i = first + 1; i < before.length; i++) if (before[i] - before[i - 1] > 2.5 / SIGHTS) gaps.push([hundredths(e.result - before[i] + .05), hundredths(e.result - before[i - 1])]);
-    return { seen, ...(gaps.length ? { gaps } : {}) };
+    const middle = close.filter(t => t > e.result - BACK && t <= e.result + .06);
+    let from = middle.length - 1;
+    while (from > 0 && middle[from] - middle[from - 1] <= GAP) from--;
+    const near = middle.length && middle[middle.length - 1] >= e.result - LATE ? Math.max(0, hundredths(e.result - middle[from])) : 0;
+    return { seen, near, ...(gaps.length ? { gaps } : {}) };
   });
   const own = found.filter(v => v !== undefined);
   if (own.length < 3 || own.filter(v => v.seen > .3).length < own.length * KNOWN) return [...events];

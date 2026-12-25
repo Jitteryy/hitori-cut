@@ -20,6 +20,8 @@ export type FightEvent = {
   calm?: number;
   /** For how many seconds before the result the enemy stays in the part of the picture that a phone shows. 0 when he is not seen at all, nothing when that is unknown. */
   seen?: number;
+  /** For how many seconds before the result somebody stands near the middle, where the aim is. Known together with `seen`. */
+  near?: number;
   /** Moments in that time, in seconds before the result, when he is hidden: from, to. A scene had better not begin there. */
   gaps?: [number, number][];
   /** 0..1. An elimination shown by the game starts at .8, .74 when the line changed too fast to be sure; a guess from sound alone never exceeds .5. */

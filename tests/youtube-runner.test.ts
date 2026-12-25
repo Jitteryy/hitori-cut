@@ -374,6 +374,17 @@ test('a chosen tune that does not come for want of a connection is waited for, a
   assert.equal(await w.runner.retry(), true); assert.equal(w.runner.get().film!.ready.choice.music, 'site-tension'); assert.deepEqual(w.log.slice(before).map(l => l.split(' ')[0]), ['render', 'verify']);
 });
 
+test('a film says when the tune of the site did not come and one of the person, or none, stands in for it', async () => {
+  const own = 'sound-' + 'c'.repeat(64), coming = ['site-tension', own, null], auto: Choice = { ...CHOICE, music: 'auto' }, both = [file('one'), file('two')];
+  const w = world({ one: match('one', 1), two: match('two', 2) }, { tune: async wish => { const id = wish === 'auto' ? coming.shift() : wish; return id ? { id, file: file('song') } : null; } }), said = () => w.runner.get().film!.notes.filter(n => /елоди/.test(n));
+  await w.runner.files(both, auto); assert.ok(w.projects[0].music); assert.deepEqual(said(), []);
+  await w.runner.files(both, auto); assert.ok(w.projects[1].music); assert.equal(said().length, 1); assert.match(said()[0], /^Мелодия с сайта не загрузилась, поэтому играет твоя\. /);
+  // Other words leave the tune as it is, so the note stays. A tune that was chosen takes it away.
+  const { lines } = w.runner.get().film!.outline; await w.runner.again(lines); assert.equal(said().length, 1); await w.runner.again(lines, { music: own }); assert.deepEqual(said(), []);
+  await w.runner.files(both, auto); assert.equal(w.projects[4].music, null); assert.deepEqual(said(), ['Мелодия с сайта не загрузилась, поэтому видео вышло без музыки.']);
+  await w.runner.files(both, CHOICE); assert.deepEqual(said(), [], 'a film without music was wanted');
+});
+
 test('one device makes one video at a time, whoever began', async () => {
   let film = true; const free = announce('film', () => film);
   try {

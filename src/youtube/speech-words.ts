@@ -43,7 +43,9 @@ const ENDINGS: readonly [string, [Case, Gender | 'pl'][]][] = [
   ['го ого его ьего', [['gen', 'm']]], ['му ому ему ьему', [['dat', 'm']]], ['м', [['ins', 'm'], ['prep', 'm']]], ['ом ем ьем', [['prep', 'm']]], ['ым им ьим', [['ins', 'm']]], ['х ых их', [['gen', 'pl'], ['prep', 'pl']]], ['ми ыми ими', [['ins', 'pl']]],
 ];
 /** They end like nouns, but say nothing about the number before them. */
-const OTHERS = new Set('тогда когда всегда иногда никогда сюда туда куда сразу снова сначала потом рядом кругом дома вчера сегодня завтра если даже тоже также после'.split(' '));
+const OTHERS = new Set('тогда когда всегда иногда никогда сюда туда куда сразу снова сначала потом рядом кругом дома вчера сегодня завтра если даже тоже также после вообще лучше дальше раньше позже почему потому нельзя'.split(' '));
+/** One thing as it is, though the word ends like «патроном» or «пулей». */
+const WHOLE = /^(?:шлем|при[её]м|подъ[её]м|об[ъь][её]м|про[её]м|гром|разгром|погром|альбом|диплом|перелом|симптом|трофей|герой|музей|злодей)$/;
 /** «Убил 1 врага»: men have another form than things, and it looks like «1 катка». */
 const MEN = new Set('врага игрока бота противника соперника напарника тиммейта читера снайпера кемпера солдата бойца босса друга'.split(' '));
 function figures(text: string): string {
@@ -89,7 +91,7 @@ function figures(text: string): string {
     const last = n % 10, few = last > 1 && last < 5 && (n % 100 < 12 || n % 100 > 14), one = last === 1 && n % 100 !== 11, key = word && word.length > 3 ? plain(word) : '';
     const oblique = one ? null : /[аяыи]ми$/.test(key) ? 'ins' : /[ая]м$/.test(key) ? 'dat' : /[ая]х$/.test(key) ? 'prep' : few && /[оеё]в$/.test(key) ? 'gen' : null;
     // «с 1 патроном», «1 катка», «за 1 катку»: a single one agrees with its noun.
-    const single: [Case, Gender] | null = !one || !key || OTHERS.has(key) ? null : MEN.has(key) ? ['gen', 'm'] : /[оеё]м$/.test(key) ? ['ins', 'm'] : /[оеё]й$/.test(key) && cases.includes('ins') ? ['ins', 'f'] : /[ыи]$/.test(key) && cases.includes('gen') ? ['gen', 'f'] : /[ая]$/.test(key) && cases[0] === 'nom' ? ['nom', 'f'] : /[^оа][ую]$/.test(key) && !cases.includes('dat') ? ['acc', 'f'] : null;
+    const single: [Case, Gender] | null = !one || !key || OTHERS.has(key) || WHOLE.test(key) ? null : MEN.has(key) ? ['gen', 'm'] : /[оеё]м$/.test(key) ? ['ins', 'm'] : /[оеё]й$/.test(key) && cases.includes('ins') ? ['ins', 'f'] : /[ыи]$/.test(key) && cases.includes('gen') ? ['gen', 'f'] : /[ая]$/.test(key) && cases[0] === 'nom' ? ['nom', 'f'] : /[^оа][ую]$/.test(key) && !cases.includes('dat') ? ['acc', 'f'] : null;
     if (single) return rest(cardinal(n, ...single));
     return rest(cardinal(n, oblique ?? counting(cases, n, by), few && /[ыи]$/.test(key) ? 'f' : one && /о$/.test(key) ? 'n' : 'm'));
   });

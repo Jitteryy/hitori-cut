@@ -22,6 +22,7 @@ import type { Series as Count } from '../series';
 import { LIMITS, proven, RoomProblem, StoryProblem, WHOLE, type Line, type Material, type Outline, type Progress, type Rendered, type RenderFiles, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
 import { learn, shotsOf, silentOnes, unread, type Watched } from './fire';
 import { COPIES, recent, withFilm, withVoice, type Choice, type PastFilm, type Stock } from './keep';
+import { isSiteTune } from './music-library';
 import { plural } from './numbers';
 import { estimate } from './phrases';
 import { arrange, brings, GATHER, lineUp, WIDE, type Choosable } from './picks';
@@ -83,7 +84,7 @@ export type Deps = {
   speak(lines: readonly Line[], signal: AbortSignal, onProgress: Progress): Promise<Spoken[]>;
   /** Whether the voice has this line. Others are left out, so a film has one voice from the beginning to the end. */
   says?(id: string, total: number): boolean;
-  /** `wish` is a choice of the panel, `turn` the number of this film: with 'auto' every film gets another tune. Null when there is none at all. */
+  /** `wish` is a choice of the panel, `turn` the number of this film: with 'auto' every film gets another tune of the site, one of the person if that did not load, and null when there is none at all. */
   tune(wish: string, turn: number, signal: AbortSignal): Promise<Tune | null>;
   /** What this browser lacks, in words. */
   trouble?(project: Pick<YouTubeProject, 'width' | 'height' | 'fps'>): Promise<string | null>;
@@ -528,6 +529,8 @@ export function createFilmRunner(deps: Deps) {
     if (cover) await deps.keepCover?.(id, cover).catch(() => {});
     if (mode !== 'again') deps.writeStock(withFilm(deps.stock(), { clips: used.flatMap(m => m.clip?.id ?? []), title, at: now }));
     const notes = [...plan.notes, ...(mode === 'feed' ? [] : material.filter(m => !shown.has(m.id)).map(m => `В записи «${m.name}» нечего показать, в видео её нет.`)), ...(mode === 'files' && made.seconds < WHOLE.film ? [`${material.length > 1 ? 'Записи короткие' : 'Запись короткая'}, поэтому видео вышло на ${clock(made.seconds)}, а не на 10 минут.`] : []),
+      // A song of the person may bring a claim on YouTube, so it does not stand in for the tune of the site in silence.
+      ...(choice.music === 'auto' && !isSiteTune(tune?.id) ? [`Мелодия с сайта не загрузилась, поэтому ${tune ? 'играет твоя. За известную песню YouTube может кинуть жалобу или забрать деньги с видео' : 'видео вышло без музыки'}.`] : []),
       ...(clean ? shotNotes(clean.found.by, used.filter(m => clean.silent.includes(m.id)).map(m => m.name)) : []),
       ...(used.some(m => plan.names.get(m.id)?.left) ? ['В записи осталась чужая надпись или наклейка: она стоит там, где её не срезать.'] : [])];
     const past: PastFilm = { id, at: now, title, name, seconds: made.seconds, ...(video ? { video } : {}), ...(linked ? { linked } : {}), ...(folder ? { folder } : {}), ...(options.outro ? { invite: options.outro.heading } : {}), ...texts, said: project.narration.map(l => l.id) };

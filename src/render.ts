@@ -159,10 +159,11 @@ function closeUp(width: number, height: number, ratio: number, cropX: number, pu
 
 /** Entire sharp image stays visible in blur/contain; only crop, a narrower shape and a push discard pixels. */
 export function buildVideoFilter(settings: EditSettings, frames: number, contentFrames = frames,
-  close?: { sourceRatio: number; from: number; punch?: Punch }): string {
+  close?: { sourceRatio: number; from: number; punch?: Punch }, seconds?: number): string {
   const { width: w, height: h } = getOutputDimensions(settings);
   const duration = number(frames / settings.fps), cut = settings.cutTop ?? 0, below = settings.cutBottom ?? 0, stays = 1 - cut - below;
-  const head = `[0:v:0]setpts=PTS-STARTPTS,scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,` +
+  // Zero is where the piece begins. A picture from before that is still standing there when the next one comes later: `fps` holds it until then.
+  const head = `[0:v:0]${seconds === undefined ? '' : `trim=end=${number(seconds)},`}scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,` +
     // From here on what stays is the whole recording.
     (stays < 1 ? `crop=iw:2*trunc(ih*${number(stays)}/2):0:${below ? `(ih-oh)*${number(cut / (cut + below))}` : 'ih-oh'},` : '') +
     `fps=fps=${settings.fps}:start_time=0,` +
@@ -232,16 +233,17 @@ function edgeFades(edges: ClipCommandOptions['edges'], seconds: number): string 
 export function buildClipCommand(options: ClipCommandOptions): string[] {
   const { inputPath, outputPath, segment, settings, frames, hasAudio } = options;
   const duration = number(frames / settings.fps);
-  const args = ['-ss', number(segment.start), '-t', number(segment.duration), '-threads', '1', '-i', inputPath];
+  // Read from the key picture before the piece, with the pictures and the sound in between; the filters begin and end the piece.
+  const args = ['-noaccurate_seek', '-ss', number(segment.start), '-threads', '1', '-i', inputPath];
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   const opacity=logoOpacity(settings.logoOpacity);
   if(opacity>0&&!options.logoPath)throw new Error('Не найден логотип для сохранения видео.');
   if(opacity>0)args.push('-loop','1','-framerate',String(settings.fps),'-i',options.logoPath!);
   const full = settings.keepFullVideo === true;
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
-  const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]${ON_TIME},` +
+  const audio = `[${hasAudio ? `0:a:0]atrim=start=0:end=${number(segment.duration)},` : '1:a:0]'}${ON_TIME},` +
     `aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Math.min(Number(pcmEnd), segment.duration))}[a]`;
-  let video=buildVideoFilter(settings,frames,options.contentFrames,options.sourceRatio===undefined?undefined:{sourceRatio:options.sourceRatio,from:segment.start,punch:segment.punch});
+  let video=buildVideoFilter(settings,frames,options.contentFrames,options.sourceRatio===undefined?undefined:{sourceRatio:options.sourceRatio,from:segment.start,punch:segment.punch},segment.duration);
   // Without the graphics card the light of the scene is still corrected.
   if(segment.grade)video=video.replace(/format=yuv420p,setsar=1\[v\]$/,`format=yuv420p,${gradeLut(segment.grade)},setsar=1[v]`);
   if(opacity>0){

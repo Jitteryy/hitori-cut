@@ -17,7 +17,7 @@ export function EditorStart({busy,over,settings,onPick,onAdd,onOpen,onImport,onA
     <div className="stage">
       <div className="start">
         <h1 id="new-title">Редактор</h1>
-        <p>Режь и озвучивай сам. Исходники остаются целыми.</p>
+        <p>Режь и озвучивай вручную. Исходники остаются целыми.</p>
         <div className="start-keys">
           <button type="button" className="btn solid tall" disabled={busy} onClick={onAdd}><Glyph name="file-video"/>Открыть видео</button>
           <button type="button" className="btn" disabled={busy} onClick={onOpen}><Glyph name="folder-open"/>Открыть проект</button>

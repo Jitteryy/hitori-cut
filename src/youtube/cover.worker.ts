@@ -1,6 +1,8 @@
 import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input, VideoSampleSink } from 'mediabunny';
 import { blackBorders, greyOf } from '../auto/borders';
 import { makeCovers, type Make, type Part } from './cover';
+import { makePosters } from './cover-poster';
+import { coverWords } from './cover-words';
 import { scenesOf, type Still } from './cover-scenes';
 import { openCutter } from './hero';
 import type { CoverJob, CoverMessage } from './make-cover';
@@ -61,7 +63,9 @@ async function work({ film, kills, facts, seed, count, avoid = [], sources = [] 
   await loadFonts(); const cutter = await openCutter(); post({ type: 'step' });
   const scenes = await scenesOf(stills, cutter, make, { heroes: Math.max(3, count), tell: () => post({ type: 'step' }) }).catch(async error => { console.warn('Обложка, герой:', error); return scenesOf(stills, null, make); });
   await cutter?.release().catch(() => {});
-  const covers = await makeCovers(scenes, facts, seed, { count, make, onCover: () => post({ type: 'step' }) });
+  const options = { count, make, onCover: () => post({ type: 'step' }) }, posters = await makePosters(scenes, facts, seed, options).catch(error => { console.warn('Обложка, плакат:', error); return []; });
+  // Fewer kinds of posters than wanted: the rest are frames of the recording.
+  const texts = coverWords(facts, seed).filter(w => !posters.some(p => p.words.top === w.top && p.words.bottom === w.bottom)), covers = [...posters, ...posters.length < count ? await makeCovers(scenes, facts, seed, { ...options, texts, count: count - posters.length }) : []];
   return { type: 'done', covers: covers.map(({ file, words }) => ({ file, words: `${words.top} ${words.bottom}` })) };
 }
 

@@ -8,7 +8,7 @@ import { suggestAccents, tidyWords } from './captions';
 import { createLoudness } from './gunfire';
 import { BUILT_IN_PHRASES, isBuiltIn, MAX_PHRASE, MAX_PHRASES } from './titles';
 import { DEFAULT_LOOK } from './plan';
-import { DEFAULT_INVITE, DEFAULT_POST, MAX_POST, readInvite, type Invite } from './invite';
+import { DEFAULT_INVITE, DEFAULT_POST, FIRST_POST, MAX_POST, readInvite, type Invite } from './invite';
 import { isPack, openVoicePack } from './voice-pack';
 
 /** The words belong to one exact recording: the sound ID is a hash of the file. */
@@ -66,7 +66,7 @@ export function readKit(store: KitStore | undefined = globalThis.localStorage): 
     frame: raw.frame === 'fill' || raw.frame === 'whole' ? raw.frame : 'auto',
     effects: raw.effects !== false, phrases: phrases.length && !isBuiltIn(phrases) ? phrases : [...BUILT_IN_PHRASES],
     look: between(raw.look, MIN_LOOK, MAX_LOOK) ? raw.look : EMPTY_KIT.look,
-    counter: raw.counter !== false, invite: readInvite(raw.invite), post: typeof raw.post === 'string' && raw.post.trim() ? raw.post.slice(0, MAX_POST) : DEFAULT_POST,
+    counter: raw.counter !== false, invite: readInvite(raw.invite), post: typeof raw.post === 'string' && raw.post.trim() && raw.post !== FIRST_POST ? raw.post.slice(0, MAX_POST) : DEFAULT_POST,
   };
 }
 export function writeKit(kit: Kit, store: KitStore | undefined = globalThis.localStorage): void {
@@ -219,7 +219,26 @@ export async function addSetup(files: readonly File[], signal: AbortSignal, repo
   if (!readKit().voices.length) throw new Error(problems[0] ?? 'В этих файлах не слышно речи. Выбери озвучку.');
   if (tunes.length) { const { saved, problems: more } = await saveTunes(tunes, signal, report); problems.push(...more); writeKit(joinTunes(readKit(), saved)); }
   if (!added && !tunes.length && problems.length) throw new Error(problems[0]);
+  // Whoever brings narrations wants to hear those: the voice of the site steps aside and stays in the list.
+  const now = readKit().voices;
+  if (added && now.some(v => !v.off && !ofSite(v)) && now.some(v => !v.off && ofSite(v))) writeKit({ ...readKit(), voices: now.map(v => ofSite(v) ? { ...v, off: true as const } : v) });
   return { kit: readKit(), voices: added, note: problems.length > 2 ? `${problems[0]} И ещё не добавилось: ${problems.length - 1}.` : problems.join(' ') || undefined };
+}
+const SITE = 'Голос сайта: ', ofSite = (voice: Pick<VoiceKit, 'name'>) => voice.name.startsWith(SITE);
+/** Ready narrations and two tunes, so that the big button works without any file. */
+export async function addSiteVoices(signal: AbortSignal, report: Report): Promise<Added> {
+  report('Загружаю голос сайта…');
+  const { makeSiteVoices } = await import('./site-voice'), made = await makeSiteVoices(signal, share => report(`Загружаю голос сайта: ${Math.round(share * 100)}%`));
+  if (!made.length) throw new Error('Этот браузер не открыл голос сайта. Попробуй свежий Chrome или Edge.');
+  for (const { name, file, seconds, words } of made) await useVoice(await saveSound(file, seconds, SITE + name), file, [], signal, report, { name: SITE + name, words: suggestAccents(words) });
+  // Without a tune there is a reel all the same.
+  if (!readKit().tunes.length) try {
+    report('Загружаю музыку…');
+    const { loadSiteTune, SITE_TUNES } = await import('../youtube/music-library'), tunes: { file: File; name: string }[] = [];
+    for (const { id, name } of SITE_TUNES.filter(t => t.mood === 'fight').slice(0, 2)) tunes.push({ file: await loadSiteTune(id, signal), name });
+    const { saved } = await saveTunes(tunes, signal, report); writeKit(joinTunes(readKit(), saved));
+  } catch { signal.throwIfAborted(); }
+  return { kit: readKit(), voices: made.length };
 }
 /** The tune the person listens to now stays the current one, the new ones stand after it. */
 export const joinTunes = (kit: Kit, tunes: readonly Tune[]): Kit => ({ ...kit, tunes: [...kit.tunes, ...tunes.filter(t => !kit.tunes.some(x => x.soundId === t.soundId))].slice(0, MAX_TUNES) });

@@ -153,7 +153,7 @@ function dust(ctx: Context, colour: Three, seed: number, free: (x: number, y: nu
 type Player = { canvas: OffscreenCanvas; width: number; height: number; /** From the recording, or drawn. */ real: boolean };
 /** Nobody could be cut out: a soldier from the drawing board, down to the hips. */
 function drawnPlayer(make: Make, tall: number, tint: Tint): Player {
-  const k = tall / 135, { canvas, x, y } = backSprite(make, k * 200, { left: tint.rim, right: tint.other, top: '#8d8272', low: '#1d1a1e', eyes: '#000', edge: 1.6 }), ctx = sheet(make, Math.round(Math.min(k * 130, WIDTH)), Math.round(tall)); ctx.drawImage(canvas, ctx.canvas.width / 2 - x - 8 * k, 203 * k - y); return { canvas: ctx.canvas, width: ctx.canvas.width, height: ctx.canvas.height, real: false };
+  const k = tall / 135, { canvas, x, y } = backSprite(make, k * 200, { left: tint.rim, right: tint.other, top: '#6b5f52', low: '#0c0a0d', eyes: '#000', edge: 1.6 }), ctx = sheet(make, Math.round(Math.min(k * 130, WIDTH)), Math.round(tall)); ctx.drawImage(canvas, ctx.canvas.width / 2 - x - 8 * k, 203 * k - y); return { canvas: ctx.canvas, width: ctx.canvas.width, height: ctx.canvas.height, real: false };
 }
 const lumaOf3 = (d: Uint8ClampedArray, p: number): number => (d[p] * .3 + d[p + 1] * .59 + d[p + 2] * .11) / 255;
 /** The player on a sheet of his own, at most `tall` high and `wide` wide, graded, with light on his edges. */

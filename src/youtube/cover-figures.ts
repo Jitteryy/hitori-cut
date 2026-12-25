@@ -29,7 +29,7 @@ function legs(ctx: Context, dress: Dress, fill: CanvasGradient): void {
   for (const s of [-1, 1]) { part(ctx, limb(s * 19, -46, 10.5, s * 21, -8, 7.5), dress, fill); part(ctx, limb(s * 13, -90, 14.5, s * 19, -50, 10.5), dress, fill); part(ctx, poly([s * 14, -9], [s * 28, -9], [s * 33, 0], [s * 13, 0]), dress, fill); }
   part(ctx, poly([-26, -100], [26, -100], [22, -78], [0, -84], [-22, -78]), dress, fill);
 }
-const cloth = (ctx: Context, dress: Dress): CanvasGradient => { const g = ctx.createLinearGradient(0, -200, 0, 0); g.addColorStop(0, dress.top); g.addColorStop(1, dress.low); return g; };
+const cloth = (ctx: Context, dress: Dress, end = 0): CanvasGradient => { const g = ctx.createLinearGradient(0, -200, 0, end); g.addColorStop(0, dress.top); g.addColorStop(1, dress.low); return g; };
 
 /** An enemy who looks at us, without his eyes. */
 function drawEnemy(ctx: Context, dress: Dress, pose: Pose): void {
@@ -63,7 +63,7 @@ export const enemySprite = (make: Make, size: number, pose: Pose, dress: Dress):
 export const backSprite = (make: Make, size: number, dress: Dress): Sprite => spriteOf(make, size, dress, ctx => drawBack(ctx, dress));
 /** The player from behind, for a film out of which he cannot be cut. */
 function drawBack(ctx: Context, dress: Dress): void {
-  const fill = cloth(ctx, dress); ctx.save(); legs(ctx, dress, fill);
+  const fill = cloth(ctx, dress, -70); ctx.save(); legs(ctx, dress, fill);
   ctx.save(); ctx.translate(30, -128); ctx.rotate(-.5); rifle(ctx, dress, dress.low); ctx.restore();
   part(ctx, limb(-34, -146, 11.5, -46, -118, 9), dress, fill); part(ctx, limb(-46, -118, 9, -30, -100, 7.5), dress, fill); part(ctx, limb(34, -146, 11.5, 46, -122, 9), dress, fill); part(ctx, limb(46, -122, 9, 40, -134, 7), dress, fill);
   part(ctx, ctx => { ctx.moveTo(-13, -162); ctx.quadraticCurveTo(-36, -157, -34, -138); ctx.lineTo(-27, -94); ctx.lineTo(27, -94); ctx.lineTo(34, -138); ctx.quadraticCurveTo(36, -157, 13, -162); ctx.closePath(); }, dress, fill);

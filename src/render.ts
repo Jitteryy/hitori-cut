@@ -459,6 +459,13 @@ export async function answered<T>(work: Promise<T>, signal: AbortSignal, limitMs
   } finally { clearTimeout(limit); signal.removeEventListener('abort', stop); }
 }
 
+/** FFmpeg ends a command by leaving the core from the middle of its work, and what the command had on the stack stays there
+ * for good. The whole stack is 64 KB, so after a hundred pieces, or forty without the encoder of the browser, the next command
+ * wrote past its end ("memory access out of bounds"). Here every command gives its place back. */
+export function mendCore(code: string): string {
+  return code.replace('function exec(..._args){', 'function exec(..._args){const place=stackSave();try{return execOnce(..._args)}finally{stackRestore(place)}}function execOnce(..._args){');
+}
+
 async function loadEncoder(job: Job): Promise<FFmpeg> {
   checkJob(job);
   if (encoder?.loaded) return encoder;
@@ -471,17 +478,21 @@ async function loadEncoder(job: Job): Promise<FFmpeg> {
   const asset = (path: string) => new URL(`${import.meta.env.BASE_URL}ffmpeg/${path}`, location.origin).href;
   try {
     // A worker whose file is missing never answers, so the files are asked for first.
+    let core = '';
     for (const path of ['ffmpeg/worker.js', 'core/ffmpeg-core.js']) {
       const answer = await answered(fetch(asset(path), { signal }), signal);
       if (!answer.ok || /text\/html/i.test(answer.headers.get('content-type') ?? '')) throw new Error(`${path}: ${answer.status}`);
-      await answered(answer.arrayBuffer(), signal);
+      core = await answered(answer.text(), signal);
     }
     checkJob(job);
-    await answered(ff.load({
-      classWorkerURL: asset('ffmpeg/worker.js'),
-      coreURL: asset('core/ffmpeg-core.js'),
-      wasmURL: asset('core/ffmpeg-core.wasm'),
-    }), signal);
+    const coreURL = URL.createObjectURL(new Blob([mendCore(core)], { type: 'text/javascript' }));
+    try {
+      await answered(ff.load({
+        classWorkerURL: asset('ffmpeg/worker.js'),
+        coreURL,
+        wasmURL: asset('core/ffmpeg-core.wasm'),
+      }), signal);
+    } finally { URL.revokeObjectURL(coreURL); }
   } catch (error) {
     if (encoder === ff) encoder = null;
     try { ff.terminate(); } catch { /* it never started */ }

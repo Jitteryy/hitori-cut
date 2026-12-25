@@ -2,7 +2,7 @@ import { confirmed } from '../auto/plan';
 import { LIGHT_STEP, median, type Range } from '../auto/shots';
 import { MAX_OUTRO } from '../outro';
 import { countOf, createBragger, WAY, type Bragger, type Theme } from './bragger';
-import { LIMITS, proven, StoryProblem, WHOLE, type Chapter, type Line, type Material, type Narration, type Outline, type Shot, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
+import { LIMITS, proven, StoryProblem, WHOLE, type Calm, type Chapter, type Line, type Material, type Narration, type Outline, type Shot, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
 import { kills as killsInWords } from './phrases';
 import { filmTitle } from './texts';
 
@@ -166,6 +166,13 @@ export function filmOf(given: Material | readonly Material[]): Film {
 export function filmTime({ pieces, seconds }: Pick<Film, 'pieces' | 'seconds'>, time: number): number {
   const p = pieces.find(p => time < p.to);
   return p ? p.at + Math.max(0, time - p.from) / p.speed : seconds;
+}
+
+/** Where nobody is fought, in seconds of the film: windows with things to take, and what lies between them and the fights. */
+function calmOf(film: Film): Calm[] {
+  const laid = (r: Range) => ({ from: round(filmTime(film, r.start)), to: round(filmTime(film, r.end)) }), loot = film.loot.map(laid).filter(r => r.to - r.from > 3);
+  const way = [...loot.map(l => ({ start: l.from, end: l.to })), ...film.fights.map(f => laid({ start: f.from, end: f.to })).map(f => ({ start: f.from, end: f.to })), ...film.parts.slice(1).map(p => filmTime(film, p.offset)).map(at => ({ start: at - .5, end: at + 4 }))].reduce<Range[]>((rest, r) => carve(rest, r.start, r.end), [{ start: 0, end: film.seconds }]);
+  return [...loot.map((r): Calm => ({ ...r, what: 'loot' })), ...way.filter(r => r.end - r.start > 7).map((r): Calm => ({ from: round(r.start), to: round(r.end), what: 'way' }))].sort((a, b) => a.from - b.from);
 }
 
 /* ---- the words ---- */
@@ -350,6 +357,6 @@ export function layOutWhole(outline: Outline, material: readonly Material[], spo
     cards: many ? cuts.slice(1).map((at, i) => { const n = killsIn(i + 1); return { kind: 'chapter' as const, at: round(at + .3), seconds: 3, text: `Катка ${i + 2}`, ...(n ? { note: `впереди ${killsInWords(n)[1]}` } : {}) }; }).filter(c => c.at + c.seconds < film.seconds) : [],
     cues: many ? cuts.slice(1).map(at => ({ kind: 'whoosh' as const, at: round(at), gain: .6 })) : [], chapters,
     outro: options.outro && { ...options.outro, seconds: round(Math.min(MAX_OUTRO, film.seconds - .5, Math.max(options.outro.seconds, bye?.say.role === 'bye' ? film.seconds - bye.at : 0))) },
-    music: options.music ? { alone: .22, under: .09 } : null, gameUnder: .4, logoOpacity: options.logoOpacity, counter: options.counter, title: outline.title, whole: true,
+    music: options.music ? { alone: .22, under: .09 } : null, gameUnder: .4, logoOpacity: options.logoOpacity, counter: options.counter, title: outline.title, whole: true, calm: calmOf(film),
   };
 }

@@ -102,14 +102,14 @@ function VolumeSlider({label,name,kind,glyph,value,disabled,onChange}:{label:str
 }
 
 type Model=ReturnType<typeof useEditorSoundLayers>;
-function EditorSoundLayers({model,disabled=false}:{model:Model;disabled?:boolean}){
+export function EditorSoundLayers({model,disabled=false}:{model:Model;disabled?:boolean}){
   const {layers,info,duration}=model;
   return <section className="editor-sound-layers">
     <h3 className="counted">Звуки поверх<span>{layers.length} из 3</span></h3>
     {!layers.length?<p>Нажми на три точки у звука слева и выбери «Наложить», чтобы он лёг отдельной дорожкой.</p>:<ul>{layers.map(l=><li key={l.soundId}>
       <div className="layer-name"><strong title={l.name}>{l.name}</strong><button type="button" className="icon-button" disabled={disabled} title="Убрать слой" aria-label={'Убрать слой: '+l.name} onClick={()=>model.remove(l.soundId)}><Glyph name="trash" size={16}/></button></div>
       <VolumeSlider label="Громкость" kind="music" glyph="music-notes" name={'Громкость слоя: '+l.name} value={l.volume} disabled={disabled} onChange={volume=>model.edit(l.soundId,{volume})}/>
-      <div className="layer-start"><label><span>Начало, с</span><input type="number" min="0" max={duration||0} step="0.1" disabled={disabled||!duration} value={l.start} aria-label={'Начало слоя в секундах: '+l.name} onChange={e=>{const n=e.currentTarget.valueAsNumber;if(Number.isFinite(n)||!e.currentTarget.value)model.edit(l.soundId,{start:bound(Number.isFinite(n)?n:0,duration)});}}/></label>
+      <div className="layer-start"><label><span>Начало, с</span><input type="number" min="0" max={Math.min(300,duration||0)} step="0.1" disabled={disabled||!duration} value={l.start} aria-label={'Начало слоя в секундах: '+l.name} onChange={e=>{const n=e.currentTarget.valueAsNumber;if(Number.isFinite(n)||!e.currentTarget.value)model.edit(l.soundId,{start:bound(Number.isFinite(n)?n:0,Math.min(300,duration))});}}/></label>
         <button type="button" className="btn mix-align" disabled={disabled||!duration} aria-label={'Начать от курсора: '+l.name} title="Начать там, где сейчас курсор" onClick={()=>model.align(l.soundId)}>От курсора</button></div>
       {info[l.soundId]?.error&&<p className="warn-line" role="status">{info[l.soundId].error}</p>}
       {duration>0&&l.start>=duration&&<p className="warn-line">Слой начинается после конца ролика. Уменьши начало.</p>}

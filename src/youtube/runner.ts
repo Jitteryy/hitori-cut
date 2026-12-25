@@ -53,7 +53,7 @@ export type Film = {
 };
 export type FilmState = { job: Job | null; chain: Chain | null; film: Film | null; problem: Problem | null; notice: string; past: PastFilm[] };
 /** Everything a cover can be drawn from. `seed` is another one for every cover of the same film. */
-export type CoverOrder = { project: YouTubeProject; film: Blob; seconds: number; recordings: ReadonlyMap<string, File>; title: string; facts: Outline['facts']; /** One match from the first to the last minute. */ whole: boolean; /** The cheat is seen in every recording. */ sight: boolean; seed: number };
+export type CoverOrder = { project: YouTubeProject; film: Blob; seconds: number; recordings: ReadonlyMap<string, File>; title: string; facts: Outline['facts']; /** One match from the first to the last minute. */ whole: boolean; /** The cheat is seen in every recording: the feed only has such clips. */ sight: boolean; seed: number };
 
 export type Deps = {
   kit(): Kit;
@@ -419,7 +419,7 @@ export function createFilmRunner(deps: Deps) {
     await quick(signal);
     const { outline, options } = plan, shapedProject = shaped(layOutWhole(outline, material, spoken, options), choice.quality, material), shown = new Set(shapedProject.shots.map(s => s.sourceId));
     const seen = material.flatMap(m => { const names = plan.names.get(m.id); return names && shown.has(m.id) ? [[m.id, names] as const] : []; }), trims = Object.fromEntries(seen.flatMap(([id, { cut }]) => cut ? [[id, cut]] : [])), marks = Object.fromEntries(seen.flatMap(([id, { stays }]) => stays?.length ? [[id, stays]] : []));
-    const project: YouTubeProject = { ...shapedProject, ...(Object.keys(trims).length ? { trims } : {}), ...(Object.keys(marks).length ? { marks } : {}) };
+    const project: YouTubeProject = { ...shapedProject, effects: 'normal', ...(Object.keys(trims).length ? { trims } : {}), ...(Object.keys(marks).length ? { marks } : {}) };
     const used = material.filter(m => shown.has(m.id)), recordings = new Map(used.map(m => [m.id, m.file])), clean = choice.recorded ? null : await findShots(project, used, signal, step);
     step('render', 'Собираю видео', 0);
     const made = await deps.render(project, { recordings, ...(clean ? { fire: clean.fire } : {}), speech: spoken.filter(s => project.narration.some(l => l.id === s.id)), ...(tune ? { music: tune.file } : {}) }, { signal, onProgress: (progress, note) => step('render', note, Math.min(1, Math.max(0, progress))) });
@@ -567,7 +567,7 @@ export function createFilmRunner(deps: Deps) {
 export type FilmRunner = ReturnType<typeof createFilmRunner>;
 
 /** What a cover may say about the recordings of a film. */
-const told = (project: YouTubeProject, used: readonly Material[]): Pick<CoverOrder, 'whole' | 'sight'> => ({ whole: !!project.whole && used.length === 1 && used[0].scan.duration >= WHOLE.recording, sight: used.length > 0 && used.every(m => m.clip || m.sight) });
+const told = (project: YouTubeProject, used: readonly Material[]): Pick<CoverOrder, 'whole' | 'sight'> => ({ whole: !!project.whole && used.length === 1 && used[0].scan.duration >= WHOLE.recording, sight: used.length > 0 && used.every(m => m.clip) });
 /** The files of one film, as they lie in its folder or are downloaded one by one. */
 export const filesOf = ({ title, file, covers, description, tags, subtitles }: { title: string; file: Blob; covers: readonly Blob[]; description: string; tags?: string; subtitles: string }): Finished[] => [
   { name: `${title.split(' | ')[0].slice(0, 90)}.mp4`, blob: file }, ...covers.map((blob, i) => ({ name: i ? `Обложка ${i + 1}.jpg` : 'Обложка.jpg', blob })),

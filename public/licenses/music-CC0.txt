@@ -1,0 +1,29 @@
+Free music of the long video: public/music/*.ogg
+
+Every tune was put into the public domain by its author under CC0 1.0 Universal,
+https://creativecommons.org/publicdomain/zero/1.0/ . The authors gave up all rights worldwide as far as the law allows
+and ask for nothing; they are named here all the same. The music is offered as it is, without any warranty. The authors
+do not endorse this site or the videos made with it.
+The licence was read on the pages below on 25 December 2026. Changes: a part of every tune was cut out so that its end
+leads to its beginning, the loudness was brought to one level by gain alone, and the part was encoded as Opus
+(scripts/build-tunes.py).
+
+- hard-mode.ogg: "Hard Mode" by HoliznaCC0
+    https://freemusicarchive.org/music/holiznacc0/gamer-beats/hard-mode/
+    https://opengameart.org/content/gamer-beats-collection
+- tension.ogg: "Tension In The Air" by HoliznaCC0
+    https://freemusicarchive.org/music/holiznacc0/beats-from-the-crypt/tension-in-the-air/
+    https://opengameart.org/content/horror-beats-collection
+- nocturnal.ogg: "Nocturnal" by HoliznaCC0
+    https://freemusicarchive.org/music/holiznacc0/horseless-headman-halloween-beats/nocturnal/
+    https://opengameart.org/content/horror-beats-collection
+- system-overload.ogg: "System Overload" by Alexander Ehlers (tricksntraps), T & T Free Cyberpunk Pack 2
+    https://opengameart.org/content/t-t-free-cyberpunk-pack-2
+- ai-fight.ogg: "AI Fight" by Alexander Ehlers (tricksntraps), T & T Free Cyberpunk Pack 2
+    https://opengameart.org/content/t-t-free-cyberpunk-pack-2
+- wicked-beast.ogg: "Wicked Beast" by Alexander Ehlers (tricksntraps), T & T Free Cyberpunk Pack
+    https://opengameart.org/content/t-t-free-cyberpunk-pack
+- ninth-circle.ogg: "The 9th Circle" by Joth
+    https://opengameart.org/content/the-9th-circle
+- the-hunt.ogg: "The Hunt" by Sudocolon
+    https://opengameart.org/content/the-hunt

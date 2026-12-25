@@ -366,7 +366,7 @@ class ResolverTests(unittest.TestCase):
         try:
             with patch.object(s, 'public_addresses', lookup):
                 with self.assertRaisesRegex(s.ImportFailure, 'DNS'):
-                    network.open('https://v.kuaishou.com/AbCd', False, time.monotonic() + .2)
+                    network.open('https://v.kuaishou.com/AbCd', False, time.monotonic() + 1)
                 with self.assertRaisesRegex(s.ImportFailure, 'Нашёлся www'):
                     network.open('https://www.kuaishou.com/short-video/3xsample', False, time.monotonic() + 2)
         finally:

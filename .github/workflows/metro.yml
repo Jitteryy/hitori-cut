@@ -22,10 +22,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 70
     steps:
-      - uses: actions/checkout@v4
+      - name: Check the numbers of the form
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MINUTES: ${{ inputs.minutes }}
+          LEFT: ${{ inputs.left }}
+        run: |
+          [[ $MINUTES =~ ^([1-9][0-9]?)?$ && $LEFT =~ ^(0|[1-9][0-9]?)?$ ]] || { echo '::error::minutes has to be a whole number from 1 to 99, left from 0 to 99'; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
           cache: pip
@@ -50,13 +57,13 @@ jobs:
         continue-on-error: true
         env:
           SHEETS: sheets
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: new-matches
           path: sheets
           retention-days: 14
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: clip-library
           path: data
@@ -69,14 +76,21 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: clip-library
           path: ${{ runner.temp }}/result
       # Clips taken out or brought in by hand during the round are kept that way, a failed push is tried again.
       - name: Replace the data branch with one commit, never touch the editor branch
-        run: python3 scripts/metro_publish.py "$RUNNER_TEMP/result"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Git asks gh for the token.
+          gh auth setup-git
+          python3 scripts/metro_publish.py "$RUNNER_TEMP/result"
   # Of three starts an hour GitHub lets about one in five hours through. So a start that came through goes on for three rounds, and every round is published by itself.
   again:
     needs: publish
@@ -86,6 +100,7 @@ jobs:
     permissions:
       actions: write
     steps:
+      # Both numbers were checked by the scan.
       - env:
           GH_TOKEN: ${{ github.token }}
           LEFT: ${{ github.event_name == 'schedule' && '3' || inputs.left }}

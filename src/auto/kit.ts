@@ -228,7 +228,7 @@ export async function addSetup(files: readonly File[], signal: AbortSignal, repo
     }
   } catch (error) { signal.throwIfAborted(); problems.push(`«${pack.name}» не открылся. ${messageOf(error)}`); }
   voices.push(...pile.voices.map(v => ({ ...v, name: voiceName(v.file) })));
-  if (!voices.length && (!tunes.length || !readKit().voices.length)) throw new Error(problems[0] ?? (tunes.length ? 'Это только музыка. Сначала нужна озвучка, мелодию можно выбрать вместе с ней.' : 'Здесь нет озвучки. Нужен файл с озвучками, MP3, WAV или M4A.'));
+  if (!voices.length && (!tunes.length || !readKit().voices.length)) throw new Error(problems[0] ?? (tunes.length ? 'Это только музыка. Сначала нужна озвучка, мелодию можно выбрать вместе с ней.' : files.some(f => f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name)) ? 'Здесь нет озвучки, а начать нужно с неё: выбери MP3, WAV, M4A или голос сайта. Это видео добавишь потом кнопкой «Свой файл».' : 'Здесь нет озвучки. Нужен файл с озвучками, MP3, WAV или M4A.'));
   /** In a full list a narration whose sound is gone from the browser gives its place to a new one. Nothing when there is room, false when there is none. */
   const makeRoom = async (file: File): Promise<VoiceKit | false | undefined> => {
     const kit = readKit(), id = kit.voices.length < MAX_VOICES ? '' : await soundIdOf(file);

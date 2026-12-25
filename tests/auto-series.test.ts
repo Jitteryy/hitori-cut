@@ -53,6 +53,12 @@ test('when the fresh clips are over the series goes on with the ones that rested
   // The same voice over the same scenes comes at the very end or never.
   assert.ok(new Set(reels.map(r=>r.signature)).size>=6);
 });
+test('one reel is never made from a used clip without a question',async()=>{
+  const w=world(fights(2));assert.equal(await w.runner.series(1),1);assert.equal(await w.runner.series(1),1);
+  assert.equal(await w.runner.series(1),0);const {problem,reel,series}=w.runner.get();
+  assert.deepEqual([problem?.kind,problem?.offer,series?.running,w.reels().length],['empty','again',false,2]);assert.ok(reel);assert.match(problem!.text,/^Новых подходящих роликов пока нет/);
+  assert.equal(await w.runner.again(),true,'the button under these words does it');assert.equal(w.reels().length,3);
+});
 test('a series without an end stops when it is told to, and everything finished stays',async()=>{
   const w=world(fights(5));let seen=0;
   w.runner.subscribe(()=>{const made=w.runner.get().series?.made.length??0;if(made>seen){seen=made;if(made===4)w.runner.cancel();}});

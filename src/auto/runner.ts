@@ -591,7 +591,9 @@ export function createRunner(deps: Deps) {
     while (!mine.signal.aborted && (!total || made.length < total)) {
       // New clips come into the feed all the time, so every turn begins with them.
       let done = await fresh(false, mine), first = state.problem;
-      const over = !done && (first?.kind === 'empty' || first?.kind === 'fights');
+      // Whoever wants one reel decides about used clips. Only several in a row go on with them by themselves.
+      if (total === 1 && first?.offer === 'again') { last = first; break; }
+      const over = total !== 1 && !done && (first?.kind === 'empty' || first?.kind === 'fights');
       if (over && !mine.signal.aborted) {
         done = await anew(false, mine);
         // Nothing unseen is left anywhere: the clip that rested longest comes again under another narration.

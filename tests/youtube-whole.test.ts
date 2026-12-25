@@ -10,7 +10,7 @@ import { estimate, unmarked } from '../src/youtube/phrases';
 import { same, stillRanges } from '../src/youtube/stills';
 import { chapterList, description, filmTitle, srt, tagsOf, TAGS } from '../src/youtube/texts';
 import { checkProject, killMoments, lengthOf, place, sourceTime } from '../src/youtube/timeline';
-import { filmOf, filmTime, layOutWhole as layOut, outlineWhole } from '../src/youtube/whole';
+import { dawn, filmOf, filmTime, layOutWhole as layOut, outlineWhole } from '../src/youtube/whole';
 
 const event = (at: number, kind: FightEvent['kind'] = 'elimination'): FightEvent => ({ id: `e${at}`, sourceId: 'match', kind, start: at - 1, action: at - .1, result: at, end: at + 1.5, calm: 3, confidence: kind === 'unclear' ? .4 : 1, evidence: kind === 'unclear' ? [] : ['reward', 'shots'], own: true, area: null });
 const burst = (at: number, n = 6) => Array.from({ length: n }, (_, i) => at + i * .1);
@@ -187,4 +187,10 @@ test('the texts of a film of several recordings name every one of them, and no s
   const list = clips(6).map((m, i) => ({ ...m, clip: { url: `https://www.kuaishou.com/short-video/x${i}`, author: 'Чужой канал', title: 'чужое' } }) as unknown as Material), { project } = make(list, 3), text = description(project, list, 'Урал, автор песни');
   assert.match(text.split('\n').slice(0, 4).join('\n'), /https:\/\/t\.me\/hsoftt/, 'seen without a click'); assert.match(text, /Катки по времени:\n0?0:00 /); assert.match(text, /Музыка: Урал, автор песни/); assert.match(text, /синтезирован/); assert.doesNotMatch(text, /Чужой канал|чужое/); for (let i = 0; i < 6; i++) assert.ok(text.includes(`short-video/x${i}`));
   assert.ok(text.length <= 5000); assert.match(tagsOf(project), /катки подряд/); assert.equal(chapterList(project).split('\n').length, 6);
+});
+
+test('a recording that comes slowly out of the dark begins where it is bright, a dark scene stays whole', () => {
+  const bright = Array.from({ length: 80 }, () => 90), slow = [0, 12, 30, 55, 80, ...bright];
+  assert.deepEqual([dawn(slow), dawn(bright), dawn([...Array.from({ length: 30 }, () => 20), ...bright]), dawn([0, 90, 90])], [2, 0, 0, 0]);
+  const { project } = make(match(987, KILLS, { light: [0, 12, 30, 55, 80, ...Array.from({ length: 1970 }, () => 90)] })); assert.equal(project.shots[0].from, 2);
 });

@@ -37,13 +37,13 @@ export function lineUp(clips: readonly Clip[], known: ReadonlyMap<string, Facts>
   return { queue: rated.sort((a, b) => (a.last ?? 0) - (b.last ?? 0) || b.value - a.value).map(({ clip, last }) => ({ clip, ...(last === undefined ? {} : { last }) })), aside };
 }
 
-/** Puts the recordings in order: one in front whose first kill leaves time for the hello, one at the end that goes on for a while after its last kill, and the others as the dice say. */
+/** Puts the recordings in order: one in front whose first kill leaves time for the hello, one at the end that goes on after its last kill, but not for minutes, and the others as the dice say. */
 export function arrange(material: readonly Material[], seed: number): Material[] {
   if (material.length < 2) return [...material];
   const next = dice(seed ^ 0x7a3d11), all = material.map(m => { const kills = ownKills(m.scan); return { m, kills: kills.length, first: kills[0] ?? Infinity, rest: m.scan.duration - (kills[kills.length - 1] ?? 0), luck: next() }; });
   type Item = typeof all[number];
   const best = (list: readonly Item[], worth: (i: Item) => number) => list.reduce((a, b) => worth(b) > worth(a) ? b : a);
   const opening = best(all, i => (i.first >= HELLO ? 4 : 0) - Math.max(0, i.first - 25) / 12 + Math.min(8, i.kills) / 5 + i.luck * 1.6), others = all.filter(i => i !== opening);
-  const ending = best(others, i => (i.rest >= BYE ? 4 : i.rest / BYE) + Math.min(8, i.kills) / 5 + i.luck * 1.6);
+  const ending = best(others, i => (i.rest >= BYE ? 4 : i.rest / BYE) - Math.max(0, i.rest - 40) / 12 + Math.min(8, i.kills) / 5 + i.luck * 1.6);
   return [opening, ...others.filter(i => i !== ending).sort((a, b) => a.luck - b.luck), ending].map(i => i.m);
 }

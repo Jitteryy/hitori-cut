@@ -61,9 +61,15 @@ type Piece = { from: number; to: number; speed: number; at: number };
 export type Film = { pieces: Piece[]; fights: Fight[]; loot: Range[]; kills: number[]; knocks: number; /** No kill may have been missed. */ sure: boolean; seconds: number; /** Everything that can be shown, at its own speed. */ whole: number;
   /** The recordings that are seen, in order, and where each of them lies on the tape. */ parts: { material: Material; offset: number }[] };
 
-/** What is left of a recording without its loading pictures, black moments and empty ends. */
+/** Many recordings come slowly out of the dark. So many seconds of `light` are clearly darker than what follows; a scene that stays dark is none of that. */
+export function dawn(light: readonly number[]): number {
+  const most = Math.round(4 / LIGHT_STEP), usual = median(light.slice(most, most * 3)), dim = light.slice(0, most).findIndex(level => level >= usual * .75);
+  return light.length > most * 3 && dim > 0 ? dim * LIGHT_STEP : 0;
+}
+
+/** What is left of a recording without its loading pictures, black moments, slow beginnings and empty ends. */
 function shown({ scan, still = [] }: Material): Range[] {
-  let left: Range[] = [{ start: 0, end: scan.duration - .05 }];
+  let left: Range[] = [{ start: dawn(scan.light), end: scan.duration - Math.max(.05, dawn([...scan.light].reverse())) }];
   const dark: Range[] = scan.light.flatMap((level, i) => level < 10 ? [{ start: i * LIGHT_STEP, end: (i + 1) * LIGHT_STEP }] : []);
   // A still picture is found to half a second; where the whole picture changes at once is known to the frame.
   const near = (time: number, back: number, on: number) => scan.jumps.filter(j => j > time - back && j < time + on);

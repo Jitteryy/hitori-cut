@@ -10,7 +10,7 @@ import { estimate, unmarked } from '../src/youtube/phrases';
 import { same, stillRanges } from '../src/youtube/stills';
 import { chapterList, description, fightNames, filmTitle, srt, tagsOf } from '../src/youtube/texts';
 import { checkProject, killMoments, lengthOf, place, sourceTime } from '../src/youtube/timeline';
-import { filmOf, filmTime, layOutWhole as layOut, outlineWhole } from '../src/youtube/whole';
+import { filmOf, filmTime, layOutWhole as layOut, outlineWhole, teaserOf } from '../src/youtube/whole';
 
 const event = (at: number, kind: FightEvent['kind'] = 'elimination'): FightEvent => ({ id: `e${at}`, sourceId: 'match', kind, start: at - 1, action: at - .1, result: at, end: at + 1.5, calm: 3, confidence: kind === 'unclear' ? .4 : 1, evidence: kind === 'unclear' ? [] : ['reward', 'shots'], own: true, area: null });
 const burst = (at: number, n = 6) => Array.from({ length: n }, (_, i) => at + i * .1);
@@ -163,7 +163,7 @@ test('a film of several recordings shows each of them nearly whole, in its own o
     const list = clips(7, seed), { project, total, outline } = make(list, seed), order = project.shots.map(s => s.sourceId).filter((id, i, all) => id !== all[i - 1]);
     assert.deepEqual(order, list.map(m => m.id)); assert.ok(total >= WHOLE.film && total <= seconds(list), `${total} of ${seconds(list)}`);
     // What is left out is a loading picture or the middle of a long way: never near a hit, and never so much that the film is under ten minutes.
-    for (const m of list) { const own = project.shots.filter(s => s.sourceId === m.id), hits = m.scan.events.map(e => e.result); own.forEach((s, i) => { const from = i ? own[i - 1].to : s.from; if (s.from - from > 5) assert.ok(!hits.some(h => h > from - 14.9 && h < s.from + 9.9), `${m.id}: ${from}–${s.from}`); }); for (const h of hits) assert.ok(own.some(s => s.from < h - 3 && s.to > h + 1.9), `${m.id}: the kill at ${h}`); }
+    for (const m of list) { const own = project.shots.filter(s => s.sourceId === m.id), hits = m.scan.events.map(e => e.result); own.forEach((s, i) => { const from = i ? own[i - 1].to : s.from; if (s.from - from > 5) assert.ok(!hits.some(h => h > from - 4.9 && h < s.from + 7.9), `${m.id}: ${from}–${s.from}`); }); for (const h of hits) assert.ok(own.some(s => s.from < h - 3 && s.to > h + 1.9), `${m.id}: the kill at ${h}`); }
     assert.ok(project.shots.every(s => s.speed === 1), 'at their own speed');
     for (const m of list) { const own = project.shots.filter(s => s.sourceId === m.id); own.forEach((s, i) => assert.ok(!i || s.from >= own[i - 1].to - 1e-6)); assert.ok(own[0].from < .1); assert.ok(m.still!.every(l => !own.some(s => s.from < l.end - 1 && s.to > l.start + 1)), 'no loading picture'); }
     assert.deepEqual([outline.facts.recordings, outline.facts.eliminations], [7, list.reduce((n, m) => n + m.scan.events.length, 0)]);
@@ -221,4 +221,23 @@ test('a clip that comes out of black and goes back into it is shown without both
   assert.equal(ends(fade([2, 30, ...level(118)], { events: [event(1.5), event(40)] }))[0], 0);
   // A clip's own cover goes, a later cut of the picture stays.
   assert.equal(ends(fade(level(120), { jumps: [.13] }))[0].toFixed(2), '0.17'); assert.equal(ends(fade(level(120), { jumps: [.9] }))[0], 0);
+});
+
+test('results, clapper boards and test pictures between the pieces of a clip are not shown, nor the end of the player before them, but every hit is', () => {
+  const shots = [{ start: 0, end: 3.7 }, { start: 4.2, end: 30 }, { start: 34, end: 50.2 }, { start: 50.6, end: 57 }], cut = (events: FightEvent[], duration = 60) => filmOf(match(duration, [], { loot: [], shots, events }, { still: [], fired: [] })).pieces.map(p => [p.from, p.to].map(v => Math.round(v * 10) / 10));
+  assert.deepEqual(cut([event(12), event(40)]), [[0, 3.7], [4.2, 27], [34, 50.2], [50.6, 54]]);
+  // A kill right before the results keeps its two seconds, one inside a blurred moment keeps all of it.
+  assert.deepEqual(cut([event(27.5), event(50.4)]), [[0, 3.7], [4.2, 29.5], [34, 54]]);
+  // A whole match has its maps and bags, they stay.
+  assert.ok(cut([event(12)], 987).every(([from], i, all) => !i || from === all[i - 1][1]));
+});
+
+test('a film of several clips opens with its best fight before the hello, counts it once, and all the rest comes later', () => {
+  const list = clips(8), fight = [31, 32.4, 33.9]; list[5] = { ...list[5], scan: { ...list[5].scan, duration: 80, shots: [{ start: 0, end: 80 }], events: fight.map((k, j) => ({ ...event(k), id: `x${j}`, sourceId: 'clip5' })) }, still: [], fired: fight.flatMap(k => burst(k - .5)) };
+  const film = filmOf(list), teaser = teaserOf(film)!, { project, said, total } = make(list, 3), [first] = project.shots, ahead = first.to - first.from;
+  assert.ok(teaser); assert.equal(first.sourceId, 'clip5'); assert.ok(first.from < 30 && first.to > 34.5 && ahead <= 6); assert.equal(first.kills, undefined);
+  assert.match(said[0].id, /^helloMany-/); assert.ok(said[0].at > ahead && said[0].at < 7); assert.equal(project.cards[0].kind, 'accent'); assert.ok(project.cards[0].seconds < ahead); assert.equal(project.chapters[0].at, 0);
+  assert.equal(killMoments(place(project)).length, film.kills.length); assert.ok(Math.abs(total - film.seconds - ahead) < .1);
+  const hit = killMoments(place(project)).filter(h => said.some(l => Math.abs(l.at - h) < .06)).length; assert.ok(hit > film.kills.length * .5, 'the voice is still on the kills');
+  assert.equal(teaserOf(filmOf(match())), null, 'a match is told from its beginning');
 });

@@ -24,11 +24,11 @@ import { learn, shotsOf, silentOnes, unread, type Watched } from './fire';
 import { COPIES, recent, withFilm, withVoice, type Choice, type PastFilm, type Stock } from './keep';
 import { plural } from './numbers';
 import { estimate } from './phrases';
-import { arrange, GATHER, lineUp, WIDE, type Choosable } from './picks';
+import { arrange, brings, GATHER, lineUp, WIDE, type Choosable } from './picks';
 import { chapterList, description, firstComment, srt, tagsOf, textFile } from './texts';
 import { lengthOf, place } from './timeline';
 import type { Promised } from './verify';
-import { filmOf, layOutWhole, outlineWhole } from './whole';
+import { filmOf, layOutWhole, lively, outlineWhole } from './whole';
 
 export type Stage = 'search' | 'download' | 'scan' | 'shots' | 'story' | 'voice' | 'render' | 'check';
 export type Mode = 'feed' | 'files' | 'again';
@@ -331,7 +331,7 @@ export function createFilmRunner(deps: Deps) {
     const whole = matches.filter(c => c.duration >= WHOLE.recording && c.duration <= LIMITS.recordingSeconds && c.ratio >= WIDE && !before.has(c.id) && !spoiled.has(c.id) && !unlucky.has(c.id)).slice(0, 2), { queue: clips, aside } = lineUp(library, known, before, spoiled, seed);
     const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips.sort((a, b) => Number(unlucky.has(a.clip.id)) - Number(unlucky.has(b.clip.id)))];
     const material: Material[] = [], names = new Map<string, Names>(), again = new Set<string>(), silent: string[] = [], rest = new AbortController(), running = AbortSignal.any([signal, rest.signal]);
-    let have = 0, tried = 0, offline = 0, refused = 0, received = false, share = 0;
+    let have = 0, live = 0, tried = 0, offline = 0, refused = 0, received = false, share = 0;
     const traces = [...before].flatMap(([id, at]) => { const facts = known.get(id); return facts ? [{ at, trace: traceOf(facts) }] : []; });
     /** A repost under another ID is the clip that was shown: it waits until the new ones are over. */
     const pick = () => {
@@ -343,10 +343,12 @@ export function createFilmRunner(deps: Deps) {
     };
     type Load = Choosable & { whole?: true; where: string; note: string; progress: number | null; arrival: Promise<{ file?: File; error?: unknown }> };
     let shown: Load | null = null, ahead: Load | null = null;
+    /** How much of a clip will be shown, as far as it is known before the download. */
+    const hoped = (clip: Clip): number => { const facts = known.get(clip.id); return facts ? brings(facts) : clip.duration * .6; };
     /** One number for the whole gathering: it grows with every second that is found. */
     const tell = (item: Load): Step => (stage, note, progress) => {
       const [from, to] = stage === 'download' ? [0, .25] : stage === 'scan' ? [.25, .8] : [.8, 1], goal = item.whole ? item.clip.duration : GATHER;
-      share = Math.max(share, Math.min(.99, ((item.whole ? 0 : have) + item.clip.duration * (from + (to - from) * (progress ?? 0))) / goal)); step(stage, note, share);
+      share = Math.max(share, Math.min(.99, ((item.whole ? 0 : live) + (item.whole ? item.clip.duration : hoped(item.clip)) * (from + (to - from) * (progress ?? 0))) / goal)); step(stage, note, share);
     };
     const load = (): Load | null => {
       const next = tried < MAX_DOWNLOADS ? pick() : undefined;
@@ -371,7 +373,7 @@ export function createFilmRunner(deps: Deps) {
       received = true;
       const useless = () => { files.delete(clip.id); return null; };
       // The connection has nothing to do while this clip is looked through.
-      if (!item.whole && have + clip.duration < GATHER && material.length + 1 < LIMITS.recordings) ahead = load();
+      if (!item.whole && live + hoped(clip) < GATHER && material.length + 1 < LIMITS.recordings) ahead = load();
       try {
         const { found, names: seen } = await analyse(file, clip.title, clip, signal, step, where, known.get(clip.id));
         if (!kills(found.scan) || found.scan.width < found.scan.height * WIDE) { deps.putAside(clip.id); return useless(); }
@@ -398,9 +400,9 @@ export function createFilmRunner(deps: Deps) {
         if (!found) continue;
         const long = filmOf(found).whole;
         if (item.whole && long < WHOLE.recording) { deps.putAside(item.clip.id); files.delete(item.clip.id); continue; }
-        material.push(found); have += long;
+        material.push(found); have += long; live += lively(found);
         if (item.last !== undefined) again.add(item.clip.id);
-        if (item.whole || have >= GATHER || material.length >= LIMITS.recordings) break;
+        if (item.whole || live >= GATHER || material.length >= LIMITS.recordings) break;
       }
     } finally { rest.abort(); }
     for (const id of silent) note({ id, at: deps.now(), why: received ? 'file' : 'busy' });

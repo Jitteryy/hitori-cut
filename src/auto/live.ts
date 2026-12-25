@@ -2,10 +2,13 @@ import { getVideoMetadata } from '../analyze';
 import { loadFeedback, recordImported } from '../discovery';
 import { downloadClip, importClip } from '../kuaishou-api';
 import { fetchLibrary } from '../metro-feed';
-import { announce, occupied } from '../one-job';
+import { announce, claim, occupied } from '../one-job';
 import { cancelEncoder, exportVideo, replaceSound } from '../render';
+import { NEED, roomFor } from '../room';
+import { saveFolder } from '../save-folder';
 import { listSounds, loadSound } from '../sound-library';
-import { saveVideo } from '../video-archive';
+import { linkVideo, saveVideo } from '../video-archive';
+import { folder } from '../youtube/render';
 import { keepAwake } from './awake';
 import { deliver } from './deliver';
 import { openKit, readKit } from './kit';
@@ -28,7 +31,8 @@ export const runner = createRunner({
   scan: scanVideo, inspect: inspectPieces, render: exportVideo, stopRender: cancelEncoder,
   sound: makeReelSound, swap: (video, sound, duration, signal, progress) => replaceSound(video, sound, duration, { signal, onProgress: state => progress(state.progress) }),
   tune: async id => ({ file: await loadSound(id), name: readKit().tunes.find(t => t.soundId === id)?.name ?? (await listSounds()).find(s => s.id === id)?.name ?? 'Музыка' }),
-  verify: getVideoMetadata, archive: saveVideo, deliver,
+  verify: getVideoMetadata, archive: saveVideo, deliver, link: linkVideo, claim,
+  room: async () => roomFor(NEED.reel.video, NEED.reel.originals, folder, await saveFolder.open()),
   readMemory, writeMemory,
   used: clips => { for (const clip of clips) recordImported(clip.url, clip.title); },
   url: blob => URL.createObjectURL(blob), revoke: url => URL.revokeObjectURL(url),

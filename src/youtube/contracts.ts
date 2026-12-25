@@ -32,6 +32,8 @@ export type Shot = {
   zoom?: { from: number; to: number; x: number; y: number };
   /** Source times of confirmed eliminations of the player. They are counted on the picture. */
   kills?: number[];
+  /** A second look at what was just seen (tricks.ts). Nothing in it is counted again. */
+  again?: true;
   /** Gain of the game's sound, 0..1.5. Slow motion plays the sound of a recording slower, under a held picture and a hurried piece it runs on at its own speed. Clean shots follow the picture (fire.ts). */
   sound: number;
 };
@@ -56,7 +58,10 @@ export type Narration = Line & { at: number; seconds: number };
 export type Card = { kind: 'chapter' | 'accent'; at: number; seconds: number; text: string; /** A smaller line under a chapter title. */ note?: string };
 /** Quiet built-in sounds, made in code. */
 export type Cue = { kind: 'whoosh' | 'hit' | 'pop'; at: number; gain: number };
+export type Calm = { from: number; to: number; what: 'loot' | 'way' };
 export type Chapter = { at: number; title: string };
+/** The punch line of a phrase: its words jump on the screen in the moment they are spoken (punch.ts). `enemy`: they speak of somebody who is seen right then. */
+export type Punch = { id: string; at: number; seconds: number; words: { text: string; at: number }[]; enemy?: true };
 
 /** Everything the renderer needs besides the files. Plain data. */
 export type YouTubeProject = {
@@ -67,6 +72,8 @@ export type YouTubeProject = {
   trims?: Record<string, number>;
   /** Where somebody's words stay in the picture of a recording, by its id, as shares of it. Accents keep away from them. */
   marks?: Record<string, Area[]>;
+  /** Small lines of another cheat in a corner of a recording, as shares of it: they are blurred all the time. */
+  covers?: Record<string, Area[]>;
   narration: Narration[];
   cards: Card[]; cues: Cue[]; chapters: Chapter[];
   /** Gain of the music alone and under speech, null without music. The track repeats when it is shorter than the video. */
@@ -79,6 +86,10 @@ export type YouTubeProject = {
   title: string;
   /** Whole recordings in their own order: one match or several. */
   whole?: true;
+  /** Seconds of the film in which nobody is fought: a window with things to take, or the way to the next one. Little comic cards go there. */
+  calm?: Calm[];
+  /** Punch lines of the narrator that are written on the picture. */
+  punches?: Punch[];
   /** Montage effects on kills, cuts and slow motion (montage.ts), and how many of them. Absent without them. */
   effects?: 'calm' | 'normal' | 'max';
 };
@@ -98,7 +109,7 @@ export type StoryOptions = { narrator: boolean; look: number; logoOpacity: numbe
 
 export type Progress = (progress: number, note: string) => void;
 export type RenderFiles = {
-  recordings: ReadonlyMap<string, File>; speech: readonly Spoken[]; music?: File;
+  recordings: ReadonlyMap<string, File>; speech: readonly Spoken[]; music?: File; /** Other tunes for the matches after the first one. */ more?: readonly File[];
   /** With this the game is made of clean shots at these moments, and the sound of the recordings is not even opened. Without it the recordings are heard as they are. */
   fire?: { seen: Fire; loud?: ReadonlyMap<string, Loudness | null> };
 };
@@ -111,6 +122,8 @@ export const WHOLE = { film: 10 * 60, recording: 8 * 60 } as const;
 /** What may be said about the recordings of a film: one match from its first to its last minute, and a cheat that is seen in the picture. The feed only has clips with one. */
 export const proven = (used: readonly Material[]): { whole: boolean; sight: boolean } => ({ whole: used.length === 1 && used[0].scan.duration >= WHOLE.recording, sight: used.length > 0 && used.every(m => !!m.clip) });
 /** The person has to do something. The text says what. */
+/** The disk is full. Another try would only meet the same. */
+export class RoomProblem extends Error {}
 export class StoryProblem extends Error {}
 /** The length of a shot in the finished video. */
 export const shotSeconds = (shot: Pick<Shot, 'from' | 'to' | 'speed' | 'hold'>): number => shot.hold ?? (shot.to - shot.from) / shot.speed;

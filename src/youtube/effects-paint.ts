@@ -1,4 +1,4 @@
-import { dice, GOAL_SPOT, keyAt, LABEL, overlaysAt, type Effect, type EffectOf, type ExtraCamera, type Grade, type Look, type Overlay, type Sticker } from './effects';
+import { dice, GOAL_SPOT, keyAt, LABEL, overlaysAt, type Effect, type EffectOf, type ExtraCamera, type Grade, type Icon, type Look, type Overlay, type Sticker } from './effects';
 
 /**
  * Draws the montage effects of effects.ts. Works in a worker and on any canvas: a factory makes the sheets.
@@ -116,6 +116,12 @@ function paint(ctx: Context, effects: readonly Effect[], time: number, width: nu
       if (pose.kind === 'heat') paintHeat(ctx, pose.alpha, width, height, sheets);
       else if (pose.kind === 'flash') paintFlash(ctx, pose.alpha, width, height, sheets);
       else if (pose.kind === 'streaks' && e.kind === 'streaks') paintStreaks(ctx, pose.alpha, pose.sheet, e.seed, width, height, sheets);
+      else if (pose.kind === 'freeze' && e.kind === 'freeze') paintFreeze(ctx, e, pose, width, height, sheets);
+      else if (pose.kind === 'replay' && e.kind === 'replay') paintReplay(ctx, e, pose, width, height, sheets);
+      else if (pose.kind === 'combo' && e.kind === 'combo') paintCombo(ctx, e, pose, width, height, sheets);
+      else if (pose.kind === 'comic' && e.kind === 'comic') paintComic(ctx, e, pose, width, height, sheets);
+      else if (pose.kind === 'road' && e.kind === 'road') paintRoad(ctx, e, pose, width, height, sheets);
+      else if (pose.kind === 'wipe' && e.kind === 'wipe') paintWipe(ctx, e, pose, width, height, sheets);
       else if (pose.kind === 'bars') paintBars(ctx, pose.size, width, height, sheets);
       else if (pose.kind === 'goal' && e.kind === 'goal') paintGoal(ctx, e, pose, width, height, sheets);
       else if (pose.kind === 'sticker' && e.kind === 'sticker') paintSticker(ctx, e, pose, width, height, sheets);
@@ -197,13 +203,13 @@ export function brush(ctx: Context, x: number, y: number, width: number, height:
 
 /* ---------- words ---------- */
 
-const LETTERS = { white: ['#ffffff', '#ffffff', '#d5dcee'], gold: ['#fff7b0', '#ffd21f', '#ff8a00'], fire: ['#fff3a0', '#ffb400', '#ff4a00'] } as const;
+export const LETTERS = { white: ['#ffffff', '#ffffff', '#d5dcee'], gold: ['#fff7b0', '#ffd21f', '#ff8a00'], fire: ['#fff3a0', '#ffb400', '#ff4a00'] } as const;
 const PAINT: Record<Look, readonly string[]> = { white: ['#e0112b', '#f0203a', '#c70a22', '#a80519'], gold: ['#15101c', '#0d0912', '#221a2c', '#0a070e'], fire: ['#e0112b', '#f0203a', '#c70a22', '#ff3a2e'] };
 const UNDER: Record<Look, readonly string[]> = { white: ['#0d0912', '#15101c'], gold: ['#e0112b', '#c70a22'], fire: ['#0d0912', '#15101c'] };
 /** Letters lean to the right like everything that is fast. */
 const SLANT = -.17;
 /** Letters with depth: a thick dark edge, sides that fall away to the lower right, a gradient and a light upper half. `parts` have their own colours. */
-function letters(ctx: Context, parts: readonly { text: string; colours: readonly string[] }[], x: number, y: number, size: number): void {
+export function letters(ctx: Context, parts: readonly { text: string; colours: readonly string[] }[], x: number, y: number, size: number): void {
   ctx.font = HEAVY(size); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
   const whole = parts.map(p => p.text).join(''), deep = size * .085, steps = 7;
   ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = size * .2; ctx.shadowOffsetY = size * .07; ctx.strokeStyle = DARK; ctx.lineWidth = size * .19; ctx.strokeText(whole, x + deep * .5, y + deep * .6); ctx.shadowColor = 'transparent';
@@ -269,7 +275,7 @@ function paintStamp(ctx: Context, e: EffectOf<'stamp'>, pose: Extract<Overlay, {
 /* ---------- a circle and an arrow, drawn by hand ---------- */
 
 /** A line whose thickness changes like the one of a marker, up to a share of its length. */
-function marker(ctx: Context, points: readonly (readonly [number, number])[], share: number, thick: (t: number) => number): void {
+export function marker(ctx: Context, points: readonly (readonly [number, number])[], share: number, thick: (t: number) => number): void {
   const most = points.length - 1, last = clamp(share) * most;
   if (last <= 0) return;
   const at = (i: number): [number, number] => { const n = Math.min(most - 1, Math.floor(i)), t = i - n; return [mix(points[n][0], points[n + 1][0], t), mix(points[n][1], points[n + 1][1], t)]; };
@@ -387,4 +393,132 @@ function paintSticker(ctx: Context, e: EffectOf<'sticker'>, { scale, turn }: Ext
     ctx.strokeStyle = '#1b0c12'; ctx.lineWidth = 7; ctx.stroke(edge); STICKERS[e.what](ctx);
   });
   ctx.translate(e.x * width, e.y * height); ctx.rotate(turn); ctx.scale(scale, scale); ctx.drawImage(sheet.canvas, -box / 2, -box / 2, box, box);
+}
+
+/* ---------- a held picture, a second look ---------- */
+
+/** Two colours of rays around the crosshair, a little larger than the frame: the sheet is turned by a few degrees and must not show its corners. */
+const RAYS = 1.24, MIDDLE = .47;
+function paintFreeze(ctx: Context, e: EffectOf<'freeze'>, { index, alpha, scale, sheet }: Extract<Overlay, { kind: 'freeze' }>, width: number, height: number, sheets: Sheets): void {
+  const u = height / 1080, w = Math.round(width * RAYS / 2), h = Math.round(height * RAYS / 2);
+  // The canvas holds the picture of this moment. It stands, so the cut-out is made once.
+  const cut = sheets.get(`cut ${index} ${width}`, width, height, c => {
+    const roll = dice(e.seed), points = Array.from({ length: 30 }, (_, i): [number, number] => { const a = i / 30 * Math.PI * 2 + (roll() - .5) * .09, x = Math.cos(a), y = Math.sin(a), far = (Math.abs(x) ** 3.2 + Math.abs(y) ** 3.2) ** (-1 / 3.2) * (.95 + .1 * roll()); return [width / 2 + x * far * width * .315, height * MIDDLE + y * far * height * .385]; });
+    const shape = () => { c.beginPath(); points.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](x, y)); c.closePath(); };
+    c.lineJoin = 'round'; c.save(); c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = 40 * u; c.shadowOffsetX = 14 * u; c.shadowOffsetY = 18 * u; c.strokeStyle = '#fff'; c.lineWidth = 26 * u; shape(); c.stroke(); c.fill(); c.restore();
+    c.save(); shape(); c.clip(); c.translate(width / 2, height * MIDDLE); c.scale(1.08, 1.08); c.drawImage(ctx.canvas, -width / 2, -height * MIDDLE, width, height); c.restore();
+    c.strokeStyle = 'rgba(12,6,12,.85)'; c.lineWidth = 4 * u; shape(); c.stroke();
+  });
+  const rays = sheets.get('rays', w, h, c => {
+    c.fillStyle = '#b80a20'; c.fillRect(0, 0, w, h); c.translate(w / 2, h * MIDDLE);
+    const roll = dice(41), many = 26; for (let i = 0; i < many; i++) { const a = i / many * Math.PI * 2, wide = Math.PI / many * (.75 + .5 * roll()); c.fillStyle = i % 2 ? '#17060e' : '#2a0713'; c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(a) * w, Math.sin(a) * w); c.lineTo(Math.cos(a + wide) * w, Math.sin(a + wide) * w); c.closePath(); c.fill(); }
+    const light = c.createRadialGradient(0, 0, 0, 0, 0, w * .62); light.addColorStop(0, 'rgba(255,196,60,.85)'); light.addColorStop(.62, 'rgba(255,90,20,.35)'); light.addColorStop(1, 'rgba(10,2,8,.45)'); c.fillStyle = light; c.fillRect(-w, -h, w * 2, h * 2);
+  });
+  ctx.globalAlpha = alpha; ctx.save(); ctx.imageSmoothingQuality = 'low'; ctx.translate(width / 2, height * MIDDLE); ctx.rotate((sheet - 1) * .04); ctx.drawImage(rays.canvas, -width * RAYS / 2, -height * RAYS * MIDDLE, width * RAYS, height * RAYS); ctx.restore();
+  if (scale === 1) { ctx.drawImage(cut.canvas, 0, 0); return; }
+  ctx.translate(width / 2, height * MIDDLE); ctx.scale(scale, scale); ctx.drawImage(cut.canvas, -width / 2, -height * MIDDLE);
+}
+function paintReplay(ctx: Context, e: EffectOf<'replay'>, { show, bar }: Extract<Overlay, { kind: 'replay' }>, width: number, height: number, sheets: Sheets): void {
+  const u = height / 1080, edge = 13 * u, inset = 34 * u, long = 150 * u, thick = 9 * u, w = 470 * u, h = 96 * u, pad = 24 * u;
+  ctx.globalAlpha = show; ctx.fillStyle = RED;
+  for (const [x, y, a, b] of [[0, 0, width, edge], [0, height - edge, width, edge], [0, edge, edge, height - edge * 2], [width - edge, edge, edge, height - edge * 2]]) ctx.fillRect(x, y, a, b);
+  // Corners like in a viewfinder. The lower right one is missing: the name of the channel stands there.
+  ctx.fillStyle = '#fff'; for (const [right, low] of [[0, 0], [1, 0], [0, 1]]) { const x = right ? width - inset : inset, y = low ? height - inset : inset; ctx.fillRect(right ? x - long : x, low ? y - thick : y, long, thick); ctx.fillRect(right ? x - thick : x, low ? y - long * .6 : y, thick, long * .6); }
+  const label = sheets.get(`replay ${e.speed}`, w + pad * 2, h + pad * 2, c => {
+    c.translate(pad, pad); const lean = h * .17, box = (x0: number, x1: number, colour: string | CanvasGradient) => { c.fillStyle = colour; c.beginPath(); c.moveTo(x0 + lean, 0); c.lineTo(x1 + lean, 0); c.lineTo(x1, h); c.lineTo(x0, h); c.closePath(); c.fill(); };
+    const red = c.createLinearGradient(0, 0, 0, h); red.addColorStop(0, '#ff3a4e'); red.addColorStop(1, '#cf0a24'); c.save(); c.shadowColor = 'rgba(0,0,0,.65)'; c.shadowBlur = 18 * u; c.shadowOffsetY = 5 * u; box(0, w - lean, DARK); c.restore(); box(5 * u, w * .765, red);
+    c.fillStyle = '#fff'; for (const x of [34, 62]) { c.beginPath(); c.moveTo((x + 30) * u, h * .29); c.lineTo(x * u, h * .5); c.lineTo((x + 30) * u, h * .71); c.closePath(); c.fill(); }
+    const text = 'ПОВТОР', size = Math.min(50 * u, w * .5 / (wide(c, text, 100) / 100)); c.font = HEAVY(size); c.textBaseline = 'alphabetic'; c.fillText(text, 108 * u, h * .5 + size * .36);
+    const rate = `${e.speed}x`, small = Math.min(34 * u, w * .16 / (wide(c, rate, 100) / 100)); c.font = HEAVY(small); c.fillStyle = YELLOW; c.fillText(rate, w * .865 - wide(c, rate, small) / 2, h * .5 + small * .36);
+  });
+  const x = Math.round((width - w) / 2), y = Math.round(height * .052 - (1 - show) * 90 * u); ctx.drawImage(label.canvas, x - Math.round(pad), y - Math.round(pad));
+  ctx.fillStyle = 'rgba(8,6,12,.7)'; ctx.fillRect(x, y + h + 8 * u, w - h * .17, 9 * u); ctx.fillStyle = YELLOW; ctx.fillRect(x, y + h + 8 * u, (w - h * .17) * bar, 9 * u);
+}
+
+/* ---------- kills in a row ---------- */
+
+function paintCombo(ctx: Context, { count }: EffectOf<'combo'>, { alpha, away, pop, burn }: Extract<Overlay, { kind: 'combo' }>, width: number, height: number, sheets: Sheets): void {
+  const u = height / 1080, { left, right, top, bottom } = GOAL_SPOT, w = (right - left) * width, h = (bottom - top) * height, edge = 34 * u;
+  const panel = sheets.live('combo', `${count} ${pop} ${burn}`, w + edge * 2, h + edge * 2, c => {
+    c.translate(edge, edge); c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
+    const hot = count > 2, size = 74 * u, text = `x${count}`, one = wide(c, text, size), base = h * .5 + size * .36, x = one + 26 * u, bar = w - x - 14 * u, y = h * .62, tall = 20 * u, end = bar * burn;
+    c.save(); c.translate(one / 2, h * .5); c.scale(1 + pop, 1 + pop); c.translate(-one / 2, -h * .5); c.transform(1, 0, SLANT, 1, -SLANT * base, 0); c.font = HEAVY(size); c.strokeStyle = DARK; c.lineWidth = size * .18; c.shadowColor = hot ? `rgba(255,96,10,${.4 + .5 * burn})` : 'rgba(0,0,0,.6)'; c.shadowBlur = 22 * u; c.strokeText(text, 0, base); c.shadowColor = 'transparent';
+    const paint = c.createLinearGradient(0, base - size * .74, 0, base); (hot ? LETTERS.fire : LETTERS.gold).forEach((colour, i) => paint.addColorStop(i / 2, colour)); c.fillStyle = paint; c.fillText(text, 0, base); c.restore();
+    const small = 29 * u; c.font = HEAVY(small); c.strokeStyle = DARK; c.lineWidth = small * .2; c.strokeText('ПОДРЯД', x, y - 12 * u); c.fillStyle = '#fff'; c.fillText('ПОДРЯД', x, y - 12 * u);
+    c.fillStyle = 'rgba(6,7,14,.78)'; c.fillRect(x - 4 * u, y - 4 * u, bar + 8 * u, tall + 8 * u); c.fillStyle = 'rgba(255,255,255,.16)'; c.fillRect(x, y, bar, tall);
+    if (burn <= 0) return;
+    const fire = c.createLinearGradient(x, 0, x + bar, 0); fire.addColorStop(0, '#ff2a12'); fire.addColorStop(.55, '#ff8a00'); fire.addColorStop(1, '#ffe45c'); c.fillStyle = fire; c.fillRect(x, y, end, tall);
+    // A small flame sits on the end of the fuse and flickers with every step of it.
+    const lick = 1 + .22 * Math.sin(burn * 90); c.translate(x + end, y + tall * .5); c.scale(.36 * u * lick, .4 * u * (2 - lick)); c.translate(0, -26); for (const [colour, s] of [['#ff4a12', 1], ['#ffc83a', .62], ['#fffbe0', .34]] as const) { c.save(); c.translate(0, 57 * (1 - s)); c.scale(s, s); c.fillStyle = colour; c.fill(new Path2D(OUTLINES.fire)); c.restore(); }
+  });
+  ctx.globalAlpha = alpha; ctx.drawImage(panel.canvas, left * width - edge - away * 80 * u, top * height - edge);
+}
+
+/* ---------- comic cards ---------- */
+
+/** Drawn in a square of 100 around the middle. */
+const ICONS: Record<Icon, (ctx: Context) => void> = {
+  bag(c) { c.fillStyle = '#8a4b1c'; c.fill(new Path2D('M-24 -8Q-30 -34 0 -36Q30 -34 24 -8Z')); c.fillStyle = '#c9772b'; c.fill(new Path2D('M-34 -10Q0 -24 34 -10L38 34Q0 46 -38 34Z')); c.fillStyle = '#7a3d12'; c.fill(new Path2D('M-22 8L22 8L20 32Q0 37 -20 32Z')); c.fillStyle = '#ffd21f'; c.fillRect(-7, 3, 14, 13); c.lineWidth = 5; c.strokeStyle = '#17101c'; c.stroke(new Path2D('M-34 -10Q0 -24 34 -10L38 34Q0 46 -38 34ZM-24 -8Q-30 -34 0 -36Q30 -34 24 -8')); },
+  eye(c) { c.fillStyle = '#fff'; c.strokeStyle = '#17101c'; c.lineWidth = 6; const eye = new Path2D('M-44 0Q0 -44 44 0Q0 44 -44 0Z'); c.fill(eye); c.stroke(eye); c.fillStyle = '#e0112b'; c.beginPath(); c.arc(0, 0, 18, 0, 7); c.fill(); c.fillStyle = '#17101c'; c.beginPath(); c.arc(0, 0, 9, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(-6, -7, 5, 0, 7); c.fill(); },
+  clock(c) { c.fillStyle = '#fff'; c.strokeStyle = '#17101c'; c.lineWidth = 7; c.beginPath(); c.arc(0, 2, 36, 0, 7); c.fill(); c.stroke(); c.lineCap = 'round'; c.stroke(new Path2D('M0 2L0 -20M0 2L15 11M-28 -34L-38 -24M28 -34L38 -24')); c.fillStyle = '#e0112b'; c.beginPath(); c.arc(0, 2, 6, 0, 7); c.fill(); },
+  skull(c) { c.scale(.82, .82); c.strokeStyle = '#17101c'; c.lineWidth = 8; c.stroke(new Path2D(OUTLINES.skull)); STICKERS.skull(c); },
+};
+const minutes = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+function paintComic(ctx: Context, e: EffectOf<'comic'>, { scale, turn, count }: Extract<Overlay, { kind: 'comic' }>, width: number, height: number, sheets: Sheets): void {
+  const u = height / 1080, w = e.width * width, h = e.height * height, side = e.x < .5 ? 1 : -1, number = count < 0 ? '' : e.clock ? minutes(count) : String(count);
+  const sheet = sheets.live(`comic ${side}`, `${e.text} ${number}`, w * 1.1, h * 1.45, c => {
+    c.translate(w * .55, h * .62); c.lineJoin = 'round';
+    const roll = dice(e.text.length * 7 + 3), jag = () => (roll() - .5) * h * .07, half = w * .47, tall = h * .4;
+    // A crooked balloon whose tail points to the hero.
+    const corners: [number, number][] = [[-half + jag(), -tall + jag()], [half + jag(), -tall * .92 + jag()], [half * .97 + jag(), tall + jag()], [side * half * .62, tall * .98], [side * half * .9, tall + h * .27], [side * half * .3, tall * 1.0], [-half * .98 + jag(), tall * .94 + jag()]];
+    const order = side > 0 ? corners : [corners[0], corners[1], corners[2], corners[5], corners[4], corners[3], corners[6]], balloon = () => { c.beginPath(); order.forEach(([x, y], i) => c[i ? 'lineTo' : 'moveTo'](x, y)); c.closePath(); };
+    c.save(); c.translate(11 * u, 13 * u); c.fillStyle = '#d40a24'; c.strokeStyle = '#d40a24'; c.lineWidth = 9 * u; balloon(); c.fill(); c.stroke(); c.restore();
+    const paper = c.createLinearGradient(0, -tall, 0, tall); paper.addColorStop(0, '#ffe95e'); paper.addColorStop(1, '#ffc21a'); c.fillStyle = paper; balloon(); c.fill();
+    c.save(); balloon(); c.clip(); c.fillStyle = 'rgba(255,120,0,.34)'; for (let row = 0; row < 9; row++) for (let i = 0; i < 40; i++) { const x = -half + (i + row % 2 / 2) * 17 * u, y = tall + h * .02 - row * 13 * u; c.beginPath(); c.arc(x, y, Math.max(0, 5.6 - row * .66) * u, 0, 7); c.fill(); } c.restore();
+    c.strokeStyle = '#120a10'; c.lineWidth = 9 * u; balloon(); c.stroke();
+    const icon = tall * 1.25, left = -half + icon * .62; c.save(); c.translate(left, 0); c.rotate(-.08); c.scale(icon / 100, icon / 100); ICONS[e.icon](c); c.restore();
+    const from = left + icon * .6, room = half * .94 - from, text = e.text, middle = text.length / 2, gap = number ? undefined : [...text.matchAll(/ /g)].map(m => m.index).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))[0], lines = gap === undefined ? [text] : [text.slice(0, gap), text.slice(gap + 1)];
+    c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.fillStyle = '#120a10';
+    if (number) { const size = Math.min(tall * .5, room / (wide(c, text, 100) / 100)), big = Math.min(tall * 1.12, room / (wide(c, number, 100) / 100)); c.font = HEAVY(size); c.fillText(text, from, -tall * .42); c.font = HEAVY(big); c.fillStyle = '#d40a24'; c.fillText(number, from, -tall * .28 + big * .82); return; }
+    const size = Math.min(tall * (lines.length > 1 ? .62 : .8), room / Math.max(...lines.map(l => wide(c, l, 100) / 100))); c.font = HEAVY(size); lines.forEach((line, i) => c.fillText(line, from, size * (.36 + (i - (lines.length - 1) / 2) * 1.16)));
+  });
+  ctx.translate(Math.round(e.x * width), Math.round(e.y * height)); ctx.rotate(turn); ctx.scale(scale, scale); ctx.drawImage(sheet.canvas, -w * .55, -h * .62);
+}
+
+/* ---------- the way through the film ---------- */
+
+function paintRoad(ctx: Context, e: EffectOf<'road'>, { show, grow }: Extract<Overlay, { kind: 'road' }>, width: number, height: number, sheets: Sheets): void {
+  const u = height / 1080, w = e.width * width, h = e.height * height, pad = 30 * u, { count, marks, share } = e, left = marks.length - count;
+  const sheet = sheets.live('road', `${count} ${share.toFixed(4)} ${grow}`, w + pad * 2, h + pad * 2, c => {
+    c.translate(pad, pad); c.lineJoin = 'round'; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+    const lean = h * .1; c.save(); c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 20 * u; c.fillStyle = 'rgba(13,9,18,.88)'; c.beginPath(); c.moveTo(lean, 0); c.lineTo(w, 0); c.lineTo(w - lean, h); c.lineTo(0, h); c.closePath(); c.fill(); c.restore();
+    c.fillStyle = RED; c.beginPath(); c.moveTo(lean, 0); c.lineTo(lean + 12 * u, 0); c.lineTo(12 * u, h); c.lineTo(0, h); c.closePath(); c.fill();
+    const size = 45 * u, base = h * .4, from = w * .07, long = w * .86, y = h * .7, write = (text: string, x: number, colour: string) => { c.font = HEAVY(size); c.fillStyle = colour; c.fillText(text, x, base); return x + c.measureText(text).width; };
+    write(String(count), write('УЖЕ ', from, '#fff'), YELLOW); const text = 'ВПЕРЕДИ ЕЩЁ ', end = wide(c, text + left, size); write(String(left), write(text, from + long - end, '#fff'), '#ff3a4e');
+    const far = Math.min(grow, 1) * long, done = share * long; c.lineCap = 'round'; c.lineWidth = 9 * u;
+    for (const [to, colour] of [[far, 'rgba(255,255,255,.28)'], [Math.min(far, done), YELLOW]] as const) if (to > 0) { c.strokeStyle = colour; c.beginPath(); c.moveTo(from, y); c.lineTo(from + to, y); c.stroke(); }
+    // Every kill is a tick: gold when it is behind us, red when it is still to come.
+    marks.forEach((m, i) => { if (m > grow) return; const x = from + m * long; c.fillStyle = 'rgba(13,9,18,.95)'; c.fillRect(x - 5.5 * u, y - 19 * u, 11 * u, 38 * u); c.fillStyle = i < count ? YELLOW : '#ff3a4e'; c.fillRect(x - 3 * u, y - 16 * u, 6 * u, 32 * u); });
+    if (share <= grow) { const x = from + done; c.fillStyle = '#fff'; c.strokeStyle = 'rgba(13,9,18,.95)'; c.lineWidth = 6 * u; c.beginPath(); c.moveTo(x, y - 12 * u); c.lineTo(x - 15 * u, y - 36 * u); c.lineTo(x + 15 * u, y - 36 * u); c.closePath(); c.stroke(); c.fill(); }
+  });
+  ctx.globalAlpha = show; ctx.drawImage(sheet.canvas, Math.round(e.x * width - w / 2 - pad), Math.round(e.y * height - h / 2 - pad - (1 - show) * 60 * u));
+}
+
+/* ---------- another match ---------- */
+
+function paintWipe(ctx: Context, e: EffectOf<'wipe'>, { x, word }: Extract<Overlay, { kind: 'wipe' }>, width: number, height: number, sheets: Sheets): void {
+  const u = height / 1080, long = width * 1.36, w = Math.round(long / 2), h = Math.round(height / 2);
+  // Wide strokes one below the other, dry at both ends and closed in the middle. Half of the size is enough for something that flies.
+  const sheet = sheets.get('wipe', w, h, c => {
+    const rows = 5, tall = h / rows, solid = w * .13;
+    for (let i = 0; i < rows; i++) brush(c, w * .005 * (i % 2), i * tall - tall * .12, w * .99, tall * 1.3, ['#0d0912', '#15101c', '#1d1526'], 21 + i, u / 2);
+    for (let i = 0; i < rows; i++) brush(c, w * (.03 + .02 * (i % 3)), i * tall - tall * .06, w * (.93 - .03 * (i % 2)), tall * 1.14, ['#e0112b', '#f0203a', '#c70a22'], 31 + i, u / 2);
+    const red = c.createLinearGradient(solid, 0, w - solid, h); red.addColorStop(0, '#d80f28'); red.addColorStop(.5, '#f0263e'); red.addColorStop(1, '#a80519'); c.fillStyle = red; c.fillRect(solid, 0, w - solid * 2, h);
+    c.save(); c.globalAlpha = .5; for (let i = 0; i < 4; i++) brush(c, w * (.16 + .03 * i), h * (.02 + .26 * i), w * .66, h * .12, ['#c70a22', '#ff3a4e', '#a80519'], 51 + i, u / 2); c.restore();
+    c.fillStyle = 'rgba(12,6,14,.3)'; for (let row = 0; row < 14; row++) for (let i = 0; i < 70; i++) { c.beginPath(); c.arc(solid + (i + row % 2 / 2) * 9 * u, h - row * 8 * u, Math.max(0, 3.6 - row * .26) * u, 0, 7); c.fill(); }
+  });
+  ctx.imageSmoothingQuality = 'low'; ctx.drawImage(sheet.canvas, x * width - (long - width) / 2, 0, long, height);
+  if (word <= 0) return;
+  const size = 210 * u, text = `КАТКА ${e.number}`, title = sheets.get(`title ${text}`, width * .8, size * 1.7, c => { const one = wide(c, text, size), fit = Math.min(size, size * width * .7 / one); c.translate(width * .4 - one * fit / size / 2, size * .85 + fit * .36); c.transform(1, 0, SLANT, 1, 0, 0); letters(c, [{ text: 'КАТКА ', colours: LETTERS.white }, { text: String(e.number), colours: LETTERS.gold }], 0, 0, fit); });
+  ctx.translate(width / 2 + x * width * 1.12, height * .48); ctx.rotate(-.045); ctx.scale(word, word); ctx.globalAlpha = clamp(1.6 - (word - 1) * 3); ctx.drawImage(title.canvas, -title.canvas.width / 2, -title.canvas.height / 2);
 }

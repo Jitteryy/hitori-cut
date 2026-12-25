@@ -394,7 +394,7 @@ export function layOutWhole(outline: Outline, material: readonly Material[], spo
   }), shots = [...(teaser ? [{ sourceId: partOf(teaser.start).material.id, from: teaser.start - partOf(teaser.start).offset, to: teaser.end - partOf(teaser.start).offset, speed: 1, sound: 1 }] : []), ...told].map((shot, i): Shot => ({ id: `shot-${i + 1}`, ...shot }));
   const { parts } = film, many = parts.length > 1, clocks = clocksOf(film), killsIn = (i: number) => clocks[i].length, cuts = parts.map((p, i) => i ? filmTime(film, p.offset) + ahead : 0);
   const names = matchNames(clocks, seedOf(outline.title)), chapters: Chapter[] = many ? cuts.map((at, i) => ({ at, title: names[i] }))
-    : [{ at: 0, title: 'Захожу с читами' }, ...fightNames(film.kills).map(({ at, title }) => ({ at: Math.max(0, filmTime(film, at) - BEFORE), title }))];
+    : [{ at: 0, title: 'Захожу в Метро' }, ...fightNames(film.kills).map(({ at, title }) => ({ at: Math.max(0, filmTime(film, at) - BEFORE), title }))];
   const large = median(parts.map(({ material: { scan } }) => Math.min(scan.width, scan.height))) >= 900, fluent = median(parts.map(({ material: { scan } }) => scan.fps)) > 45, bye = placed[placed.length - 1];
   return {
     version: 1, width: large ? 1920 : 1280, height: large ? 1080 : 720, fps: fluent ? 60 : 30, shots, narration,

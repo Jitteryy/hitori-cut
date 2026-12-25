@@ -62,7 +62,7 @@ test('several matches of the person become one checked video with all its texts'
   assert.equal(job, null); assert.equal(problem, null); assert.ok(film);
   assert.deepEqual(w.stages, ['scan', 'shots', 'scan', 'shots', 'story', 'voice', 'render', 'check'], 'the shots are read before the text is written, and only once'); assert.deepEqual(w.log.map(l => l.replace(/\d+$/, '')).filter((l, i, all) => l !== all[i - 1]), ['scan e', 'watch ', 'scan o', 'watch ', 'speak ', 'render ', 'verify']);
   assert.ok(film.title.length <= 80); assert.deepEqual(readStock(w.disk).titles, [film.title]); assert.match(film.tags, /метро рояль/); assert.match(film.name, /^YouTube \d\d\.\d\d\.\d{4} .+\.mp4$/); assert.equal(film.saved, true);
-  assert.match(film.subtitles, /^1\n00:00:0\d,\d{3} --> /); assert.match(film.description, /Метро Рояль/); assert.match(film.description, /https:\/\/t\.me\/hsoftt/);
+  assert.match(film.subtitles, /^1\n00:00:0\d,\d{3} --> /); assert.match(film.description, /Метро Рояль/); assert.doesNotMatch(film.description + film.chapters, /чит|t\.me/i);
   assert.deepEqual([film.width, film.height, film.fps], [1920, 1080, 60]); assert.ok(film.outline.lines.length > 8);
   // Below a video on YouTube there is a description, not a profile.
   assert.equal(w.projects[0].outro?.link, 'Ссылка в описании'); assert.ok(w.projects[0].outro!.heading);

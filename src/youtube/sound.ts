@@ -4,6 +4,8 @@ import { playShots } from '../auto/sound/gunshots';
 import type { Guns } from '../auto/sound/reel-sound';
 import { shotSeconds, type Shot, type Spoken, type YouTubeProject } from './contracts';
 import { balance, blend, createEar, createLimiter, cueSound, edgeGain, gain, HOP, lay, loopGain, loopPieces, loudness, oneShot, RATE, resamplerFor, silence, stretch, voice, type Levels, type Stereo, type Talk } from './mix';
+import { effectCues, effectSound } from './effects-sound';
+import { montageOf } from './montage';
 import { framesOf, type Place } from './timeline';
 
 /** Reads any place of a sound track as 48 kHz stereo and keeps only what the next block needs. Going on where the last block ended costs no new start. */
@@ -154,7 +156,12 @@ export async function openMixer(project: YouTubeProject, places: readonly Place[
   const heard = ear.heard();
   const levels = balance({ hops, game: heard, owner, wanted, gameUnder: project.gameUnder, ...(fired ? { shot: oneShot(heard.power, fired) } : {}), music: track && project.music ? { loudness: track.loudness, ...project.music } : null, talk, speech });
 
-  const limiter = createLimiter(length), cues = project.cues.map(({ kind, at, gain }) => { const { sound, lead } = cueSound(kind); return { sound, start: Math.round(at * RATE) - lead, gain }; });
+  // One moment, one sound: where an effect brings its own, the plain one of the layout is left out.
+  const extra = effectCues(montageOf(project, places), project.narration), near = (at: number, ...kinds: string[]) => extra.some(e => kinds.includes(e.kind) && Math.abs(e.at - at) < .35);
+  const limiter = createLimiter(length), cues = [
+    ...project.cues.filter(c => !(c.kind === 'whoosh' && near(c.at, 'whip')) && !(c.kind === 'hit' && near(c.at, 'boom', 'slam'))).map(({ kind, at, gain }) => ({ ...cueSound(kind), at, gain })),
+    ...extra.map(({ kind, at, gain }) => ({ ...effectSound(kind), at, gain })),
+  ].map(({ sound, lead, at, gain }) => ({ sound, start: Math.round(at * RATE) - lead, gain }));
   const spoken = new Map<Said, Float32Array>();
   let position = 0;
   return {

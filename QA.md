@@ -2,10 +2,22 @@
 
 ## Automated checks
 
-- 783 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 840 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
+
+## One button for YouTube (v2.2.0)
+
+**One press, one film.** The button «Сделать видео» was pressed in Chrome with clips of the public feed: it chose the clips, joined them in the order of play, found every kill and shot, spoke, drew three covers and wrote title, description, tags, chapters and subtitles. A film of 13 minutes with 7 clips and 59 kills took 27 minutes on a laptop with four threads that had other work; the memory of the page stayed below 160 MB. A series was started and stopped: the finished films stayed, each in a folder of its own.
+
+**The voice.** 479 of 481 lines are recorded. They were chosen from more than a thousand takes by recognition, stress, pauses and loudness (−16 LUFS ± 0.2). The two others and big sums that nobody recorded are never chosen. Five simulated films took 709 lines and every one of them has a recording.
+
+**Covers and montage.** Looked at one by one, at full size and 160 pixels wide. Stamps for two and more kills, the crown and the numbers come from confirmed kills only; the crosshair, the line of the kill and the invitation stay free.
+
+**Honest words.** «Целая катка» is said only over one recording of eight minutes and more, «сквозь стены» only over clips in which the cheat is seen.
+
+**Not checked:** nobody listened to a whole film, an endless series did not run for hours, and a list of whole matches is empty so far: 187 long recordings were judged and none showed a visible cheat in Metro.
 
 ## Narrations take turns, reels in a row (v2.1.0)
 

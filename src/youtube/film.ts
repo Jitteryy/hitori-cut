@@ -4,7 +4,10 @@ import type { Guns } from '../auto/sound/reel-sound';
 import { chooseEncoder } from '../native-video-quality';
 import { StoryProblem, type RenderFiles, type YouTubeProject } from './contracts';
 import { shotsOf } from './fire';
+import { cameraAt as extraCameraAt, gradeAt } from './effects';
+import { createEffectPainter } from './effects-paint';
 import { RATE } from './mix';
+import { montageOf } from './montage';
 import { cameraAt, createCamera, framingOf, openPainter, wordsUnder, type Framing } from './paint';
 import { openMixer, SoundReader, type Said } from './sound';
 import { checkProject, framesOf, goesOn, place, sourceTime, type Place } from './timeline';
@@ -138,6 +141,7 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
   const seenAs = new Map([...footage].map(([id, { width: w, height: h }]) => [id, { framing: framings.get(id)!, marks: (project.marks?.[id] ?? []).map(({ left, top, right, bottom }) => ({ left: left * w, right: right * w, top: top * h, bottom: bottom * h })) }]));
   const painter = await openPainter(project, places, card => wordsUnder(card, places, width, height, seenAs)), camera = createCamera(width, height), canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d', { alpha: false })!;
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  const effects = montageOf(project, places), extras = effects.length ? createEffectPainter(effects, width, height) : null;
   const bitrate = bitrateOf(project, seconds), choice = await chooseEncoder(width, height, bitrate, fps, promise => promise);
   if (!choice) throw new StoryProblem('Этот браузер не умеет записывать видео такого размера. Выбери 720p или открой сайт в свежем Chrome или Edge на компьютере.');
   const output = new mb.Output({
@@ -184,8 +188,13 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
     const { shot, first, frames } = spot, framing = framings.get(shot.sourceId)!, next = runs.indexOf(runs[index] + 1);
     if (index && runs[index] !== runs[index - 1]) { await reels.get(runs[index - 1])?.close(); reels.delete(runs[index - 1]); drawn = undefined; }
     for (let n = first; n < first + frames; n++) {
-      const time = n / fps, sample = await reel(index).at(sourceTime(spot, time) + leads[index]), eye = cameraAt(places, index, time), key = `${eye.scale.toFixed(5)} ${eye.x} ${eye.y} ${painter.key(time)}`;
-      if (sample !== drawn || key !== drawnKey) { camera.draw(ctx, sample, framing, eye); painter.draw(ctx, time); drawn = sample; drawnKey = key; }
+      const time = n / fps, sample = await reel(index).at(sourceTime(spot, time) + leads[index]), eye = cameraAt(places, index, time), push = extraCameraAt(effects, time, width / height), grade = gradeAt(effects, time);
+      const key = `${eye.scale.toFixed(5)} ${eye.x} ${eye.y} ${painter.key(time)}${extras ? ` ${Object.values(push).map(v => v.toFixed(5))} ${Object.values(grade).map(v => v.toFixed(3))} ${extras.key(time)}` : ''}`;
+      if (sample !== drawn || key !== drawnKey) {
+        if (extras) extras.picture(ctx, push, grade, to => camera.draw(to as OffscreenCanvasRenderingContext2D, sample, framing, eye)); else camera.draw(ctx, sample, framing, eye);
+        // The counter, the cards and the channel lie on top: rays and cinema bars would darken or cut them.
+        extras?.draw(ctx, time); painter.draw(ctx, time); drawn = sample; drawnKey = key;
+      }
       if (n % fps === 0) await addSound(time + 1);
       if (next >= 0 && places[next].first - n < fps / 2) reel(next);
       const out = new mb.VideoSample(canvas, { timestamp: time, duration: 1 / fps });
@@ -203,7 +212,7 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
   if (trouble) throw trouble;
   if (packets !== total) throw new Error('Видеокодек потерял часть кадров. Обнови браузер и попробуй ещё раз.');
   for (const r of reels.values()) await r.close();
-  await mixer.close(); camera.dispose(); painter.dispose();
+  await mixer.close(); camera.dispose(); painter.dispose(); extras?.dispose();
   for (const { input } of footage.values()) input.dispose();
   songInput?.dispose();
   return { seconds };

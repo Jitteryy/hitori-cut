@@ -79,12 +79,12 @@ export const withVoice = (kit: Kit, voice: VoiceKit): Kit => ({ ...kit, voices: 
 export const speaking = (voices: readonly VoiceKit[]): readonly VoiceKit[] => { const on = voices.filter(v => !v.off); return on.length ? on : voices; };
 /**
  * Whose turn it is: the one that was silent for the longest time comes first. New ones stand in the order of their IDs, which are hashes:
- * a mixed order, but always the same one, so the page can name the next narration beforehand. Of equal ones the least alike goes first,
- * so another speaker with another text follows. `failed` has just not fitted anything and waits for the others.
+ * a mixed order, but always the same one, so the page can name the next narration beforehand. Of equal ones goes first what is least alike
+ * the last four, the newest of them above all: another speaker with another text. `failed` has just not fitted anything and waits for the others.
  */
 export function voiceTurns(voices: readonly VoiceKit[], reels: readonly { voice?: string }[], failed: ReadonlySet<string> = new Set()): VoiceKit[] {
-  const spoken = reels.map(r => r.voice), last = voices.find(v => v.soundId === spoken[spoken.length - 1])?.name.split(' / ') ?? [];
-  const rank = (v: VoiceKit) => ({ v, failed: Number(failed.has(v.soundId)), used: spoken.lastIndexOf(v.soundId), alike: v.name.split(' / ').filter(part => last.includes(part)).length });
+  const spoken = reels.map(r => r.voice), parts = (v?: VoiceKit) => v?.name.split(' / ') ?? [], recent = spoken.slice(-4).reverse().map(id => parts(voices.find(v => v.soundId === id)));
+  const rank = (v: VoiceKit) => ({ v, failed: Number(failed.has(v.soundId)), used: spoken.lastIndexOf(v.soundId), alike: recent.reduce((sum, said, i) => sum + parts(v).filter(part => said.includes(part)).length * 2 ** -i, 0) });
   return speaking(voices).map(rank).sort((a, b) => a.failed - b.failed || a.used - b.used || a.alike - b.alike || (a.v.soundId < b.v.soundId ? -1 : 1)).map(r => r.v);
 }
 

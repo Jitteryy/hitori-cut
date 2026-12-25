@@ -37,7 +37,7 @@ export const LOOKS_A_PIECE = 9;
 const REACH = .2;
 /** Beyond this a recording of 720 lines gets visibly softer. */
 const GOOD = .175;
-/** The compass is above this line, the weapons and the health bar are below that one. */
+/** The compass is above this line, the weapons and the health bar are below that one. These and all other heights are shares of the game: black bars of a recording move everything in it. */
 const COMPASS = .066, BUTTONS = .86;
 /** Down to here the game has nothing of its own but the map on the right. */
 const UPPER = .35, MAP = .6;
@@ -64,17 +64,14 @@ export const momentsOf = ({ start, end }: Range): number[] => Array.from({ lengt
 /** With several `windows` the picture is shown almost whole, and nothing is cut away on the word of a single piece. */
 export function createNames(windows = 1) {
   const { width, height } = WINDOW, wide = windows > 1, seen: Group[][] = [], held = Array.from({ length: windows }, () => new Uint8Array(width * height));
-  let steady: Uint8Array[] | null = null, looks = 0, pieces = 0, cut = 0;
+  let steady: Uint8Array[] | null = null, looks = 0, pieces = 0;
   /** What stood still in the piece that is over now. */
   const close = () => {
     const middle = steady?.[0].subarray(width * height * .3, width * height * .7);
     if (!steady || !middle || looks < 5 || middle.reduce((n, v) => n + v, 0) > middle.length * STILL) { steady = null; return; }
     pieces++;
     for (const [n, sum] of held.entries()) for (let i = 0; i < sum.length; i++) sum[i] += steady[n][i];
-    // The numbers of the compass keep still too while nobody turns, so that part is judged by all pieces together.
-    const list = groups(steady[0]).filter(g => g.bottom > COMPASS && !(wide && marker(g)));
-    cut = Math.max(cut, below(list));
-    if (wide) seen.push(list);
+    seen.push(groups(steady[0]));
     steady = null;
   };
   return {
@@ -88,17 +85,20 @@ export function createNames(windows = 1) {
       const row = width * 4, step = (at: number, next: number) => Math.max(Math.abs(data[at] - data[next]), Math.abs(data[at + 1] - data[next + 1]), Math.abs(data[at + 2] - data[next + 2])) > EDGE;
       for (let y = 0, i = 0, at = 0; y < height; y++) for (let x = 0; x < width; x++, i++, at += 4) if (still[i] && !(x < width - 1 && step(at, at + 4) || y < height - 1 && step(at, at + row))) still[i] = 0;
     },
-    finish(): Names {
+    /** `bars` are the black ones above and below the game: they are only known when everything was looked at. */
+    finish(bars: Bars = { top: 0, bottom: 0 }): Names {
       close();
       if (!pieces) return CLEAN;
-      const [lasting, ...sides] = held.map(sum => groups(sum.map(n => Number(n >= pieces * LASTING)))), beside = sides.flat().filter(badge);
-      const lone = cut;
-      cut = wide ? Math.max(repeated(seen), below(lasting.filter(g => pieces > 1 && g.bottom > COMPASS && !marker(g)))) : Math.max(cut, below(lasting));
+      const game = 1 - bars.top - bars.bottom, inside = (list: Group[]) => list.map(g => ({ ...g, top: (g.top - bars.top) / game, bottom: (g.bottom - bars.top) / game })), row = (y: number) => bars.top + y * game;
+      const [lasting, ...sides] = held.map(sum => inside(groups(sum.map(n => Number(n >= pieces * LASTING))))), beside = sides.flat().filter(badge);
+      // The numbers of the compass keep still too while nobody turns, so that part is judged by all pieces together.
+      const lists = seen.map(list => inside(list).filter(g => g.bottom > COMPASS && !(wide && marker(g)))), lone = Math.max(...lists.map(list => below(list)));
+      const cut = wide ? Math.max(repeated(lists), below(lasting.filter(g => pieces > 1 && g.bottom > COMPASS && !marker(g)))) : Math.max(lone, below(lasting));
       // A little air, so that no rest of a letter stays at the edge.
-      const airy = (edge: number) => edge && Math.round((edge + .003) * 1000) / 1000, low = lasting.filter(g => g.bottom > REACH && g.bottom <= BUTTONS && (g.top < UPPER ? menu(g) : foreign(g))), middle: Names = { cut: airy(cut), left: low.length > 0 };
+      const airy = (edge: number) => edge && Math.round((row(edge) + .003) * 1000) / 1000, low = lasting.filter(g => g.bottom > REACH && g.bottom <= BUTTONS && (g.top < UPPER ? menu(g) : foreign(g))), middle: Names = { cut: airy(cut), left: low.length > 0 };
       if (!wide) return middle;
       // Every window has its own shares; the worker knows where the windows stand.
-      const stays = [low, ...sides.map(side => side.filter(g => badge(g) && g.bottom > REACH))].flatMap((list, window) => list.map(({ left, top, right, bottom }) => ({ left: left + window * 2, top, right: right + window * 2, bottom })));
+      const stays = [low, ...sides.map(side => side.filter(g => badge(g) && g.bottom > REACH))].flatMap((list, window) => list.map(({ left, top, right, bottom }) => ({ left: left + window * 2, top: row(top), right: right + window * 2, bottom: row(bottom) })));
       Object.assign(middle, { lone: airy(lone), ...(stays.length ? { stays } : {}) });
       if (!beside.length) return middle;
       const whole: Names = { ...middle, cut: airy(Math.max(cut, ...beside.filter(g => g.bottom <= REACH).map(g => g.bottom))), left: middle.left || beside.some(g => g.bottom > REACH) };
@@ -107,23 +107,27 @@ export function createNames(windows = 1) {
   };
 }
 
-/** Everything as shares of the window, `width` and `height` in points. */
+/** Everything as shares of the window, or of the game in it; `width` and `height` in points. */
 type Group = { left: number; right: number; top: number; bottom: number; width: number; height: number; points: number; dense: number };
 /** Words at the top. The map, its frame and its buttons are on the right; only a dense logo there is somebody's. */
 const written = (g: Group): boolean => g.left >= MAP ? g.points >= 700 && g.dense >= .4 : g.points >= 230;
-/** The lower edge of the words at the top, with the number that belongs to them. */
-function below(list: readonly Group[]): number {
+/** The lower edge of the words at the top, with the number that belongs to them. `parts` of a line are not enough where a single piece decides nothing. */
+function below(list: readonly Group[], parts = true): number {
   let edge = Math.max(0, ...list.filter(g => g.bottom <= REACH && written(g)).map(g => g.bottom));
+  // Thin letters lose their edges where the world behind them is as bright, and a second line right under a name falls apart. Its parts on one row count together.
+  if (edge && parts) for (const g of list) if (loose(g) && g.top < edge + .045) { const row = list.filter(o => loose(o) && Math.abs(o.top - g.top) < .01 && Math.abs(o.bottom - g.bottom) < .01); if (row.length > 1 && row.reduce((n, o) => n + o.points, 0) >= 230) edge = Math.max(edge, ...row.map(o => o.bottom)); }
   // A number in the very middle right under a name counts the enemies. Next to the counter of kills it would only confuse.
   if (edge) for (const g of [...list].sort((a, b) => a.top - b.top)) if (g.bottom > edge && g.bottom <= REACH && g.top < edge + .045 && g.points >= 45 && g.left > .4 && g.right < .6) edge = g.bottom;
   return edge;
 }
+/** A part of a flat line of letters, wider than the sign of a way out. */
+const loose = (g: Group): boolean => g.bottom <= REACH && g.left < MAP && g.width > 32 && g.height <= 16 && g.points >= 45;
 /** The green sign of a way out slides along the compass, with its number and the way to it. While nobody turns, it stands still like a name. The number of the compass itself is as small. */
 const marker = (g: Group): boolean => g.width <= 32 && g.height <= 26 && g.bottom < .125;
 /** The lower edge of what stands at the same place in at least two pieces. A message of the game is there once. */
 function repeated(pieces: readonly (readonly Group[])[]): number {
   const again = (g: Group, i: number) => Math.max(0, ...pieces.flatMap((list, k) => k === i ? [] : list.filter(o => written(o) && Math.min(o.bottom, g.bottom) - Math.max(o.top, g.top) > .5 * Math.min(o.bottom - o.top, g.bottom - g.top) && Math.min(o.right, g.right) > Math.max(o.left, g.left)).map(o => o.bottom)));
-  return Math.max(0, ...pieces.map((list, i) => below(list.flatMap(g => { if (!written(g)) return [g]; const bottom = Math.min(g.bottom, again(g, i)); return bottom > g.top ? [{ ...g, bottom }] : []; }))));
+  return Math.max(0, ...pieces.map((list, i) => below(list.flatMap(g => { if (!written(g)) return [g]; const bottom = Math.min(g.bottom, again(g, i)); return bottom > g.top ? [{ ...g, bottom }] : []; }), false)));
 }
 /** The menu of another cheat that hangs below. */
 const menu = (g: Group): boolean => g.left < .7 && g.points >= 180 && g.dense >= .3 || g.left < MAP && g.points >= 230;

@@ -60,7 +60,19 @@ GigaAM v3 Russian CTC, INT8 ONNX export by `istupakov` (MIT): exact sources, has
 
 ## Russian narrator
 
+**Built with Fish Audio.** `public/narrator/*.ogg` are the narrator's phrases, spoken beforehand by a synthetic voice with Fish Audio Drama 3 on our own runners. The model is not part of the site. What its licence, the Fish Audio Community License 1.0 (Copyright © 39 AI, INC. All Rights Reserved.), says about such speech is in `public/licenses/narrator-NOTICE.txt`, the full text in `public/licenses/fish-audio-community-license-1.0.txt`. This project is not affiliated with or endorsed by Fish Audio.
+
+Phrases that are not recorded are read by a small model on the device:
+
 `tiny-voca-ru` by `egnch` (Apache-2.0) and the stress dictionary and network derived from RUAccent (MIT): exact sources, hashes and notices are in `public/models/PROVENANCE.md`, the licenses in `public/licenses/tiny-voca-ru-Apache-2.0.txt`, `public/licenses/tiny-voca-ru-NOTICE.txt` and `public/licenses/ruaccent-MIT.txt`. It runs locally on the same ONNX Runtime Web.
+
+## Free music of the long video
+
+`public/music/*.ogg` holds eight tunes under CC0 1.0 by HoliznaCC0, Alexander Ehlers (T&T), Joth and Sudocolon, cut into loops. Every tune with the page that proves its licence is in `public/licenses/music-CC0.txt`.
+
+## Cut-out for the YouTube cover
+
+U2-Net (small model `u2netp`) by Xuebin Qin and others, Apache-2.0: https://github.com/xuebinqin/U-2-Net . The unmodified ONNX file comes from https://github.com/danielgatis/rembg/releases/tag/v0.0.0 . The licence is `public/licenses/u2net-Apache-2.0.txt`, size and hash are in `public/models/PROVENANCE.md`. It runs locally in ONNX Runtime Web; no frame leaves the browser.
 
 ## Clip judge of the Kuaishou search
 

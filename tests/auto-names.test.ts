@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STATUS_LINE } from '../src/auto/borders';
 import { chooseLook } from '../src/auto/layout';
-import { CLEAN, createNames, LOOKS_A_PIECE, momentsOf, nameless, WINDOW, windowOf, windowsOf, type Names } from '../src/auto/names';
+import { CLEAN, createNames, LOOKS_A_PIECE, momentsOf, nameless, WINDOW, windowOf, windowsOf, type Bars, type Names } from '../src/auto/names';
 import { crisp } from '../src/auto/runner';
 import { drawNativeFrame, validateNativeGeometry } from '../src/native-video-quality';
 import { MAX_CUT, pictureClip, pictureStyle, pictureWindow } from '../src/picture';
@@ -14,15 +14,15 @@ import { buildVideoFilter, validateExportRequest } from '../src/render';
 const { width: W, height: H } = WINDOW;
 /** A world that moves, a compass that slides, and signs that stay. Signs are rows of upright strokes, like letters: left and right as shares, top and bottom in percent of the height. */
 type Sign = { left: number; right: number; top: number; bottom: number; colour?: [number, number, number]; /** Only in these pieces. */ pieces?: number[]; /** Width of a stroke and of the gap after it. */ step?: number; /** Only the outline, like a button of the game. */ frame?: boolean };
-function looks(middle: readonly Sign[], pieces = 6, each = LOOKS_A_PIECE, /** The same for the windows next to the middle one. */ beside: readonly (readonly Sign[])[] = []): Names {
-  const names = createNames(1 + beside.length), data = new Uint8ClampedArray(W * H * 4).fill(255);
+function looks(middle: readonly Sign[], pieces = 6, each = LOOKS_A_PIECE, /** The same for the windows next to the middle one. */ beside: readonly (readonly Sign[])[] = [], /** Black ones, with the compass right under the upper one. Signs are counted from the edge of the recording all the same. */ bars: Bars = { top: 0, bottom: 0 }, known = true): Names {
+  const names = createNames(1 + beside.length), data = new Uint8ClampedArray(W * H * 4).fill(255), above = Math.round(bars.top * H), lowest = H - Math.round(bars.bottom * H);
   const paint = (x: number, y: number, [r, g, b]: readonly number[]) => { const at = (y * W + x) * 4; data[at] = r; data[at + 1] = g; data[at + 2] = b; };
   for (let p = 0, n = 0; p < pieces; p++) {
     names.piece();
     for (let k = 0; k < each; k++, n++) for (const [window, signs] of [middle, ...beside].entries()) {
       const across = Array.from({ length: W }, (_, x) => 110 + 50 * Math.sin((x + n * 37) / 9)), down = Array.from({ length: H }, (_, y) => 40 * Math.cos((y * 1.3 + n * 23) / 7));
-      for (let y = 0, at = 0; y < H; y++) for (let x = 0; x < W; x++, at += 4) { data[at] = data[at + 1] = across[x] + down[y]; data[at + 2] = data[at] * .9; }
-      for (let y = 0; y < H * .06; y++) for (let x = 0; x < W; x++) if (y > H * .03 && y < H * .055 && (x + n * 11) % 23 < 3 || y > H * .02 && Math.abs(x / W - .5) < .03 && x % 4 < 2) paint(x, y, [240, 240, 240]);
+      for (let y = 0, at = 0; y < H; y++) for (let x = 0; x < W; x++, at += 4) { data[at] = data[at + 1] = y < above || y >= lowest ? 0 : across[x] + down[y]; data[at + 2] = data[at] * .9; }
+      for (let y = 0; y < H * .06; y++) for (let x = 0; x < W; x++) if (y > H * .03 && y < H * .055 && (x + n * 11) % 23 < 3 || y > H * .02 && Math.abs(x / W - .5) < .03 && x % 4 < 2) paint(x, y + above, [240, 240, 240]);
       for (const { left, right, top, bottom, colour = [225, 25, 30], step = 6, frame, pieces: only } of signs) {
         if (only && !only.includes(p)) continue;
         const x0 = Math.ceil(left * W), x1 = Math.ceil(right * W), y0 = Math.ceil(top / 100 * H), y1 = Math.ceil(bottom / 100 * H);
@@ -31,7 +31,7 @@ function looks(middle: readonly Sign[], pieces = 6, each = LOOKS_A_PIECE, /** Th
       names.add(data, window);
     }
   }
-  return names.finish();
+  return known ? names.finish(bars) : names.finish();
 }
 const near = (value: number, wanted: number) => assert.ok(Math.abs(value - wanted) < .006, `${value} instead of ${wanted}`);
 
@@ -52,6 +52,13 @@ test('the number of enemies under a name goes with it', () => {
   near(looks([name, number]).cut, .153);
   // Alone it stays: many cheats show it, and nobody is advertised by a number.
   assert.deepEqual(looks([{ ...number, right: .5 }]), CLEAN);
+});
+test('a second line under a name that lost some of its letters goes with it, the signs of a way out do not', () => {
+  const name = { left: .34, right: .66, top: 8, bottom: 11 }, part = { top: 13, bottom: 14.4, step: 8, pieces: [2] }, parts = [{ ...part, left: .2, right: .44 }, { ...part, left: .54, right: .78 }];
+  near(looks([name, ...parts]).cut, .147);
+  // One part alone is too little, and so are both of them without a name above.
+  near(looks([name, parts[0]]).cut, .113); assert.deepEqual(looks(parts), CLEAN);
+  near(looks([name, ...[.05, .18, .31].map(left => ({ left, right: left + .07, top: 12, bottom: 14.5, step: 8 }))]).cut, .113);
 });
 test('the world, the compass, the map and the buttons of the game are not taken for names', () => {
   assert.deepEqual(looks([]), CLEAN);
@@ -75,6 +82,21 @@ test('large letters, a face or a menu lower in the picture cannot be cut away, a
   near(much.cut, .188); assert.equal(much.left, false);
   const scan = { width: 1600, height: 720, fps: 60, clutter: 0, duration: 60, words: { times: [], top: 0, bottom: 0 } };
   assert.equal(crisp(scan), true); assert.equal(crisp(scan, CLEAN), true); assert.equal(crisp(scan, { cut: .16, left: false }), true); assert.equal(crisp(scan, { cut: 0, left: true }), false); assert.equal(crisp(scan, much), false);
+});
+test('black bars move everything in the game, and heights are counted from its own edge', () => {
+  const bars = { top: .092, bottom: .087 }, line: Sign = { left: .21, right: .76, top: 21.7, bottom: 23.7, colour: [40, 240, 60], step: 4 }, barred = (signs: readonly Sign[], known = true) => looks(signs, 6, LOOKS_A_PIECE, [], bars, known);
+  // The status of a cheat right under the compass and the number of enemies: 24 % of the recording, but only 18 % of the game.
+  const status = barred([{ left: .34, right: .66, top: 15.6, bottom: 19.8, frame: true }, line]); near(status.cut, .24); assert.equal(status.left, false);
+  near(barred([{ ...line, pieces: [3] }]).cut, .24);
+  // Without the bars it is out of reach, and our own title was laid over it.
+  assert.ok(barred([line], false).cut < .2);
+  // The compass stands lower than in a recording without bars; neither it nor the edge of a bar is a name.
+  assert.deepEqual(barred([]), CLEAN);
+  // The game's own buttons and what stands too low stay where they are.
+  assert.equal(barred([{ left: .1, right: .9, top: 27, bottom: 29.5 }]).cut, 0);
+  // Down there it still loses less than the crosshair: the line is gone from the picture, the middle of the fight is not.
+  const look = chooseLook([{ width: 1280, height: 720 }], [{ left: .39, top: .686, right: .611, bottom: .706 }], 'auto', [], true, status.cut, bars), stays = 1 - look.cutTop! - look.cutBottom!, box = pictureWindow(1080, 1920, 1280, 720 * stays, look.fit!, look.pictureShape);
+  assert.ok(look.cutTop! >= .237 && (box.y + (.5 - look.cutTop!) / stays * box.height) / 1920 > look.titleY + .2);
 });
 test('a wide picture is looked at next to the middle as well', () => {
   const wide = (left: readonly Sign[], right: readonly Sign[], middle: readonly Sign[] = []) => looks(middle, 6, LOOKS_A_PIECE, [left, right]), logo: Sign = { left: .05, right: .24, top: 4, bottom: 15.7, step: 4 };

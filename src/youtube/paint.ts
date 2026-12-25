@@ -1,7 +1,7 @@
 import type { VideoSample } from 'mediabunny';
 import { aboveLine, GAME_LINE, insideBorders, type Borders } from '../auto/borders';
 import type { Area } from '../auto/events';
-import { drawBrandLogo, loadBrandBytes } from '../branding';
+import { BRAND_LOGO_HEIGHT, BRAND_LOGO_WIDTH, drawBrandLogo, loadBrandBytes } from '../branding';
 import { titleAccent } from '../intro-title';
 import { counterAt, drawCounter } from '../kill-counter';
 import { outroPlace } from '../outro';
@@ -9,6 +9,7 @@ import { openOverlay, type OverlayPainter } from '../overlay';
 import { pictureWindow, type Rect } from '../picture';
 import { loadSubtitleFont, loadTextFont } from '../subtitle-font';
 import type { Card, YouTubeProject } from './contracts';
+import { brush } from './effects-paint';
 import { framesOf, goesOn, killMoments, type Place } from './timeline';
 
 type Context = OffscreenCanvasRenderingContext2D;
@@ -178,12 +179,22 @@ function accentLabel({ text }: Card, width: number, height: number, taken: reado
   return { ctx, x: spot.x * width - ctx.canvas.width / 2, y: SPOTS.accent.y * height - ctx.canvas.height / 2 };
 }
 
+/** The channel as a sticker on torn paint, for a film with montage effects: small, in the lower right corner, away from the weapons in the middle. */
+export const CHANNEL = { width: .15, right: .022, bottom: .04 } as const;
+function channelLabel(logo: ImageBitmap, width: number, height: number): Label {
+  const u = height / 1080, wide = CHANNEL.width * width, tall = wide * BRAND_LOGO_HEIGHT / BRAND_LOGO_WIDTH, pad = 34 * u, ctx = sheet(wide + pad * 2, tall + pad * 2);
+  ctx.translate(pad + wide / 2, pad + tall / 2); ctx.rotate(-.035);
+  brush(ctx, -wide * .54, -tall * .56, wide * 1.08, tall * 1.16, ['#0d0912', '#15101c'], 5, u); brush(ctx, -wide * .5, -tall * .46, wide, tall * .94, ['#e0112b', '#f0203a', '#c70a22', '#a80519'], 8, u);
+  ctx.drawImage(logo, -wide * .43, -tall * .43, wide * .86, tall * .86);
+  return { ctx, x: width * (1 - CHANNEL.right) - wide - pad, y: height * (1 - CHANNEL.bottom) - tall - pad };
+}
+
 /** A worker has no style sheet, so it takes the same files by itself. */
 const FACES = [
   ['Unbounded Captions', '900', 'unbounded-900-cyrillic', 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'], ['Unbounded Captions', '900', 'unbounded-900-latin', 'U+0000-00FF,U+2000-206F,U+2212'],
   ['Manrope', '400 800', 'manrope-cyrillic', 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'], ['Manrope', '400 800', 'manrope-latin', 'U+0000-00FF,U+2000-206F,U+2212'],
 ] as const;
-async function loadFonts(): Promise<void> {
+export async function loadFonts(): Promise<void> {
   if (typeof document !== 'undefined') { await Promise.all([loadSubtitleFont(), loadTextFont()]); return; }
   const fonts = (self as unknown as { fonts: FontFaceSet }).fonts;
   try { for (const face of await Promise.all(FACES.map(([family, weight, file, unicodeRange]) => new FontFace(family, `url("${new URL(`${import.meta.env.BASE_URL}fonts/${file}.woff2`, location.origin)}")`, { weight, unicodeRange }).load()))) fonts.add(face); }
@@ -199,7 +210,7 @@ export async function openPainter(project: YouTubeProject, places: readonly Plac
     logoOpacity > 0 ? loadBrandBytes(signal).then(bytes => createImageBitmap(new Blob([bytes], { type: 'image/png' }))) : undefined,
     outro ? openOverlay({ outro: { from, look: outro } }, aside, height, signal) : undefined, loadFonts(),
   ]);
-  const labels = new Map<number, Label | null>(), u = height / 1080;
+  const labels = new Map<number, Label | null>(), u = height / 1080, channel = logo && project.effects ? channelLabel(logo, width, height) : undefined;
   let sign: Context | undefined, signKey = '', call: Context | undefined, callKey = '';
   /** The invitation stands in the left half: the crosshair and what happens around it stay free to the end. */
   const invite = (painter: OverlayPainter, time: number): Context => {
@@ -213,18 +224,19 @@ export async function openPainter(project: YouTubeProject, places: readonly Plac
     }
     return call;
   };
-  /** The counter makes room for the invitation. */
-  const count = (time: number) => { const pose = counterAt(times, time); return { ...pose, alpha: pose.alpha * (time < from ? 1 : clamp(1 - (time - from) / .2)) }; };
+  /** The counter and the sticker make room for the invitation. */
+  const beside = (time: number) => time < from ? 1 : clamp(1 - (time - from) / .2), count = (time: number) => { const pose = counterAt(times, time); return { ...pose, alpha: pose.alpha * beside(time) }; };
   return {
     key(time) {
       const { count: kills, phase, alpha } = count(time), age = invitation?.at(time).outro ?? -1;
-      return [kills, phase, alpha.toFixed(2), age.toFixed(3), ...cardsAt(cards, time).flatMap(p => [p.index, p.alpha.toFixed(3), p.away.toFixed(3), p.line.toFixed(3), p.scale])].join();
+      return [kills, phase, alpha.toFixed(2), channel ? beside(time).toFixed(2) : '', age.toFixed(3), ...cardsAt(cards, time).flatMap(p => [p.index, p.alpha.toFixed(3), p.away.toFixed(3), p.line.toFixed(3), p.scale])].join();
     },
     draw(ctx, time) {
       ctx.save();
       try {
         ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
-        if (logo) drawBrandLogo(ctx, logo, width, height, logoOpacity);
+        // While the invitation shows the channel large, it does not stand there a second time.
+        if (channel) { const seen = beside(time); if (seen > 0) { ctx.globalAlpha = seen; ctx.drawImage(channel.ctx.canvas, channel.x, channel.y); ctx.globalAlpha = 1; } } else if (logo) drawBrandLogo(ctx, logo, width, height, logoOpacity);
         const pose = count(time);
         if (pose.alpha > 0) {
           sign ??= sheet(420 * u, 160 * u);
@@ -249,6 +261,6 @@ export async function openPainter(project: YouTubeProject, places: readonly Plac
         if (invitation && time >= from - 1e-6) { ctx.globalAlpha = 1; ctx.drawImage(invite(invitation, time).canvas, 0, 0); }
       } finally { ctx.restore(); }
     },
-    dispose() { logo?.close(); invitation?.dispose(); drop(sign); drop(call); labels.forEach(label => drop(label?.ctx)); labels.clear(); },
+    dispose() { logo?.close(); drop(channel?.ctx); invitation?.dispose(); drop(sign); drop(call); labels.forEach(label => drop(label?.ctx)); labels.clear(); },
   };
 }

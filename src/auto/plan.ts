@@ -14,6 +14,8 @@ export type Taste = {
   knocks: boolean;
   /** One small push into the picture on the last kill. */
   punch: boolean;
+  /** A long film tells a whole fight: from the knock to the end of that enemy, also when nobody is in sight meanwhile. */
+  whole?: boolean;
 };
 export const DEFAULT_LOOK = 1.3;
 export const DEFAULT_TASTE: Taste = { look: DEFAULT_LOOK, maxLook: 2.2, maxLead: 4.8, maxOpening: 2.8, maxTail: 1.3, minConfidence: .6, knocks: true, punch: true };
@@ -42,6 +44,8 @@ export const confirmed = (e: Pick<FightEvent, 'kind' | 'confidence'>): boolean =
 /** A draft that is worth offering: the game showed at least two results, and noise alone does not fill most of the scenes. */
 export const grounded = (edit: AutoEdit): boolean => edit.eliminations + edit.knocks >= 2 && edit.guesses <= edit.scenes.length / 2;
 
+/** A pause longer than this is only worth watching when the next enemy is in sight before he falls. */
+const PAUSE = 1.2;
 const TOGETHER = 3, LONGEST = 7, FRESH = 1, LEAD = .7, TAIL = .45, PUNCH = 1.07;
 /** Kept free at every border: a piece grows by up to one output frame when its length is rounded. */
 const EDGE = .04;
@@ -70,7 +74,9 @@ export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scen
   for (const [i, event] of all.entries()) {
     if (!usable(event)) continue;
     const group = groups[groups.length - 1], before = group?.[group.length - 1];
-    if (before && all[i - 1] === before && event.result - before.result <= TOGETHER && shotOf(before.result) === shotOf(event.result)) group.push(event);
+    // Nobody waits in front of an empty wall for a line of text.
+    const pause = before ? event.result - before.result : 0, empty = !taste.whole && pause > PAUSE && (event.seen ?? Infinity) < SEEN;
+    if (before && all[i - 1] === before && pause <= TOGETHER && !empty && shotOf(before.result) === shotOf(event.result)) group.push(event);
     else groups.push([event]);
   }
   const split = (group: FightEvent[]): FightEvent[][] => {

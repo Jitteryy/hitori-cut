@@ -37,12 +37,14 @@ FEED = 'https://media.157.228.191.202.sslip.io/api/kuaishou/discover?feed=1'
 SEARCH = 'https://semlp-partner.kuaishou.com/dynamic?query='
 WIDTH, HEIGHT = 800, 448
 TOKEN = re.compile('3x[a-z0-9]{13}')
-SHORTEST, LONGEST = 6, 300
+SHORTEST, LONGEST = 6, 480
+# Recordings of this length may be a whole match. They need another look: see metro_matches.py.
+WHOLE = 480, 2400
 FRAMES, DETAIL = 12, 24
 WORKERS = 16
-# GitHub starts scheduled runs less often than asked, so one round covers a good part of all wordings.
-QUERIES = 400
-LIBRARY_LIMIT, CHECKED_LIMIT, BACKLOG_LIMIT, QUERY_LIMIT, LEAD_LIMIT, IDEA_LIMIT = 3000, 40000, 900, 12000, 200, 4000
+# GitHub starts only a tenth of the scheduled runs, so one round uses its time: three searches at once answer 75 questions a minute.
+QUERIES = 1200
+LIBRARY_LIMIT, CHECKED_LIMIT, BACKLOG_LIMIT, QUERY_LIMIT, LEAD_LIMIT, IDEA_LIMIT, WHOLE_LIMIT = 3000, 150000, 900, 30000, 200, 4000, 600
 METRO = re.compile(r'地铁|地鐵|metro|метро', re.I)
 MOD = re.compile(r'改文件|战神|上色|染色|[红绿白黄紫粉蓝]体|绘制|透视|透視|方框|射线|骨骼|内核|直装|免越狱|追踪|外挂|开挂|自瞄|科技|辅助|\besp\b|hack|cheat|wallhack|подсветк|чит', re.I)
 ACTION = re.compile(r'实战|打架|打图|击杀|灭队|反杀|一穿四|乱杀|清图|1v[234]|gameplay|kills?|геймплей|килл', re.I)
@@ -55,8 +57,8 @@ OTHER = re.compile(r'地铁跑酷|王者荣耀|火影忍者|荒野行动|穿越�
 TALK = re.compile(r'教程|教学|下载|安装|开箱|灵敏度|招募|讲解|举报|反外挂|封禁|解说|直播回放|tutorial', re.I)
 
 
-def eligible(card):
-    return bool(TOKEN.fullmatch(card.get('id', '')) and SHORTEST <= card.get('duration', 0) <= LONGEST
+def eligible(card, shortest=SHORTEST, longest=LONGEST):
+    return bool(TOKEN.fullmatch(card.get('id', '')) and shortest <= card.get('duration', 0) <= longest
                 and not REVIEW.search(f"{card['title']} {card.get('author', '')}")
                 and (GAME.search(card['title']) or not OTHER.search(card['title']))
                 and discovery_preview([{'url': card.get('preview')}], card['id']))
@@ -305,6 +307,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
     todo = sorted((card for key, card in cards.items() if key[2:] not in checked and key not in items and eligible(card)),
                   key=priority, reverse=True)
     fresh = {card['id'] for card in todo}
+    whole = {card['id']: card for card in [*state.get('whole', []), *(card for key, card in cards.items() if key[2:] not in checked and eligible(card, *WHOLE))]}
     retries = state.get('retries', {})
     found, left, failed = [], [], 0
 
@@ -352,26 +355,27 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
     total = library.get('checked', 0) + len(todo) - len(left)
     recent = [round_ for round_ in library.get('rounds', []) if now - round_[0] < 7 * 86400][-300:]
     recent.append([now, len(answers), len(todo) - len(left), len(found)])
-    known = {key for card in left for key in (card['id'],)}
+    known = {card['id'] for card in left}
+    kept_fields = ('id', 'title', 'author', 'duration', 'preview')
     return ({'version': 2, 'updated': now, 'checked': total, 'rounds': recent, 'items': kept},
             {'version': 1, 'checked': list(checked)[-CHECKED_LIMIT:],
              'queries': dict(sorted(stats.items(), key=lambda pair: pair[1][1])[-QUERY_LIMIT:]),
              'leads': dict(sorted(leads.items(), key=lambda pair: pair[1]['n'])[-LEAD_LIMIT:]),
              'ideas': sorted(rng.sample(ideas, len(ideas)), key=metro_queries.named, reverse=True)[:IDEA_LIMIT],
              'retries': {key: count for key, count in retries.items() if key in known},
-             'backlog': [{k: card[k] for k in ('id', 'title', 'author', 'duration', 'preview') if k in card}
-                         for card in left[:BACKLOG_LIMIT]]})
+             'whole': [{k: card[k] for k in kept_fields if k in card} for card in list(whole.values())[-WHOLE_LIMIT:]],
+             'backlog': [{k: card[k] for k in kept_fields if k in card} for card in left[:BACKLOG_LIMIT]]})
 
 
 def main(folder):
     library_file, state_file = folder / 'library.json', folder / 'state.json'
     library, state = (json.loads(path.read_bytes()) if path.exists() else {} for path in (library_file, state_file))
-    seconds = float(os.environ.get('SCAN_MINUTES') or 20) * 60
+    seconds = float(os.environ.get('SCAN_MINUTES') or 40) * 60
     before = len(library.get('items', []))
     library, state = build(library, state, Judge(), int(time.time()), seconds)
     stamp, asked, looked, found = library['rounds'][-1]
     print(f'searches {asked}, clips checked {looked}, new hits {found}, library {before} -> {len(library["items"])}, '
-          f'waiting {len(state["backlog"])}, checked in total {library["checked"]}')
+          f'waiting {len(state["backlog"])}, long recordings waiting {len(state["whole"])}, checked in total {library["checked"]}')
     for path, value in ((library_file, library), (state_file, state)):
         path.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
 

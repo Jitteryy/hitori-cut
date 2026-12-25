@@ -1,30 +1,44 @@
 import { confirmed } from '../auto/plan';
-import { LIGHT_STEP, type Range } from '../auto/shots';
+import { LIGHT_STEP, median, type Range } from '../auto/shots';
 import { MAX_OUTRO } from '../outro';
 import { countOf, createBragger, WAY, type Bragger, type Theme } from './bragger';
-import { LIMITS, StoryProblem, WHOLE, type Chapter, type Line, type Material, type Narration, type Outline, type Shot, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
-import { estimate } from './phrases';
-import { wholeTitle } from './texts';
+import { LIMITS, proven, StoryProblem, WHOLE, type Chapter, type Line, type Material, type Narration, type Outline, type Shot, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
+import { kills as killsInWords } from './phrases';
+import { filmTitle } from './texts';
 
 /**
- * One whole match, from the beginning to the end and in its own order. Only loading pictures, black and frozen moments go. Fights run as they
- * were, the way between them a little faster, just as much as the length needs. Over all of it a man talks who thinks he is a god.
+ * Whole recordings, each from the beginning to the end and in its own order: one match, or several one after another. Only loading pictures, black
+ * and frozen moments go. Fights run as they were, the way between them a little faster, just as much as the length needs. Over all of it a man
+ * talks who thinks he is a god.
+ *
+ * All recordings lie on one long tape with a gap between them. A moment on the tape is one number, whichever recording it is from, so everything
+ * that plans the words knows nothing of recordings, only of the places where another one begins.
  *
  * The picture does not depend on the voice, so the plan can be made with guessed lengths of speech and settled with the real ones.
  */
 
 /** The film is so long, as a share of the recording, and the way never runs faster than this. */
 const SHARE = .72, FASTEST = 2;
+/** Several recordings run at their own speed up to this length: they are short and full of fights. */
+const COMPLETE = 16 * 60;
+/** Seconds of empty tape between two recordings. More than anything that joins neighbours. */
+const GAP = 60;
 /** A fight begins so long before its first shot and ends so long after its last result. Two fights with less between them are one. */
 const LEAD = 4, TAIL = 2, JOIN = 3;
 /** Shots with less between them are one shooting. Fewer than three of them are somebody trying the gun. */
 const BURST = 5, SHOOTING = 3;
 /** The hello, the first word after a call, the silence before a kill, the usual silence between two lines, and the least one. */
 const START = .3, AFTER = .55, HUSH = .55, PAUSE = 1.7, LEAST = .4;
+/** A line that turned out longer than planned may take this much of the silence around it before anything is left out. */
+const TIGHT = .16;
 /** A kill that comes so soon after another one belongs to it. */
 const CHAIN = 4;
-/** Nobody can be silent for longer than this while nothing happens, so a shooting that goes on gets words too. */
-const LONG = 8;
+/** A longer pause between two kills of one shooting gets words of its own. */
+const LONG = 3.3;
+/** The word that another recording begins comes with its first picture. It may begin so long before the cut when a kill follows at once. */
+const INTO = .25, EARLY = 3.2;
+/** So many seconds before the end a line is chosen by its length too, so that no hole stays behind it. */
+const CLOSE = 16;
 /** The last word ends so long before the end of the film. */
 const REST = 1;
 /** A window with things to take is believed when it stays open for so long. */
@@ -43,11 +57,28 @@ const joined = (list: readonly Range[], gap: number): Range[] => { const out: Ra
 type Hit = { at: number; kill: boolean; number?: number; /** So many kills ran into this one without a pause. */ run: number };
 type Fight = { from: number; to: number; first: number; last: number; hits: Hit[] };
 type Piece = { from: number; to: number; speed: number; at: number };
-export type Film = { pieces: Piece[]; fights: Fight[]; loot: Range[]; kills: number[]; knocks: number; /** No kill may have been missed. */ sure: boolean; seconds: number; /** Everything that can be shown, at its own speed. */ whole: number };
+/** All times but `at`, `seconds` and `whole` are moments of the tape. */
+export type Film = { pieces: Piece[]; fights: Fight[]; loot: Range[]; kills: number[]; knocks: number; /** No kill may have been missed. */ sure: boolean; seconds: number; /** Everything that can be shown, at its own speed. */ whole: number;
+  /** The recordings that are seen, in order, and where each of them lies on the tape. */ parts: { material: Material; offset: number }[] };
 
+/** So many looks at the brightness at an end may belong to a fade. */
+const FADE = 5;
+/** Many clips come out of black and go back into it. Seconds at one end that are darker than what follows; nothing where somebody dies in the dark. */
+function faded(light: readonly number[], dies: (seconds: number) => boolean): number {
+  const usual = median(light.slice(0, 8)) * .72;
+  let n = 0;
+  while (n < FADE && light[n] < usual) n++;
+  return n && n < FADE && !dies(n * LIGHT_STEP) ? n * LIGHT_STEP : 0;
+}
+/** A change of the whole picture this early ends the clip's own cover. */
+const COVER = .5;
 /** What is left of a recording without its loading pictures, black moments and empty ends. */
 function shown({ scan, still = [] }: Material): Range[] {
-  let left: Range[] = [{ start: 0, end: scan.duration - .05 }];
+  const own = scan.events.filter(e => e.own).map(e => e.result), full = Math.floor(scan.duration / LIGHT_STEP), rest = scan.duration - full * LIGHT_STEP;
+  const into = faded(scan.light, s => own.some(t => t < s + 1)), out = faded(scan.light.slice(0, full).reverse(), s => own.some(t => t > scan.duration - rest - s - .4));
+  // Some clips open on their own cover: a few frames with a big title, then the whole picture changes.
+  const cover = scan.jumps.filter(j => j < COVER).pop();
+  let left: Range[] = [{ start: Math.max(into, cover === undefined ? 0 : cover + .04), end: scan.duration - (out ? rest + out : .05) }];
   const dark: Range[] = scan.light.flatMap((level, i) => level < 10 ? [{ start: i * LIGHT_STEP, end: (i + 1) * LIGHT_STEP }] : []);
   // A still picture is found to half a second; where the whole picture changes at once is known to the frame.
   const near = (time: number, back: number, on: number) => scan.jumps.filter(j => j > time - back && j < time + on);
@@ -56,7 +87,8 @@ function shown({ scan, still = [] }: Material): Range[] {
   return left.filter((r, i, all) => r.end - r.start > (!i || i === all.length - 1 ? 3 : 1));
 }
 
-function fightsOf({ scan, fired }: Material, pieces: readonly Range[]): Pick<Film, 'fights' | 'kills' | 'knocks' | 'sure'> {
+/** What happened in one recording, in its own seconds. */
+function fightsOf({ scan, fired }: Material, pieces: readonly Range[]): { fights: Fight[]; results: { at: number; kill: boolean }[]; doubts: number[] } {
   const seen = (time: number) => pieces.some(p => time > p.start + .3 && time < p.end - .3), bursts: number[][] = [];
   for (const time of fired ?? []) { const last = bursts[bursts.length - 1]; if (last && time - last[last.length - 1] < BURST) last.push(time); else bursts.push([time]); }
   const own = scan.events.filter(e => e.own && seen(e.result)), results = own.filter(e => confirmed(e) || e.kind === 'knock').sort((a, b) => a.result - b.result);
@@ -71,24 +103,34 @@ function fightsOf({ scan, fired }: Material, pieces: readonly Range[]): Pick<Fil
     const before = fights[fights.length - 1];
     if (before && first - LEAD - before.to < JOIN) { before.last = Math.max(before.last, last); before.to = before.last + TAIL; } else fights.push({ from: first - LEAD, to: last + TAIL, first, last, hits: [] });
   }
-  let number = 0, run = 0, latest = -Infinity;
-  for (const e of results) {
-    const kill = confirmed(e), hit: Hit = { at: e.result, kill, run: 0 };
-    if (kill) { number++; run = e.result - latest < CHAIN ? run + 1 : 0; latest = e.result; hit.run = run; if (!doubts.some(d => d < e.result - .1)) hit.number = number; }
-    fights.find(f => e.result >= f.first && e.result <= f.last + .01)?.hits.push(hit);
-  }
-  return { fights, kills: results.filter(confirmed).map(e => e.result), knocks: results.length - number, sure: !doubts.length };
+  return { fights, results: results.map(e => ({ at: e.result, kill: confirmed(e) })), doubts };
 }
 
-/** The whole picture: every piece of the match with its speed and its place in the film. */
-export function filmOf(material: Material): Film {
-  const { scan } = material, left = shown(material), found = fightsOf(material, left), whole = length(left);
+/** The whole picture: every piece of the recordings with its speed and its place in the film. */
+export function filmOf(given: Material | readonly Material[]): Film {
+  const all = [given].flat() as Material[], parts: Film['parts'] = [], left: Range[] = [], fights: Fight[] = [], results: { at: number; kill: boolean }[] = [], doubts: number[] = [], windows: Range[] = [];
+  let offset = 0;
+  for (const material of all) {
+    const own = shown(material), found = fightsOf(material, own), on = offset, laid = (r: Range): Range => ({ start: r.start + on, end: r.end + on });
+    offset += material.scan.duration + GAP;
+    if (!own.length) continue;
+    parts.push({ material, offset: on }); left.push(...own.map(laid)); windows.push(...(material.scan.loot ?? []).map(laid));
+    fights.push(...found.fights.map(f => ({ ...f, from: f.from + on, to: f.to + on, first: f.first + on, last: f.last + on })));
+    results.push(...found.results.map(r => ({ ...r, at: r.at + on }))); doubts.push(...found.doubts.map(d => d + on));
+  }
+  let number = 0, run = 0, latest = -Infinity;
+  for (const { at, kill } of results) {
+    const hit: Hit = { at, kill, run: 0 };
+    if (kill) { number++; run = at - latest < CHAIN ? run + 1 : 0; latest = at; hit.run = run; if (!doubts.some(d => d < at - .1)) hit.number = number; }
+    fights.find(f => at >= f.first && at <= f.last + .01)?.hits.push(hit);
+  }
+  const whole = length(left), total = sum(all.map(m => m.scan.duration));
   const calm = (busy: readonly Range[]) => joined(busy, .01).reduce<Range[]>((rest, f) => carve(rest, f.start, f.end), left);
-  let busy = found.fights.map(f => ({ start: f.from, end: f.to })), way = length(calm(busy));
-  const wanted = clamp(scan.duration * SHARE, WHOLE.film + 2, LIMITS.maximum), speedFor = (seconds: number) => way / Math.max(.01, seconds - (whole - way));
+  let busy = fights.map(f => ({ start: f.from, end: f.to })), way = length(calm(busy));
+  const wanted = clamp(total * SHARE, all.length > 1 ? COMPLETE : WHOLE.film + 2, LIMITS.maximum), speedFor = (seconds: number) => way / Math.max(.01, seconds - (whole - way));
   // A match full of shooting is still no longer than the limit: first only fights that were won keep their pace, then only what stands around every result.
   for (const fewer of [(f: Fight) => f.hits.length ? [{ start: f.from, end: f.to }] : [], (f: Fight) => f.hits.map(h => ({ start: Math.max(f.from, h.at - LEAD - 2), end: h.at + TAIL }))])
-    if (whole > wanted && speedFor(LIMITS.maximum) > FASTEST) { busy = joined(found.fights.flatMap(fewer), .01); way = length(calm(busy)); }
+    if (whole > wanted && speedFor(LIMITS.maximum) > FASTEST) { busy = joined(fights.flatMap(fewer), .01); way = length(calm(busy)); }
   const speed = whole <= wanted ? 1 : clamp(speedFor(wanted), 1, whole - way + way / FASTEST > LIMITS.maximum ? clamp(speedFor(LIMITS.maximum), FASTEST, 4) : FASTEST);
   const pieces: Piece[] = [];
   let at = 0;
@@ -100,10 +142,10 @@ export function filmOf(material: Material): Film {
       at += (to - from) / own;
     }
   }
-  const loot = joined((scan.loot ?? []).filter(w => w.end - w.start >= LOOT && !found.fights.some(f => w.start < f.to && w.end > f.first)), 2);
-  return { ...found, pieces, loot, seconds: at, whole };
+  const loot = joined(windows.filter(w => w.end - w.start >= LOOT && !fights.some(f => w.start < f.to && w.end > f.first)), 2);
+  return { parts, fights, kills: results.filter(r => r.kill).map(r => r.at), knocks: results.length - number, sure: !doubts.length, pieces, loot, seconds: at, whole };
 }
-/** The second of the film that shows a moment of the recording, or the next one that is shown. */
+/** The second of the film that shows a moment of the tape, or the next one that is shown. */
 export function filmTime({ pieces, seconds }: Pick<Film, 'pieces' | 'seconds'>, time: number): number {
   const p = pieces.find(p => time < p.to);
   return p ? p.at + Math.max(0, time - p.from) / p.speed : seconds;
@@ -111,19 +153,28 @@ export function filmTime({ pieces, seconds }: Pick<Film, 'pieces' | 'seconds'>, 
 
 /* ---- the words ---- */
 
-/** Where a line belongs. A call stands at the frame of its kill, `near` ends when the shooting begins, `bye` ends the film, everything else fills the time between. */
-type Say = Line & { role: 'open' | 'way' | 'near' | 'call' | 'after' | 'loot' | 'channel' | 'sum' | 'bye'; /** The line with the lowest rank goes when the time is too short. */ rank: number; /** The moment of the recording: the result of a call, the first shot of `near`. */ on?: number; /** What it talks about can be seen only here. */ during?: Range };
+/** Where a line belongs. A call stands at the frame of its kill, `near` ends when the shooting begins, `next` comes with another recording, `bye` ends the film, everything else fills the time between. */
+type Say = Line & { role: 'open' | 'way' | 'near' | 'call' | 'after' | 'loot' | 'channel' | 'next' | 'sum' | 'bye'; /** The line with the lowest rank goes when the time is too short. */ rank: number; /** The moment of the tape: the result of a call, the first shot of `near`, the beginning of another recording for `next`. */ on?: number; /** What it talks about can be seen only here. */ during?: Range };
 type Plan = { whole: true; says: Say[] };
 type Voice = (say: Say) => number;
 
 /** The latest second at which words before a shooting may end: when it begins, and never into a kill. */
 const nearEnd = (film: Film, fight: Fight) => Math.min(filmTime(film, fight.first) + .3, fight.hits.length ? filmTime(film, fight.hits[0].at) - HUSH : Infinity);
+/** Where another recording begins at this place of the tape: the cut, and the latest second for words before its first kill. */
+const cutAt = (film: Film, offset: number) => { const hit = film.fights.flatMap(f => f.hits).find(h => h.at >= offset); return { cut: filmTime(film, offset), until: hit ? filmTime(film, hit.at) - HUSH : film.seconds }; };
+/** When the word about another recording begins: with its first picture, or a little before the cut when a kill follows at once. */
+const enter = (film: Film, offset: number, long: number): number => { const { cut, until } = cutAt(film, offset); return Math.max(cut - EARLY, Math.min(cut + INTO, until - long)); };
+/** What happens on the tape, in order: shootings, and the places where another recording begins. */
+type Step = { at: number; fight?: Fight };
+const stepsOf = (film: Film): Step[] => [...film.parts.slice(1).map((p): Step => ({ at: p.offset })), ...film.fights.map((fight): Step => ({ at: fight.first, fight }))].sort((a, b) => a.at - b.at);
 
 /** Writes the whole narration from the first second to the last one. */
 function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
-  const says: Say[] = [], { random } = teller, total = film.seconds, linked = !!options.outro;
-  const long = (say: Line) => estimate(say.spoken), used: Theme[] = [], looted = new Map<Range, number>();
-  let free = START, channel = !linked;
+  const says: Say[] = [], { random } = teller, total = film.seconds, linked = !!options.outro, many = film.parts.length > 1;
+  const { long } = teller, used: string[] = [], looted = new Map<Range, number>();
+  // Where the channel is named, as shares of the film.
+  const places = !linked ? [] : many && total > WHOLE.film - 60 ? [.33, .68] : [.48];
+  let free = START;
   const put = (line: Line | null, role: Say['role'], rank: number, extra: Partial<Say> = {}): number => { if (!line) return 0; says.push({ ...line, role, rank, ...extra }); return long(line); };
   const theme = (): Theme[] => { const open = WAY.filter(t => !used.slice(-2).includes(t)).map(t => ({ t, order: random() * (t === 'cheat' || t === 'boast' ? .75 : 1) + used.filter(u => u === t).length * .22 })).sort((a, b) => a.order - b.order).map(o => o.t); return open; };
   /** Talk until a second of the film. */
@@ -134,19 +185,34 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
       if (room < 1.5) return;
       const at = free + PAUSE, window = film.loot.find(w => at > filmTime(film, w.start) && at < filmTime(film, w.end) - 2 && (looted.get(w) ?? -99) < at - 16);
       let line: Line | null = null, role: Say['role'] = 'way', rank = 1, extra: Partial<Say> = {};
-      if (opening) { line = teller.say(opening, { room }); role = 'after'; rank = 2; opening = undefined; if (!line) continue; }
-      else if (!channel && at > total * .48) { line = teller.say(['channel'], { room }); if (line) { channel = true; role = 'channel'; rank = 5; } }
+      if (opening) { line = teller.say(opening, { room, close: room < CLOSE }); role = 'after'; rank = 2; opening = undefined; if (!line) continue; }
+      else if (places.length && at > total * places[0]) { line = teller.say(['channel'], { room }); if (line) { places.shift(); role = 'channel'; rank = 5; } }
       if (!line && window && random() < .75) { line = teller.say(['loot'], { room }); if (line) { looted.set(window, at); role = 'loot'; rank = 2; extra = { during: window }; } }
-      if (!line) for (const t of theme()) { line = teller.say([t], { room }); if (line) { used.push(t); break; } }
+      if (!line) {
+        const open = theme();
+        // Near the end of the free time the length decides, so more themes are asked at once.
+        for (const themes of [...room < CLOSE ? [open.slice(0, 4)] : [], ...open.map(t => [t])]) { line = teller.say(themes, { room, close: room < CLOSE }); if (line) { used.push(line.id.replace(/-\d+$/, '')); break; } }
+      }
       if (!line) return;
       free += (role === 'after' ? AFTER : PAUSE) + put(line, role, rank, extra);
     }
   };
-  free += put(teller.say(['hello']), 'open', 9);
-  free += LEAST + put(teller.say(['start'], { room: (film.fights.length ? nearEnd(film, film.fights[0]) : total) - free - 1 }), 'open', 4);
-  const bye = teller.say([linked ? 'end' : 'endPlain'], { room: Math.max(6, total * .4) }), sums = film.sure && film.kills.length > 1 ? teller.say(['sum'], { total: film.kills.length }) : null;
-  film.fights.forEach((fight, i) => {
-    const won = fight.hits.length > 0, limit = nearEnd(film, fight), room = Math.min(limit - free - LEAST, limit - filmTime(film, fight.from) + 2);
+  const steps = stepsOf(film), first = steps[0], bye = teller.say([linked ? 'end' : 'endPlain'], { room: Math.max(6, total * .4) }), sums = film.sure && film.kills.length > 1 ? teller.say(['sum'], { total: film.kills.length }) : null;
+  /** From here on he says goodbye. A kill in the last seconds is seen without words. */
+  const finale = total - REST - (bye ? long(bye) + LEAST : 0), farewell = finale - (sums ? long(sums) + LEAST : 0);
+  free += put(teller.say([many ? 'helloMany' : 'hello']), 'open', 9);
+  free += LEAST + put(teller.say(['start'], { room: (first ? first.fight ? nearEnd(film, first.fight) : filmTime(film, first.at) : total) - free - 1 }), 'open', 4);
+  steps.forEach(({ at: tape, fight }, i) => {
+    if (!fight) {
+      const { cut, until } = cutAt(film, tape), last = Math.min(until, finale);
+      const line = teller.say(['next'], { room: last - cut - INTO }) ?? teller.say(['next'], { room: last - Math.max(cut - EARLY, free + LEAST) }) ?? teller.say(['next'], { short: true });
+      if (!line) return fill(cut);
+      const begin = Math.max(free + LEAST, enter(film, tape, long(line)));
+      if (begin + long(line) > finale) return;
+      fill(begin); free = begin + put(line, 'next', 7, { on: tape });
+      return;
+    }
+    const won = fight.hits.length > 0, limit = Math.min(nearEnd(film, fight), finale), room = Math.min(limit - free - LEAST, limit - filmTime(film, fight.from) + 2);
     const near = room > 1 ? teller.say([won ? 'before' : 'tense'], { room }) : null;
     fill(near ? limit - long(near) : limit);
     if (near) { put(near, 'near', 3, { on: fight.first }); free = limit; }
@@ -154,22 +220,23 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
     fight.hits.forEach((hit, k) => {
       const at = filmTime(film, hit.at), next = fight.hits[k + 1];
       // A shooting that goes on and on, or a long way to the next kill of one fight.
-      if (at - free > LONG) fill(at - HUSH, k ? undefined : ['duel']);
+      if (at - free > LONG) fill(Math.min(at - HUSH, finale), at - free < 5.5 ? ['duel', 'quiet'] : k % 2 ? undefined : ['duel']);
       if (at < free + .05) return;
-      const space = next ? filmTime(film, next.at) - at - .3 : Infinity, themes: Theme[] = !hit.kill ? ['knock'] : hit.run > 1 ? ['more', 'multi'] : hit.run ? ['multi'] : hit.number && countOf(hit.number) && random() < .55 ? [countOf(hit.number)!] : ['kill'];
+      const space = Math.min(next ? filmTime(film, next.at) - at - .3 : Infinity, finale - at), themes: Theme[] = !hit.kill ? ['knock'] : hit.run > 1 ? ['more', 'multi'] : hit.run ? ['multi'] : hit.number && countOf(hit.number) && random() < .55 ? [countOf(hit.number)!] : ['kill'];
       const said = put(teller.say(themes, { room: space }) ?? (hit.kill ? teller.say(['kill'], { room: space }) : null), 'call', 8, { on: hit.at });
       if (said) free = at + said;
       before = hit.at;
     });
-    const over = filmTime(film, Math.max(before, fight.last)), next = film.fights[i + 1], soon = next && next.hits.length > 0 && next.first - fight.last < 150;
+    // A shooting that hits nobody is no reason to be silent.
+    const over = filmTime(film, Math.max(before, fight.last)), next = steps[i + 1], wild = fight.last - before > LEAD, soon = next?.fight && next.fight.hits.length > 0 && next.at - fight.last < 150;
+    if (!won && over - free > LONG) fill(Math.min(over, finale));
     free = Math.max(free, won ? 0 : over + .3);
-    const more = (next ? nearEnd(film, next) : total - 8) - free;
-    if (more > 7 && (won || random() < .85)) fill(free + Math.min(more, 9), [...won ? ['quiet'] as const : soon ? ['duel'] as const : ['shots'] as const]);
+    const more = Math.min(next ? next.fight ? nearEnd(film, next.fight) : filmTime(film, next.at) : total - 8, finale) - free;
+    if (more > 3 && !(won && wild) && (won || random() < .85)) { const said = put(teller.say(won ? ['quiet'] : soon ? ['duel'] : ['shots'], { room: more - 2 * LEAST, close: more < CLOSE }), 'after', 2); if (said) free += AFTER + said; }
   });
-  const farewell = total - REST - (bye ? long(bye) : 0) - (sums ? long(sums) + LEAST : 0);
-  // A match that ends with a kill has no time for a sum.
+  // A film that ends with a kill has no time for a sum.
   const counted = sums && farewell > free + LEAST;
-  if (counted || !sums) fill(farewell); else fill(farewell + long(sums) + LEAST);
+  if (counted || !sums) fill(farewell); else fill(finale);
   if (counted) put(sums, 'sum', 2);
   put(bye, 'bye', 9);
   return says;
@@ -185,7 +252,11 @@ function settle(says: readonly Say[], film: Film, voice: Voice): Placed[] {
       const space = until - free, talk = sum(lines.map(voice)), rest = space - talk, close = (say: Say, i: number) => !i && (say.role === 'after' || first);
       // Lines that answer what has just happened follow at once, all others share what is left.
       const head = close(lines[0], 0) ? first ? LEAST : AFTER : 0, pair = first && lines[1]?.role === 'open' ? .55 : 0, shares = lines.length + 1 - Number(head > 0) - Number(pair > 0), pause = (rest - head - pair) / shares;
-      if (pause < LEAST - .02) { const least = lines.reduce((a, b) => b.rank < a.rank || b.rank === a.rank && voice(b) > voice(a) ? b : a); lines = lines.filter(l => l !== least); continue; }
+      if (pause < TIGHT) {
+        // The least important line goes, and of several such the shortest one that is enough, so that no hole is left.
+        const rank = Math.min(...lines.map(l => l.rank)), open = lines.filter(l => l.rank === rank), over = (TIGHT - pause) * shares, enough = open.filter(l => voice(l) >= over), least = enough.length ? enough.reduce((a, b) => voice(b) < voice(a) ? b : a) : open.reduce((a, b) => voice(b) > voice(a) ? b : a);
+        lines = lines.filter(l => l !== least); continue;
+      }
       let at = free;
       const row = lines.map((say, i) => { at += i === 0 && head ? head : i === 1 && pair ? pair : pause; const one = { say, at, seconds: voice(say) }; at += one.seconds; return one; });
       // What talks about something that can be seen must not come before or after it.
@@ -195,15 +266,22 @@ function settle(says: readonly Say[], film: Film, voice: Voice): Placed[] {
     }
     waiting = [];
   };
-  const total = film.seconds, tail = open.filter(s => s.role === 'bye' || s.role === 'sum');
+  // Nothing comes before the hello, not even a kill.
+  const hello = open.find(s => s.role === 'open'), greeted = hello ? START + voice(hello) + .1 : 0;
+  const total = film.seconds, tail = open.filter(s => s.role === 'bye' || s.role === 'sum'), bye = tail.find(s => s.role === 'bye'), finale = total - REST - (bye ? voice(bye) + LEAST : 0);
   for (const [i, say] of open.entries()) {
     if (say.role === 'bye' || say.role === 'sum') continue;
     if (say.on === undefined) { waiting.push(say); continue; }
-    const long = voice(say), fight = film.fights.find(f => say.on! >= f.first - .01 && say.on! <= f.last + .01);
+    const long = voice(say), ends = out.length ? out[out.length - 1].at + out[out.length - 1].seconds : 0;
+    if (say.role === 'next') {
+      const at = Math.max(greeted, ends + LEAST, enter(film, say.on, long));
+      if (at + long > finale) continue;
+      spread(at); out.push({ say, at, seconds: long }); free = at + long; first = false; continue;
+    }
+    const fight = film.fights.find(f => say.on! >= f.first - .01 && say.on! <= f.last + .01);
     if (!fight) continue;
     const at = say.role === 'call' ? filmTime(film, say.on) : nearEnd(film, fight) - long, next = open.slice(i + 1).find(s => s.role === 'call');
-    const ends = out.length ? out[out.length - 1].at + out[out.length - 1].seconds : 0;
-    if (at < ends + .08 || say.role === 'near' && next && at + long > filmTime(film, next.on!) - .3) continue;
+    if (at < Math.max(greeted, ends + .08) || at + long > finale || say.role === 'near' && next && at + long > filmTime(film, next.on!) - .3) continue;
     spread(at - (say.role === 'call' ? HUSH - LEAST : 0));
     out.push({ say, at, seconds: long }); free = at + long; first = false;
   }
@@ -217,39 +295,43 @@ function settle(says: readonly Say[], film: Film, voice: Voice): Placed[] {
 /* ---- the two steps ---- */
 
 const NUMBERS = ['Первый', 'Второй', 'Третий', 'Четвёртый', 'Пятый', 'Шестой', 'Седьмой', 'Восьмой', 'Девятый', 'Десятый'];
-/** The longest recording is the match. The others stay outside, and the runner says so. */
-export const matchOf = (material: readonly Material[]): Material => material.reduce((a, b) => b.scan.duration > a.scan.duration ? b : a);
 
 export function outlineWhole(material: readonly Material[], options: StoryOptions, seed = 1): Outline {
   if (!material.length) throw new StoryProblem('Добавь запись матча.');
-  const match = matchOf(material);
-  if (match.scan.duration > LIMITS.recordingSeconds + 1) throw new StoryProblem(`Запись «${match.name}» длиннее ${LIMITS.recordingSeconds / 60} минут. Обрежь её или раздели на части.`);
-  const film = filmOf(match);
-  if (film.seconds < LIMITS.minimum) throw new StoryProblem(`В записи «${match.name}» меньше ${LIMITS.minimum} секунд игры. Возьми запись целой катки.`);
-  const says = options.narrator ? write(film, createBragger(seed, options.whole?.before), options) : [], placed = new Set(settle(says, film, say => estimate(say.spoken)).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
+  const long = material.find(m => m.scan.duration > LIMITS.recordingSeconds + 1);
+  if (long) throw new StoryProblem(`Запись «${long.name}» длиннее ${LIMITS.recordingSeconds / 60} минут. Обрежь её или раздели на части.`);
+  const film = filmOf(material), known = proven(film.parts.map(p => p.material));
+  if (film.seconds < LIMITS.minimum) throw new StoryProblem(`${material.length > 1 ? 'В записях' : `В записи «${material[0].name}»`} меньше ${LIMITS.minimum} секунд игры. Возьми запись целой катки.`);
+  const teller = createBragger(seed, options.whole.before, !known.whole, options.whole.voice, !known.sight), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
   return {
-    title: wholeTitle(film.kills.length, seed), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
-    facts: { eliminations: film.kills.length, knocks: film.knocks, recordings: 1, seconds: film.seconds },
+    title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length, ...known }, seed, options.whole.titles), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
+    facts: { eliminations: film.kills.length, knocks: film.knocks, recordings: film.parts.length, seconds: film.seconds },
   };
 }
 
 /** The sound of a recording runs at its own speed under a faster picture. In short pieces it never gets far from it. */
 const STEP = 4;
 export function layOutWhole(outline: Outline, material: readonly Material[], spoken: readonly Spoken[], options: StoryOptions): YouTubeProject {
-  const match = matchOf(material), { scan } = match, film = filmOf(match), [plan] = outline.beats as readonly Plan[], words = new Map(outline.lines.map(l => [l.id, l])), seconds = new Map(spoken.map(s => [s.id, s.pcm.length / s.rate]));
+  const film = filmOf(material), [plan] = outline.beats as readonly Plan[], words = new Map(outline.lines.map(l => [l.id, l])), seconds = new Map(spoken.map(s => [s.id, s.pcm.length / s.rate]));
   if (!plan?.whole) throw new StoryProblem('Записи изменились. Собери план видео заново.');
   // Words the person has written stay as long as possible.
   const says = plan.says.map((say): Say => { const line = words.get(say.id); return !line || line.spoken === say.spoken && line.shown === say.shown ? say : { ...say, ...line, rank: say.rank + 3 }; });
   const placed = options.narrator ? settle(says, film, say => seconds.get(say.id) ?? 0) : [];
   const narration: Narration[] = placed.map(({ say: { id, spoken, shown, style }, at, seconds }) => ({ id, spoken, shown, style, at: round(at), seconds }));
+  const partOf = (time: number) => film.parts.reduce((a, b) => b.offset <= time + 1e-6 ? b : a);
   const shots = film.pieces.flatMap(({ from, to, speed }) => {
-    const parts = speed > 1 && options.whole?.recorded ? Math.max(1, Math.round((to - from) / STEP)) : 1, edge = (i: number) => i === parts ? to : from + (to - from) * i / parts;
-    return Array.from({ length: parts }, (_, i): Omit<Shot, 'id'> => { const own = film.kills.filter(k => k >= edge(i) && k < edge(i + 1)); return { sourceId: match.id, from: edge(i), to: edge(i + 1), speed, sound: 1, ...(own.length ? { kills: own } : {}) }; });
+    const pieces = speed > 1 && options.whole.recorded ? Math.max(1, Math.round((to - from) / STEP)) : 1, edge = (i: number) => i === pieces ? to : from + (to - from) * i / pieces, { material: { id }, offset } = partOf(from);
+    return Array.from({ length: pieces }, (_, i): Omit<Shot, 'id'> => { const own = film.kills.filter(k => k >= edge(i) && k < edge(i + 1)).map(k => k - offset); return { sourceId: id, from: Math.max(0, edge(i) - offset), to: edge(i + 1) - offset, speed, sound: 1, ...(own.length ? { kills: own } : {}) }; });
   }).map((shot, i): Shot => ({ id: `shot-${i + 1}`, ...shot }));
-  const chapters: Chapter[] = [{ at: 0, title: 'Начало катки' }, ...film.kills.map((k, i) => ({ at: filmTime(film, k), title: `${NUMBERS[i] ?? `${i + 1}-й`} килл` }))];
-  const large = Math.min(scan.width, scan.height) >= 900, bye = placed[placed.length - 1];
+  const { parts } = film, many = parts.length > 1, killsIn = (i: number) => film.kills.filter(k => k >= parts[i].offset && k < (parts[i + 1]?.offset ?? Infinity)).length, cuts = parts.map((p, i) => i ? filmTime(film, p.offset) : 0);
+  const chapters: Chapter[] = many ? cuts.map((at, i) => { const n = killsIn(i); return { at, title: `Катка ${i + 1}${n ? `: ${killsInWords(n)[1]}` : ''}` }; })
+    : [{ at: 0, title: 'Начало катки' }, ...film.kills.map((k, i) => ({ at: filmTime(film, k), title: `${NUMBERS[i] ?? `${i + 1}-й`} килл` }))];
+  const large = median(parts.map(({ material: { scan } }) => Math.min(scan.width, scan.height))) >= 900, fluent = median(parts.map(({ material: { scan } }) => scan.fps)) > 45, bye = placed[placed.length - 1];
   return {
-    version: 1, width: large ? 1920 : 1280, height: large ? 1080 : 720, fps: scan.fps > 45 ? 60 : 30, shots, narration, cards: [], cues: [], chapters,
+    version: 1, width: large ? 1920 : 1280, height: large ? 1080 : 720, fps: fluent ? 60 : 30, shots, narration,
+    // Between two recordings the viewer sees and hears that another match begins.
+    cards: many ? cuts.slice(1).map((at, i) => { const n = killsIn(i + 1); return { kind: 'chapter' as const, at: round(at + .3), seconds: 3, text: `Катка ${i + 2}`, ...(n ? { note: `впереди ${killsInWords(n)[1]}` } : {}) }; }).filter(c => c.at + c.seconds < film.seconds) : [],
+    cues: many ? cuts.slice(1).map(at => ({ kind: 'whoosh' as const, at: round(at), gain: .6 })) : [], chapters,
     outro: options.outro && { ...options.outro, seconds: round(Math.min(MAX_OUTRO, film.seconds - .5, Math.max(options.outro.seconds, bye?.say.role === 'bye' ? film.seconds - bye.at : 0))) },
     music: options.music ? { alone: .22, under: .09 } : null, gameUnder: .4, logoOpacity: options.logoOpacity, counter: options.counter, title: outline.title, whole: true,
   };

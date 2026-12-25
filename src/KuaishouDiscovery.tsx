@@ -220,10 +220,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
             <button type="button" className="btn" disabled={locked||place>=slots.length-1} aria-label="Следующий ролик" title="Следующий ролик (стрелка вниз)" onClick={()=>step(1)}><span>Следующий</span><Glyph name="arrow-down"/></button>
           </div>
         </ClipBar>
-        {transfer?<div className="feed-note">
-          <p role="status">{transfer.message}</p><progress aria-label="Загрузка ролика" value={transfer.progress} max={1}/>
-          {transfer.canStop&&<div><button type="button" className="btn" onClick={onStop}>Остановить</button></div>}
-        </div>:stalled&&<div className="feed-note">
+        {!transfer&&stalled&&<div className="feed-note">
           <p role="alert">Видео не открываются. Похоже, нет связи с Kuaishou.</p><div><button type="button" className="btn" onClick={retry}><Glyph name="arrow-clockwise"/>Попробовать снова</button></div>
         </div>}
       </>:loading?<><div className="feed-slide feed-loading"><div className="feed-view"><div className="feed-frame" style={{'--ratio':2.1} as CSSProperties}/></div><span className="sr-only" role="status">Открываю ленту</span></div><div className="feed-bar"/></>:<div className="start feed-empty">
@@ -235,6 +232,11 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
           {tab==='feed'&&library&&!shortOnly&&lists.skipped.length>0&&<button type="button" className="btn" onClick={()=>browse('skipped')}>Пересмотреть отклонённые</button>}
         </div>
         {found&&!feedback.approved.length&&<small>{found}</small>}
+      </div>}
+      {/* A clip of «Были в монтаже» is loaded from an empty stage too, and it must be possible to stop it. */}
+      {transfer&&<div className="feed-note">
+        <p role="status">{transfer.message}</p><progress aria-label="Загрузка ролика" value={transfer.progress} max={1}/>
+        {transfer.canStop&&<div><button type="button" className="btn" onClick={onStop}>Остановить</button></div>}
       </div>}
       {undo&&<div className="feed-toast"><span role="status">{undo.message}</span><button type="button" className="text-button" disabled={locked} onClick={restore}>Отменить</button></div>}
     </div>

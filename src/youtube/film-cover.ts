@@ -4,13 +4,20 @@ import type { CoverOrder } from './runner';
 import { place } from './timeline';
 import { burstOf, minutesOf } from './titles';
 
+/** Eliminations of one recording that follow each other within so many seconds are «в ряд». */
+const ROW = 12;
+/** The longest row of eliminations that the film shows, by the clock of the recording: a cut may not make one out of two. */
+export function streakOf(shots: CoverOrder['project']['shots']): number {
+  let best = 0; for (const id of new Set(shots.map(s => s.sourceId))) { let row = 0, last = -Infinity; for (const at of [...new Set(shots.flatMap(s => s.sourceId === id ? s.kills ?? [] : []))].sort((a, b) => a - b)) { row = at - last <= ROW ? row + 1 : 1; last = at; best = Math.max(best, row); } }
+  return best;
+}
 /** What the good covers are made from. Only what the film really shows is said there. */
 export function coverInput({ project, film, seconds, recordings, title, whole, sight, seed }: CoverOrder): CoverInput {
   const places = place(project), kills = places.flatMap(({ shot, start }) => (shot.kills ?? []).map(at => start + (at - shot.from) / shot.speed)).sort((a, b) => a - b);
-  const clocks = [...new Set(project.shots.map(s => s.sourceId))].map(id => project.shots.flatMap(s => s.sourceId === id ? s.kills ?? [] : []).sort((a, b) => a - b)), burst = burstOf(clocks);
+  const clocks = [...new Set(project.shots.map(s => s.sourceId))].map(id => project.shots.flatMap(s => s.sourceId === id ? s.kills ?? [] : []).sort((a, b) => a - b)), burst = burstOf(clocks), streak = streakOf(project.shots);
   return {
     film, seconds, kills, width: project.width, height: project.height, seed,
-    facts: { ...(kills.length ? { kills: kills.length } : {}), ...(whole ? { whole } : {}), ...(sight ? { sight } : {}), ...(burst ? { burst } : {}), ...(whole ? {} : { minutes: minutesOf(seconds) }), title },
+    facts: { ...(kills.length ? { kills: kills.length } : {}), ...(streak > 1 ? { streak } : {}), ...(whole ? { whole } : {}), ...(sight ? { sight } : {}), ...(burst ? { burst } : {}), ...(whole ? {} : { minutes: minutesOf(seconds) }), title },
     sources: [...recordings].map(([id, file]) => ({ file, at: project.shots.flatMap(s => s.sourceId === id ? s.kills ?? [] : []), trim: project.trims?.[id], marks: project.marks?.[id] })),
   };
 }

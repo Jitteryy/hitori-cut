@@ -1090,7 +1090,10 @@ class Store:
                         self._unlink(job)
                         if not job['_cancel'].is_set():
                             message = str(exc) if isinstance(exc, ImportFailure) else 'Не удалось импортировать публичное видео.'
-                            job.update(state='error', progress=0, message=message, error=message)
+                            # The page needs time to read the reason, however long the import took.
+                            expiry = self.clock() + TTL
+                            job.update(state='error', progress=0, message=message, error=message,
+                                       expiresAt=int(expiry * 1000), _expires=expiry)
                             job.pop('bytes', None)
             finally:
                 with self.lock:

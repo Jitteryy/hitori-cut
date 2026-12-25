@@ -806,6 +806,16 @@ class StoreTests(unittest.TestCase):
             release.set()
             self.store.queue.join()
 
+    def test_a_late_failure_can_still_be_read(self):
+        def late(*args):
+            self.now[0] += s.TTL + 1
+            raise s.ImportFailure('Источник не ответил.')
+        self.net.page = late
+        job = self.ready()
+        self.assertIsNotNone(job)
+        self.assertEqual((job['state'], job['error']), ('error', 'Источник не ответил.'))
+        self.assertEqual(job['expiresAt'], int((self.now[0] + s.TTL) * 1000))
+
     def test_delete_active_cannot_publish(self):
         entered, release = threading.Event(), threading.Event()
         def block(*args):

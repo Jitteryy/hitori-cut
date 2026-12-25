@@ -5,7 +5,7 @@ export const DEEPEST = .055, DIMMEST = .8, LIFT = .62;
 /** A white wall that fills much of the picture keeps this distance to white, or nothing would be left of its folds. */
 const CALM_WHITE = .08;
 /** Below this average a scene counts as dark. */
-const DUSK = .3;
+const DUSK = .36;
 /** The mild curve, the colour that goes with it, and how much the picture stands out from its own surroundings. */
 export const CURVE = .3, COLOUR = 1.08, LOCAL = { share: .35, most: .05 } as const;
 

@@ -208,7 +208,9 @@ type Report = (message: string) => void;
 export type Added = { kit: Kit; note?: string; /** How many narrations came in. */ voices?: number; /** The tunes that were chosen, also when one was in the list before. */ tunes?: Tune[] };
 const checkVoice = (duration: number) => {
   if (duration > MAX_VOICE * 1.5) throw new Error(`Это похоже на мелодию: она длится ${Math.round(duration)} секунд. Сначала нужна озвучка, от ${MIN_VOICE} до ${MAX_VOICE} секунд. Мелодию можно выбрать вместе с ней.`);
-  if (duration < MIN_VOICE || duration > MAX_VOICE) throw new Error(`Озвучка должна быть от ${MIN_VOICE} до ${MAX_VOICE} секунд. Эта длится ${Math.round(duration)}.`);
+  // 60,04 must not read as 60.
+  const said = duration > MAX_VOICE ? Math.ceil(duration * 10) / 10 : Math.floor(duration * 10) / 10;
+  if (duration < MIN_VOICE || duration > MAX_VOICE) throw new Error(`Озвучка должна быть от ${MIN_VOICE} до ${MAX_VOICE} секунд. Эта длится ${said.toLocaleString('ru-RU')}.`);
 };
 // Ask the browser not to clear the library when the disk runs low.
 const keepForever = () => void globalThis.navigator?.storage?.persist?.().catch(() => {});
@@ -227,22 +229,32 @@ export async function addSetup(files: readonly File[], signal: AbortSignal, repo
   } catch (error) { signal.throwIfAborted(); problems.push(`«${pack.name}» не открылся. ${messageOf(error)}`); }
   voices.push(...pile.voices.map(v => ({ ...v, name: voiceName(v.file) })));
   if (!voices.length && (!tunes.length || !readKit().voices.length)) throw new Error(problems[0] ?? (tunes.length ? 'Это только музыка. Сначала нужна озвучка, мелодию можно выбрать вместе с ней.' : 'Здесь нет озвучки. Нужен файл с озвучками, MP3, WAV или M4A.'));
-  let added = 0, failed = 0;
+  /** In a full list a narration whose sound is gone from the browser gives its place to a new one. Nothing when there is room, false when there is none. */
+  const makeRoom = async (file: File): Promise<VoiceKit | false | undefined> => {
+    const kit = readKit(), id = kit.voices.length < MAX_VOICES ? '' : await soundIdOf(file);
+    if (!id || kit.voices.some(v => v.soundId === id)) return undefined;
+    const kept = new Set((await listSounds()).map(s => s.id)), silent = kit.voices.find(v => !kept.has(v.soundId));
+    if (silent) writeKit({ ...kit, voices: kit.voices.filter(v => v !== silent) });
+    return silent ?? false;
+  };
+  let added = 0, failed = 0, skipped = 0, silent: VoiceKit | false | undefined;
   for (const [i, voice] of voices.entries()) {
     const say = (message: string) => report(voices.length > 1 ? `Озвучка ${i + 1} из ${voices.length}. ${message}` : message);
     say('Читаю…');
     try {
       const seconds = voice.seconds ?? await readSoundDuration(voice.file, signal);
       checkVoice(seconds);
-      if (readKit().voices.length >= MAX_VOICES) { const id = await soundIdOf(voice.file); if (!readKit().voices.some(v => v.soundId === id)) { problems.push(`Помещается ${MAX_VOICES} озвучки, остальные не взял. Убери лишние и добавь ещё раз.`); break; } }
+      if ((silent = await makeRoom(voice.file)) === false) { problems.push(`Помещается ${MAX_VOICES} озвучки, остальные не взял. Убери лишние и добавь ещё раз.`); break; }
       await useVoice(await saveSound(voice.file, seconds, voice.name), voice.file, pile.words, signal, say, voice);
       added++; failed = 0;
     } catch (error) {
+      // The new one did not come in, so the old one keeps its place and its words.
+      if (silent) writeKit(withVoice(readKit(), silent));
       signal.throwIfAborted();
       if (error instanceof NoSpeech && !voice.sure) { tunes.push({ file: voice.file, name: readable(voice.file.name) }); continue; }
       problems.push(voices.length > 1 ? `«${voice.name}» не добавилась. ${messageOf(error)}` : messageOf(error));
       // The model that hears the words does not load, or the storage is full: the others would fail alike.
-      if (++failed >= 3) break;
+      if (++failed >= 3) { skipped = voices.length - i - 1; break; }
     }
   }
   if (!readKit().voices.length) throw new Error(problems[0] ?? 'В этих файлах не слышно речи. Выбери озвучку.');
@@ -251,7 +263,8 @@ export async function addSetup(files: readonly File[], signal: AbortSignal, repo
   // Whoever brings narrations wants to hear those: the voice of the site steps aside and stays in the list.
   const now = readKit().voices;
   if (added && now.some(v => !v.off && !ofSite(v)) && now.some(v => !v.off && ofSite(v))) writeKit({ ...readKit(), voices: now.map(v => ofSite(v) ? { ...v, off: true as const } : v) });
-  return { kit: readKit(), voices: added, note: problems.length > 2 ? `${problems[0]} И ещё не добавилось: ${problems.length - 1}.` : problems.join(' ') || undefined };
+  const more = problems.length - 1 + skipped;
+  return { kit: readKit(), voices: added, note: more > 1 ? `${problems[0]} И ещё не добавилось: ${more}.` : problems.join(' ') || undefined };
 }
 const SITE = 'Голос сайта: ', ofSite = (voice: Pick<VoiceKit, 'name'>) => voice.name.startsWith(SITE);
 /** Ready narrations and two tunes, so that the big button works without any file. */

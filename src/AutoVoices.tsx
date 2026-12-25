@@ -58,7 +58,7 @@ export function Voices({kit,next,heard,busy,work,onKit}:{kit:Kit;/** Who speaks 
       {v===chosen&&<fieldset disabled={busy} className="voice-open"><Words key={v.soundId} voice={v} onChange={words=>onKit(withVoice(kit,{...v,words}))}/>
         <div><button type="button" className="text-button" title="Файл со словами и их временем" onClick={()=>save(new Blob([wordsFile(v)],{type:'application/json'}),`${v.name.replace(/[\\/:*?"<>|]+/g,'-')}-слова.json`)}>Слова в файл</button>{voices.length>1&&<button type="button" className="text-button" onClick={()=>{if(playing===v.soundId)quiet();setOpen('');onKit({...kit,voices:voices.filter(x=>x!==v)});}}>Убрать из списка</button>}</div></fieldset>}
     </li>;})}</ul>
-    <PickVoices work={work} disabled={busy||voices.length>=MAX_VOICES}/>
+    <PickVoices work={work} disabled={busy||voices.length>=MAX_VOICES&&!voices.some(v=>!!sounds&&!sounds.some(s=>s.id===v.soundId))}/>
     {packing?<p role="status">{packing}</p>:<div><button type="button" className="text-button" title="Все озвучки со словами и музыка: для другого браузера или телефона" onClick={()=>void pack()}>Сохранить всё одним файлом</button></div>}
     {problem&&<p className="auto-problem" role="alert">{problem}</p>}
   </section>;

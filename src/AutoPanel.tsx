@@ -134,7 +134,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
           {lostTunes&&!lostTunes.silent&&<section><p className="auto-note" role="status">{lostTunes.text}</p></section>}
           {blocked&&!work&&<section><p className="auto-note">Сейчас занят редактор. Кнопки включатся, когда он закончит.</p></section>}
           {past?<Past record={past.record} post={postText(kit.post,past.record.title,past.record.invite)} onBack={reel?()=>setPast(null):undefined}/>
-            :reel&&!work?<Finished reel={reel} post={postText(kit.post,reel.title,reel.invite)} busy={busy} onEdit={()=>void edit()} rate={memory.reels.find(r=>r.id===reel.id)?.complaints??[]} rules={describeRules(countRatings(memory))}/>:<Coming kit={kit} voice={voice} many={turns.length} onSound={()=>setPage('sound')}/>}
+            :reel&&!work?<Finished reel={reel} post={postText(kit.post,reel.title,reel.invite)} busy={busy} onEdit={()=>void edit()} rate={memory.reels.find(r=>r.id===reel.id)?.complaints??[]} rules={describeRules(countRatings(memory),kit.look)}/>:<Coming kit={kit} voice={voice} many={turns.length} onSound={()=>setPage('sound')}/>}
         </>}
         {page==='sound'&&<Sound kit={kit} voice={voice} busy={blocked||opening} reel={past||work?null:reel} job={job} blocked={blocked||opening} work={adding} onChange={change}/>}
         {page==='settings'&&<Settings kit={kit} busy={blocked||opening} onChange={change}/>}

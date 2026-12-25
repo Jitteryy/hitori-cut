@@ -328,13 +328,15 @@ export function createRunner(deps: Deps) {
     return plans(material, voice, taste, 24, shown).find(other) ?? plans(material, voice, taste, 24).find(other);
   }
   /**
-   * An edit that differs from every earlier one of the same clip, first of all with kills that were not in them. Of a video made elsewhere only the clip is known, and it surely took the best edit.
+   * An edit that differs from every earlier one of the same clip: only of kills that were not in them, and where these do not fill it, with them first of all. Of a video made elsewhere only the clip is known, and it surely took the best edit.
    * `loose` is for the time when nothing of that kind is left anywhere: then it differs from the last one of this clip, or at least another narration speaks over it.
    */
   function other(seen: Seen, clip: Clip, { opened, rules }: Setup, loose = false): { edit: AutoEdit; fresh: boolean } | undefined {
     const before = state.memory.reels.filter(r => r.clips.includes(clip.id)), taken = state.memory.used.includes(clip.id) ? plans([seen], opened.voice, rules, 1)[0] : undefined, past = loose ? before.slice(-1) : before;
     const shown: Shown[] = [...before.flatMap(r => (r.shown ?? pastTimes(r.signature)).map(at => ({ at }))), ...(taken ? results(taken) : [])];
-    const edit = unlike([seen], opened.voice, rules, shown, e => (loose || !taken || differs(taken.scenes, e.scenes)) && past.every(r => differs(pastScenes(r.signature, e), e.scenes))) ?? (loose ? plans([seen], opened.voice, rules, 1, shown)[0] : undefined);
+    const another = (e: AutoEdit) => (loose || !taken || differs(taken.scenes, e.scenes)) && past.every(r => differs(pastScenes(r.signature, e), e.scenes));
+    const unseen = plans([without(seen, shown.map(s => s.at))], opened.voice, rules, 24).find(e => e.eliminations >= ENOUGH && another(e));
+    const edit = unseen ?? unlike([seen], opened.voice, rules, shown, another) ?? (loose ? plans([seen], opened.voice, rules, 1, shown)[0] : undefined);
     return edit && { edit, fresh: familiar(edit.scenes.flatMap(s => s.events), shown) <= .5 };
   }
   /** Used clips that can still give another edit: first the strong ones with new kills, and among equals the one whose last use is the longest ago. Where the kills are counted it is clear without a download that nothing else can be made. */

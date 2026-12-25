@@ -386,6 +386,11 @@ test('a second browser makes another reel of the same recording, only of kills t
   const few=browser([4,10,16,22,28,34,40,46,52],{one:1});assert.equal(await few.runner.auto(),false);assert.equal(few.runner.get().problem?.kind,'fights');assert.ok(!few.log.includes('render'));
   assert.equal(await browser([4,10,16,22,28,34,40,46,52],{other:1}).runner.auto(),true,'another recording is not touched');
 });
+test('another reel of a used recording is made of the kills nobody has seen, also where the seen ones are better',async()=>{
+  const events=Array.from({length:18},(_,i)=>({...event(4+i*6.1),visible:i%2?.15:.95})),w=world({one:scan([],{duration:120,shots:[{start:0,end:120}],events})}),at=()=>w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result));
+  assert.equal(await w.runner.auto(),true);const first=at();assert.equal(await w.runner.again(),true);const second=at();
+  assert.ok(second.length>=3);assert.deepEqual(second.filter(t=>first.includes(t)),[]);
+});
 test('a title with the number of kills always comes with the counter, however many knocks lie between them',async()=>{
   const fights=(kinds:string)=>scan([],{events:[...kinds].map((k,i)=>event([4,10,16,22,28,34,40,46][i],k==='k'?'elimination':'knock'))}),named:string[]=[];
   for(const [i,kinds] of ['kookkook','koookkok','kookokkk','kkoookko','okkookoo','kokokoko'].entries()){

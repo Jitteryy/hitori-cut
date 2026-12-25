@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import test, { mock } from 'node:test';
 import { nativeEncodeVideo } from '../src/native-video-quality.ts';
-import { execChecked } from '../src/render.ts';
+import { answered, execChecked } from '../src/render.ts';
 
 const stubs = (values: Record<string, unknown>) => {
   const old = Object.keys(values).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
@@ -76,4 +77,26 @@ test('a long recording without the encoder of the browser is not stopped while i
     await pass(12);
     await failed;
   } finally { mock.timers.reset(); }
+});
+
+test('"Stop" ends the waiting for the files of the encoder, and so does a server that never answers', async () => {
+  const server = createServer(() => { /* It takes the question and says nothing. */ });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/worker.js`;
+    const stop = new AbortController(), asked = answered(fetch(url, { signal: stop.signal }), stop.signal);
+    setTimeout(() => stop.abort(), 50);
+    await assert.rejects(asked, { name: 'AbortError' });
+    // Neither a module nor the start of a worker knows about the signal.
+    const silent = new AbortController(), loading = answered(new Promise(() => {}), silent.signal);
+    silent.abort();
+    await assert.rejects(loading, { name: 'AbortError' });
+    await assert.rejects(answered(new Promise(() => {}), silent.signal), { name: 'AbortError' });
+    await assert.rejects(answered(new Promise(() => {}), new AbortController().signal, 20), /no answer/);
+    assert.equal(await answered(Promise.resolve(7), new AbortController().signal), 7);
+  } finally { server.closeAllConnections(); server.close(); }
+  // Every wait of the loading goes through it.
+  const source = readFileSync(new URL('../src/render.ts', import.meta.url), 'utf8');
+  const loading = source.slice(source.indexOf('async function loadEncoder'), source.indexOf('export async function warmEncoder'));
+  assert.deepEqual([...loading.matchAll(/await (\w+)/g)].map(match => match[1]), ['answered', 'answered', 'answered', 'answered']);
 });

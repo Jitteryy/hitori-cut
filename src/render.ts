@@ -446,35 +446,46 @@ async function exclusive<T>(signal: AbortSignal | undefined, work: (job: Job) =>
   }
 }
 
+/** A server may never answer. The waiting ends when the work is stopped, or after three minutes. */
+export async function answered<T>(work: Promise<T>, signal: AbortSignal, limitMs = 180_000): Promise<T> {
+  let limit: ReturnType<typeof setTimeout> | undefined, stop = () => {};
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      stop = () => reject(abortError());
+      signal.addEventListener('abort', stop, { once: true });
+      if (signal.aborted) stop();
+      limit = setTimeout(() => reject(new Error('no answer in 3 minutes')), limitMs);
+    })]);
+  } finally { clearTimeout(limit); signal.removeEventListener('abort', stop); }
+}
+
 async function loadEncoder(job: Job): Promise<FFmpeg> {
   checkJob(job);
   if (encoder?.loaded) return encoder;
-  const { FFmpeg } = await import('@ffmpeg/ffmpeg');
+  const { signal } = job.controller;
+  const { FFmpeg } = await answered(import('@ffmpeg/ffmpeg'), signal);
   checkJob(job);
   const ff = new FFmpeg();
   encoder = ff;
   const asset = (path: string) => new URL(`${import.meta.env.BASE_URL}ffmpeg/${path}`, location.origin).href;
-  // A worker whose file is missing never answers, so the files are asked for first and the start has a limit.
-  let limit: ReturnType<typeof setTimeout> | undefined;
   try {
+    // A worker whose file is missing never answers, so the files are asked for first.
     for (const path of ['ffmpeg/worker.js', 'core/ffmpeg-core.js']) {
-      const answer = await fetch(asset(path));
+      const answer = await answered(fetch(asset(path), { signal }), signal);
       if (!answer.ok || /text\/html/i.test(answer.headers.get('content-type') ?? '')) throw new Error(`${path}: ${answer.status}`);
-      await answer.arrayBuffer();
+      await answered(answer.arrayBuffer(), signal);
     }
     checkJob(job);
-    await Promise.race([ff.load({
+    await answered(ff.load({
       classWorkerURL: asset('ffmpeg/worker.js'),
       coreURL: asset('core/ffmpeg-core.js'),
       wasmURL: asset('core/ffmpeg-core.wasm'),
-    }), new Promise<never>((_, reject) => { limit = setTimeout(() => reject(new Error('no answer in 3 minutes')), 180_000); })]);
+    }), signal);
   } catch (error) {
     if (encoder === ff) encoder = null;
     try { ff.terminate(); } catch { /* it never started */ }
     checkJob(job);
     throw new Error(`Could not load the local video encoder. Check that ffmpeg assets are cached/available. ${String(error)}`);
-  } finally {
-    clearTimeout(limit);
   }
   checkJob(job);
   return ff;

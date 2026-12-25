@@ -115,10 +115,11 @@ const project = (shots: Shot[], extra: Partial<YouTubeProject> = {}): YouTubePro
 const talking = (seconds: number) => Float32Array.from({ length: seconds * 24_000 }, (_, i) => .2 * Math.sin(i * 2 * Math.PI * 180 / 24_000) * (.7 + .3 * Math.sin(i * 2 * Math.PI * 4 / 24_000)));
 const said = (at: number, seconds: number) => ({ id: `${at}`, spoken: '', shown: '', style: 'calm' as const, at, seconds });
 const every = (step: number, from: number, to: number): ReelShot[] => Array.from({ length: Math.round((to - from) / step) }, (_, i) => ({ time: from + i * step, gun: 'mk14' }));
+/** The room behind the shots makes the two sides differ a little. They are never compared sample by sample: for 48 000 of them that comparison alone fills ten gigabytes when it fails. */
 async function mixed(p: YouTubeProject, shots: readonly ReelShot[]) {
-  const mixer = await openMixer(p, place(p), { shots, guns: { sprite, kit } }, pack(p.narration.map(l => ({ id: l.id, pcm: talking(l.seconds), rate: 24_000 }))), null, 0, () => {}), out = new Float32Array(mixer.length);
-  for (let at = 0; at < mixer.length;) { const [left, right] = await mixer.next(); assert.deepEqual(left, right); assert.ok(left.length <= 2 * RATE); out.set(left, at); at += left.length; }
-  const ear = createEar(out.length); ear.hear([out, out]); return { out, levels: mixer.levels, power: ear.heard().power };
+  const mixer = await openMixer(p, place(p), { shots, guns: { sprite, kit } }, pack(p.narration.map(l => ({ id: l.id, pcm: talking(l.seconds), rate: 24_000 }))), null, 0, () => {}), out = new Float32Array(mixer.length), other = new Float32Array(mixer.length);
+  for (let at = 0; at < mixer.length;) { const [left, right] = await mixer.next(); assert.ok(left.length > 0 && left.length === right.length && left.length <= 2 * RATE); out.set(left, at); other.set(right, at); at += left.length; }
+  const ear = createEar(out.length); ear.hear([out, other]); return { out, levels: mixer.levels, power: ear.heard().power };
 }
 const units = (power: number) => 10 * Math.log10(power) - .691, loud = (power: Float32Array, at: number) => units(oneShot(power, [{ time: at, gain: 1 }]));
 

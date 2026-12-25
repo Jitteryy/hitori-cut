@@ -207,6 +207,28 @@ test('a crawling file is finished in parts from the end, byte for byte',async()=
     assert.equal(open,0);assert.equal(ranges.length,3);
   }finally{globalThis.fetch=original;}
 });
+test('one broken connection of six does not ruin the file',async()=>{
+  const original=globalThis.fetch,total=1003,data=Uint8Array.from({length:total},(_,i)=>i*7%251),pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+  const options={part:100,helpers:3,glance:20,patience:.3,rest:5},seen:number[]=[];let asked=0;
+  /** The first connection: `step` bytes every `ms`. It breaks after `until` bytes. */
+  const first=(until:number,step:number,ms:number)=>new Response(new ReadableStream({async start(stream){try{for(let i=0;i<until;i+=step){if(ms)await pause(ms);stream.enqueue(data.slice(i,Math.min(until,i+step)));}if(until<total)stream.error(new TypeError('network'));else stream.close();}catch{/* cancelled */}}},{highWaterMark:0}));
+  const serve=(answer:(from:number,to:number)=>Response|Promise<Response>)=>{asked=seen.length=0;globalThis.fetch=async(_input,init)=>{
+    asked++;init?.signal?.throwIfAborted();const [,from,to]=/^bytes=(\d+)-(\d+)$/.exec(new Headers(init?.headers).get('range')!)!.map(Number);return answer(from,to);
+  };};
+  const read=(response:Response)=>readInParts('https://cdn.kwimgs.com/a.mp4',response,total,new AbortController().signal,bytes=>seen.push(bytes),options);
+  const good=(from:number,to:number)=>new Response(data.slice(from,to+1),{status:206}),broken=()=>{throw new TypeError('network');};
+  try{
+    // The first one breaks just before the end of a quick file, or while the helpers are at work: they finish it.
+    serve(good);assert.deepEqual(await read(first(950,190,1)),data);assert.ok(asked>0&&asked<=11);assert.equal(seen.at(-1),total);
+    serve(async(from,to)=>{await pause(15);return good(from,to);});assert.deepEqual(await read(first(60,5,8)),data);assert.ok(seen.every(n=>n<=total));
+    // No helper gets one part, and the first connection has met it meanwhile: it brings that part itself.
+    serve(async(from,to)=>{if(from!==500)return good(from,to);await pause(30);return broken();});assert.deepEqual(await read(first(total,20,8)),data);
+    // The network is away for a moment.
+    const back=Date.now()+60;serve((from,to)=>Date.now()<back?broken():good(from,to));assert.deepEqual(await read(first(300,300,0)),data);
+    // Nothing answers any more.
+    serve(broken);await assert.rejects(read(first(300,300,0)),/не отдал файл целиком/);assert.ok(asked<=15);
+  }finally{globalThis.fetch=original;}
+});
 test('the automatic download survives a slow connection and gives up on a silent one',async()=>{
   const original=globalThis.fetch,data=transferFixture().data,bytes=new Uint8Array(await new Response(data).arrayBuffer()),pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
   let silent=false,closed=false;const said:string[]=[];

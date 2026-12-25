@@ -123,53 +123,66 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
 
 /**
  * Reads a file of known size. The network gives some of these files at a few dozen kilobytes a second per connection
- * and others at full speed. When the rest would take long, helpers fetch it in parts from the end until they meet
- * the first connection. If parts are not supported, the first connection simply goes on alone.
+ * and others at full speed. When the rest would take long, helpers fetch it in parts from the end. The first connection
+ * reads on to the end all the same: a part that no helper gets still comes with it. When it breaks itself, the helpers
+ * finish the file. If parts are not supported, the first connection simply goes on alone.
  */
-export async function readInParts(url:string,response:Response,total:number,signal:AbortSignal,grown:(bytes:number)=>void,{part=1024**2,helpers=5,glance=1500,/** Bytes a second. */slow=1024**2,/** Seconds. */patience=8}={}):Promise<Uint8Array<ArrayBuffer>>{
-  const data=new Uint8Array(total),FREE=0,TAKEN=1,READY=2,parts=new Uint8Array(Math.ceil(total/part));
+export async function readInParts(url:string,response:Response,total:number,signal:AbortSignal,grown:(bytes:number)=>void,{part=1024**2,helpers=5,glance=1500,/** Bytes a second. */slow=1024**2,/** Seconds. */patience=8,/** Ms before a failed part is asked for again, twice as long every time. */rest=500}={}):Promise<Uint8Array<ArrayBuffer>>{
+  const data=new Uint8Array(total),FREE=0,TAKEN=1,READY=2,parts=new Uint8Array(Math.ceil(total/part)),filled=new Uint32Array(parts.length);
   const over=new AbortController(),running=AbortSignal.any([signal,over.signal]),reader=response.body!.getReader();
-  let front=0,side=0,seen=0,finish=()=>{};
-  const complete=new Promise<null>(resolve=>{finish=()=>resolve(null);});
-  const whole=()=>parts.every(state=>state===READY),ready=(i:number)=>{parts[i]=READY;if(whole())finish();};
-  const here=()=>Math.floor(front/part),show=()=>grown(Math.min(total,front+side));
+  let have=0,came=0,seen=0,busy=0,alone=true,first=true,able=true,finish=()=>{},fail=(_reason:unknown)=>{};
+  const complete=new Promise<void>((resolve,reject)=>{finish=resolve;fail=reject;});
+  // A part may come twice, from a helper and from the first connection, but it counts once.
+  const write=(at:number,bytes:Uint8Array)=>{
+    data.set(bytes,at);came+=bytes.length;
+    for(let i=Math.floor(at/part);i*part<at+bytes.length;i++){const more=Math.min((i+1)*part,at+bytes.length)-i*part-filled[i];if(more>0){filled[i]+=more;have+=more;}}
+    grown(have);
+  };
+  const ready=(i:number)=>{parts[i]=READY;if(parts.every(state=>state===READY))finish();};
+  const settle=()=>{if(!first&&!busy)fail(new Error('Kuaishou не отдал файл целиком. Попробуй ещё раз.'));};
   async function help(){
-    for(let faults=0;faults<3&&!running.aborted;){
+    for(let faults=0;faults<5&&able&&!running.aborted;){
       const i=parts.lastIndexOf(FREE),from=i*part,to=Math.min(total,from+part);let at=from;
       if(i<0)return;
       parts[i]=TAKEN;
       try{
         const piece=await fetch(url,{headers:{Range:`bytes=${from}-${to-1}`},signal:running,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
-        if(piece.status!==206||!piece.body){void piece.body?.cancel().catch(()=>{});faults=3;throw new Error('Без частей.');}
+        if(piece.status!==206||!piece.body){void piece.body?.cancel().catch(()=>{});able=piece.status>=500||piece.status===429;throw new Error('Без частей.');}
         const stream=piece.body.getReader();
         for(let step=await stream.read();!step.done;step=await stream.read()){
+          // The first connection was quicker.
+          if(parts[i]===READY){void stream.cancel().catch(()=>{});break;}
           if(at+step.value.length>to)throw new Error('Лишние данные.');
-          data.set(step.value,at);at+=step.value.length;side+=step.value.length;show();
+          write(at,step.value);at+=step.value.length;
         }
-        if(at<to)throw new Error('Часть не дошла.');
-        ready(i);
-      }catch{side-=at-from;faults++;if(parts[i]===TAKEN)parts[i]=FREE;}
+        if(at<to&&parts[i]!==READY)throw new Error('Часть не дошла.');
+        ready(i);faults=0;
+      }catch{
+        if(parts[i]===TAKEN)parts[i]=FREE;
+        if(able&&++faults<5)await delay(rest*2**(faults-1),running).catch(()=>{});
+      }
     }
   }
-  let team:Promise<void>[]=[];
+  const hire=()=>{while(able&&busy<helpers&&!running.aborted&&parts.includes(FREE)){busy++;void help().finally(()=>{busy--;settle();});}};
   const watch=setInterval(()=>{
-    const speed=(front+side-seen)/glance*1000;seen=front+side;
-    if(!team.length&&speed<slow&&(total-front)/Math.max(1,speed)>patience)team=Array.from({length:helpers},help);
+    const speed=(came-seen)/glance*1000;seen=came;
+    if(alone&&speed<slow&&(total-have)/Math.max(1,speed)>patience){alone=false;hire();}
   },glance);
+  async function lead(){
+    let front=0;const here=()=>Math.floor(front/part);
+    try{
+      for(let step=await reader.read();!step.done&&front<total;step=await reader.read()){
+        const before=here(),bytes=step.value.subarray(0,total-front);
+        write(front,bytes);front+=bytes.length;
+        for(let i=before;i<(front===total?parts.length:here());i++)ready(i);
+      }
+    }catch{/* The helpers bring the rest. */}
+    first=false;hire();settle();
+  }
+  signal.addEventListener('abort',()=>fail(signal.reason),{once:true,signal:over.signal});
   try{
-    for(let entered=true;entered;){
-      const step=await Promise.race([reader.read(),complete]);
-      if(!step)break;
-      if(step.done)throw new Error('Kuaishou не отдал файл целиком. Попробуй ещё раз.');
-      const before=here(),bytes=step.value.subarray(0,total-front);
-      data.set(bytes,front);front+=bytes.length;show();
-      for(let i=before;i<(front===total?parts.length:here());i++)ready(i);
-      // It ends where a helper already is.
-      entered=front<total&&(here()===before||parts[here()]===FREE);
-    }
-    if(!whole())await Promise.race([Promise.all(team),complete]);
+    signal.throwIfAborted();void lead();await complete;
     signal.throwIfAborted();
-    if(!whole())throw new Error('Kuaishou не отдал файл целиком. Попробуй ещё раз.');
     return data;
   }finally{clearInterval(watch);over.abort();await reader.cancel().catch(()=>{});}
 }

@@ -19,6 +19,11 @@ export function exportFileName(names:readonly string[],settings:Pick<EditSetting
 /** Whether a chosen file may be a recording. A name without an ending says nothing about what is inside, so the browser may try it. */
 export const mayBeRecording=(file:Pick<File,'name'|'type'>):boolean=>file.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)||!file.type&&!/\.[^.\s]+$/.test(file.name);
 
+/** Words after a piece was deleted: its own sound went with it, only what was laid over the picture stays. */
+export function removedNote(ownSound:boolean):string{
+  return ownSound?'Фрагмент удалён вместе со своим звуком. Озвучка и музыка остались на месте.':'Фрагмент удалён вместе со своим звуком.';
+}
+
 export function elapsedLabel(milliseconds:number):string{
   const seconds=Math.floor(Math.max(0,Number.isFinite(milliseconds)?milliseconds:0)/1000);
   return `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;

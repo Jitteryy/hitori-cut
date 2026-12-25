@@ -222,7 +222,8 @@ export function createFilmRunner(deps: Deps) {
   }
 
   async function analyse(file: File, name: string, clip: Clip | undefined, signal: AbortSignal, step: Step, where: string, facts?: Facts): Promise<{ found: Material; names: Names }> {
-    const id = sourceKey(file), note = where ? `${where}: ищу бои` : 'Ищу бои';
+    // A clip is the same one however often it is fetched, so a series does not look through it a second time.
+    const id = clip ? `clip-${clip.id}` : sourceKey(file), note = where ? `${where}: ищу бои` : 'Ищу бои';
     if (!scans.has(id)) step('scan', note, 0);
     const scan = scans.get(id) ?? keep(scans, id, await deps.scan(file, id, signal, value => step('scan', note, value)));
     signal.throwIfAborted();

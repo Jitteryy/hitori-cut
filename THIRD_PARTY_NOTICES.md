@@ -62,6 +62,10 @@ GigaAM v3 Russian CTC, INT8 ONNX export by `istupakov` (MIT): exact sources, has
 
 `tiny-voca-ru` by `egnch` (Apache-2.0) and the stress dictionary and network derived from RUAccent (MIT): exact sources, hashes and notices are in `public/models/PROVENANCE.md`, the licenses in `public/licenses/tiny-voca-ru-Apache-2.0.txt`, `public/licenses/tiny-voca-ru-NOTICE.txt` and `public/licenses/ruaccent-MIT.txt`. It runs locally on the same ONNX Runtime Web.
 
+## Cut-out for the YouTube cover
+
+U2-Net (small model `u2netp`) by Xuebin Qin and others, Apache-2.0: https://github.com/xuebinqin/U-2-Net . The unmodified ONNX file comes from https://github.com/danielgatis/rembg/releases/tag/v0.0.0 . The licence is `public/licenses/u2net-Apache-2.0.txt`, size and hash are in `public/models/PROVENANCE.md`. It runs locally in ONNX Runtime Web; no frame leaves the browser.
+
 ## Clip judge of the Kuaishou search
 
 `scripts/metro/*.onnx` starts from torchvision's MobileNetV3-Large `IMAGENET1K_V2` weights (torchvision is BSD-3-Clause, https://github.com/pytorch/vision) and was fine-tuned for this project; see `scripts/metro/README.md`. It runs only in the scheduled GitHub workflow with ONNX Runtime (MIT), NumPy (BSD-3-Clause) and OpenCV (Apache-2.0). None of these files are part of the website or the offline bundle.

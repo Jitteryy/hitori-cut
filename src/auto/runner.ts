@@ -171,6 +171,8 @@ export function createRunner(deps: Deps) {
   let current: AbortController | null = null, serial = 0, spare: Material[] = [];
   /** The running series, the clips under the hand at the moment, the narration of this attempt, and those that could not be used since the last finished reel. */
   let whole: AbortController | null = null, inWork: string[] = [], speaker = '';
+  /** The video of the running job is ready and checked, it is only being put away. */
+  let finished = false;
   const unfit = new Set<string>();
   const listeners = new Set<() => void>(), scans = new Map<string, Scan>();
   const set = (patch: Partial<AutoState>) => { state = { ...state, ...patch }; for (const tell of listeners) tell(); };
@@ -187,7 +189,7 @@ export function createRunner(deps: Deps) {
     current = controller;
     const live = () => id === serial && !controller.signal.aborted;
     const after = (): Job | null => series && series === whole && !series.signal.aborted ? { mode, stage: 'search', note: 'Беру следующий бой', progress: null, startedAt: deps.now() } : null;
-    inWork = [];
+    inWork = []; finished = false;
     set({ job: { mode, stage: mode === 'auto' ? 'search' : mode === 'sound' ? 'sound' : 'scan', note: 'Начинаю…', progress: null, startedAt }, problem: null, notice: '', ...(series ? {} : { series: null }) });
     let free: (() => void) | null = null;
     try {
@@ -372,6 +374,7 @@ export function createRunner(deps: Deps) {
     checkLength(check.duration, length);
     signal.throwIfAborted();
     // From here on the video is finished: a late stop must not throw it away.
+    finished = true;
     const id = `reel-${deps.now().toString(36)}-${serial}`, { folder, folderProblem, file } = await deliver({ blob: output.blob, name, title, invite }, kit, step);
     step('save', 'Сохраняю в «Мои видео»');
     let video: string | undefined, saveProblem: string | undefined;
@@ -567,7 +570,7 @@ export function createRunner(deps: Deps) {
         // That there was nothing to fall back on explains less than why it was needed.
         if (!done && state.problem?.kind !== 'same') first = state.problem;
       }
-      if (mine.signal.aborted) break;
+      // A stop during the saving comes too late for this reel: it is finished and counts.
       if (done) {
         const { reel } = state;
         made.push(reel!.id); misses = lost = 0; unfit.clear();
@@ -577,6 +580,7 @@ export function createRunner(deps: Deps) {
         last = { kind: 'unsaved', offer: 'drop', text: `Остановился, чтобы не потерять ролик: он не сохранился. ${reel!.saveProblem ?? ''} ${SAVE_IT}` };
         break;
       }
+      if (mine.signal.aborted) break;
       if (!first || first.kind === 'setup' || first.kind === 'busy' || first.kind === 'room' || first.kind === 'unsaved') { last = first; break; }
       const { kind } = first;
       if (kind === 'offline' || kind === 'download') {
@@ -676,6 +680,7 @@ export function createRunner(deps: Deps) {
         step('save', 'Проверяю готовый файл');
         checkLength((await deps.verify(new File([blob], reel.name, { type: 'video/mp4' }), signal)).duration, plan.seconds);
         signal.throwIfAborted();
+        finished = true;
         step('save', 'Обновляю копию в «Моих видео»');
         // What was downloaded before sounds different.
         return { ...reel, ...heard, blob, ...await store({ ...reel, blob, taken: undefined }), taken: undefined, url: deps.url(blob) };
@@ -690,8 +695,8 @@ export function createRunner(deps: Deps) {
       const stage = state.job.stage, id = serial;
       current.abort();
       if (stage === 'render') deps.stopRender();
-      // A decoder that hangs must not keep the button locked.
-      const timer = setTimeout(() => { if (id === serial && state.job) { serial++; current = null; whole = null; set({ job: null, notice: stopped(), series: state.series && { ...state.series, running: false } }); } }, 8000);
+      // A decoder that hangs must not keep the button locked. A finished video gets the time that a slow disk needs, for it would be lost.
+      const timer = setTimeout(() => { if (id === serial && state.job) { serial++; current = null; whole = null; set({ job: null, notice: stopped(), series: state.series && { ...state.series, running: false } }); } }, finished ? 120_000 : 8000);
       (timer as { unref?: () => void }).unref?.();
     },
     async keep(): Promise<void> {

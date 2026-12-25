@@ -67,6 +67,27 @@ test('stopping in the middle of a reel ends the whole series at once',async()=>{
   while(renders<2)await new Promise(r=>setTimeout(r));
   w.runner.cancel();assert.equal(await work,1);assert.equal(w.runner.get().job,null);assert.equal(w.reels().length,1);
 });
+test('a reel that is being saved when the series is stopped counts, however long the saving takes',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  for(const slow of [false,true]){
+    let release=()=>{},saving=false;const gate=new Promise<void>(done=>{release=done;}),w=world(fights(3),{deliver:async()=>{saving=true;await gate;return 'Готовое';}}),work=w.runner.series(5);
+    while(!saving)await new Promise(r=>setImmediate(r));
+    w.runner.cancel();if(slow){t.mock.timers.tick(20_000);assert.ok(w.runner.get().job,'the finished video is still on its way to the folder');}
+    release();assert.equal(await work,1);
+    const {job,reel,series,notice}=w.runner.get();
+    assert.deepEqual([job,reel?.folder,series?.running,series?.made],[null,'Готовое',false,w.reels().map(r=>r.id)]);assert.equal(w.reels().length,1);assert.match(notice,/Остановлено\. Готово: 1/);
+  }
+  // Nothing is saved for ever: a folder that never answers gives the button back.
+  const dead=world(fights(3),{deliver:()=>new Promise(()=>{})});void dead.runner.series(5);
+  while(dead.runner.get().job?.stage!=='save'||!/папку/.test(dead.runner.get().job!.note))await new Promise(r=>setImmediate(r));
+  dead.runner.cancel();t.mock.timers.tick(180_000);assert.equal(dead.runner.get().job,null);
+});
+test('an unsaved reel of a stopped series is not called safe',async()=>{
+  let release=()=>{},saving=false;const gate=new Promise<void>(done=>{release=done;}),w=world(fights(3),{deliver:async()=>null,archive:async()=>{saving=true;await gate;throw new Error('Архив заполнен.');}}),work=w.runner.series(5);
+  while(!saving)await new Promise(r=>setImmediate(r));
+  w.runner.cancel();release();assert.equal(await work,1);
+  const {problem,reel}=w.runner.get();assert.ok(reel);assert.equal(problem?.kind,'unsaved');assert.match(problem!.text,/не сохранился.*Архив заполнен/);
+});
 test('a clip that breaks the rendering is left aside and the series goes on',async()=>{
   const w=world(fights(3),{render:async request=>{if(request.sources[0].name==='clip0.mp4')throw new Error('Кодек упал');return {blob:new Blob(['mp4']),fileName:'x',width:1080,height:1920,duration:LENGTH} as unknown as ExportResult;}});
   assert.equal(await w.runner.series(2),2);assert.deepEqual(w.reels().map(r=>r.clips[0]).sort(),['clip1','clip2']);assert.equal(w.runner.get().problem,null);

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import test,{after,before,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {addSetup,addTunes,EMPTY_KIT,joinTunes,kitVolumes,MAX_TUNES,openKit,readable,sortSetupFiles,readKit,tunesAmong,withTune,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from '../src/auto/kit';
+import {addSetup,addTunes,EMPTY_KIT,joinTunes,kitVolumes,MAX_TUNES,openKit,readable,sortSetupFiles,readKit,tunesAmong,useVoice,withTune,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from '../src/auto/kit';
 import {keepChange,lostNote,shotsNote,soundChange,volumeLabel,wishOf} from '../src/auto/tunes';
 import {deleteSound,listSounds,saveSound} from '../src/sound-library';
 
@@ -116,7 +116,7 @@ test('a wrong choice of the narration is explained and saves nothing',async()=>{
   await assert.rejects(addSetup([file('voice 4с.mp3')],go,quiet),/от 6 до 60 секунд\. Эта длится 4/);
   await assert.rejects(addSetup([file('one 118с.mp3'),file('two 90с.mp3')],go,quiet),/только музыка.*нужна озвучка/);
   await assert.rejects(addSetup([file('сломан.hitori-sounds')],go,quiet),/«сломан.hitori-sounds» не открылся/);
-  await assert.rejects(addSetup([file('clip.mp4'),file('a.json')],go,quiet),/Здесь нет озвучки.*видео.*«Свой файл»/,'whoever brings a video first learns where it goes');
+  await assert.rejects(addSetup([file('clip.mp4'),file('a.json')],go,quiet),/только видео, а нужна озвучка.*Видео перетащи сюда/,'whoever brings a video first learns where it goes');
   await assert.rejects(addSetup([file('a.json')],go,quiet),/Здесь нет озвучки\. Нужен файл/);
   assert.deepEqual([await listSounds(),readKit()],[[],EMPTY_KIT]);
 });
@@ -139,6 +139,38 @@ test('in a full list a narration whose sound is gone gives its place to a new on
   // When all of them can be heard, the list is full.
   for(const v of readKit().voices)if(!(await listSounds()).some(s=>s.id===v.soundId)){const text='звук '+v.name;writeKit({...readKit(),voices:readKit().voices.map(x=>x===v||x.soundId===v.soundId?{...x,soundId:hash(text)}:x)});await saveSound(file(v.name+' 18с.mp3',text),18,v.name);}
   await assert.rejects(addSetup(given('more'),go,quiet),/Помещается 24 озвучки/);
+});
+const measured=(during:()=>void=()=>{})=>set('OfflineAudioContext',class{decodeAudioData=async()=>{during();return{length:4800,numberOfChannels:1,sampleRate:48000,getChannelData:()=>new Float32Array(4800).fill(.1)};};});
+const spoken=(text:string)=>[file(`voice ${text} 18с.mp3`,text),file('слова.json',wordsFile(voice(hash(text))))];
+test('what the person changes while a narration is being added stays changed',async()=>{
+  const [a,b]=[voice(hash('one')),voice(hash('two'))],words=[{...a.words[0],text:'исправлено'}];
+  writeKit({...EMPTY_KIT,voices:[a,b]});
+  measured(()=>writeKit({...readKit(),voices:[{...a,words}],tunes:[tune('c')],shots:{on:true,volume:.5}}));
+  const {kit}=await addSetup(spoken('new'),go,quiet);
+  assert.deepEqual([kit.voices.map(v=>v.soundId),kit.voices[0].words,kit.tunes,kit.shots.volume],[[a.soundId,hash('new')],words,[tune('c')],.5]);assert.deepEqual(readKit(),kit);
+});
+test('in a full list the lost narration leaves only when the new one is in',async()=>{
+  const many=Array.from({length:24},(_,i)=>({...voice(hash('lost '+i)),name:'старая '+i}));
+  // The person switches it off meanwhile: it does not come back in the place of the new one.
+  writeKit({...EMPTY_KIT,voices:many});measured(()=>{assert.equal(readKit().voices.length,24,'nothing is taken away before');writeKit({...readKit(),voices:readKit().voices.map((v,i)=>i?v:{...v,off:true as const})});});
+  const {kit,voices}=await addSetup(spoken('new'),go,quiet);
+  assert.deepEqual([voices,kit.voices.length,kit.voices.some(v=>v.soundId===hash('new'))],[1,24,true]);
+  // All the lost files come again with a new one before them: each keeps its place and its corrected words.
+  const own=many.map((v,i)=>({...v,words:[{...v.words[0],text:'слово'+i}]}));measured();writeKit({...EMPTY_KIT,voices:own});
+  const again=await addSetup([file('voice a 18с.mp3','another'),...many.map((_,i)=>file(`voice b${String(i).padStart(2,'0')} 18с.mp3`,'lost '+i))],go,quiet);
+  assert.deepEqual(again.kit.voices.map(v=>[v.soundId,v.words[0].text]),own.map(v=>[v.soundId,v.words[0].text]));assert.deepEqual([again.voices,/^Помещается 24 озвучки/.test(again.note!)],[24,true]);
+  // The site's own voice and a sound of the library take such a place too, and a full list says so.
+  for(const s of await listSounds())await deleteSound(s.id);
+  const sound=await saveSound(file('voice c 18с.mp3','third'),18,'третья');await useVoice(sound,file('voice c 18с.mp3','third'),[],go,quiet,{words:voice(sound.id).words});
+  assert.deepEqual([readKit().voices.length,readKit().voices.at(-1)!.soundId],[24,sound.id]);
+});
+test('the reason why narrations were left out comes first, and of files that all fail every one is counted',async()=>{
+  writeKit({...EMPTY_KIT,voices:Array.from({length:23},(_,i)=>voice(hash('kept '+i)))});measured();
+  for(let i=0;i<23;i++)await saveSound(file(`voice k${i} 18с.mp3`,'kept '+i),18,'v');
+  const given=(text:string)=>spoken(text),{note}=await addSetup([file('voice 1 70с.mp3'),file('voice 2 70с.mp3'),...given('new').slice(0,1),file('слова.json',wordsFile(voice(hash('new')))),file('voice x1 18с.mp3'),file('voice x2 18с.mp3')],go,quiet);
+  assert.match(note!,/^Помещается 24 озвучки.*Убери лишние.*И ещё не добавилось: 2.$/);
+  writeKit(withVoice(EMPTY_KIT,voice(hash('kept 0'))));
+  await assert.rejects(addSetup([1,2,3,4,5,6,7].map(n=>file(`voice ${n} 70с.mp3`)),go,quiet),/«voice 1 70с» не добавилась.*И ещё не добавилось: 6.$/);
 });
 test('a sound of the library keeps its own record when the same file comes again',async()=>{
   const old=await saveSound(file('night drive 114с.mp3'),114,'Ночь');

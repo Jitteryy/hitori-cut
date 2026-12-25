@@ -217,6 +217,14 @@ const checkVoice = (duration: number) => {
 const keepForever = () => void globalThis.navigator?.storage?.persist?.().catch(() => {});
 
 class NoSpeech extends Error {}
+class FullList extends Error { constructor() { super(`Помещается ${MAX_VOICES} озвучки, остальные не взял. Убери лишние и добавь ещё раз.`); } }
+/** In a full list a narration whose sound is gone from the browser gives its place to a new one, unless its own file is being added right now. Null when there is no place. */
+const withRoom = (kit: Kit, id: string, kept: ReadonlySet<string>, coming: ReadonlySet<string>): Kit | null => {
+  if (kit.voices.length < MAX_VOICES || kit.voices.some(v => v.soundId === id)) return kit;
+  const lost = kit.voices.find(v => !kept.has(v.soundId) && !coming.has(v.soundId));
+  return lost ? { ...kit, voices: kit.voices.filter(v => v !== lost) } : null;
+};
+const keptSounds = async () => new Set((await listSounds()).map(s => s.id));
 /** Takes whatever was chosen: one file with everything, a folder, or many sounds at once. Narrations are kept with their words, and tunes that lie beside them are taken too. */
 export async function addSetup(files: readonly File[], signal: AbortSignal, report: Report): Promise<Added> {
   report('Читаю файлы…');
@@ -229,43 +237,39 @@ export async function addSetup(files: readonly File[], signal: AbortSignal, repo
     }
   } catch (error) { signal.throwIfAborted(); problems.push(`«${pack.name}» не открылся. ${messageOf(error)}`); }
   voices.push(...pile.voices.map(v => ({ ...v, name: voiceName(v.file) })));
-  if (!voices.length && (!tunes.length || !readKit().voices.length)) throw new Error(problems[0] ?? (tunes.length ? 'Это только музыка. Сначала нужна озвучка, мелодию можно выбрать вместе с ней.' : files.some(f => f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name)) ? 'Здесь нет озвучки, а начать нужно с неё: выбери MP3, WAV, M4A или голос сайта. Это видео добавишь потом кнопкой «Свой файл».' : 'Здесь нет озвучки. Нужен файл с озвучками, MP3, WAV или M4A.'));
-  /** In a full list a narration whose sound is gone from the browser gives its place to a new one. Nothing when there is room, false when there is none. */
-  const makeRoom = async (file: File): Promise<VoiceKit | false | undefined> => {
-    const kit = readKit(), id = kit.voices.length < MAX_VOICES ? '' : await soundIdOf(file);
-    if (!id || kit.voices.some(v => v.soundId === id)) return undefined;
-    const kept = new Set((await listSounds()).map(s => s.id)), silent = kit.voices.find(v => !kept.has(v.soundId));
-    if (silent) writeKit({ ...kit, voices: kit.voices.filter(v => v !== silent) });
-    return silent ?? false;
-  };
-  let added = 0, failed = 0, skipped = 0, silent: VoiceKit | false | undefined;
+  if (!voices.length && (!tunes.length || !readKit().voices.length)) throw new Error(problems[0] ?? (tunes.length ? 'Это только музыка. Сначала нужна озвучка, мелодию можно выбрать вместе с ней.' : files.some(f => f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name)) ? 'Здесь только видео, а нужна озвучка: MP3, WAV или M4A. Видео перетащи сюда, когда озвучка уже есть.' : 'Здесь нет озвучки. Нужен файл с озвучками, MP3, WAV или M4A.'));
+  // Whoever adds the lost files again gets each narration back with its words, so those do not give way to a new one.
+  const coming = new Set<string>(), ids = new Map<File, string>();
+  if (readKit().voices.length + voices.length > MAX_VOICES) for (const { file } of voices) { const id = await soundIdOf(file); signal.throwIfAborted(); ids.set(file, id); coming.add(id); }
+  let added = 0, failed = 0, skipped = 0, full = false;
   for (const [i, voice] of voices.entries()) {
     const say = (message: string) => report(voices.length > 1 ? `Озвучка ${i + 1} из ${voices.length}. ${message}` : message);
+    if (full && !readKit().voices.some(v => v.soundId === ids.get(voice.file))) continue;
     say('Читаю…');
     try {
       const seconds = voice.seconds ?? await readSoundDuration(voice.file, signal);
       checkVoice(seconds);
-      if ((silent = await makeRoom(voice.file)) === false) { problems.push(`Помещается ${MAX_VOICES} озвучки, остальные не взял. Убери лишние и добавь ещё раз.`); break; }
-      await useVoice(await saveSound(voice.file, seconds, voice.name), voice.file, pile.words, signal, say, voice);
+      // Before the long work: is there a place at all?
+      if (ids.size && !withRoom(readKit(), ids.get(voice.file)!, await keptSounds(), coming)) throw new FullList();
+      await useVoice(await saveSound(voice.file, seconds, voice.name), voice.file, pile.words, signal, say, voice, coming);
       added++; failed = 0;
     } catch (error) {
-      // The new one did not come in, so the old one keeps its place and its words.
-      if (silent) writeKit(withVoice(readKit(), silent));
       signal.throwIfAborted();
+      if (error instanceof FullList) { problems.unshift(error.message); full = true; continue; }
       if (error instanceof NoSpeech && !voice.sure) { tunes.push({ file: voice.file, name: readable(voice.file.name) }); continue; }
       problems.push(voices.length > 1 ? `«${voice.name}» не добавилась. ${messageOf(error)}` : messageOf(error));
       // The model that hears the words does not load, or the storage is full: the others would fail alike.
       if (++failed >= 3) { skipped = voices.length - i - 1; break; }
     }
   }
-  if (!readKit().voices.length) throw new Error(problems[0] ?? 'В этих файлах не слышно речи. Выбери озвучку.');
+  const told = () => { const more = problems.length - 1 + skipped; return more > 1 ? `${problems[0]} И ещё не добавилось: ${more}.` : problems.join(' ') || undefined; };
+  if (!readKit().voices.length) throw new Error(told() ?? 'В этих файлах не слышно речи. Выбери озвучку.');
   if (tunes.length) { const { saved, problems: more } = await saveTunes(tunes, signal, report); problems.push(...more); writeKit(joinTunes(readKit(), saved)); }
-  if (!added && !tunes.length && problems.length) throw new Error(problems[0]);
+  if (!added && !tunes.length && problems.length) throw new Error(told());
   // Whoever brings narrations wants to hear those: the voice of the site steps aside and stays in the list.
   const now = readKit().voices;
   if (added && now.some(v => !v.off && !ofSite(v)) && now.some(v => !v.off && ofSite(v))) writeKit({ ...readKit(), voices: now.map(v => ofSite(v) ? { ...v, off: true as const } : v) });
-  const more = problems.length - 1 + skipped;
-  return { kit: readKit(), voices: added, note: more > 1 ? `${problems[0]} И ещё не добавилось: ${more}.` : problems.join(' ') || undefined };
+  return { kit: readKit(), voices: added, note: told() };
 }
 const SITE = 'Голос сайта: ', ofSite = (voice: Pick<VoiceKit, 'name'>) => voice.name.startsWith(SITE);
 /** Ready narrations and two tunes, so that the big button works without any file. */
@@ -273,7 +277,9 @@ export async function addSiteVoices(signal: AbortSignal, report: Report): Promis
   report('Загружаю голос сайта…');
   const { makeSiteVoices } = await import('./site-voice'), made = await makeSiteVoices(signal, share => report(`Загружаю голос сайта: ${Math.round(share * 100)}%`));
   if (!made.length) throw new Error('Этот браузер не открыл голос сайта. Попробуй свежий Chrome или Edge.');
-  for (const { name, file, seconds, words } of made) await useVoice(await saveSound(file, seconds, SITE + name), file, [], signal, report, { name: SITE + name, words: suggestAccents(words) });
+  let voices = 0;
+  for (const { name, file, seconds, words } of made) try { await useVoice(await saveSound(file, seconds, SITE + name), file, [], signal, report, { name: SITE + name, words: suggestAccents(words) }); voices++; }
+  catch (error) { if (!voices || !(error instanceof FullList)) throw error; break; }
   // Without a tune there is a reel all the same.
   if (!readKit().tunes.length) try {
     report('Загружаю музыку…');
@@ -281,7 +287,7 @@ export async function addSiteVoices(signal: AbortSignal, report: Report): Promis
     for (const { id, name } of SITE_TUNES.filter(t => t.mood === 'fight').slice(0, 2)) tunes.push({ file: await loadSiteTune(id, signal), name });
     const { saved } = await saveTunes(tunes, signal, report); writeKit(joinTunes(readKit(), saved));
   } catch { signal.throwIfAborted(); }
-  return { kit: readKit(), voices: made.length };
+  return { kit: readKit(), voices };
 }
 /** The tune the person listens to now stays the current one, the new ones stand after it. */
 export const joinTunes = (kit: Kit, tunes: readonly Tune[]): Kit => ({ ...kit, tunes: [...kit.tunes, ...tunes.filter(t => !kit.tunes.some(x => x.soundId === t.soundId))].slice(0, MAX_TUNES) });
@@ -315,9 +321,9 @@ async function saveTunes(files: readonly { file: File; name: string }[], signal:
   return { saved, problems, short };
 }
 /** Finds or recognises the words of a narration and puts it among those that take turns. `given` is what a file with everything said about it. */
-export async function useVoice(sound: SavedSound, file: File, words: readonly File[], signal: AbortSignal, report: Report, given: { name?: string; words?: SubtitleWord[]; off?: true } = {}): Promise<Kit> {
+export async function useVoice(sound: SavedSound, file: File, words: readonly File[], signal: AbortSignal, report: Report, given: { name?: string; words?: SubtitleWord[]; off?: true } = {}, coming: ReadonlySet<string> = new Set()): Promise<Kit> {
   checkVoice(sound.duration);
-  const kit = readKit(), known = kit.voices.find(v => v.soundId === sound.id);
+  const known = readKit().voices.find(v => v.soundId === sound.id);
   let list = given.words;
   for (const item of words) { const parsed = parseWordsFile(await item.text()); if (parsed?.sound === sound.id) list = parsed.words; }
   list ??= known?.words;
@@ -329,9 +335,12 @@ export async function useVoice(sound: SavedSound, file: File, words: readonly Fi
     if (heard.length < Math.max(1, sound.duration * .5)) throw new NoSpeech('В этой озвучке не слышно речи. Проверь, тот ли файл выбран.');
     list = suggestAccents(tidyWords(createRecognizedSubtitles(sound.id, heard, undefined, readSubtitleDictionary()).words));
   }
+  const level = known?.level ?? await measureVoice(file), kept = await keptSounds();
   signal.throwIfAborted();
-  const next = withVoice(readKit(), { soundId: sound.id, name: given.name ?? sound.name, duration: sound.duration, level: known?.level ?? await measureVoice(file), words: list, ...(given.off ? { off: true as const } : {}) });
-  signal.throwIfAborted();
+  // The settings are read only now: during the long work the person may have changed them. One write puts the new one in the place of a lost one.
+  const room = withRoom(readKit(), sound.id, kept, coming);
+  if (!room) throw new FullList();
+  const next = withVoice(room, { soundId: sound.id, name: given.name ?? sound.name, duration: sound.duration, level, words: list, ...(given.off ? { off: true as const } : {}) });
   writeKit(next);
   keepForever();
   return next;

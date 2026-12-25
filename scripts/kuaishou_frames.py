@@ -46,6 +46,10 @@ class Reader:
                 self.size = int((response.getheader('Content-Range') or '/0').rsplit('/', 1)[1])
                 if len(data) > length:
                     raise ValueError('range ignored')
+                missing = min(length, self.size - start) - len(data)
+                if missing > 0:
+                    # http.client says nothing when the connection ends in the middle of an answer.
+                    raise http.client.IncompleteRead(data, missing)
                 return data
             except (http.client.HTTPException, OSError):
                 # A kept-alive connection may be closed by the CDN between two requests.

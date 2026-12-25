@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { FightEvent } from '../src/auto/events';
 import type { Scan } from '../src/auto/scan';
 import { DEFAULT_OUTRO } from '../src/outro';
+import { burned, veiled } from '../src/youtube/burned';
 import { createBragger, SAYINGS, WAY, type Saying } from '../src/youtube/bragger';
 import { LIMITS, proven, StoryProblem, WHOLE, type Line, type Material, type Spoken, type StoryOptions } from '../src/youtube/contracts';
 import { readPast, writePast } from '../src/youtube/keep';
@@ -141,6 +142,15 @@ test('in the longest film the words last to the end: the pauses are a little lon
     const holes = said.slice(1).map((l, i) => l.at - said[i].at - said[i].seconds), worst = Math.max(...holes); assert.ok(worst < 6, `seed ${seed}: ${worst} s of silence`);
     const [first, last] = [talk(0, total / 4), talk(total * .75, total)]; assert.ok(last > first * .85, `seed ${seed}: ${last} after ${first}`);
   }
+});
+
+test("somebody's subtitles are covered while they are there, a notice of the game is not", () => {
+  const lines = (n: number, long = 1.5, every = 6) => Array.from({ length: n }, (_, i) => ({ start: 3 + i * every, end: 3 + i * every + long })), scan = (times: { start: number; end: number }[], kills: number[] = []) => ({ ...match(100, kills).scan, words: { times, top: .86, bottom: .93 } });
+  assert.equal(burned(scan([])), null); assert.equal(burned(scan(lines(6, 2))), null, 'a few lines are loot'); assert.equal(burned(scan(lines(14, .3))), null, 'a blink is no subtitle');
+  assert.equal(burned(scan(lines(12), lines(12).map(l => l.start - .5))), null, 'every line tells a result');
+  const veil = burned(scan(lines(14)))!; assert.ok(veil.top < .86 && veil.top > .8 && veil.bottom > .93 && veil.bottom <= 1); assert.ok(veil.left > .2 && veil.right < .8 && Math.abs(veil.left + veil.right - 1) < 1e-9, 'in the middle');
+  assert.equal(veil.during!.length, 14); const corner = { left: 0, top: .8, right: .2, bottom: .9 }, at = (t: number) => veiled([corner, veil], t).length;
+  assert.deepEqual([at(2.8), at(3.7), at(4.8), at(6)], [2, 2, 2, 1], 'the corner stays covered all the time'); assert.equal(burned(scan(lines(30, 1.5, 2)))!.during!.length, 1, 'no flicker between lines');
 });
 
 test('the teller leaves out what was heard, and takes it back only when nothing else is left', () => {

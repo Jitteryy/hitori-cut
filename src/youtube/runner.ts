@@ -1,4 +1,5 @@
 import { chooseHeading } from '../auto/invite';
+import { burned, type Veil } from './burned';
 import type { Kit } from '../auto/kit';
 import { withSight, type Facts } from '../auto/known';
 import { addUnsuitable, avoidedClips, type Memory, type Unsuitable } from '../auto/memory';
@@ -494,7 +495,7 @@ export function createFilmRunner(deps: Deps) {
     }
     await quick(signal);
     const { outline, options } = plan, shapedProject = shaped(layOutWhole(outline, material, spoken, options), choice.quality, material), shown = new Set(shapedProject.shots.map(s => s.sourceId));
-    const seen = material.flatMap(m => { const names = plan.names.get(m.id); return names && shown.has(m.id) ? [[m.id, names] as const] : []; }), trims = Object.fromEntries(seen.flatMap(([id, { cut }]) => cut ? [[id, cut]] : [])), marks = Object.fromEntries(seen.flatMap(([id, { stays = [], covers = [] }]) => stays.length + covers.length ? [[id, [...stays, ...covers]]] : [])), covers = Object.fromEntries(seen.flatMap(([id, { covers }]) => covers?.length ? [[id, covers]] : []));
+    const seen = material.flatMap(m => { const names = plan.names.get(m.id); return names && shown.has(m.id) ? [[m.id, names] as const] : []; }), trims = Object.fromEntries(seen.flatMap(([id, { cut }]) => cut ? [[id, cut]] : [])), marks = Object.fromEntries(seen.flatMap(([id, { stays = [], covers = [] }]) => stays.length + covers.length ? [[id, [...stays, ...covers]]] : [])), covers = Object.fromEntries(material.flatMap(({ id, scan }) => { const lines = shown.has(id) ? burned(scan) : null, all: Veil[] = [...(shown.has(id) ? plan.names.get(id)?.covers ?? [] : []), ...(lines ? [lines] : [])]; return all.length ? [[id, all]] : []; }));
     const project = withTricks({ ...shapedProject, effects: 'normal', ...(Object.keys(trims).length ? { trims } : {}), ...(Object.keys(marks).length ? { marks } : {}), ...(Object.keys(covers).length ? { covers } : {}) });
     const used = material.filter(m => shown.has(m.id)), recordings = new Map(used.map(m => [m.id, m.file])), clean = choice.recorded ? null : await findShots(project, used, signal, step);
     step('render', 'Собираю видео', 0);
@@ -514,8 +515,8 @@ export function createFilmRunner(deps: Deps) {
     saving = true;
     const say = (note: string) => { if (state.job) set({ job: { ...state.job, note: chained?.signal.aborted ? LAST : note, progress: null, saving: true } }); };
     const picture = { project, film: made.file, seconds: made.seconds, recordings, title: outline.title, facts: outline.facts, ...told(project, used) };
-    let [cover, ...spare]: readonly Blob[] = former?.cover ? [former.cover.blob, ...former.spare] : [], coverProblem: string | undefined;
     const turn = Math.max(0, deps.stock().films - (mode === 'again' ? 1 : 0));
+    let [cover, ...spare]: readonly Blob[] = former?.cover ? [former.cover.blob, ...former.spare] : [], coverProblem: string | undefined;
     if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed, turn }); } catch (error) { coverProblem = messageOf(error); } }
     // The wordings below the videos take turns.
     const placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit, turn), comment: firstComment(project, material, turn), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;

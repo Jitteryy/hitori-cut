@@ -1,5 +1,5 @@
 import type {Project,SavedSource} from './project';
-import type {VideoSource} from './contracts';
+import type {Segment,VideoSource} from './contracts';
 import {fullVideoSegments,validateEditedVideo,validateFullVideo} from './full-video';
 import {validateSegments} from './planner';
 /** Exact IDs first; a unique name/size/duration match supports re-downloaded originals with a new mtime. */
@@ -8,6 +8,11 @@ export function findSavedSource(saved:SavedSource[],file:Pick<File,'name'|'size'
   const compatible=(item:SavedSource)=>!used.has(item.id)&&item.name===file.name&&item.size===file.size&&Math.abs(item.duration-duration)<=.15;
   const exact=saved.find(item=>item.id===id&&compatible(item));if(exact)return exact;
   const matches=saved.filter(compatible);return matches.length===1?matches[0]:undefined;
+}
+
+/** A copy kept with a project is the same file. Its sound may outlast the picture, so only a file that ends before its pieces do is refused. */
+export function coversPieces(id:string,pieces:readonly Segment[],measured:number):boolean{
+  return pieces.every(piece=>piece.sourceId!==id||piece.start+piece.duration<=measured+.05);
 }
 
 /** The main sound of a draft in the library: by its id, or by its name when only one sound has that name. */

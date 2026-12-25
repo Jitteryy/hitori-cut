@@ -16,7 +16,7 @@ import {useMonitorTools} from './MonitorTools';
 import {readDraft,writeDraft,removeDraft} from './draft';
 import type {EditorDraft} from './draft';
 import {applyPreset,strongOpening,inspectMontage} from './montage-tools';
-import {findSavedSound,findSavedSource,reconcileProjectSources} from './relink';
+import {coversPieces,findSavedSound,findSavedSource,reconcileProjectSources} from './relink';
 import {cutVideoRange,fullVideoSegments,validateEditedVideo,validateFullVideo} from './full-video';
 import {keepVideoRange} from './keep-video-range';
 import ProjectShelf,{type ShelfMode} from './ProjectShelf';
@@ -728,7 +728,7 @@ function App(){
       const loaded:Source[]=[];
       for(const [index,file] of saved.videos.entries()){
         const source=project.sources[index],meta=await getVideoMetadata(file,controller.signal);
-        if(Math.abs(meta.duration-source.duration)>.05)throw new Error('Длительность сохранённой записи изменилась. Монтаж не заменён.');
+        if(!coversPieces(source.id,project.segments,meta.duration))throw new Error('Длительность сохранённой записи изменилась. Монтаж не заменён.');
         const {url,image}=await prepareSourcePreview(file,controller.signal,sourceUrls,thumbnail);temp.push(url);
         loaded.push({...source,file,url,width:meta.width,height:meta.height,thumbnail:image,analyzed:!!source.candidates.length,audioAvailable:null});
       }

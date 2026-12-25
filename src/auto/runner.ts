@@ -136,6 +136,12 @@ export const strong = (edit: AutoEdit): boolean => edit.eliminations >= 4 && edi
 export const crisp = (scan: Pick<Scan, 'width' | 'height' | 'fps' | 'clutter' | 'words' | 'duration'>, names?: Names): boolean => Math.min(scan.width, scan.height) >= 680 && nameless(names) && scan.fps >= 28 && scan.clutter < .18 && covered(scan.words, [{ start: 0, end: scan.duration }]) < .4;
 type Seen = { source: Pick<VideoSource, 'id'>; scan: Omit<Facts, 'score'>; clip?: Clip };
 const footageOf = ({ source, scan, clip }: Seen): Footage => ({ sourceId: source.id, duration: scan.duration, events: scan.events, shots: scan.shots, moments: clip?.moments, jumps: scan.jumps, light: scan.light, words: scan.words.times });
+/** The same recording without results that were shown already. They still stand there, so no piece may run into them. */
+const without = (seen: Seen, shown: readonly number[]): Seen => ({ ...seen, scan: { ...seen.scan, events: seen.scan.events.map(e => familiar([e], shown.map(at => ({ at }))) ? { ...e, own: false } : e) } });
+/** The usual lengths of a reel. How long the one was that another browser made is not known, so whatever any of them would show counts as shown. */
+const LENGTHS = [15.5, 17, 18.5, 20, 21.5];
+/** With fewer unseen kills than this a second reel of the same recording is not worth making. */
+const ENOUGH = 3;
 /** Of two clips with fights the clearer one wins a close race, and the one that loses less at the top. */
 const worth = (edit: AutoEdit, scan: Pick<Scan, 'height'>, clip: Clip, names?: Names): number => edit.score + clip.clarity * .5 + (scan.height >= 1000 ? .5 : 0) - (names?.cut ?? 0) * 2;
 /** A clip in line and what its counted kills promise: 4 is strong and clear, 3 was not counted yet, 2 is clear, 1 soft or covered by somebody's words, 0 too short on its own. */
@@ -261,8 +267,22 @@ export function createRunner(deps: Deps) {
   }
 
   function plans(material: readonly Seen[], voice: VoiceKit, taste: Taste, limit = 6, shown: readonly Shown[] = []): AutoEdit[] {
-    const fps = outputFps(material.map(m => m.scan));
-    return planEdits(material.map(footageOf), reelSeconds(voice.duration, fps), fps, taste, limit, shown);
+    const fps = outputFps(material.map(m => m.scan)), edits = planEdits(material.map(unspent), reelSeconds(voice.duration, fps), fps, taste, limit, shown);
+    return material.some(m => timesElsewhere(m)) ? edits.filter(e => e.eliminations >= ENOUGH) : edits;
+  }
+  const timesElsewhere = ({ clip }: Seen): number => clip && state.memory.elsewhere?.[clip.id] || 0, rests = new WeakMap<Seen['scan']['events'], Footage>();
+  /** What other browsers have left of a recording: every one of them began with nothing and took the best of the rest. */
+  function unspent(seen: Seen): Footage {
+    const known = rests.get(seen.scan.events), fps = outputFps([seen.scan]), taste = rulesFrom({ kills: 0, gaps: 0, quality: 0, effects: 0 });
+    let rest = seen;
+    if (!known) for (let left = timesElsewhere(seen); left > 0; left--) {
+      const shown = LENGTHS.flatMap(length => planEdits([footageOf(rest)], length, fps, taste, 1).flatMap(results)).map(r => r.at);
+      // Too little for a reel of its own: then it went into one together with another recording.
+      rest = without(rest, shown.length ? shown : rest.scan.events.map(e => e.result));
+    }
+    const footage = known ?? footageOf(rest);
+    rests.set(seen.scan.events, footage);
+    return footage;
   }
 
   /** Plans by the page's own look, and where that gives nothing by the numbers that promised an edit: a tenth of a second can decide whether the last kill still fits in. */
@@ -346,7 +366,7 @@ export function createRunner(deps: Deps) {
       if (repeated(scan, known)) continue;
       const edit = plans([seen], opened.voice, rules, 1)[0];
       if (edit) rated.push({ clip, level: !crisp(scan, scan.names) ? 1 : strong(edit) ? 4 : 2, value: worth(edit, scan, clip, scan.names) });
-      else { poor++; const { events, seconds: enough } = shortage([footageOf(seen)], rules); if (events >= 2) rated.push({ clip, level: 0, value: enough }); }
+      else { poor++; const { events, seconds: enough } = shortage([unspent(seen)], rules); if (events >= 2) rated.push({ clip, level: 0, value: enough }); }
       if (i % 4 === 3) await quick(signal);
     }
     for (const [i, clip] of list.entries()) if (!known.has(clip.id)) rated.push({ clip, level: 3, value: -i });
@@ -583,7 +603,7 @@ export function createRunner(deps: Deps) {
     // A soft or covered picture wins only when nothing clear was found.
     if (good.length) return good[0];
     // Two short recordings together may still carry the voice.
-    const rich = short.map(m => ({ m, ...shortage([footageOf(m)], rules) })).filter(r => r.events >= 2).sort((a, b) => b.seconds - a.seconds);
+    const rich = short.map(m => ({ m, ...shortage([unspent(m)], rules) })).filter(r => r.events >= 2).sort((a, b) => b.seconds - a.seconds);
     for (const pick of [rich.slice(0, 2), rich.slice(0, 3)]) if (pick.length > 1) {
       const material = pick.map(r => r.m), edits = plans(material, opened.voice, rules);
       if (edits.length) return { material, edits };

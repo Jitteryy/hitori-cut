@@ -375,6 +375,17 @@ test('browsers that know nothing of each other give their reels other titles and
   const alone=[];for(const times of [RICH,[5,9,15,21,30,37,44,50],[3,8,13,19,26,33,41,48],[6,12,17,24,31,36,43,52]])alone.push((await made(times)).title.replace(/\d+/g,'N'));
   assert.ok(new Set(alone).size>=3,alone.join(' | '));
 });
+test('a second browser makes another reel of the same recording, only of kills the first has left, or none',async()=>{
+  const nothing=readMemory({getItem:()=>null,setItem:()=>{}}),many=Array.from({length:26},(_,i)=>4+i*5.3+(i*7%5)*.31),at=(w:ReturnType<typeof world>)=>w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result));
+  const browser=(times:number[],elsewhere:Record<string,number>,length=18.2)=>world({one:scan(times,{duration:160,shots:[{start:0,end:160}]})},{readMemory:()=>({...nothing,elsewhere}),
+    kit:()=>withVoice({...EMPTY_KIT},{soundId,name:'voice',duration:length,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]}),verify:async()=>({duration:length+.4,width:1080,height:1920}),render:async(request:ExportRequest)=>({blob:new Blob(['mp4']),width:1080,height:1920,duration:request.segments.reduce((n,s)=>n+s.duration,0)}) as unknown as ExportResult});
+  // The narrations of the three have different lengths, and none knows how long the others were.
+  const reels:number[][]=[];for(const [i,length] of [18.2,15.6,20.4].entries()){const w=browser(many,i?{one:i}:{},length);assert.equal(await w.runner.auto(),true,w.runner.get().problem?.text);reels.push(at(w));}
+  for(const [i,mine] of reels.entries()){assert.ok(mine.length>=3);for(const before of reels.slice(0,i)){assert.ok(!mine.some(t=>before.includes(t)),`reel ${i+1} repeats ${mine.filter(t=>before.includes(t))}`);assert.notEqual(mine[0],before[0]);}}
+  // Nine kills are one reel: what is left of them makes no second one.
+  const few=browser([4,10,16,22,28,34,40,46,52],{one:1});assert.equal(await few.runner.auto(),false);assert.equal(few.runner.get().problem?.kind,'fights');assert.ok(!few.log.includes('render'));
+  assert.equal(await browser([4,10,16,22,28,34,40,46,52],{other:1}).runner.auto(),true,'another recording is not touched');
+});
 test('a title with the number of kills always comes with the counter, however many knocks lie between them',async()=>{
   const fights=(kinds:string)=>scan([],{events:[...kinds].map((k,i)=>event([4,10,16,22,28,34,40,46][i],k==='k'?'elimination':'knock'))}),named:string[]=[];
   for(const [i,kinds] of ['kookkook','koookkok','kookokkk','kkoookko','okkookoo','kokokoko'].entries()){

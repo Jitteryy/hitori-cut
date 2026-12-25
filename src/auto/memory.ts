@@ -22,6 +22,7 @@ export type Memory = {
   /** Clips of videos that were made elsewhere, for example in another browser. The person gave their links. */
   used: string[];
   /** The number of the first reel made here, when several browsers share one work: the titles go on from there. */ turn?: number;
+  /** How often such browsers were given a clip before this one. Each made a reel of the best that was left in it, so here only the rest is for use. */ elsewhere?: Record<string, number>;
   /** Only in the notes of earlier versions: complaints about reels made before this time were reset. They are dropped on reading, and it is 0 from then on. */ forgiven: number;
 };
 export type MemoryStore = Pick<Storage, 'getItem' | 'setItem'>;
@@ -52,12 +53,13 @@ export function readMemory(store: MemoryStore | undefined = siteStore()): Memory
     unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && typeof r.why === 'string' && Object.hasOwn(LASTS, r.why) && (r.why !== 'fights' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'], ...(time(r.length) ? { length: time(r.length) } : {}) }] : []),
     used: (rows(raw.used, MAX_USED) as unknown[]).filter((id): id is string => typeof id === 'string' && /^3x[a-z0-9]{13}$/.test(id)),
     ...(Number.isSafeInteger(raw.turn) && raw.turn as number >= 0 ? { turn: raw.turn as number } : {}),
+    ...(raw.elsewhere && typeof raw.elsewhere === 'object' ? { elsewhere: Object.fromEntries(Object.entries(raw.elsewhere).filter(([id, times]) => /^3x[a-z0-9]{13}$/.test(id) && Number.isSafeInteger(times) && times > 0).slice(-MAX_USED)) } : {}),
     forgiven: 0,
   };
 }
 /** Private browsing may refuse storage. The edit itself must not fail because of that. */
 export function writeMemory(memory: Memory, store: MemoryStore | undefined = siteStore()): boolean {
-  try { store?.setItem(KEY, JSON.stringify({ reels: memory.reels.slice(-MAX_REELS), unsuitable: memory.unsuitable.slice(-MAX_UNSUITABLE), used: memory.used.slice(-MAX_USED), turn: memory.turn, forgiven: memory.forgiven, refusals: REFUSALS })); return true; }
+  try { store?.setItem(KEY, JSON.stringify({ reels: memory.reels.slice(-MAX_REELS), unsuitable: memory.unsuitable.slice(-MAX_UNSUITABLE), used: memory.used.slice(-MAX_USED), turn: memory.turn, elsewhere: memory.elsewhere, forgiven: memory.forgiven, refusals: REFUSALS })); return true; }
   catch { return false; }
 }
 

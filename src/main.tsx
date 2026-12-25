@@ -57,6 +57,7 @@ import './ui/shell.css';
 import './ui/feed.css';
 import './ui/archive.css';
 import './ui/editor.css';
+import './ui/touch.css';
 import {continuousFootage,type ClipEdit} from './clip-edit';
 import {panCrop,panShift,pictureClip,pictureRatio,pictureStyle,punchScale} from './picture';
 

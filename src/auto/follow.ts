@@ -1,4 +1,5 @@
 import type { Pan, Segment } from '../contracts';
+import { MAX_PAN } from '../picture';
 import type { FightEvent } from './events';
 import { SIGHTS, type Seen } from './sight';
 
@@ -51,5 +52,6 @@ export function follow({ start, duration }: Pick<Segment, 'start' | 'duration'>,
   const reach = Math.ceil(SOFT * 2.5 / STEP), weights = Array.from({ length: reach * 2 + 1 }, (_, k) => Math.exp(-.5 * ((k - reach) * STEP / SOFT) ** 2)), all = weights.reduce((a, b) => a + b, 0);
   const path = goal.map((_, i) => weights.reduce((sum, w, k) => sum + w * goal[Math.min(count - 1, Math.max(0, i + k - reach))], 0) / all);
   if (Math.max(...path.map(Math.abs)) < WORTH) return undefined;
-  return path.map((x, i) => [Math.round(at(i) * 1e4) / 1e4, Math.round(x / stays * 1e4) / 1e4] as const);
+  // Where a name and black bars are cut away less of the height is left, and the same way is a larger share of it: beyond this the export refuses the piece.
+  return path.map((x, i) => [Math.round(at(i) * 1e4) / 1e4, Math.round(Math.min(MAX_PAN, Math.max(-MAX_PAN, x / stays)) * 1e4) / 1e4] as const);
 }

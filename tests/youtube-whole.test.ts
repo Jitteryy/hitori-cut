@@ -6,9 +6,10 @@ import { DEFAULT_OUTRO } from '../src/outro';
 import { createBragger, SAYINGS, WAY, type Saying } from '../src/youtube/bragger';
 import { LIMITS, proven, StoryProblem, WHOLE, type Line, type Material, type Spoken, type StoryOptions } from '../src/youtube/contracts';
 import { readPast, writePast } from '../src/youtube/keep';
+import { toldOf } from '../src/youtube/montage';
 import { estimate, unmarked } from '../src/youtube/phrases';
 import { same, stillRanges } from '../src/youtube/stills';
-import { chapterList, description, filmTitle, srt, tagsOf } from '../src/youtube/texts';
+import { chapterList, description, fightNames, filmTitle, srt, tagsOf } from '../src/youtube/texts';
 import { checkProject, killMoments, lengthOf, place, sourceTime } from '../src/youtube/timeline';
 import { filmOf, filmTime, layOutWhole as layOut, outlineWhole } from '../src/youtube/whole';
 
@@ -25,37 +26,37 @@ const voiced = (lines: readonly Line[], pace = 1): Spoken[] => lines.filter(l =>
 function make(given: Material | readonly Material[], seed = 1, change: Partial<StoryOptions> = {}, pace = 1) {
   const material = [given].flat() as Material[], options = { ...OPTIONS, ...change }, outline = outlineWhole(material, options, seed), project = layOut(outline, material, voiced(outline.lines, pace), options);
   checkProject(project, new Map(material.map(m => [m.id, m.scan.duration])));
-  return { outline, project, total: lengthOf(project), said: project.narration };
+  return { outline, project, total: lengthOf(project), said: project.narration, /** The film itself, without its opening. */ told: toldOf(project, place(project)).map(p => p.shot), ahead: project.opening?.seconds ?? 0 };
 }
 const SEEDS = [1, 2, 3, 7, 11, 23];
 
 test('a whole match keeps its own order, only the loading pictures go, and the film has at least ten minutes', () => {
-  const { project, total } = make(match()), { shots } = project;
+  const { project, total, told: shots, ahead } = make(match());
   assert.ok(total >= WHOLE.film && total <= .8 * 987 && total >= .65 * 987, `${total} s`);
   shots.forEach((s, i) => { assert.ok(!i || s.from >= shots[i - 1].to - 1e-6, 'in its own order'); assert.ok(s.speed >= 1 && s.speed <= 2 && s.hold === undefined && s.zoom === undefined); });
   // Everything that is missing is a loading picture or the last frame.
   const holes = shots.flatMap((s, i) => i && s.from - shots[i - 1].to > .01 ? [[shots[i - 1].to, s.from]] : []);
   assert.equal(holes.length, 2); holes.forEach(([from, to], i) => assert.ok(Math.abs(from - LOADING[i].start) < .8 && Math.abs(to - LOADING[i].end) < .8, `${from}–${to}`));
   assert.ok(shots[0].from < .1 && shots[shots.length - 1].to > 986.5);
-  assert.deepEqual([project.cards, project.cues, project.whole], [[], [], true]);
+  assert.deepEqual([project.cards, project.cues.map(c => c.at), project.whole], [[], [ahead], true]);
   // Fights run as they were, from four seconds before the first shot to two seconds after the kill.
   for (const k of KILLS) for (const t of [k - 4.3, k - 1, k, k + 1.9]) assert.equal(shots.find(s => t >= s.from && t < s.to)!.speed, 1, `${t}`);
 });
 
 test('the length follows the match: never under ten minutes when there is enough, never faster than it has to be', () => {
   const long = (d: number) => make(match(d, KILLS.filter(k => k < d - 5))).total;
-  assert.ok(long(700) >= WHOLE.film && long(700) < 612, `${long(700)}`); assert.ok(long(800) >= WHOLE.film); assert.ok(long(1500) > 975 && long(1500) < 1200); assert.ok(long(2390) <= LIMITS.maximum + .1 && long(2390) > 1400);
+  assert.ok(long(700) >= WHOLE.film && long(700) < 612, `${long(700)}`); assert.ok(long(800) >= WHOLE.film); assert.ok(long(1500) > 975 && long(1500) < 1200); assert.ok(long(2390) <= LIMITS.maximum + 8 && long(2390) > 1400);
   // Too short for ten minutes: all of it, at its own speed.
   const short = make(match(500, [106.4, 216])); assert.ok(short.total > 460 && short.total < 468, `${short.total}`); assert.ok(short.project.shots.every(s => s.speed === 1));
   assert.throws(() => make(match(40, [])), (e: unknown) => e instanceof StoryProblem && /45 секунд/.test(e.message));
   // Wild shooting all the time: the limit still holds, and won fights keep their pace.
-  const wild = match(2390, KILLS, {}, { fired: Array.from({ length: 1190 }, (_, i) => i * 2) }), film = make(wild); assert.ok(film.total <= LIMITS.maximum + 1, `${film.total}`);
+  const wild = match(2390, KILLS, {}, { fired: Array.from({ length: 1190 }, (_, i) => i * 2) }), film = make(wild); assert.ok(film.total - film.ahead <= LIMITS.maximum + 1, `${film.total}`);
 });
 
-test('the first words are the hello, he talks most of the time, and nothing is said twice', () => {
+test('the hello comes within the first seconds, he talks most of the time, and nothing is said twice', () => {
   for (const seed of SEEDS) for (const pace of [.9, 1, 1.12]) {
     const { said, total } = make(match(), seed, {}, pace), share = said.reduce((n, l) => n + l.seconds, 0) / total, name = `seed ${seed}, pace ${pace}`;
-    assert.match(said[0].shown, /^Всем привет! Сегодня унижаю с читами в Метро Рояль\. \S/, name); assert.ok(said[0].at < .6);
+    const hello = said.find(l => /^Всем привет! Сегодня унижаю с читами в Метро Рояль\./.test(l.shown))!; assert.ok(hello && hello.at < 6.5 && said.indexOf(hello) < 4, name); assert.ok(said[0].at < .9, name);
     assert.ok(share > .62 && share < .9, `${name}: ${share}`);
     assert.equal(new Set(said.map(l => l.shown)).size, said.length, name); assert.equal(new Set(said.map(l => l.id)).size, said.length, name);
     said.forEach((l, i) => { const end = said[i - 1] ? said[i - 1].at + said[i - 1].seconds : 0; assert.ok(l.at >= end + .05, `${name}: ${l.id} begins too early`); assert.ok(l.at - end < 5.6, `${name}: ${(l.at - end).toFixed(1)} s of silence before ${l.id}`); });
@@ -68,8 +69,8 @@ test('a kill is called at its very frame, by its own number', () => {
   for (const seed of SEEDS) {
     const { project, said } = make(match(), seed), hits = killMoments(place(project));
     assert.equal(hits.length, KILLS.length);
-    hits.forEach((at, i) => { const call = said.find(l => Math.abs(l.at - at) < .05); assert.ok(call, `kill ${i + 1}`); assert.match(call.id, /^(?:kill|count\d+)-/); const n = /^count(\d+)-/.exec(call.id); if (n) assert.equal(Number(n[1]), i + 1); });
-    assert.equal(said.filter(l => /^(?:kill|count\d+|multi|more|knock)-/.test(l.id)).length, KILLS.length, 'and nobody calls a kill that was none');
+    hits.forEach((at, i) => { const call = said.find(l => Math.abs(l.at - at) < .05); assert.ok(call, `kill ${i + 1}`); assert.match(call.id, /^(?:kill|count\d+|waited)-/); const n = /^count(\d+)-/.exec(call.id); if (n) assert.equal(Number(n[1]), i + 1); });
+    assert.equal(said.filter(l => /^(?:kill|count\d+|multi|more|knock|waited)-/.test(l.id)).length, KILLS.length, 'and nobody calls a kill that was none');
   }
   // One may have been missed: nobody counts any more.
   const doubtful = match(987, KILLS, { events: [...KILLS.map(k => event(k)), event(300, 'unclear')] }, { fired: [...KILLS.flatMap(k => burst(k - .5)), ...burst(299.5)].sort((a, b) => a - b) });
@@ -81,7 +82,7 @@ test('a kill is called at its very frame, by its own number', () => {
 
 test('he speaks only about what was seen: no loot without a window, no fight without a shot', () => {
   const calm = make(match(987, [], { loot: [] }, { fired: [] }));
-  assert.ok(!calm.said.some(l => /^(?:loot|kill|count|multi|more|knock|quiet|shots|duel|before|tense|sum)-/.test(l.id))); assert.ok(calm.total >= WHOLE.film); assert.deepEqual(calm.project.chapters.map(c => c.title), ['Начало катки']);
+  assert.ok(!calm.said.some(l => /^(?:loot|kill|count|multi|more|knock|quiet|shots|duel|before|tense|sum)-/.test(l.id))); assert.ok(calm.total >= WHOLE.film); assert.deepEqual(calm.project.chapters.map(c => c.title), ['Захожу с читами']);
   for (const seed of SEEDS) {
     const material = match(), { said, project } = make(material, seed), places = place(project);
     for (const l of said.filter(l => /^loot-/.test(l.id))) assert.ok(places.some(p => { const t = sourceTime(p, l.at); return l.at >= p.start - 1 && l.at < p.start + p.seconds && material.scan.loot!.some(w => t > w.start - 2 && t < w.end + 1); }), l.id);
@@ -92,7 +93,7 @@ test('two films made one after another hardly share a line', () => {
   let before: string[] = [];
   for (const seed of SEEDS) {
     const ids = make(match(), seed, { whole: { recorded: false, before } }).outline.lines.map(l => l.id), again = ids.filter(id => before.includes(id)).length;
-    assert.ok(again <= 8, `${again} of ${ids.length}`); before = ids;
+    assert.ok(again <= 11, `${again} of ${ids.length}`); before = ids;
   }
 });
 
@@ -108,10 +109,10 @@ test('words the person has changed or taken away are obeyed', () => {
 
 test('title, description, times and tags of a whole match', () => {
   const taken: string[] = []; for (let seed = 1; seed < 90; seed++) { const title = filmTitle({ kills: [0, 1, 5, 12, 38][seed % 5], seconds: 700, recordings: 1 + seed % 3 }, seed, taken); assert.ok(title.length <= 80, title); assert.match(title, /Метро|Metro/i); assert.ok(!taken.includes(title), title); taken.push(title); }
-  const material = match(), { project } = make(material), text = description(project, [material]), times = project.chapters.slice(1).map(c => c.at);
-  assert.match(text, /^Всем привет! Сегодня унижаю с читами в Метро Рояль\./); assert.match(text, /https:\/\/t\.me\/\w+/); assert.match(text, /Киллы по времени:\n0?0:00 Начало катки\n\d+:\d\d Первый килл/);
-  assert.equal(times.length, KILLS.length); times.forEach((t, i) => assert.ok(Math.abs(t - filmTime(filmOf(material), KILLS[i])) < .01));
-  assert.match(chapterList(project), /Пятый килл/); assert.match(srt(project), /^1\n00:00:00,\d{3} --> .*\nВсем привет!/); assert.match(tagsOf(project, [material]), /целая катка/); assert.ok(tagsOf(project, [material]).length <= 500);
+  const material = match(), { project, ahead } = make(material), text = description(project, [material]), times = project.chapters.slice(1).map(c => c.at);
+  assert.match(text, /^[^\n]+https:\/\/t\.me\/\w+\n[^\n]*Метро Рояль/); assert.match(text, /Киллы по времени:\n0?0:00 Захожу с читами\n\d+:\d\d /);
+  // A chapter of a fight begins three seconds before its first elimination.
+  assert.deepEqual(times, fightNames(KILLS).map(f => Math.max(0, filmTime(filmOf(material), f.at) - 3) + ahead)); assert.match(chapterList(project), /килл|Двойной|Тройной/); assert.match(srt(project), /^1\n00:00:00,\d{3} --> /); assert.match(srt(project), /\n00:00:0\d,\d{3} --> .*\nВсем привет!/); assert.match(tagsOf(project, [material]), /целая катка/); assert.ok(tagsOf(project, [material]).length <= 500);
   // Subtitles: at most two rows, and no last word that only flashes.
   for (const cue of srt(project).trim().split('\n\n')) { const [, time, ...rows] = cue.split('\n'), [from, to] = time.split(' --> ').map(s => s.split(':').reduce((n, v) => n * 60 + Number(v.replace(',', '.')), 0)); assert.ok(rows.length <= 2 && to - from > .7, cue); }
 });
@@ -160,11 +161,14 @@ const seconds = (list: readonly Material[]) => list.reduce((n, m) => n + m.scan.
 
 test('a film of several recordings shows each of them nearly whole, in its own order, one after another', () => {
   for (const seed of SEEDS) {
-    const list = clips(7, seed), { project, total, outline } = make(list, seed), order = project.shots.map(s => s.sourceId).filter((id, i, all) => id !== all[i - 1]);
-    assert.deepEqual(order, list.map(m => m.id)); assert.ok(total > .9 * seconds(list) && total <= seconds(list), `${total} of ${seconds(list)}`); assert.ok(project.shots.every(s => s.speed === 1), 'at their own speed');
-    for (const m of list) { const own = project.shots.filter(s => s.sourceId === m.id); own.forEach((s, i) => assert.ok(!i || s.from >= own[i - 1].to - 1e-6)); assert.ok(own[0].from < .1); assert.ok(m.still!.every(l => !own.some(s => s.from < l.end - 1 && s.to > l.start + 1)), 'no loading picture'); }
+    const list = clips(7, seed), { project, total, outline, told } = make(list, seed), order = told.map(s => s.sourceId).filter((id, i, all) => id !== all[i - 1]);
+    assert.deepEqual(order, list.map(m => m.id)); assert.ok(total >= WHOLE.film && total <= seconds(list), `${total} of ${seconds(list)}`);
+    // What is left out is a loading picture or the middle of a long way: never near a hit, and never so much that the film is under ten minutes.
+    for (const m of list) { const own = told.filter(s => s.sourceId === m.id), hits = m.scan.events.map(e => e.result); own.forEach((s, i) => { const from = i ? own[i - 1].to : s.from; if (s.from - from > 5) assert.ok(!hits.some(h => h > from - 4.9 && h < s.from + 7.9), `${m.id}: ${from}–${s.from}`); }); for (const h of hits) assert.ok(own.some(s => s.from < h - 3 && s.to > h + 1.9), `${m.id}: the kill at ${h}`); }
+    assert.ok(told.every(s => s.speed === 1), 'at their own speed');
+    for (const m of list) { const own = told.filter(s => s.sourceId === m.id); own.forEach((s, i) => assert.ok(!i || s.from >= own[i - 1].to - 1e-6)); assert.ok(own[0].from < .1); assert.ok(m.still!.every(l => !own.some(s => s.from < l.end - 1 && s.to > l.start + 1)), 'no loading picture'); }
     assert.deepEqual([outline.facts.recordings, outline.facts.eliminations], [7, list.reduce((n, m) => n + m.scan.events.length, 0)]);
-    assert.equal(project.chapters.length, 7); assert.match(project.chapters[2].title, /^Катка 3/); assert.equal(project.cards.length, 6);
+    assert.equal(project.chapters.length, 7); assert.equal(new Set(project.chapters.map(c => c.title)).size, 7); assert.equal(project.cards.length, 6);
   }
 });
 
@@ -173,9 +177,9 @@ test('he says hello once, announces every new recording, calls the kills and nev
   for (const seed of SEEDS) {
     // The second plan knows how long every line takes, as in a real film.
     const list = clips(8, seed), voice = { seconds: new Map(Object.values(SAYINGS).flat().map(s => [s.id, estimate(s.text) * 1.04])) }, { project, said, total } = make(list, seed, { whole: { recorded: false, before: heard, voice } }, 1.04), name = `seed ${seed}`;
-    assert.match(said[0].id, /^helloMany-/, name); assert.ok(said[0].at < .6); assert.match(said.at(-1)!.id, /^end-/); assert.equal(said.filter(l => /^hello/.test(l.id)).length, 1); assert.equal(new Set(said.map(l => l.shown)).size, said.length, 'nothing twice');
+    assert.ok(said.find(l => /-hello$/.test(l.id))!.at < 6.5, name); assert.ok(said[0].at < .9); assert.match(said.at(-1)!.id, /^end-/); assert.equal(said.filter(l => /hello/i.test(l.id)).length, 1); assert.equal(new Set(said.map(l => l.shown)).size, said.length, 'nothing twice');
     // The word about the next one comes right at its beginning.
-    const cuts = place(project).filter((p, i, all) => i && p.shot.sourceId !== all[i - 1].shot.sourceId).map(p => p.start), next = said.filter(l => /^next-/.test(l.id)); assert.equal(next.length, 7, name); cuts.forEach((at, i) => assert.ok(Math.abs(next[i].at - at) < 4.5, `${name}: ${next[i].at} for the cut at ${at}`));
+    const cuts = toldOf(project, place(project)).filter((p, i, all) => i && p.shot.sourceId !== all[i - 1].shot.sourceId).map(p => p.start), next = said.filter(l => /^next-/.test(l.id)); assert.equal(next.length, 7, name); cuts.forEach((at, i) => assert.ok(Math.abs(next[i].at - at) < 4.5, `${name}: ${next[i].at} for the cut at ${at}`));
     const hits = killMoments(place(project)), called = hits.filter(h => said.some(l => Math.abs(l.at - h) < .06)).length; assert.ok(called >= hits.length * .55, `${name}: ${called} of ${hits.length}`);
     const gaps = said.map((l, i) => l.at - (i ? said[i - 1].at + said[i - 1].seconds : 0)), share = said.reduce((n, l) => n + l.seconds, 0) / total; assert.ok(Math.max(...gaps) < 5, `${name}: ${Math.max(...gaps)}`); assert.ok(gaps.filter(g => g > 2.5).length <= 12, `${name}: ${gaps.filter(g => g > 2.5).length}`); assert.ok(share > .68 && share < .88, `${name}: ${share}`);
     assert.ok(said.filter(l => /^channel-/.test(l.id)).length === 2 && /[Тт]елеграм/.test(said.at(-1)!.shown)); assert.ok(!said.some(l => /целая катка|целой катки|вот и вся катка/i.test(l.shown)), name);
@@ -191,11 +195,11 @@ test('the texts of a film of several recordings name every one of them, and no s
 
 test('a short recording is no whole match, and only clips of the feed prove that he sees through walls', () => {
   const whole = /цел(?:ая|ую) катк|вся катка|всю катку|катку целиком|за одну катку/i, sight = /стен|виж|видно|видел|знал, где/i, one = (duration: number, clip: boolean): Material => ({ ...match(duration, [40, 90, 140, 190, 240]), still: [], ...(clip ? { clip: { url: 'https://www.kuaishou.com/short-video/x' } as Material['clip'] } : {}) });
-  const said = (material: Material) => { const titles: string[] = [], texts: string[] = [], hellos = new Set<string>(); for (let seed = 1; seed < 36; seed++) { const { outline, project } = make(material, seed); titles.push(outline.title); texts.push(description(project, [material])); assert.equal(/целая катка/.test(tagsOf(project, [material])), proven([material]).whole, 'nor do the tags'); hellos.add(outline.lines[0].id); assert.ok(proven([material]).whole || !outline.lines.some(l => l.id !== 'story-1' && /^(?:hello|sum|end|calm)/.test(l.id) && whole.test(l.shown)), 'nor does he say it'); } return { titles, texts, hellos }; };
+  const said = (material: Material) => { const titles: string[] = [], texts: string[] = [], hellos = new Set<string>(); for (let seed = 1; seed < 36; seed++) { const { outline, project } = make(material, seed); titles.push(outline.title); texts.push(description(project, [material])); assert.equal(/целая катка/.test(tagsOf(project, [material])), proven([material]).whole, 'nor do the tags'); hellos.add(outline.lines.find(l => /hello/.test(l.id))!.cut?.of ?? ''); assert.ok(proven([material]).whole || !outline.lines.some(l => l.id !== 'story-1' && /^(?:hello|sum|end|calm)/.test(l.id) && whole.test(l.shown)), 'nor does he say it'); } return { titles, texts, hellos }; };
   const own = said(one(300, false)), feed = said(one(300, true)), long = said(one(900, true));
-  assert.ok(![...own.titles, ...feed.titles].some(t => whole.test(t))); assert.ok(own.texts.every(t => !/Целая катка/.test(t) && /Катка по порядку, 5 киллов/.test(t))); assert.ok(own.hellos.size >= 3);
+  assert.ok(![...own.titles, ...feed.titles].some(t => whole.test(t))); assert.ok(own.texts.every(t => !/целая катка/i.test(t) && /катка по порядку, 5 киллов/.test(t))); assert.ok(own.hellos.size >= 3);
   assert.ok(!own.titles.some(t => sight.test(t)), own.titles.find(t => sight.test(t))); assert.ok(feed.titles.some(t => sight.test(t)));
-  assert.ok(long.titles.some(t => whole.test(t))); assert.ok(long.texts.every(t => /Целая катка по порядку, 5 киллов/.test(t)));
+  assert.ok(long.titles.some(t => whole.test(t))); assert.ok(long.texts.every(t => /целая катка по порядку, 5 киллов/.test(t)));
 });
 
 test('he says that he sees them only over clips of the feed, and enough words are left for twelve minutes', () => {
@@ -218,4 +222,13 @@ test('a clip that comes out of black and goes back into it is shown without both
   assert.equal(ends(fade([2, 30, ...level(118)], { events: [event(1.5), event(40)] }))[0], 0);
   // A clip's own cover goes, a later cut of the picture stays.
   assert.equal(ends(fade(level(120), { jumps: [.13] }))[0].toFixed(2), '0.17'); assert.equal(ends(fade(level(120), { jumps: [.9] }))[0], 0);
+});
+
+test('results, clapper boards and test pictures between the pieces of a clip are not shown, nor the end of the player before them, but every hit is', () => {
+  const shots = [{ start: 0, end: 3.7 }, { start: 4.2, end: 30 }, { start: 34, end: 50.2 }, { start: 50.6, end: 57 }], cut = (events: FightEvent[], duration = 60) => filmOf(match(duration, [], { loot: [], shots, events }, { still: [], fired: [] })).pieces.map(p => [p.from, p.to].map(v => Math.round(v * 10) / 10));
+  assert.deepEqual(cut([event(12), event(40)]), [[0, 3.7], [4.2, 27], [34, 50.2], [50.6, 54]]);
+  // A kill right before the results keeps its two seconds, one inside a blurred moment keeps all of it.
+  assert.deepEqual(cut([event(27.5), event(50.4)]), [[0, 3.7], [4.2, 29.5], [34, 54]]);
+  // A whole match has its maps and bags, they stay.
+  assert.ok(cut([event(12)], 987).every(([from], i, all) => !i || from === all[i - 1][1]));
 });

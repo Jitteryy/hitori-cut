@@ -7,6 +7,8 @@ check.json (narrator_judge.py). RULED.json: {file: true or false} for takes that
 Every take is only cleaned: silence at the ends and pauses over .35 s go, a little less mud and a little more presence, a soft compressor,
 one loudness. Then it becomes an Opus stream of its own; the streams of a theme stand one after another in a file (a chained Ogg, so any
 player plays it), and the index knows the bytes, the samples and the time of every word.
+A file of the present pack whose lines all still say the same stays as it is, under its name; new lines get files of their own. Without the
+old narrator-pack.json everything is built anew.
 """
 import hashlib, json, os, re, struct, subprocess, sys, tempfile, wave
 from concurrent.futures import ProcessPoolExecutor
@@ -16,7 +18,7 @@ import narrator_judge as judge
 
 SR, LUFS, PEAK, RATE = 48000, -16., .85, '48k'
 # Themes that are heard together lie together, so a film loads fewer files. A group over the limit becomes several files.
-GROUPS = [('hello', 'hello helloMany start next'), ('kill', 'kill knock multi more shots quiet'), ('count', 'count1 count2 count3 count4 count5 count6 count7 count8 count9 count10 duel tense'),
+GROUPS = [('hello', 'hello helloMany start next'), ('opening', 'halt third waited bet paid run late'), ('kill', 'kill knock multi more shots quiet'), ('count', 'count1 count2 count3 count4 count5 count6 count7 count8 count9 count10 duel tense'),
           ('sum', 'sum'), ('end', 'channel end endPlain'), ('before', 'before loot'), ('cheat', 'cheat'), ('boast', 'boast'), ('honest', 'honest'), ('viewer', 'viewer'), ('story', 'story'), ('loot', 'lootJoke'), ('calm', 'calm')]
 LIMIT = 1_150_000
 
@@ -157,11 +159,18 @@ if __name__ == '__main__':
     ff, lines, ruled, *runs = sys.argv[1:]; rows = json.load(open(lines, encoding='utf-8')); texts = {r['id']: r['text'] for r in rows}; theme = {r['id']: r['theme'] for r in rows}
     chosen = judge.choose(runs, texts, json.load(open(ruled, encoding='utf-8')) if os.path.exists(ruled) else {})
     good = {k: v[0] for k, v in chosen.items() if not v[1]}; left = [r['id'] for r in rows if r['id'] not in good]
-    out = 'public/narrator'; os.makedirs(out, exist_ok=True)
-    for f in os.listdir(out): os.remove(os.path.join(out, f))
-    files, index, seen = [], {}, []; jobs = int(os.environ.get('NARRATOR_JOBS', 1)); run = (lambda paths: ProcessPoolExecutor(jobs).map(kept, paths)) if jobs > 1 else (lambda paths: map(kept, paths))
+    out, note = 'public/narrator', 'src/youtube/narrator-pack.json'; os.makedirs(out, exist_ok=True); files, index, seen = [], {}, []
+    old = json.load(open(note, encoding='utf-8')) if os.path.exists(note) else {'files': [], 'lines': {}}
+    for n, f in enumerate(old['files']):
+        here = {i: e for i, e in old['lines'].items() if e[1] == n}
+        if all(i in texts and text_hash(texts[i]) == e[0] for i, e in here.items()): index.update({i: [e[0], len(files), *e[2:]] for i, e in here.items()}); files.append(f)
+    left = [i for i in left if i not in index]
+    for f in os.listdir(out):
+        if f not in {k['name'] for k in files}: os.remove(os.path.join(out, f))
+    jobs = int(os.environ.get('NARRATOR_JOBS', 1)); run = (lambda paths: ProcessPoolExecutor(jobs).map(kept, paths)) if jobs > 1 else (lambda paths: map(kept, paths))
     for name, themes in GROUPS:
-        ids = [r['id'] for r in rows if r['theme'] in themes.split() and r['id'] in good]; made = []
+        ids = [r['id'] for r in rows if r['theme'] in themes.split() and r['id'] in good and r['id'] not in index]; made = []
+        if not ids: continue
         for some in (ids[k:k + 24] for k in range(0, len(ids), 24)):
             done = list(run([good[i]['path'] for i in some]))
             for i, (x, places, pauses), s in zip(some, done, opus(ff, [d[0] for d in done])):
@@ -175,7 +184,7 @@ if __name__ == '__main__':
                 for i, s, count, times in group: index[i] = [text_hash(texts[i]), len(files), pos, len(s), count, times]; pos += len(s)
                 files.append({'name': file, 'size': len(data)}); print(file, len(group), len(data), flush=True); group, at = [], 0
     order = [r['id'] for r in rows if r['id'] in index]
-    open('src/youtube/narrator-pack.json', 'w', encoding='utf-8', newline='\n').write('{\n"files":[\n' + ',\n'.join(json.dumps(f, separators=(',', ':')) for f in files) + '\n],\n"lines":{\n' + ',\n'.join(f'{json.dumps(i)}:{json.dumps(index[i], separators=(",", ":"))}' for i in order) + '\n}}\n')
+    open(note, 'w', encoding='utf-8', newline='\n').write('{\n"files":[\n' + ',\n'.join(json.dumps(f, separators=(',', ':')) for f in files) + '\n],\n"lines":{\n' + ',\n'.join(f'{json.dumps(i)}:{json.dumps(index[i], separators=(",", ":"))}' for i in order) + '\n}}\n')
     counted = {}
     for r in rows:
         if '@' in r['id']:

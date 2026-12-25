@@ -32,6 +32,8 @@ export type Shot = {
   zoom?: { from: number; to: number; x: number; y: number };
   /** Source times of confirmed eliminations of the player. They are counted on the picture. */
   kills?: number[];
+  /** A second look at what was just seen (tricks.ts). Nothing in it is counted again. */
+  again?: true;
   /** Gain of the game's sound, 0..1.5. Slow motion plays the sound of a recording slower, under a held picture and a hurried piece it runs on at its own speed. Clean shots follow the picture (fire.ts). */
   sound: number;
 };
@@ -44,6 +46,8 @@ export type Line = {
   /** The same phrase for the subtitles file, with normal numbers and without marks. */
   shown: string;
   style: 'calm' | 'lively';
+  /** These words are heard inside a recorded phrase: its marked text, their first word and the one after the last. */
+  cut?: { of: string; from: number; to: number };
 };
 /** Speech of one phrase, one channel, -1..1, silence at both ends cut off. */
 export type Spoken = { id: string; pcm: Float32Array<ArrayBuffer>; rate: number; /** Only for recorded phrases: when every word sounds, in seconds from the first sample. */ words?: readonly Word[] };
@@ -56,7 +60,24 @@ export type Narration = Line & { at: number; seconds: number };
 export type Card = { kind: 'chapter' | 'accent'; at: number; seconds: number; text: string; /** A smaller line under a chapter title. */ note?: string };
 /** Quiet built-in sounds, made in code. */
 export type Cue = { kind: 'whoosh' | 'hit' | 'pop'; at: number; gain: number };
+export type Calm = { from: number; to: number; what: 'loot' | 'way' };
 export type Chapter = { at: number; title: string };
+/** What stands before the film itself (opening.ts). Its pieces are the first shots, without kills of their own: those count where they are told. Times are seconds of the film. */
+export type Opening = {
+  kind: 'stop' | 'bet' | 'run';
+  /** Here the film itself begins. */
+  seconds: number;
+  /** Eliminations shown in advance. */
+  hits: number[];
+  /** Painted words. `big`: for them alone the picture stands. */
+  words: { at: number; seconds: number; text: string; note?: string; big?: true }[];
+  /** The picture stands and has no colour. `hush`: there is no sound either. */
+  stop?: { from: number; to: number; hush: boolean };
+  /** The fight that was stopped: its recording and the second of the kill. It is shown to its end later. */
+  waits?: { sourceId: string; at: number };
+  /** So many eliminations are promised. */
+  goal?: number;
+};
 
 /** Everything the renderer needs besides the files. Plain data. */
 export type YouTubeProject = {
@@ -67,6 +88,8 @@ export type YouTubeProject = {
   trims?: Record<string, number>;
   /** Where somebody's words stay in the picture of a recording, by its id, as shares of it. Accents keep away from them. */
   marks?: Record<string, Area[]>;
+  /** Small lines of another cheat in a corner of a recording, as shares of it: they are blurred all the time. */
+  covers?: Record<string, Area[]>;
   narration: Narration[];
   cards: Card[]; cues: Cue[]; chapters: Chapter[];
   /** Gain of the music alone and under speech, null without music. The track repeats when it is shorter than the video. */
@@ -79,6 +102,9 @@ export type YouTubeProject = {
   title: string;
   /** Whole recordings in their own order: one match or several. */
   whole?: true;
+  opening?: Opening;
+  /** Seconds of the film in which nobody is fought: a window with things to take, or the way to the next one. Little comic cards go there. */
+  calm?: Calm[];
   /** Montage effects on kills, cuts and slow motion (montage.ts), and how many of them. Absent without them. */
   effects?: 'calm' | 'normal' | 'max';
 };
@@ -98,7 +124,7 @@ export type StoryOptions = { narrator: boolean; look: number; logoOpacity: numbe
 
 export type Progress = (progress: number, note: string) => void;
 export type RenderFiles = {
-  recordings: ReadonlyMap<string, File>; speech: readonly Spoken[]; music?: File;
+  recordings: ReadonlyMap<string, File>; speech: readonly Spoken[]; music?: File; /** Other tunes for the matches after the first one. */ more?: readonly File[];
   /** With this the game is made of clean shots at these moments, and the sound of the recordings is not even opened. Without it the recordings are heard as they are. */
   fire?: { seen: Fire; loud?: ReadonlyMap<string, Loudness | null> };
 };
@@ -111,6 +137,8 @@ export const WHOLE = { film: 10 * 60, recording: 8 * 60 } as const;
 /** What may be said about the recordings of a film: one match from its first to its last minute, and a cheat that is seen in the picture. The feed only has clips with one. */
 export const proven = (used: readonly Material[]): { whole: boolean; sight: boolean } => ({ whole: used.length === 1 && used[0].scan.duration >= WHOLE.recording, sight: used.length > 0 && used.every(m => !!m.clip) });
 /** The person has to do something. The text says what. */
+/** The disk is full. Another try would only meet the same. */
+export class RoomProblem extends Error {}
 export class StoryProblem extends Error {}
 /** The length of a shot in the finished video. */
 export const shotSeconds = (shot: Pick<Shot, 'from' | 'to' | 'speed' | 'hold'>): number => shot.hold ?? (shot.to - shot.from) / shot.speed;

@@ -7,7 +7,7 @@ import {DEFAULT_LOGO_OPACITY,parseLogoY} from './branding';
 import {parseIntroTitle} from './intro-title';
 import {parseKillCounter,parseKills} from './kill-counter';
 import {parseOutro} from './outro';
-import {MAX_CUT,parsePunch} from './picture';
+import {MAX_CUT,parsePan,parsePunch} from './picture';
 import {parseGrade} from './grade';
 export const DEFAULT_SETTINGS: EditSettings = {keepFullVideo:true,logoOpacity:DEFAULT_LOGO_OPACITY,duration:25,format:'vertical',fit:'blur',cropX:.5,resolution:1080,fps:60,musicStart:0,musicVolume:.8,gameVolume:.2,bpm:null};
 export type SavedSource = {id:string;name:string;size:number;lastModified:number;duration:number;candidates:Candidate[]};
@@ -70,7 +70,7 @@ export function parseProject(text:string):Project {
     const source=sources.find(source=>source.id===raw.sourceId)!;
     if(raw.start+raw.duration>source.duration+.05)throw new Error('Фрагмент выходит за границы записи.');
     segmentIds.add(raw.id);
-    return {id:raw.id,sourceId:raw.sourceId,start:raw.start,duration:raw.duration,score:raw.score,reason:raw.reason as Candidate['reason'],...(raw.punch===undefined?{}:{punch:parsePunch(raw.punch)}),...(raw.grade===undefined?{}:{grade:parseGrade(raw.grade)}),...(raw.kills===undefined?{}:{kills:parseKills(raw.kills)})};
+    return {id:raw.id,sourceId:raw.sourceId,start:raw.start,duration:raw.duration,score:raw.score,reason:raw.reason as Candidate['reason'],...(raw.punch===undefined?{}:{punch:parsePunch(raw.punch)}),...(raw.pan===undefined?{}:{pan:parsePan(raw.pan)}),...(raw.grade===undefined?{}:{grade:parseGrade(raw.grade)}),...(raw.kills===undefined?{}:{kills:parseKills(raw.kills)})};
   });
   if(full){const issue=sources.length?(edited?validateEditedVideo:validateFullVideo)(sources,segments,3010):segments.length?'В проекте нет исходников.':null;if(issue)throw new Error(issue);}
   else if(segments.reduce((sum,item)=>sum+item.duration,0)>30.05)throw new Error('Ролик в проекте длиннее 30 секунд.');

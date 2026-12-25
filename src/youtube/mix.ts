@@ -12,9 +12,9 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 
 /**
  * Loudness units before the last common gain. `game` is its level while nobody speaks; a `gameUnder` of .4 puts it 10 dB under the voice.
- * The track is made as loud as the voice first, so the gains of the project are what they say: .16 is 16 dB lower.
+ * The track is made 3 dB louder than the voice first: a .22 of the project puts it 10 dB under the voice, a .09 under speech 18 dB, where a phone still plays it.
  */
-export const LEVEL = { speech: -16, game: -18, music: -16, whole: -14 } as const;
+export const LEVEL = { speech: -16, game: -18, music: -13, whole: -14 } as const;
 /** A video with little speech must not turn the voice up until it shouts. */
 const MOST_WITH_VOICE = 3.5;
 /** Samples stay under this; the encoder adds a little on top and must not pass -1 dB. */
@@ -67,10 +67,11 @@ export const TAME_GAME: Taming = { target: LEVEL.game, over: 3, ratio: 4, peak: 
 /**
  * Clean gunshots. A track of them is silent most of the time, so its loudness says little: three lone shots would be turned up like a long burst.
  * `one` is what a single shot has over 40 ms, however many there are: about 3 dB over the finished voice, as in the reel.
- * `under`: how much deeper than a recording they go while somebody speaks. `most`: how far the whole is turned up when nobody speaks at all.
+ * `under`: how much deeper than a recording they go while somebody speaks. A burst under a sentence would hide its consonants: it stays 8 dB under the voice, and `createColour` takes that band out of it. `most`: how far the whole is turned up when nobody speaks at all.
  */
-export const SHOTS = { one: LEVEL.speech + 2, under: .55, most: 6 } as const;
-export const TAME_VOICE: Taming = { target: LEVEL.speech, over: 2, ratio: 2.5, peak: gain(-5), boost: 36, release: .1 };
+export const SHOTS = { one: LEVEL.speech + 2, under: .8, most: 6 } as const;
+/** The peaks of the voice are held 8 dB over its loudness: what it leaves free is the room for a hit. */
+export const TAME_VOICE: Taming = { target: LEVEL.speech, over: 2, ratio: 2.5, peak: gain(-7.5), boost: 36, release: .1 };
 
 /** One gain for every hop: brings a sound to its loudness and holds back its loud moments, so a shot never has to push the voice down. */
 export function tame({ power, peak }: Heard, rule: Taming): Float32Array {
@@ -112,7 +113,8 @@ export function ramp(held: ArrayLike<number>): Float32Array {
 }
 
 export type Talk = { at: number; seconds: number };
-export const DUCK = { down: .15, up: .4, join: .5 } as const;
+/** The breaths between two phrases are .55 s long: with a shorter `join` the music would jump up and down in every one of them. */
+export const DUCK = { down: .2, up: .8, join: 1.2 } as const;
 /** Phrases that follow each other closely are one talk: the music must not jump up between them. */
 export function talks(lines: readonly Talk[]): { from: number; to: number }[] {
   const all: { from: number; to: number }[] = [];
@@ -122,7 +124,7 @@ export function talks(lines: readonly Talk[]): { from: number; to: number }[] {
   }
   return all;
 }
-const soft = (v: number) => { const x = clamp(v, 0, 1); return x * x * (3 - 2 * x); };
+export const soft = (v: number) => { const x = clamp(v, 0, 1); return x * x * (3 - 2 * x); };
 /** 0 nobody speaks, 1 speech. The way down ends when the first word begins: the talks are known beforehand. */
 export function speaking(lines: readonly Talk[], borders: number): Float32Array {
   const share = new Float32Array(borders);
@@ -217,7 +219,24 @@ export function stretch(sound: Float32Array, out: Float32Array, offset: number, 
   }
 }
 
-/** One phrase made ready: 48 kHz, no rumble, always equally loud. */
+/** Where a hiss begins, how much of the voice it may be (power above 5.2 kHz against all of the phrase, in decibels), and how much of the rest is taken away. */
+export const HISS = { from: 5200, most: -9, ratio: 3 } as const;
+/** Holds back only the top of the hissing sounds of a phrase, whatever its loudness is. */
+export function soften(sound: Float32Array): void {
+  const w = 2 * Math.PI * HISS.from / RATE, alpha = Math.sin(w) / Math.SQRT2, c = Math.cos(w), a0 = 1 + alpha, b = (1 + c) / 2 / a0, a1 = -2 * c / a0, a2 = (1 - alpha) / a0, top = new Float32Array(sound.length), hops = Math.ceil(sound.length / HOP), power = new Float32Array(hops);
+  let x = 0, y = 0, all = 0, loud = 0;
+  // There and back, so the top stands exactly in time with the voice and can be taken away from it.
+  for (let i = 0; i < sound.length; i++) { const v = sound[i], o = b * v + x; x = -2 * b * v - a1 * o + y; y = b * v - a2 * o; top[i] = o; if (Math.abs(v) > .003) { all += v * v; loud++; } }
+  x = y = 0;
+  for (let i = sound.length - 1; i >= 0; i--) { const v = top[i], o = b * v + x; x = -2 * b * v - a1 * o + y; y = b * v - a2 * o; top[i] = o; power[(i / HOP) | 0] += o * o / HOP; }
+  const limit = all / Math.max(1, loud) * 10 ** (HISS.most / 10);
+  if (!limit) return;
+  let now = 0;
+  // Neighbours together, or a hiss would tremble; what comes next is known beforehand.
+  const edges = ramp(power.map((_, h) => { const p = Math.max(power[h], ((power[h - 1] ?? 0) + power[h] + (power[h + 1] ?? 0)) / 3); now = Math.max(p, now * .75); return now > limit ? (limit / now) ** ((1 - 1 / HISS.ratio) / 2) : 1; }));
+  for (let i = 0; i < sound.length; i++) { const h = (i / HOP) | 0, g = edges[h] + (edges[h + 1] - edges[h]) * (i - h * HOP) / HOP; if (g < 1) sound[i] -= (1 - g) * top[i]; }
+}
+/** One phrase made ready: 48 kHz, no rumble, always equally loud, its hissing sounds held back. */
 export function voice(pcm: Float32Array, rate: number): Samples {
   const length = Math.round(pcm.length * RATE / rate), out = new Float32Array(length);
   resamplerFor(rate).run(pcm, 0, 0, out, 0, length);
@@ -225,6 +244,7 @@ export function voice(pcm: Float32Array, rate: number): Samples {
   const w = 2 * Math.PI * 75 / RATE, alpha = Math.sin(w) / Math.SQRT2, c = Math.cos(w), a0 = 1 + alpha, b = (1 + c) / 2 / a0, a1 = -2 * c / a0, a2 = (1 - alpha) / a0;
   let x = 0, y = 0;
   for (let i = 0; i < length; i++) { const v = out[i], o = b * v + x; x = -2 * b * v - a1 * o + y; y = b * v - a2 * o; out[i] = o; }
+  soften(out);
   const ear = createEar(length), both: Stereo = [out, out];
   ear.hear(both);
   const borders = ramp(tame(ear.heard(), TAME_VOICE)), done = new Float32Array(length);
@@ -240,12 +260,14 @@ export type Balance = {
   game: Heard; owner: Int16Array; /** Wanted gain of the shot in a hop. */ wanted: Float32Array; gameUnder: number;
   /** The game is clean shots, and this is the power of one of them. */ shot?: number;
   /** Loudness of the track, null without music. */
-  music: { loudness: number; alone: number; under: number } | null;
+  music: { loudness: number; alone: number; under: number; /** How it follows the film: a gain at every border of a hop. */ level?: ArrayLike<number> } | null;
   talk: readonly Talk[]; speech: ArrayLike<number>;
+  /** Loudness power of all short sounds, decided when everything else is known. `under`: what the game, the music and the voice bring to every hop. */
+  short?: (under: Float32Array) => Float32Array;
 };
 export type Levels = { game: Float32Array; music: Float32Array | null; whole: number };
 /** Decides every gain from what was heard once. The loudness of the sum follows from the parts, so nothing has to be decoded a third time. */
-export function balance({ hops, game, owner, wanted, gameUnder, shot, music, talk, speech }: Balance): Levels {
+export function balance({ hops, game, owner, wanted, gameUnder, shot, music, talk, speech, short }: Balance): Levels {
   const held = new Float32Array(hops), share = speaking(talk, hops + 1);
   if (shot !== undefined) held.fill(shot > 0 ? gain(SHOTS.one - units(shot)) : 0);
   else for (const source of new Set(owner)) {
@@ -260,28 +282,36 @@ export function balance({ hops, game, owner, wanted, gameUnder, shot, music, tal
   const track = music ? gain(clamp(LEVEL.music - music.loudness, -30, 16)) : 0, own = music && music.loudness > -70 ? 10 ** ((music.loudness + .691) / 10) : 0;
   for (let i = 0; i <= hops; i++) {
     gameGain[i] *= 1 + (under - 1) * share[i];
-    if (music) musicGain![i] = track * (music.alone + (music.under - music.alone) * share[i]);
+    if (music) musicGain![i] = track * (music.alone + (music.under - music.alone) * share[i]) * (music.level?.[i] ?? 1);
     if (i < hops) sum[i] = game.power[i] * gameGain[i] ** 2 + (speech[i] ?? 0) + (musicGain ? own * musicGain[i] ** 2 : 0);
   }
+  if (short) short(sum).forEach((power, i) => { sum[i] += power; });
   const all = loudness(sum);
   return { game: gameGain, music: musicGain, whole: all <= -70 ? 1 : gain(clamp(LEVEL.whole - all, -20, talk.length ? MOST_WITH_VOICE : shot === undefined ? 20 : SHOTS.most)) };
 }
 
-/** Looks a few milliseconds ahead and turns down only the moments that would pass the ceiling. Blocks go in and come out in order, a little later. */
+/** What a loud voice leaves to the rest at least, as a share of the ceiling. */
+const ROOM_LEFT = .6;
+/**
+ * Looks a few milliseconds ahead and turns down only the moments that would pass the ceiling. Blocks go in and come out in order, a little later.
+ * With a second sound `over` only the first one is turned down, as far as the second leaves room, and both come out together: shots and hits never push the voice.
+ */
 export function createLimiter(length: number, ceiling = CEILING) {
   const STEP = 48, AHEAD = 5, steps = Math.ceil(length / STEP), back = 1 - Math.exp(-1 / 90);
   const need = new Float32Array(steps + AHEAD + 2).fill(1), eased = new Float32Array(steps + 2).fill(1), smooth = new Float32Array(steps + 2).fill(1);
-  let waiting: Stereo = silence(0), base = 0, known = 0, ready = 0, least = 1;
+  let waiting: Stereo = silence(0), above: Stereo | null = null, base = 0, known = 0, ready = 0, least = 1;
   const smoothAt = (step: number) => { let sum = 0; for (let i = step - AHEAD; i <= step; i++) sum += i < 0 ? 1 : eased[i]; return sum / (AHEAD + 1); };
   return {
-    push(block: Stereo): Stereo {
-      const joined = silence(waiting[0].length + block[0].length);
-      for (const c of [0, 1]) { joined[c].set(waiting[c]); joined[c].set(block[c], waiting[c].length); }
+    push(block: Stereo, over?: Stereo): Stereo {
+      const joined = silence(waiting[0].length + block[0].length), front = over ? silence(joined[0].length) : null;
+      for (const c of [0, 1]) { joined[c].set(waiting[c]); joined[c].set(block[c], waiting[c].length); if (front) { if (above) front[c].set(above[c]); front[c].set(over![c], waiting[c].length); } }
       const end = base + joined[0].length, last = end >= length;
       for (; (known + 1) * STEP <= end || last && known < steps; known++) {
         let high = 0;
         for (let i = known * STEP - base, to = Math.min(joined[0].length, i + STEP); i < to; i++) high = Math.max(high, Math.abs(joined[0][i]), Math.abs(joined[1][i]));
-        need[known] = high > ceiling ? ceiling / high : 1;
+        let free = ceiling;
+        if (front) for (let i = known * STEP - base, to = Math.min(front[0].length, i + STEP); i < to; i++) free = Math.min(free, ceiling - Math.abs(front[0][i]), ceiling - Math.abs(front[1][i]));
+        free = Math.max(free, ceiling * ROOM_LEFT); need[known] = high > free ? free / high : 1;
       }
       // A step can be finished when everything it looks ahead to is known.
       const until = last ? steps : Math.max(0, known - AHEAD - 1), out = silence(Math.min(end, until * STEP) - base);
@@ -294,13 +324,63 @@ export function createLimiter(length: number, ceiling = CEILING) {
       for (let i = 0; i < out[0].length; i++) {
         const step = Math.floor((base + i) / STEP), now = smooth[step], a = step ? Math.min(smooth[step - 1], now) : now, b = Math.min(now, smooth[step + 1]), g = a + (b - a) * (base + i - step * STEP) / STEP;
         out[0][i] = joined[0][i] * g; out[1][i] = joined[1][i] * g;
+        if (front) { out[0][i] += front[0][i]; out[1][i] += front[1][i]; }
       }
+      if (front) above = [front[0].slice(out[0].length), front[1].slice(out[0].length)];
       base += out[0].length; waiting = [joined[0].slice(out[0].length), joined[1].slice(out[0].length)];
       return out;
     },
     /** The strongest reduction so far, for checks. */
     least: () => least,
   };
+}
+
+/* ---------- room and colour ---------- */
+
+/** Rooms of the matches, in turn: a station hall, a narrow tunnel, a yard. `wet`: gain of the answer, `back`: how long it rings, `dark`: how much of the top every wall takes. */
+export const ROOMS = [{ wet: .3, back: .74, dark: .42 }, { wet: .36, back: .82, dark: .58 }, { wet: .22, back: .58, dark: .3 }] as const;
+const WALLS = [1433, 1879, 2371, 2939];
+/** The answer of walls behind dry shots, wider than the shot itself. Works on what is in `out`, in order. `roomAt`: which room a sample of the video is in. */
+export function createRoom(roomAt: (sample: number) => number) {
+  const lines = WALLS.map(n => new Float32Array(n)), spots = [0, 0, 0, 0], damped = [0, 0, 0, 0];
+  let low = 0, ringing = 0;
+  return (out: Stereo, at: number): void => {
+    const [left, right] = out, d = [0, 0, 0, 0];
+    for (let from = 0; from < left.length; from += HOP) {
+      const to = Math.min(left.length, from + HOP);
+      let heard = false;
+      for (let i = from; i < to && !heard; i++) heard = left[i] !== 0;
+      // Three seconds behind the last shot nothing is left, and a quiet stretch costs nothing.
+      if (heard) ringing = 3 * RATE; else if (ringing <= 0) continue; else if ((ringing -= to - from) <= 0) { for (const l of lines) l.fill(0); damped.fill(0); low = 0; continue; }
+      const { wet, back, dark } = ROOMS[roomAt(at + from) % ROOMS.length];
+      for (let i = from; i < to; i++) {
+        // The deep part of a shot stays dry, or every burst becomes a rumble.
+        const x = left[i]; low += .03 * (x - low); const dry = x - low;
+        for (let k = 0; k < 4; k++) d[k] = lines[k][spots[k]];
+        const half = (d[0] + d[1] + d[2] + d[3]) / 2;
+        for (let k = 0; k < 4; k++) { const v = dry * .5 + back * (d[k] - half); damped[k] = v + dark * (damped[k] - v) + 1e-18; lines[k][spots[k]] = damped[k]; if (++spots[k] === WALLS[k]) spots[k] = 0; }
+        left[i] += wet * (d[0] + d[2] - .4 * d[3]); right[i] += wet * (d[1] + d[3] - .4 * d[2]);
+      }
+    }
+  };
+}
+/** Behind a voice: a dip where consonants live while somebody speaks, and for music less of the top while nothing happens. Both only move gains, so nothing clicks. */
+export const COLOUR = { dip: .5, dark: .62 } as const;
+export function createColour(share: ArrayLike<number>, dark?: ArrayLike<number>) {
+  // A band around 2.2 kHz, two octaves wide, and a shelf from 1.8 kHz.
+  const g = Math.tan(Math.PI * 2200 / RATE), k = 1.4, x = 1 / (1 + g * (g + k)), pole = 1 - Math.exp(-2 * Math.PI * 1800 / RATE), state = [[0, 0, 0], [0, 0, 0]];
+  return (out: Stereo, at: number): void => out.forEach((channel, c) => {
+    let [a, b, low] = state[c];
+    for (let i = 0; i < channel.length;) {
+      const hop = Math.floor((at + i) / HOP), end = Math.min(channel.length, (hop + 1) * HOP - at), t = (at + i) / HOP - hop, s0 = (share[hop] ?? 0) * COLOUR.dip, s1 = (share[hop + 1] ?? share[hop] ?? 0) * COLOUR.dip, d0 = (dark?.[hop] ?? 0) * COLOUR.dark, d1 = (dark?.[hop + 1] ?? dark?.[hop] ?? 0) * COLOUR.dark;
+      let s = s0 + (s1 - s0) * t, d = d0 + (d1 - d0) * t;
+      for (; i < end; i++, s += (s1 - s0) / HOP, d += (d1 - d0) / HOP) {
+        const v = channel[i] - b, band = x * a + g * x * v, deep = b + g * x * a + g * g * x * v; a = 2 * band - a; b = 2 * deep - b;
+        const y = channel[i] - s * band * k; if (dark) { low += pole * (y - low); channel[i] = y - d * (y - low); } else channel[i] = y;
+      }
+    }
+    state[c] = [a, b, low].map(v => Math.abs(v) < 1e-20 ? 0 : v);
+  });
 }
 
 /* ---------- built-in sounds ---------- */

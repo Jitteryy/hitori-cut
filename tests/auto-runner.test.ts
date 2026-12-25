@@ -359,13 +359,64 @@ test('the counter ends with the number of the title, and every video asks anothe
   for(const [i,reel] of [first,second].entries()){
     const {settings,segments}=sent[i],times=killTimes(segments);
     assert.ok(settings.killCounter);assert.equal(times.length,reel.edit.eliminations);assert.equal(settings.introTitle?.look,'heavy');assert.equal(settings.captions?.pairs,true);
-    const said=/\d+/.exec(reel.title.replace(/за \d+.*/,''));if(said)assert.equal(Number(said[0]),times.length);
+    const said=/\d+/.exec(reel.title.replace(/за \d+ секунд[уы]?/i,''));if(said)assert.equal(Number(said[0]),times.length);
     // Every mark is the moment the game shows the kill.
     assert.deepEqual(segments.flatMap(s=>s.kills??[]),reel.edit.scenes.flatMap(s=>s.events).map(e=>e.result));
     assert.equal(settings.outro?.heading,reel.invite);assert.ok(settings.outro!.seconds>=2&&settings.outro!.seconds<=3.1);
   }
   assert.notEqual(first.invite,second.invite);assert.deepEqual(w.memory().reels.map(r=>r.invite),[first.invite,second.invite]);
   const saved=parseProject(w.runner.project()!.json);assert.deepEqual(saved.segments,sent[1].segments);assert.deepEqual(saved.settings.outro,sent[1].settings.outro);
+});
+test('browsers that know nothing of each other give their reels other titles and other questions',async()=>{
+  const nothing=readMemory({getItem:()=>null,setItem:()=>{}}),made=async(times:number[],turn?:number)=>{const w=world({one:scan(times)},turn===undefined?{}:{readMemory:()=>({...nothing,turn})});await w.runner.auto();const {title,invite}=w.runner.get().reel!;return {title,invite};};
+  const told=[];for(const turn of [20,23,26,29,32,35])told.push(await made(RICH,turn));
+  assert.equal(new Set(told.map(r=>r.title)).size,6);assert.equal(new Set(told.map(r=>r.invite)).size,6);
+  // Nobody has told them their number: then the edit itself decides.
+  const alone=[];for(const times of [RICH,[5,9,15,21,30,37,44,50],[3,8,13,19,26,33,41,48],[6,12,17,24,31,36,43,52]])alone.push((await made(times)).title.replace(/\d+/g,'N'));
+  assert.ok(new Set(alone).size>=3,alone.join(' | '));
+});
+test('a second browser makes another reel of the same recording, only of kills the first has left, or none',async()=>{
+  const nothing=readMemory({getItem:()=>null,setItem:()=>{}}),many=Array.from({length:26},(_,i)=>4+i*5.3+(i*7%5)*.31),at=(w:ReturnType<typeof world>)=>w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result));
+  const browser=(times:number[],elsewhere:Record<string,number>,length=18.2)=>world({one:scan(times,{duration:160,shots:[{start:0,end:160}]})},{readMemory:()=>({...nothing,elsewhere}),
+    kit:()=>withVoice({...EMPTY_KIT},{soundId,name:'voice',duration:length,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]}),verify:async()=>({duration:length+.4,width:1080,height:1920}),render:async(request:ExportRequest)=>({blob:new Blob(['mp4']),width:1080,height:1920,duration:request.segments.reduce((n,s)=>n+s.duration,0)}) as unknown as ExportResult});
+  // The narrations of the three have different lengths, and none knows how long the others were.
+  const reels:number[][]=[];for(const [i,length] of [18.2,15.6,20.4].entries()){const w=browser(many,i?{one:i}:{},length);assert.equal(await w.runner.auto(),true,w.runner.get().problem?.text);reels.push(at(w));}
+  for(const [i,mine] of reels.entries()){assert.ok(mine.length>=3);for(const before of reels.slice(0,i)){assert.ok(!mine.some(t=>before.includes(t)),`reel ${i+1} repeats ${mine.filter(t=>before.includes(t))}`);assert.notEqual(mine[0],before[0]);}}
+  // Nine kills are one reel: what is left of them makes no second one.
+  const few=browser([4,10,16,22,28,34,40,46,52],{one:1});assert.equal(await few.runner.auto(),false);assert.equal(few.runner.get().problem?.kind,'fights');assert.ok(!few.log.includes('render'));
+  assert.equal(await browser([4,10,16,22,28,34,40,46,52],{other:1}).runner.auto(),true,'another recording is not touched');
+});
+test('a second reel repeats no kill, whatever length the first had, whichever edit it was and whatever the feed counted beforehand',async()=>{
+  let seed=7;const random=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648,nothing=readMemory({getItem:()=>null,setItem:()=>{}});let made=0,none=0;
+  for(let n=0;n<10;n++){
+    let at=3;const many=10+n%5,times=Array.from({length:many},()=>Math.round((at+=3.2+random()*4.4)*100)/100),end=at+6,extra={duration:end,shots:[{start:0,end}]};
+    const own=scan([],{...extra,events:times.map(t=>({...event(t,random()<.75?'elimination':'knock'),visible:random()}))});
+    // The feed dates the same kills a little differently and knows some that the page does not see.
+    const counted={...own,score:9,events:[...own.events.map(e=>({...e,result:Math.round((e.result+random()*.16-.08)*100)/100,visible:random()})),event(times[2]+1.7)].sort((a,b)=>a.result-b.result)};
+    // Somebody's name stands in the picture at some moments, so the site takes another edit than the best one.
+    const names=n%2?Array.from({length:3},()=>random()*end):[],inspect:Deps['inspect']=async(_f,pieces)=>({cut:pieces.some(p=>names.some(t=>t>p.start&&t<p.end))?.19:0,left:false});
+    const reel=async(before:number)=>{const length=Math.round((15.3+random()*6.8)*10)/10,w=world({one:own},{readMemory:()=>({...nothing,...(before?{elsewhere:{one:before}}:{})}),inspect,known:async()=>new Map([['one',counted]]) as never,
+      kit:()=>withVoice({...EMPTY_KIT},{soundId,name:'voice',duration:length,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]}),verify:async()=>({duration:length+.4,width:1080,height:1920}),render:async(request:ExportRequest)=>({blob:new Blob(['mp4']),width:1080,height:1920,duration:request.segments.reduce((n,s)=>n+s.duration,0)}) as unknown as ExportResult});
+      return await w.runner.auto()?w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result)):undefined;};
+    const first=await reel(0),second=await reel(1);assert.ok(first,`recording ${n}`);
+    if(second){made++;assert.deepEqual(second.filter(t=>first.some(f=>Math.abs(f-t)<.45)),[],`recording ${n}`);}else none++;
+  }
+  assert.ok(made>=2&&none>=3,`${made} second reels, ${none} recordings without one`);
+});
+test('another reel of a used recording is made of the kills nobody has seen, also where the seen ones are better',async()=>{
+  const events=Array.from({length:18},(_,i)=>({...event(4+i*6.1),visible:i%2?.15:.95})),w=world({one:scan([],{duration:120,shots:[{start:0,end:120}],events})}),at=()=>w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result));
+  assert.equal(await w.runner.auto(),true);const first=at();assert.equal(await w.runner.again(),true);const second=at();
+  assert.ok(second.length>=3);assert.deepEqual(second.filter(t=>first.includes(t)),[]);
+});
+test('a title with the number of kills always comes with the counter, however many knocks lie between them',async()=>{
+  const fights=(kinds:string)=>scan([],{events:[...kinds].map((k,i)=>event([4,10,16,22,28,34,40,46][i],k==='k'?'elimination':'knock'))}),named:string[]=[];
+  for(const [i,kinds] of ['kookkook','koookkok','kookokkk','kkoookko','okkookoo','kokokoko'].entries()){
+    const w=world({one:fights(kinds)},{kit:()=>withVoice({...EMPTY_KIT,phrases:['Считай вместе со мной: {киллы}','Просто бой в метро']},{soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]})});
+    if(!await w.runner.auto())continue;const {title,settings,edit}=w.runner.get().reel!,sure=edit.scenes.flatMap(s=>s.events).filter(e=>e.kind==='elimination').length;
+    if(!/\d/.test(title))continue;named.push(kinds);
+    assert.ok(settings.killCounter,`${i}: ${title}`);assert.equal(killTimes(edit.segments).length,sure);assert.equal(Number(/\d+/.exec(title)![0]),sure);
+  }
+  assert.ok(named.length>=3,'the test proves something');
 });
 test('a kill in doubt is never counted aloud, and both parts can be switched off',async()=>{
   const events=RICH.map((t,i)=>event(t,'elimination',i%2?.74:.9)),doubt=world({mine:scan([],{events})});

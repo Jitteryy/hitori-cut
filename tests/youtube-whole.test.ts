@@ -200,6 +200,10 @@ test("somebody's subtitles are covered while they are there, a notice of the gam
   const veil = burned(scan(lines(14)))!; assert.ok(veil.top < .86 && veil.top > .8 && veil.bottom > .93 && veil.bottom <= 1); assert.ok(veil.left > .2 && veil.right < .8 && Math.abs(veil.left + veil.right - 1) < 1e-9, 'in the middle');
   assert.equal(veil.during!.length, 14); const corner = { left: 0, top: .8, right: .2, bottom: .9 }, at = (t: number) => veiled([corner, veil], t).length;
   assert.deepEqual([at(2.8), at(3.7), at(4.8), at(6)], [2, 2, 2, 1], 'the corner stays covered all the time'); assert.equal(burned(scan(lines(30, 1.5, 2)))!.during!.length, 1, 'no flicker between lines');
+  // Half a second after a kill somebody goes on speaking, and there the opening of a video ends. What comes with the kill is written by the game.
+  const spoken = [...lines(14), { start: 91.55, end: 94.3 }, { start: 96.05, end: 98 }], over = veiled.bind(null, [burned(scan(spoken, [91, 96]))!]); assert.deepEqual([90.9, 91.4, 91.9, 94.5, 96.5].map(t => over(t).length), [0, 1, 1, 1, 0]);
+  // A short recording: four lines, and they are there nearly all the time.
+  const short = burned({ ...scan([{ start: .2, end: 20 }, { start: 22, end: 26 }, { start: 33, end: 37 }, { start: 41, end: 46 }], [8.9]), duration: 47 })!; assert.ok(short && veiled([short], 10).length === 1 && veiled([short], 30).length === 0);
 });
 
 test('the teller leaves out what was heard, and takes it back only when nothing else is left', () => {

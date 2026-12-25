@@ -105,6 +105,19 @@ class HandOverTests(unittest.TestCase):
         _, state = run(cards, library, state, load=lambda *_: self.fail('opened'))
         self.assertEqual(state['whole'], [], 'a judged recording does not come back')
 
+    def test_a_failed_recording_is_tried_in_three_rounds(self):
+        def read(c, *more):
+            if c['id'] == long_card(1)['id']:
+                raise struct.error('unpack_from requires a buffer of at least 293 bytes')
+            return ALWAYS(c, *more)
+        library, state, matches = {}, {}, {}
+        for count in range(3):
+            # As in the workflow: the search for clips comes first in every round.
+            library, state = run([] if count else [long_card(1), long_card(2)], library, state)
+            matches, state = go(state['whole'], read, matches, state)
+            self.assertEqual(len(state['whole']), count < 2)
+        self.assertEqual(([item['id'] for item in matches['items']], len(state['checked'])), ([long_card(2)['id']], 2))
+
 
 if __name__ == '__main__':
     unittest.main()

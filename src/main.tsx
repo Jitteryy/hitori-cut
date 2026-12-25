@@ -11,6 +11,7 @@ import SoundLibrary from './SoundLibrary';
 import EditorSoundMixer from './EditorSoundLayers';
 import type {SavedSound} from './sound-library';
 import {createEditHistory,joinSources,reorderSources} from './edit-history';
+import {createSections} from './sections';
 import {previewPosition,stepFrame} from './preview-position';
 import {useMonitorTools} from './MonitorTools';
 import {dropAside,putAside,readDraft,writeDraft,removeDraft} from './draft';
@@ -64,9 +65,6 @@ import {panCrop,panShift,pictureClip,pictureRatio,pictureStyle,punchScale} from 
 type Source = VideoSource & {thumbnail?:string};
 type Result = {url:string;name:string;size:number;duration:number;width:number;height:number;fps:number;hasLogo:boolean;archiveIssue?:string};
 type StudioTab=Page;
-const tabHash:Record<StudioTab,string>={auto:'',edit:'#editor',import:'#feed',videos:'#videos'};
-/** Old links to the feed stay valid. */
-const tabOf=(hash:string)=>(Object.keys(tabHash) as StudioTab[]).find(tab=>tabHash[tab]===hash)??(hash==='#kuaishou'?'import':'auto');
 const reasonNames={audio:'Пик звука',motion:'Движение',manual:'Твоя отметка',fallback:'Черновой выбор'};
 const messageOf=(error:unknown)=>error instanceof Error?error.message:String(error);
 const clamp=(value:number,min:number,max:number)=>Math.min(max,Math.max(min,value));
@@ -97,7 +95,7 @@ async function waitForMedia(media:HTMLMediaElement,eventName:string,ready:()=>bo
 }
 
 function App(){
-  const [tab,setTab]=useState<StudioTab>(()=>tabOf(location.hash));
+  const [sections]=useState(()=>createSections(history,location)),[tab,setTab]=useState<StudioTab>(sections.first);
   const autoJob=useAuto().job,filmJob=useFilm().job;
   const [archiveBusy,setArchiveBusy]=useState(false);
   const [shelf,setShelf]=useState<ShelfMode|null>(null),[projectBusy,setProjectBusy]=useState(false);
@@ -172,10 +170,11 @@ function App(){
   function changeTab(next:StudioTab){
     if(busy)return;
     stopPreview();document.querySelector<HTMLVideoElement>('#montage-output video')?.pause();
-    setTab(next);history.replaceState(null,'',location.pathname+location.search+tabHash[next]);
+    setTab(next);sections.open(next);
     window.scrollTo({top:0,behavior:'instant'});
   }
-  useEffect(()=>{const navigate=()=>{if(busy){history.replaceState(null,'',location.pathname+location.search+tabHash[tab]);return;}const next=tabOf(location.hash);if(next!==tab)changeTab(next);};window.addEventListener('hashchange',navigate);return()=>window.removeEventListener('hashchange',navigate);},[busy,tab]);
+  // An open dialog keeps the section as a job does: hidden together with it, it would still hold the whole page.
+  useEffect(()=>{const navigate=()=>{const next=sections.moved(tab,busy||!!document.querySelector('dialog[open]'));if(next!==tab)changeTab(next);};window.addEventListener('hashchange',navigate);return()=>window.removeEventListener('hashchange',navigate);});
   const full=settings.keepFullVideo===true;
   const edited=full&&settings.videoCuts===true;
   const timeline=useMemo(()=>full&&!edited?fullVideoSegments(sources):segments,[full,edited,sources,segments]);
@@ -424,7 +423,7 @@ function App(){
     if(sources.some(s=>s.id===sourceKey(file)))throw new Error('Эта запись уже в проекте. Открой вкладку «Видео».');
     if(!await addFiles([file]))throw new Error('Не удалось подключить запись. Проверь формат и длительность видео.');
     if(full)commandPreview(total,false);
-    setSelectedId(sourceKey(file));setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
+    setSelectedId(sourceKey(file));setTab('edit');sections.open('edit');
     window.scrollTo({top:0,behavior:'instant'});
   }
   function removeSource(id:string){if(busy)return;stopPreview();const index=sources.findIndex(item=>item.id===id),source=sources[index];if(!source)return;sourceUrls.revoke(source.url);setRemovedSource({source:{...source,url:''},index,kept:timeline.filter(c=>c.sourceId===id),edited});setSources(items=>items.filter(item=>item.id!==id));setSegments(items=>items.filter(item=>item.sourceId!==id));if(!pending&&sources.length===1){setSettings(current=>({...current,videoCuts:false}));setActiveProject(null);}if(selectedId===id)setSelectedId(sources.find(item=>item.id!==id)?.id||null);invalidate();}
@@ -811,7 +810,7 @@ function App(){
     try{cover=await thumbnail(url,new AbortController().signal);}finally{sourceUrls.revoke(url);}
     const info=await saveLocalProject({...reel,cover});
     if(!await openSnapshot(info,undefined,!pending))return;
-    setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
+    setTab('edit');sections.open('edit');
     setNotice(`Ролик открыт как проект «${info.name}». Двигай склейки, меняй слова и надпись, потом нажми «Скачать MP4».${before?` Прошлый монтаж сохранён как «${before.name}».`:''}`);
   }
   function connectProject(project:Project){
@@ -903,11 +902,11 @@ function App(){
             commandPreview(offset+(at<0?0:reviewAt-timeline[index].start),false);
           }else if(full)commandPreview(total+reviewAt,false);
           else setSelectedId(sourceKey(files[0]));
-          setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
+          setTab('edit');sections.open('edit');
           requestAnimationFrame(()=>document.querySelector('#edit-panel .preview-panel')?.scrollIntoView({block:'start'}));
           return;
         }
-        setDetached(null);if(separate){stopPreview();invalidate();restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);}}/></div>
+        setDetached(null);if(separate){stopPreview();invalidate();restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');sections.open('edit');}}/></div>
       <div id="edit-panel" role="tabpanel" aria-labelledby="tab-edit" hidden={tab!=='edit'}
         onDragOver={event=>{if(!busy&&event.dataTransfer.types.includes('Files'))setDragging(true);}} onDragLeave={event=>{if(!(event.relatedTarget instanceof Node&&event.currentTarget.contains(event.relatedTarget)))setDragging(false);}} onDrop={()=>setDragging(false)}>
       {tab==='edit'&&!starting&&<>

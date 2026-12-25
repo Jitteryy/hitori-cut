@@ -122,6 +122,8 @@ const GIVE_UP = 3;
 const AWAY = [30, 60, 120, 300, 600, 600, 600, 600].map(seconds => seconds * 1000);
 /** A cover that takes longer is not worth waiting for. */
 const DRAWING = 210_000;
+/** The check opens a few frames. A decoder that says nothing for so long never will. */
+const CHECKING = 120_000;
 
 type Step = (stage: Stage, note: string, progress?: number | null) => void;
 class Stop extends Error { constructor(readonly problem: Problem) { super(problem.text); } }
@@ -440,7 +442,8 @@ export function createFilmRunner(deps: Deps) {
     if (state.film) { deps.revoke(state.film.url); if (state.film.cover) deps.revoke(state.film.cover.url); set({ film: null }); }
     signal.throwIfAborted();
     step('check', 'Проверяю готовый файл');
-    await deps.verify(made.file, { seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }, signal);
+    const late = AbortSignal.timeout(CHECKING), either = AbortSignal.any([signal, late]);
+    await orStopped(either, deps.verify(made.file, { seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }, either)).catch(error => { throw late.aborted && !signal.aborted ? new Error('Готовый файл не проверился: видеокодек перестал отвечать. Закрой лишние вкладки и попробуй ещё раз.') : error; });
     signal.throwIfAborted();
     const now = deps.now(), name = reelName(outline.title, now, 'YouTube'), id = `film-${now.toString(36)}-${serial}`;
     // From here on the video is finished: a late stop must not throw it away.

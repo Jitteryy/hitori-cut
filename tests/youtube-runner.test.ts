@@ -431,3 +431,9 @@ test('a repost of a clip from the last film is not taken for a new one', async (
   await w.runner.make(CHOICE); const first = w.used().map(twin); await w.runner.make(CHOICE); const second = w.runner.get().film!.ready.material.map(m => twin(m.clip!.id)), fresh = 12 - new Set(first).size;
   assert.ok(first.length && second.length); assert.ok(second.filter(n => !first.includes(n)).length >= fresh, `${first} / ${second}`); assert.match(w.runner.get().film!.notes.join(), /уже были в прошлых видео/);
 });
+
+test('a check that never answers does not hold a chain for ever', async t => {
+  const real = AbortSignal.timeout.bind(AbortSignal); t.mock.method(AbortSignal, 'timeout', (ms: number) => real(ms > 60_000 ? 30 : ms));
+  let hangs = 1; const w = world(plenty(), { verify: () => hangs-- > 0 ? new Promise(() => {}) : Promise.resolve() }), work = w.runner.make(CHOICE, 1), slow = new Promise<string>(r => setTimeout(() => r('hangs'), 4000));
+  assert.equal(await Promise.race([work, slow]), false); assert.match(w.runner.get().problem!.text, /провер/); assert.deepEqual(w.runner.get().problem!.offers, ['retry']); assert.equal(await w.runner.retry(), true);
+});

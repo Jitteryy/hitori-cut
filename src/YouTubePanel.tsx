@@ -110,7 +110,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
   const shown=old??film,recent=[...past].reverse(),said=trouble||(working?'':problem?.text??notice);
   const pages={...shown&&{video:'Готово',texts:'Тексты'},...film&&!old&&film.ready.choice.narrator&&{words:'Диктор'},order:'Настройки'},at=page in pages?page:'order';
   const seconds=old?old.record.seconds:film?film.seconds:WHOLE.film,bundle=():Ready[]=>old?old.file?filesOf({...old.record,file:old.file,covers:old.cover?[old.cover.blob]:[]}):[]:film?filesOf({...film,covers:film.cover?[film.cover.blob,...film.spare]:[]}):[];
-  const go=<button type="button" className="btn solid tall auto-go" disabled={busy||!!lack} title="Сам возьму катки, озвучу, соберу и нарисую обложку" onClick={()=>void start(async()=>{await endurance.start({kind:'film',of:series,choice});return true;})}><Icon name="star"/>{series===1?shown?'Сделать ещё видео':'Сделать видео':series?`Сделать ${series} видео`:'Делать без остановки'}</button>;
+  const kept=!shown?.url||!!(old?old.record.folder:film?.folder),go=<button type="button" className={`btn tall auto-go${kept?' solid':''}`} disabled={busy||!!lack} title="Сам возьму катки, озвучу, соберу и нарисую обложку" onClick={()=>void start(async()=>{await endurance.start({kind:'film',of:series,choice});return true;})}><Icon name="star"/>{series===1?shown?'Сделать ещё видео':'Сделать видео':series?`Сделать ${series} видео`:'Делать без остановки'}</button>;
   const own=<button type="button" className="btn" disabled={busy||!!lack} title={`До ${LIMITS.recordings} файлов, можно целые катки`} onClick={()=>void choose()}><Icon name="file"/>Из своих записей</button>;
   const rows=<><SeriesChoice value={series} disabled={busy} onChange={n=>{setSeries(n);writeSeries(SERIES,n);}}/><FolderChoice key={asked} disabled={busy}/></>;
   const watching=!!old&&working;
@@ -119,7 +119,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
     <h1 className="sr-only" id="film-title">Видео для YouTube</h1>
     <input ref={picker} type="file" accept="video/*,.mkv" multiple hidden onChange={e=>pick(e.target.files)}/>
     {shown?.url&&(!working||watching)&&<InBar side="right">{(old?old.record.folder:film?.folder)?<p className="bar-note"><Glyph name="check" size={15}/><span>Всё лежит в папке «{old?old.record.folder:film!.folder}»</span></p>:film&&!old&&film.saved&&<p className="bar-note"><Glyph name="check" size={15}/><span>Собрано за {elapsedLabel(film.took*1000)}, копия в «Моих видео»</span></p>}
-      <button type="button" className={`btn film-all${(old?old.record.folder:film?.folder)?'':' solid'}`} title="Видео, обложка, тексты и субтитры" onClick={()=>void downloadAll(bundle())}><Icon name="down"/>Скачать всё</button></InBar>}
+      <button type="button" className={`btn film-all${kept?'':' solid'}`} title="Видео, обложка, тексты и субтитры" onClick={()=>void downloadAll(bundle())}><Icon name="down"/>Скачать всё</button></InBar>}
     <aside className="bin" aria-label="Готовые видео">
       {shown&&!working&&<div className="bin-make auto-actions one">{lack&&<Ability lack={lack}/>}{go}{own}<div className="bin-more">{rows}</div></div>}
       <div className="bin-title"><h2>Готовые видео</h2>{recent.length>0&&<span>{recent.length}</span>}</div>

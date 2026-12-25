@@ -102,7 +102,8 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
   </section>;
   const recent=[...memory.reels].reverse().filter(r=>r.video||r.folder),sounding=job?.mode==='sound',said=trouble||(work?'':problem?.text??notice),going=series?.running?series:null;
   const label=count?count>1?`Собрать ${count} ${plural(count,'ролик','ролика','роликов')}`:shown?'Собрать новый ролик':'Собрать ролик':'Собирать без остановки';
-  const keys=<><button type="button" className="btn solid tall auto-go" disabled={busy||!!lack} onClick={()=>void make()}><Icon name="star"/>{label}</button>
+  /* One white button on the page: a reel that lies nowhere yet is taken first. */
+  const kept=!shown||!!(past?past.record.folder:reel?.folder),keys=<><button type="button" className={`btn tall auto-go${kept?' solid':''}`} disabled={busy||!!lack} onClick={()=>void make()}><Icon name="star"/>{label}</button>
     <button type="button" className="btn" disabled={busy||!!lack} title="Смонтировать свою запись, работает и без интернета" onClick={()=>picker.current?.click()}><Icon name="file"/>Свой файл</button><button type="button" className="btn" disabled={busy} title="Выбрать бой в ленте самому" onClick={onFeed}><Glyph name="cards"/>Из ленты</button></>;
   const howMany=<SeriesChoice value={count} disabled={busy} onChange={n=>{setCount(n);writeSeries(SERIES_KEY,n);}}/>;
   return <section className="desk" aria-labelledby="auto-title" data-over={over||undefined}
@@ -110,7 +111,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
     <h1 className="sr-only" id="auto-title">Автомонтаж</h1>
     <input ref={picker} type="file" accept="video/*,.mkv" multiple hidden onChange={e=>pick(e.target.files)}/>
     {shown&&(past||!work)&&<InBar side="right">{reel&&!past&&(reel.saved||reel.folder)&&<p className="bar-note"><Glyph name="check" size={15}/><span>{series&&series.made.length>1?`Готово роликов: ${series.made.length}`:`${reel.draft?'Черновик собран':'Собрано'} за ${elapsedLabel(reel.seconds*1000)}`}, {reel.folder?`${series&&series.made.length>1?'лежат':'лежит'} в папке «${reel.folder}»`:`${series&&series.made.length>1?'копии':'копия'} в «Моих видео»`}</span></p>}
-      <a className={`btn auto-download${(past?past.record.folder:reel?.folder)?'':' solid'}`} href={sounding&&!past?undefined:shown.url} aria-disabled={sounding&&!past||undefined} role="link" download={shown.name}><Icon name="down"/>Скачать MP4</a></InBar>}
+      <a className={`btn auto-download${kept?'':' solid'}`} href={sounding&&!past?undefined:shown.url} aria-disabled={sounding&&!past||undefined} role="link" download={shown.name}><Icon name="down"/>Скачать MP4</a></InBar>}
     <aside className="bin" aria-label="Готовые ролики">
       {shown&&!work&&<div className="bin-make auto-actions">{keys}<div className="bin-more">{howMany}<FolderChoice/></div></div>}
       <div className="bin-title"><h2>Готовые ролики</h2>{going&&going.total!==1?<span>{going.made.length}{going.total?` из ${going.total}`:' в этот раз'}</span>:recent.length>0&&<span>{recent.length}</span>}</div>

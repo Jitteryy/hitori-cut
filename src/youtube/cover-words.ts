@@ -20,7 +20,7 @@ export type CoverFacts = {
   money?: number;
 };
 
-const form = (n: number, one: string, few: string, many: string): string => { const d = n % 10, h = n % 100; return d === 1 && h !== 11 ? one : d > 1 && d < 5 && (h < 12 || h > 14) ? few : many; };
+export const form = (n: number, one: string, few: string, many: string): string => { const d = n % 10, h = n % 100; return d === 1 && h !== 11 ? one : d > 1 && d < 5 && (h < 12 || h > 14) ? few : many; };
 export const killsText = (n: number): string => `${n} ${form(n, 'КИЛЛ', 'КИЛЛА', 'КИЛЛОВ')}`;
 /** «За 21 минуту»: the time a thing took. */
 export const withinMinutes = (n: number): string => `ЗА ${n} ${form(n, 'МИНУТУ', 'МИНУТЫ', 'МИНУТ')}`;

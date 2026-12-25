@@ -224,22 +224,25 @@ export function downloadClip(item:{url:string;preview:string},signal:AbortSignal
   wait();
   return downloadPreview(item.preview,clipFileName(item.url),AbortSignal.any([signal,still.signal,AbortSignal.timeout(3_600_000)]),(message,progress)=>{wait();report(message,progress);}).finally(()=>clearTimeout(timer));
 }
-const HEAD_START=20_000;
+const HEAD_START=20_000,QUIET=15_000;
 /**
  * One button of the feed. The importer fetches the same public file the feed is playing, only later and
  * a dozen times an hour at most. So the browser goes first: what was already watched comes from its cache
  * at once. The importer joins when that fails or takes long, and the first complete file wins.
  */
 export async function importClip(item:{url:string;preview?:string},signal:AbortSignal,report:(message:string,canStop:boolean,progress?:number)=>void):Promise<{file:File;duration:number}>{
-  const race=new AbortController(),running=AbortSignal.any([signal,race.signal]);
-  let ahead=0,timer:ReturnType<typeof setTimeout>|undefined;
+  const race=new AbortController(),running=AbortSignal.any([signal,race.signal]),still=new AbortController();
+  let ahead=0,alone=false,timer:ReturnType<typeof setTimeout>|undefined,silence:ReturnType<typeof setTimeout>|undefined;
+  // A public file that stands still leaves the screen to the importer. It may go on at any time, so it is given up only after the importer has refused.
+  const wait=()=>{clearTimeout(silence);silence=setTimeout(()=>{ahead=0;if(alone)still.abort(new Error('Ролик перестал скачиваться. Попробуй ещё раз.'));},QUIET);};
   const show=(message:string,progress?:number)=>{if(!running.aborted&&(progress??0)>=ahead){ahead=progress??0;report(message,true,progress);}};
   const server=async()=>{
     const {file,metadata}=await importFromKuaishou(item.url,running,job=>show(`${job.message} · ${Math.round(job.progress*100)}%`,job.progress));
     return {file,duration:metadata!.duration};
   };
   const copy=async(preview:string)=>{
-    const file=await downloadPreview(preview,clipFileName(item.url),running,show);
+    wait();
+    const file=await downloadPreview(preview,clipFileName(item.url),AbortSignal.any([running,still.signal]),(message,progress)=>{wait();show(message,progress);});
     return {file,duration:(await getVideoMetadata(file,running)).duration};
   };
   try{
@@ -248,12 +251,12 @@ export async function importClip(item:{url:string;preview?:string},signal:AbortS
       timer=setTimeout(resolve,HEAD_START);
       first.catch(()=>{ahead=0;resolve();});
     });
-    return await Promise.any([first,late.then(()=>{running.throwIfAborted();return server();})]);
+    return await Promise.any([first,late.then(()=>{running.throwIfAborted();return server();}).catch(error=>{alone=true;wait();throw error;})]);
   }catch(error){
     if(signal.aborted)throw new DOMException('Отменено','AbortError');
     if(!(error instanceof AggregateError))throw error;
     // A plain network failure says less than the answer of the importer.
     const [direct,importer]=error.errors;
     throw direct instanceof TypeError?importer:direct;
-  }finally{clearTimeout(timer);race.abort();}
+  }finally{clearTimeout(timer);clearTimeout(silence);race.abort();}
 }

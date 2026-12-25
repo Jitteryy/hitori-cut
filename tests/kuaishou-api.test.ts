@@ -208,6 +208,25 @@ test('the importer joins a slow download, the first complete file wins and stopp
     assert.deepEqual([direct?.aborted,transfer?.aborted],[true,true]);
   }finally{globalThis.fetch=original;restore();context.mock.timers.reset();}
 });
+test('a public file that stands still is given up when the importer refuses, and not a moment earlier',async context=>{
+  context.mock.timers.enable({apis:['setTimeout']});
+  const original=globalThis.fetch,restore=fakeVideoElement(21),{data}=transferFixture(),pass=async(ms:number)=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));context.mock.timers.tick(ms);for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
+  const stop=new AbortController();let direct:AbortSignal|undefined|null,body!:ReadableStreamDefaultController<Uint8Array>,posts=0;
+  globalThis.fetch=async(input,init)=>{
+    if(String(input)!==clip.preview){posts++;return Response.json({error:'Лимит'},{status:429});}
+    const signal=direct=init?.signal;
+    return new Response(new ReadableStream<Uint8Array>({start(stream){body=stream;stream.enqueue(data.slice(0,8));signal?.addEventListener('abort',()=>stream.error(signal.reason),{once:true});}}),{headers:{'Content-Length':'24'}});
+  };
+  const press=()=>{const end={text:''};void importClip(clip,stop.signal,()=>{}).then(({file})=>{end.text=`${file.size} bytes`;},error=>{end.text=(error as Error).message;});return end;};
+  try{
+    // The importer refuses after 20 s. The file goes on 14 s later and is taken.
+    const late=press();await pass(20001);await pass(14000);assert.deepEqual([posts,direct?.aborted,late.text],[1,false,'']);
+    body.enqueue(data.slice(8));body.close();await pass(0);assert.equal(late.text,'24 bytes');
+    // It does not go on: an error with a way out instead of waiting for ever, and the request is closed.
+    const stuck=press();await pass(20001);await pass(15001);
+    assert.match(stuck.text,/перестал скачиваться.*ещё раз/);assert.equal(direct?.aborted,true);
+  }finally{stop.abort();globalThis.fetch=original;restore();context.mock.timers.reset();}
+});
 test('a crawling file is finished in parts from the end, byte for byte',async()=>{
   const original=globalThis.fetch,total=1003,data=Uint8Array.from({length:total},(_,i)=>i*7%251),pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
   /** The first connection: `step` bytes every `ms`. */

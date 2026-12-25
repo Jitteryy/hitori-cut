@@ -105,3 +105,14 @@ test('a copy is never put together from two builds, and a program that writes in
   online.site = { ...two, 'index.html': '<script src="https://antivirus.example/check.js"></script>' + two['index.html'] }; await b.update(workerFor(two));
   online.answers = false; assert.equal(await b.home(), online.site['index.html']); assert.equal(await b.get('/hitori-cut/assets/app-a2.js'), 'app 2');
 });
+
+test('an update goes through on a disk that earlier copies have filled to the last byte', async () => {
+  // Every new build of the site once left a whole copy behind.
+  const build = { ...first, 'models/net-1/0.part': 'w'.repeat(1000) }, online: Line = { answers: true, asked: [], site: build }, b = browser(online); b.tabs = ['one']; await b.update(workerFor(build));
+  const [[own, files]] = b.boxes; b.boxes.clear(); for (const name of ['hitori-cut-00000000000001', 'hitori-cut-00000000000002', own]) b.boxes.set(name, new Map([...files, ['/hitori-cut/assets/old-' + name.slice(-1) + '.js', 'old']]));
+  const next = { ...build, 'index.html': 'page 2' }; online.site = next; online.room = [...b.boxes.values()].flatMap(box => [...box.values()]).join('').length;
+  // It breaks off once: the open tab still finds every file of its build.
+  online.breaksAfter = 1; await assert.rejects(b.update(workerFor(next)), /Failed to fetch/); online.answers = false; for (const [url, text] of Object.entries(build)) assert.equal(await b.get('/hitori-cut/' + url), text);
+  online.answers = true; online.breaksAfter = undefined; await b.update(workerFor(next)); online.answers = false; for (const [url, text] of Object.entries(next)) assert.equal(await b.get('/hitori-cut/' + url), text);
+  assert.deepEqual(copies(b).at(-1), ['', ...Object.keys(next)].sort());
+});

@@ -37,6 +37,8 @@ async function tidy(){
 // A file that is saved already is not loaded again, neither after an installation that broke off (the browser ends every one after five minutes) nor after an update: but only with exactly the content of this build, so two builds never mix.
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE),earlier=await Promise.all((await others()).reverse().map(key=>caches.open(key)));let done=0;await cache.delete('tabs');
+  // Every build once left a whole copy behind, and a full disk took no further file. What several copies have under a name with a version in it is needed once: the worker of the open tabs looks for it in all of them.
+  const seen=new Set();for(const copy of earlier)for(const {url} of await copy.keys())if(url.includes('/hitori-cut/assets/')||url.includes('/hitori-cut/models/')){if(seen.has(url))await copy.delete(url);else seen.add(url);}
   for(const [url,sum,parts] of FILES){
     if(!await same(await cache.match(url),sum)){
       let file,from;for(const copy of earlier)if(await same(await copy.match(url),sum)){file=await copy.match(url);from=copy;break;}

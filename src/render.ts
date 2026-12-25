@@ -223,6 +223,7 @@ const ON_TIME = 'aresample=48000:async=1:first_pts=0';
 const STEREO = 'channel_layouts=stereo|mono,pan=stereo|FL=FL+FC|FR=FR+FC';
 
 const EDGE_SECONDS = .01;
+/** `seconds` is where the sound itself ends: the last picture may last a little longer, in silence. */
 function edgeFades(edges: ClipCommandOptions['edges'], seconds: number): string {
   if (!edges || seconds < EDGE_SECONDS * 4) return '';
   return (edges.start ? `,afade=t=in:st=0:d=${EDGE_SECONDS}` : '') + (edges.end ? `,afade=t=out:st=${number(seconds - EDGE_SECONDS)}:d=${EDGE_SECONDS}` : '');
@@ -239,7 +240,7 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
   const full = settings.keepFullVideo === true;
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
   const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]${ON_TIME},` +
-    `aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`;
+    `aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Math.min(Number(pcmEnd), segment.duration))}[a]`;
   let video=buildVideoFilter(settings,frames,options.contentFrames,options.sourceRatio===undefined?undefined:{sourceRatio:options.sourceRatio,from:segment.start,punch:segment.punch});
   // Without the graphics card the light of the scene is still corrected.
   if(segment.grade)video=video.replace(/format=yuv420p,setsar=1\[v\]$/,`format=yuv420p,${gradeLut(segment.grade)},setsar=1[v]`);
@@ -284,7 +285,7 @@ export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoB
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push('-filter_complex_threads', '1', '-filter_complex',
     `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]${ON_TIME},aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},` +
-    `apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`,
+    `apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Math.min(Number(pcmEnd), options.segment.duration))}[a]`,
     '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2',
     '-t', duration, '-map_metadata', '-1', outputPath);
   return args;

@@ -537,3 +537,32 @@ test('sound that begins later than its picture keeps its own time in both encode
 test('pieces are kept in QuickTime: its clock holds a sixtieth of a second exactly, Matroska rounds it to milliseconds', () => {
   assert.equal(buildConcatManifest(2, [1 / 60, .5]), "file 'clip-0.mov'\nduration 0.01666667\nfile 'clip-1.mov'\nduration 0.5\n");
 });
+
+test('a hard cut is softened where the sound of the piece ends, not in the silence up to the next frame', async () => {
+  const require = createRequire(import.meta.url), oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) }), log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    const run = (...args: string[]) => { ff.reset(); assert.equal(ff.exec(...args), 0, log.slice(-8).join('\n')); };
+    run('-f', 'lavfi', '-i', 'color=s=64x64:r=30:d=1', '-f', 'lavfi', '-i', 'sine=1000:r=48000:d=1', '-c:v', 'libx264', '-c:a', 'pcm_s16le', 'original.mov');
+    // 0.211 s are 6.33 frames: the seventh frame lasts 22 ms longer than the sound.
+    const options = { inputPath: 'original.mov', outputPath: 'piece.mov', segment: segment({ start: .3, duration: .211 }), frames: 7, hasAudio: true,
+      settings: settings({ keepFullVideo: true, videoCuts: true, fit: 'contain' }), edges: { start: true, end: true } };
+    for (const args of [buildClipCommand(options), buildNativeClipCommand({ ...options, originalAudioPath: 'original.mov' })]) {
+      run(...args);
+      run('-i', 'piece.mov', '-map', '0:a:0', '-ac', '1', '-f', 'f32le', '-y', 'piece.pcm');
+      const bytes = ff.FS.readFile('piece.pcm'), samples = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      const loudest = (from: number, to: number) => samples.slice(Math.round(from * 48000), Math.round(to * 48000)).reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+      const full = loudest(.05, .15);
+      assert.ok(full > .05);
+      assert.ok(loudest(.209, .211) < full * .25, `ends at ${(loudest(.209, .211) / full).toFixed(2)} of its loudness`);
+      assert.ok(loudest(.196, .2) > full * .9, 'the softening is no longer than it has to be');
+      assert.ok(loudest(0, .001) < full * .15);
+      assert.equal(loudest(.212, .233), 0);
+    }
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+  }
+});

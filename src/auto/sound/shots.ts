@@ -1,5 +1,6 @@
 import type { ShotsFound, SoundPiece } from './contracts';
 import { arrange, type Seen } from './place-shots';
+import { silence } from '../../silence';
 
 /** So much is read on both sides of a piece, in seconds: the rhythm of a burst is clearer when all of it is seen. */
 export const AROUND = .25;
@@ -15,19 +16,18 @@ export function readCounter(jobs: ShotsOrder['jobs'], signal: AbortSignal, progr
   if (!jobs.length || typeof VideoDecoder === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') return Promise.resolve(seen);
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./shots.worker.ts', import.meta.url), { type: 'module' });
-    let timer: ReturnType<typeof setTimeout>;
-    const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
+    const finish = (run: () => void) => { quiet.end(); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
     const stop = () => finish(() => reject(abortError()));
     const give = () => finish(() => resolve(seen));
     // A decoder can hang on a broken file without an error.
-    const watch = () => { clearTimeout(timer); timer = setTimeout(() => { console.warn('Счётчик патронов не отвечает.'); give(); }, 45_000); };
+    const quiet = silence(45_000, () => { console.warn('Счётчик патронов не отвечает.'); give(); });
     signal.addEventListener('abort', stop, { once: true });
     worker.onmessage = ({ data }: MessageEvent<ShotsMessage>) => {
-      watch();
+      quiet.heard();
       if (data.type === 'progress') progress(data.progress); else if (data.type === 'job') seen[data.index] = data.seen; else give();
     };
     worker.onerror = event => { event.preventDefault(); console.warn('Счётчик патронов:', event.message); give(); };
-    watch(); worker.postMessage({ jobs } satisfies ShotsOrder);
+    worker.postMessage({ jobs } satisfies ShotsOrder);
   });
 }
 

@@ -27,7 +27,7 @@ export type Guns = { sprite: Float32Array; kit: GunKit };
 let guns: Promise<Guns> | null = null;
 /** The clean gunshots of the site, read once. */
 export function loadGuns(): Promise<Guns> {
-  const asset = async (name: string) => { const answer = await fetch(`${import.meta.env.BASE_URL}sounds/${name}`); if (!answer.ok) throw new Error(String(answer.status)); return answer; };
+  const asset = async (name: string) => { const answer = await fetch(`${import.meta.env.BASE_URL}sounds/${name}`, { signal: AbortSignal.timeout(60_000) }); if (!answer.ok) throw new Error(String(answer.status)); return answer; };
   guns ??= (async () => {
     const [kit, sound] = await Promise.all([asset('gunshots.json').then(a => a.json() as Promise<GunKit>), asset('gunshots.ogg').then(a => a.blob())]);
     return { kit, sprite: (await decode(sound)).sound[0] };

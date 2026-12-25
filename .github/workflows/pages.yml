@@ -33,6 +33,9 @@ jobs:
           path: public/models/voice-*/
           key: voice-${{ hashFiles('src/youtube/voice-assets.json') }}
       - run: npm run build
+      - name: Take the files of the last versions along for pages that are still open
+        run: node scripts/keep-old-files.mjs
+        continue-on-error: true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

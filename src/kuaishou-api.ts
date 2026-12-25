@@ -196,13 +196,13 @@ async function downloadPreview(url:string,name:string,signal:AbortSignal,report:
 const clipFileName=(url:string)=>`kuaishou-${/3x[a-z0-9]{13}/.exec(url)?.[0]??Date.now().toString(36)}.mp4`;
 /**
  * The automatic edit takes the public file only: when it fails, the next clip is a better use of time than the importer's queue.
- * A slow connection may take its time while the file keeps coming; one that stands still for `quiet` ms is dropped.
+ * A slow connection may take its time while the file keeps coming; one that stands still for `quiet` ms is dropped. A whole match has up to 250 MB, so a long one gets more time.
  */
-export function downloadClip(item:{url:string;preview:string},signal:AbortSignal,report:(message:string,progress?:number)=>void,quiet=15_000):Promise<File>{
+export function downloadClip(item:{url:string;preview:string;duration?:number},signal:AbortSignal,report:(message:string,progress?:number)=>void,quiet=15_000):Promise<File>{
   const still=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
-  const wait=()=>{clearTimeout(timer);timer=setTimeout(()=>still.abort(new Error('Ролик перестал скачиваться.')),quiet);};
+  const wait=()=>{clearTimeout(timer);timer=setTimeout(()=>still.abort(new DOMException('Ролик перестал скачиваться.','TimeoutError')),quiet);};
   wait();
-  return downloadPreview(item.preview,clipFileName(item.url),AbortSignal.any([signal,still.signal,AbortSignal.timeout(300_000)]),(message,progress)=>{wait();report(message,progress);}).finally(()=>clearTimeout(timer));
+  return downloadPreview(item.preview,clipFileName(item.url),AbortSignal.any([signal,still.signal,AbortSignal.timeout(Math.max(300_000,(item.duration??0)*1500))]),(message,progress)=>{wait();report(message,progress);}).finally(()=>clearTimeout(timer));
 }
 const HEAD_START=20_000;
 /**

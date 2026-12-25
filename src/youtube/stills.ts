@@ -1,4 +1,5 @@
 import type { Range } from '../auto/shots';
+import { silence } from '../silence';
 
 /**
  * Loading pictures and frozen moments of a long recording. Nobody watches them, and nothing else is cut out of a whole match.
@@ -29,14 +30,12 @@ export function findStills(file: File, signal: AbortSignal): Promise<Range[]> {
   if (signal.aborted) return Promise.reject(aborted());
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./stills.worker.ts', import.meta.url), { type: 'module' });
-    let timer: ReturnType<typeof setTimeout>;
-    const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
+    const finish = (run: () => void) => { quiet.end(); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
     const stop = () => finish(() => reject(aborted())), leave = (why: string) => { console.warn('Заставки:', why); finish(() => resolve([])); };
-    const watch = () => { clearTimeout(timer); timer = setTimeout(() => leave('нет ответа'), 30_000); };
+    const quiet = silence(30_000, () => leave('нет ответа'));
     signal.addEventListener('abort', stop, { once: true });
-    worker.onmessage = ({ data }: MessageEvent<StillsMessage>) => { if (data.still) { const { still } = data; finish(() => resolve(still)); } else if (data.problem) leave(data.problem); else watch(); };
+    worker.onmessage = ({ data }: MessageEvent<StillsMessage>) => { if (data.still) { const { still } = data; finish(() => resolve(still)); } else if (data.problem) leave(data.problem); else quiet.heard(); };
     worker.onerror = event => leave(event.message);
-    watch();
     worker.postMessage({ file });
   });
 }

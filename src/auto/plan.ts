@@ -41,8 +41,8 @@ export type AutoEdit = {
 /** Sure enough to be counted aloud: the game itself showed it. */
 export const confirmed = (e: Pick<FightEvent, 'kind' | 'confidence'>): boolean => e.kind === 'elimination' && e.confidence >= .8;
 
-/** A draft that is worth offering: the game showed at least two results, and noise alone does not fill most of the scenes. */
-export const grounded = (edit: AutoEdit): boolean => edit.eliminations + edit.knocks >= 2 && edit.guesses <= edit.scenes.length / 2;
+/** A draft that is worth offering: the game showed at least two results, one of them a kill, and noise alone does not fill most of the scenes. */
+export const grounded = (edit: AutoEdit): boolean => edit.eliminations > 0 && edit.eliminations + edit.knocks >= 2 && edit.guesses <= edit.scenes.length / 2;
 
 /** A pause longer than this is only worth watching when the next enemy is in sight before he falls. */
 const PAUSE = 1.2;
@@ -125,13 +125,19 @@ type Part = { lead: number; tail: number };
 /** A scene begins this long before its enemy comes into sight, and never shows less than this before the result. */
 const EARLIER = .15, SEEN = .9;
 type Limits = { lead: [number, number, number]; tail: [number, number, number] };
+/** So much of the enemy is seen at least before the first shot. */
+const AIMING = .1;
+/** With his marks known, the scene begins when he comes into sight, whatever was shot at before. The very first frame becomes the cover, so there he is seen at once. */
+const sightOf = ({ seen: known }: FightEvent, opening: boolean): number => known ? Math.max(SEEN, known + (opening ? -.04 : EARLIER)) : Infinity;
+/** The scene can begin before the first shot, or with the enemy coming into sight. */
+const prompt = (scene: Scene, taste: Taste, opening: boolean): boolean => limits(scene, taste, opening).lead[2] >= Math.min(fireOf(scene.events[0]) + AIMING, sightOf(scene.events[0], opening)) - 1e-6;
 /** Least, comfortable and longest time before and after the result. Before the first shot there is time to see the enemy, and no earlier shooting unless the scene would be over at once. The opening pays off sooner. */
 function limits(scene: Scene, taste: Taste, opening: boolean): Limits {
   const event = scene.events[0], fire = fireOf(event), before = (look: number) => fire + Math.max(Math.min(look, (event.calm ?? Infinity) - .12), Math.min(look, 1.6 - fire), .3);
   const max = Math.min(scene.lead, opening ? taste.maxOpening : taste.maxLead, Math.max(LEAD, before(opening ? taste.look : taste.maxLook))), wanted = before(taste.look * (opening ? .67 : 1));
-  // Before the enemy comes into sight there is nothing to look at, the very first frame above all: it becomes the cover.
-  const known = event.seen, sight = known ? Math.max(SEEN, known + (opening ? -.04 : EARLIER)) : Infinity;
-  const min = Math.min(max, sight, Math.max(LEAD, Math.min(1.2, scene.first - event.action + .45), Math.min(before(taste.look * .7), 4.2)));
+  // Before the enemy comes into sight there is nothing to look at.
+  const sight = sightOf(event, opening);
+  const min = Math.min(max, sight, Math.max(LEAD, Math.min(1.2, scene.first - event.action + .45), Math.min(before(taste.look * .7), 4.2), fire + AIMING));
   const top = Math.min(scene.tail, taste.maxTail), low = Math.min(scene.tail, TAIL);
   return { lead: [min, clamp(Math.max(1.1, wanted), min, Math.min(max, sight)), Math.min(max, sight)], tail: [low, clamp(.8, low, top), top] };
 }
@@ -164,10 +170,10 @@ const merged = (list: Bans): Bans => {
 /** Moves the edges so that a cut, a scope or a flash is not seen there for a few frames only. The whole length stays the same. */
 function settle(order: readonly Scene[], parts: readonly Part[], taste: Taste, fps: number): Part[] {
   const sides = order.flatMap((scene, i): Side[] => {
-    const { lead, tail } = limits(scene, taste, i === 0), before = scene.jumps.filter(j => j < scene.first), after = scene.jumps.filter(j => j > scene.last);
+    const { lead, tail } = limits(scene, taste, i === 0), shot = fireOf(scene.events[0]) + AIMING, before = scene.jumps.filter(j => j < scene.first), after = scene.jumps.filter(j => j > scene.last);
     const leads = (scrap: number): Bans => merged(before.map(j => [scene.first - j - .004, scene.first - j + LOOK + scrap])), hidden = scene.events[0].gaps ?? [], tails = (scrap: number) => merged(after.map(j => [j - LOOK - 1 / fps - scene.last, j + scrap - scene.last]));
     return [
-      { value: parts[i].lead, least: Math.min(parts[i].lead, Math.max(.6, lead[0] * .8)), most: Math.min(scene.lead, lead[2] + (i ? .3 : .15)), bans: merged([...leads(SCRAP), ...hidden]), worst: leads(FLASH) },
+      { value: parts[i].lead, least: Math.min(parts[i].lead, Math.max(.6, lead[0] * .8, lead[0] >= shot ? shot : 0)), most: Math.min(scene.lead, lead[2] + (i ? .3 : .15)), bans: merged([...leads(SCRAP), ...hidden]), worst: leads(FLASH) },
       { value: parts[i].tail, least: Math.min(parts[i].tail, .3), most: Math.min(scene.tail, tail[2] + .3), bans: tails(SCRAP), worst: tails(FLASH) },
     ];
   });
@@ -244,26 +250,36 @@ export type Shown = { sourceId?: string; at: number };
 export const familiar = (events: readonly Pick<FightEvent, 'sourceId' | 'result'>[], shown: readonly Shown[]): number => events.filter(e => shown.some(s => (s.sourceId ?? e.sourceId) === e.sourceId && Math.abs(s.at - e.result) < .45)).length / Math.max(1, events.length);
 /** Different edits of the same footage, the best one first. Each differs in its opening and in what follows. `shown` is what earlier edits have used up. */
 export function planEdits(footage: readonly Footage[], length: number, fps: OutputFps, taste: Taste = DEFAULT_TASTE, limit = 6, shown: readonly Shown[] = []): AutoEdit[] {
-  const edits = plan(footage, length, fps, taste, limit, shown);
+  const edits = begun(footage, length, fps, taste, limit, shown);
   // Where scenes that begin with the enemy in sight cannot fill the time, they begin earlier, as if nothing was known about him.
-  return edits.length || !footage.some(f => f.events.some(e => e.seen !== undefined)) ? edits : plan(footage.map(f => ({ ...f, events: f.events.map(({ seen: _, gaps: __, ...e }) => e) })), length, fps, taste, limit, shown);
+  return edits.length || !footage.some(f => f.events.some(e => e.seen !== undefined)) ? edits : begun(footage.map(f => ({ ...f, events: f.events.map(({ seen: _, gaps: __, ...e }) => e) })), length, fps, taste, limit, shown);
 }
-function plan(footage: readonly Footage[], length: number, fps: OutputFps, taste: Taste, limit: number, shown: readonly Shown[]): AutoEdit[] {
+/** A scene that begins in the middle of the shooting shows nobody before he is hit. Such ones are only taken where the others cannot fill the time. */
+function begun(footage: readonly Footage[], length: number, fps: OutputFps, taste: Taste, limit: number, shown: readonly Shown[]): AutoEdit[] {
+  const edits = plan(footage, length, fps, taste, limit, shown, true);
+  if (edits.length >= limit || footage.every(f => findScenes(f, taste).every(s => prompt(s, taste, false) && prompt(s, taste, true)))) return edits;
+  return [...edits, ...plan(footage, length, fps, taste, limit, shown, false).filter(e => edits.every(o => differs(o.scenes, e.scenes)))].slice(0, limit);
+}
+function plan(footage: readonly Footage[], length: number, fps: OutputFps, taste: Taste, limit: number, shown: readonly Shown[], early: boolean): AutoEdit[] {
   const frames = Math.round(length * fps), order = new Map(footage.map((f, i) => [f.sourceId, i]));
   const byTime = (a: Scene, b: Scene) => order.get(a.sourceId)! - order.get(b.sourceId)! || a.first - b.first;
-  const scenes = footage.flatMap(f => findScenes(f, taste)).map(s => shown.length ? { ...s, strength: s.strength * (1 - (1 - SHOWN) * familiar(s.events, shown)) } : s).sort((a, b) => b.strength - a.strength).slice(0, 13).sort(byTime);
+  const scenes = footage.flatMap(f => findScenes(f, taste)).filter(s => !early || prompt(s, taste, false)).map(s => shown.length ? { ...s, strength: s.strength * (1 - (1 - SHOWN) * familiar(s.events, shown)) } : s).sort((a, b) => b.strength - a.strength).slice(0, 13).sort(byTime);
+  // Knocks alone make no reel. Only a draft by the sound of shots, which the person asked for, may be without a kill.
+  const kills = taste.minConfidence < .5 ? -1 : scenes.reduce((mask, s, i) => s.events.some(e => e.kind === 'elimination') ? mask | 1 << i : mask, 0);
   const plain = scenes.map(s => { const l = limits(s, taste, false), body = s.last - s.first; return [0, 1, 2].map(i => body + l.lead[i] + l.tail[i]); });
   const ahead = scenes.map(s => { const l = limits(s, taste, true), body = s.last - s.first; return [0, 1, 2].map(i => body + l.lead[i] + l.tail[i]); });
-  const first = scenes.map(s => limits(s, taste, true).lead[1]), blind = scenes.map((s, i) => s.events[0].seen !== undefined && s.events[0].seen < first[i] - .1 ? BLIND : 0);
+  const first = scenes.map(s => limits(s, taste, true).lead[1]), late = scenes.map(s => early && !prompt(s, taste, true)), blind = scenes.map((s, i) => s.events[0].seen !== undefined && s.events[0].seen < first[i] - .1 ? BLIND : 0);
   // An old line is only natural right after its own scene.
   const pairs = scenes.flatMap((s, i) => { const before = s.follows ? scenes.findIndex(o => o.key === s.follows) : -1; return before < 0 ? [] : [[before, i]]; });
   const found: { mask: number; opening: number; final: number; score: number }[] = [];
   for (let mask = 1; mask < 1 << scenes.length; mask++) {
+    if (!(mask & kills)) continue;
     const members: number[] = [];
     let least = 0, liked = 0, most = 0, strength = 0;
     for (let i = 0; i < scenes.length; i++) if (mask & 1 << i) { members.push(i); least += plain[i][0]; liked += plain[i][1]; most += plain[i][2]; strength += scenes[i].strength; }
     if (members.length > 9 || least > length + 1.5 || most < length) continue;
     for (const opening of members) {
+      if (late[opening]) continue;
       const low = least - plain[opening][0] + ahead[opening][0], wanted = liked - plain[opening][1] + ahead[opening][1], top = most - plain[opening][2] + ahead[opening][2];
       if (low > length || top < length - 1e-6) continue;
       // The strongest of the others closes the video.

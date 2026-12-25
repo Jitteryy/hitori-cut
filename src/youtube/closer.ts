@@ -3,6 +3,7 @@ import { gunshots } from '../auto/gunfire';
 import { EMPTY_READING, sameText, type PlateReading } from '../auto/plates';
 import type { Scan } from '../auto/scan';
 import { median, type Range } from '../auto/shots';
+import { silence } from '../silence';
 
 /**
  * A second, closer look at the results of one recording. The first one reads the game's line ten times a second: enough to find
@@ -135,18 +136,16 @@ export function lookCloser(file: File, scan: Scan, signal: AbortSignal, onProgre
   if (!windows.length) return Promise.resolve(scan);
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./closer.worker.ts', import.meta.url), { type: 'module' });
-    let timer: ReturnType<typeof setTimeout>;
-    const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
+    const finish = (run: () => void) => { quiet.end(); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
     const stop = () => finish(() => reject(aborted())), keep = (why: string) => { console.warn('Точное время киллов:', why); finish(() => resolve(scan)); };
-    const watch = () => { clearTimeout(timer); timer = setTimeout(() => keep('нет ответа'), 30_000); };
+    const quiet = silence(30_000, () => keep('нет ответа'));
     signal.addEventListener('abort', stop, { once: true });
     worker.onmessage = ({ data }: MessageEvent<CloserMessage>) => {
-      if (data.progress !== undefined) { watch(); onProgress(data.progress); }
+      if (data.progress !== undefined) { quiet.heard(); onProgress(data.progress); }
       else if (data.samples && data.frame) { const { samples, frame } = data; finish(() => resolve(refine(scan, samples, frame))); }
       else keep(data.problem ?? 'пусто');
     };
     worker.onerror = event => keep(event.message);
-    watch();
     worker.postMessage({ file, windows });
   });
 }

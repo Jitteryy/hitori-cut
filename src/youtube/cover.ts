@@ -8,7 +8,7 @@ import { coverWords, type CoverFacts, type CoverWords } from './cover-words';
  * The thumbnail of a video: one frame of it, zoomed in and graded, the hero large in front with a light around him, and a few huge
  * words. Made from the recording itself and from what cover-art.ts draws, the same for the same seed.
  *
- *   frames of the video -> scoreFrame (the best ones) -> their heroes and enemies cut out -> makeCovers (three to choose from)
+ *   frames of the video -> scoreFrame (the best ones) -> the heroes cut out -> makeCovers (three to choose from)
  */
 export type { LookName, Make } from './cover-art';
 export type { Cut } from './cover-hero';

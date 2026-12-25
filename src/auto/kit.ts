@@ -9,7 +9,7 @@ import { createLoudness } from './gunfire';
 import { BUILT_IN_PHRASES, isBuiltIn, MAX_PHRASES, shortPhrase } from './titles';
 import { DEFAULT_LOOK } from './plan';
 import { DEFAULT_INVITE, DEFAULT_POST, FIRST_POST, MAX_POST, readInvite, type Invite } from './invite';
-import { isPack, openVoicePack } from './voice-pack';
+import { apart, isPack, openVoicePack } from './voice-pack';
 
 /** The words belong to one exact recording: the sound ID is a hash of the file. */
 export type VoiceKit = { soundId: string; name: string; duration: number; /** Average level of the speech, in decibels. */ level: number; words: SubtitleWord[]; /** It stays in the list and takes no turns. */ off?: true };
@@ -38,11 +38,6 @@ export const EMPTY_KIT: Kit = { voices: [], tunes: [], music: AUTO, shots: AUTO,
 const between = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 const soundId = (value: unknown): value is string => typeof value === 'string' && /^sound-[a-f0-9]{64}$/.test(value);
 const label = (value: unknown) => typeof value === 'string' ? value.trim().slice(0, 160) : '';
-/** An earlier version could move a very short word into the one before it, and then the whole narration was gone after a restart. */
-function apart(words: unknown): unknown {
-  let end = 0;
-  return Array.isArray(words) ? words.map(w => { const next = w && w.start < end && w.end > end ? { ...w, start: end } : w; end = next?.end ?? end; return next; }) : words;
-}
 /** A corrected word stays between its neighbours, also where they leave it hardly any room. */
 export function changedWord(words: readonly SubtitleWord[], at: number, patch: Partial<SubtitleWord>, duration: number): SubtitleWord[] {
   const low = words[at - 1]?.end ?? 0, high = words[at + 1]?.start ?? duration, least = Math.min(.04, high - low), next = { ...words[at], ...patch };

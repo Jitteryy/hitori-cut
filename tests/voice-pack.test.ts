@@ -19,6 +19,10 @@ test('one file carries the narrations, their words and names, and the tune, byte
   assert.ok(isPack({name:'Озвучки.HITORI-SOUNDS'})&&!isPack({name:'voice.mp3'}));
   await assert.rejects(createVoicePack({voices:[],tunes:[]},{sounds,load}),/ни одной озвучки/);
 });
+test('corrected words that overlap a little are moved apart and stay',async()=>{
+  const open=await openVoicePack(await createSoundBackup([one],load,{about:()=>({use:'voice',words:[[1,1.5,'раз'],[1.48,1.52,'и'],[1.52,2,'два',1]]})}));
+  assert.deepEqual(open[0].words,[{start:1,end:1.5,text:'раз'},{start:1.5,end:1.52,text:'и'},{start:1.52,end:2,text:'два',accent:true}]);
+});
 test('a plain copy of the library and damaged words are still useful',async()=>{
   const plain=await openVoicePack(await createSoundBackup([one,tune],load));assert.deepEqual(plain.map(p=>[p.name,p.use,p.words]),[['Текст 1',undefined,undefined],['ural',undefined,undefined]]);
   const odd=await openVoicePack(await createSoundBackup([one],load,{about:()=>({use:'voice',words:[[5,2,'назад']],name:'чужое имя'})}));

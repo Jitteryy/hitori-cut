@@ -16,6 +16,11 @@ export type Speaker = { soundId: string; name: string; words: readonly SubtitleW
 
 const short = (seconds: number) => Math.round(seconds * 1000) / 1000;
 const rows = (words: readonly SubtitleWord[]): Row[] => words.map(w => [short(w.start), short(w.end), w.text, ...(w.accent ? [1] as const : [])] as Row);
+/** An earlier version could move a very short word into the one before it. Such words are moved apart, or the whole narration would lose its corrections. */
+export function apart(words: unknown): unknown {
+  let end = 0;
+  return Array.isArray(words) ? words.map(w => { const next = w && w.start < end && w.end > end ? { ...w, start: end } : w; end = next?.end ?? end; return next; }) : words;
+}
 /** Damaged words are only lost: the page then listens to the recording itself. */
 function read(track: BackupTrack): Packed {
   const { use, words, off } = track.entry as BackupTrack['entry'] & Partial<Part>, plain: Packed = { file: track.file, name: track.entry.name };
@@ -23,7 +28,7 @@ function read(track: BackupTrack): Packed {
   if (use !== 'voice') return plain;
   try {
     const list = (words as Row[]).map(([start, end, text, accent]) => ({ start, end, text, ...(accent ? { accent: true } : {}) }));
-    return { ...plain, use, words: parseVoiceSubtitles({ soundId: 'sound-' + track.entry.sha256, words: list }).words, ...(off === true ? { off } : {}) };
+    return { ...plain, use, words: parseVoiceSubtitles({ soundId: 'sound-' + track.entry.sha256, words: apart(list) }).words, ...(off === true ? { off } : {}) };
   } catch { return { ...plain, use, ...(off === true ? { off } : {}) }; }
 }
 

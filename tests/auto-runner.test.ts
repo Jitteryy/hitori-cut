@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {ExportRequest,ExportResult} from '../src/contracts';
-import {GAME_LINE} from '../src/auto/borders';
+import {STATUS_LINE} from '../src/auto/borders';
 import type {FightEvent,FightKind} from '../src/auto/events';
 import {EMPTY_KIT,openKit,withVoice} from '../src/auto/kit';
 import {readMemory,writeMemory,type Memory} from '../src/auto/memory';
@@ -99,14 +99,14 @@ test('of several edits the one without a deep name is taken, and other footage w
   await w.runner.edit([{file:file('one')}]);const reel=w.runner.get().reel!;
   assert.ok(looks>1&&looks<=3);
   if(reel.names.cut===.1)assert.ok(!deep(reel.edit.segments.map(s=>({start:s.start,end:s.start+s.duration}))));else assert.equal(looks,3);
-  const plain=world({one:scan(RICH)});await plain.runner.edit([{file:file('one')}]);assert.deepEqual(plain.runner.get().reel!.names,{cut:0,left:false});assert.equal(plain.runner.get().reel!.settings.cutTop,undefined);assert.equal(plain.runner.get().reel!.settings.cutBottom,GAME_LINE);
+  const plain=world({one:scan(RICH)});await plain.runner.edit([{file:file('one')}]);assert.deepEqual(plain.runner.get().reel!.names,{cut:0,left:false});assert.equal(plain.runner.get().reel!.settings.cutTop,undefined);assert.equal(plain.runner.get().reel!.settings.cutBottom,STATUS_LINE);
 });
 test('black bars of a recording go together with the line of the game, and the editor gets the same picture',async()=>{
   const asked:ExportRequest[]=[],bars={top:.098,bottom:.098},w=world({one:scan(RICH)},{inspect:async()=>({cut:0,left:false,bars}),render:async(request:ExportRequest)=>{asked.push(request);return {blob:new Blob(['mp4']),fileName:'x.mp4',width:1080,height:1920,duration:request.segments.reduce((n,s)=>n+s.duration,0)} as ExportResult;}});
   await w.runner.auto();const {settings,names}=w.runner.get().reel!;
-  assert.deepEqual(names,{cut:0,left:false,bars});assert.deepEqual([settings.cutTop,settings.cutBottom],[.098,.132]);
-  const {settings:exported}=asked[0];assert.deepEqual([exported.cutTop,exported.cutBottom],[.098,.132]);
-  const opened=parseProject(w.runner.project()!.json).settings;assert.deepEqual([opened.cutTop,opened.cutBottom],[.098,.132]);
+  assert.deepEqual(names,{cut:0,left:false,bars});assert.deepEqual([settings.cutTop,settings.cutBottom],[.098,.146]);
+  const {settings:exported}=asked[0];assert.deepEqual([exported.cutTop,exported.cutBottom],[.098,.146]);
+  const opened=parseProject(w.runner.project()!.json).settings;assert.deepEqual([opened.cutTop,opened.cutBottom],[.098,.146]);
 });
 test('stopping during the close look leaves nothing behind',async()=>{
   const w=world({good:scan(RICH)},{inspect:(_f,_p,signal)=>never(signal)}),work=w.runner.auto();

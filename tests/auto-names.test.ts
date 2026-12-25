@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GAME_LINE } from '../src/auto/borders';
+import { STATUS_LINE } from '../src/auto/borders';
 import { chooseLook } from '../src/auto/layout';
 import { CLEAN, createNames, LOOKS_A_PIECE, momentsOf, nameless, WINDOW, windowOf, windowsOf, type Names } from '../src/auto/names';
 import { crisp } from '../src/auto/runner';
@@ -107,14 +107,14 @@ test('only the part that will be seen is looked at, nine times a piece', () => {
 test('after the cut the picture still fills the screen and the words find their place again', () => {
   const lines = [{ left: .36, top: .64, right: .64, bottom: .75 }], plain = chooseLook([{ width: 1560, height: 720 }], lines, 'auto', [], true), cut = chooseLook([{ width: 1560, height: 720 }], lines, 'auto', [], true, .136);
   assert.equal(plain.cutTop, undefined); assert.equal(cut.cutTop, .136); assert.equal(cut.fit, 'crop'); assert.equal(cut.pictureShape, undefined);
-  const stays = .864 - GAME_LINE, top = (.64 - .136) / stays, bottom = (.75 - .136) / stays, y = cut.captions!.y;
+  const stays = .864 - STATUS_LINE, top = (.64 - .136) / stays, bottom = (.75 - .136) / stays, y = cut.captions!.y;
   assert.ok(y + .016 < top || y - .042 > bottom, `${y}`);
-  // The phone app writes its own words below this.
-  assert.ok(y < .8 && plain.captions!.y < .8);
+  // The phone app writes its own words below this, and the fight is above it. A line that leaves no room below it has the words right above.
+  assert.ok(y > .7 && y <= .83 && plain.captions!.y > .65 && plain.captions!.y <= .83, `${y} ${plain.captions!.y}`);
 });
 test('the preview, the canvas and FFmpeg cut the same rows away', () => {
   const source = { width: 1600, height: 720 };
-  for (const [cut, low] of [[.125, 0], [0, GAME_LINE], [.125, GAME_LINE], [.36, .38]]) for (const [fit, shape] of [['crop', undefined], ['blur', .7], ['blur', undefined], ['contain', undefined]] as const) {
+  for (const [cut, low] of [[.125, 0], [0, STATUS_LINE], [.125, STATUS_LINE], [.36, .38]]) for (const [fit, shape] of [['crop', undefined], ['blur', .7], ['blur', undefined], ['contain', undefined]] as const) {
     const window = pictureWindow(1080, 1920, source.width, source.height * (1 - cut - low), fit, shape), drawn: number[][] = [], clips: number[][] = [];
     const context = { filter: 'none', fillStyle: '', save() {}, restore() {}, fillRect() {}, beginPath() {}, rect: (...r: number[]) => clips.push(r), clip() {} };
     drawNativeFrame({ draw: (_: unknown, ...r: number[]) => { drawn.push(r); } } as never, context as never, 1080, 1920, source.width, source.height, { fit, cropX: .3, shape, cutTop: cut, cutBottom: low });
@@ -144,16 +144,18 @@ test('a push into a cut picture stays inside its window', () => {
   const both = pictureClip(1.25, .2, .1).match(/[\d.]+/g)!.map(Number), middle = parseFloat(pictureStyle(1080, 1920, 1600, 720, 'crop', .5, undefined, .2, .1).transformOrigin!.split(' ')[1]) / 100, now = (share: number) => middle + (share - middle) * 1.25;
   assert.ok(Math.abs(middle - .55) < 1e-9 && Math.abs(now(both[0] / 100) - .2) < 1e-9 && Math.abs(now(1 - both[2] / 100) - .9) < 1e-9);
 });
-test('every reel loses the line with the version, counted from the lower edge of the game', () => {
+test('every reel loses the line with the version and the stripes of health, counted from the lower edge of the game', () => {
   const wide = [{ width: 1600, height: 720 }], lines = [{ left: .4, top: .62, right: .6, bottom: .7 }];
-  for (const choice of ['auto', 'fill', 'whole'] as const) { const look = chooseLook(wide, lines, choice, [], true); assert.equal(look.cutBottom, GAME_LINE, choice); assert.equal(look.cutTop, undefined); assert.equal(look.fit, choice === 'whole' ? 'blur' : 'crop'); assert.ok(look.cutBottom! > .0265 && look.cutBottom! < .05, 'the letters end 2.65 % above the edge'); }
+  for (const choice of ['auto', 'fill', 'whole'] as const) { const look = chooseLook(wide, lines, choice, [], true); assert.equal(look.cutBottom, STATUS_LINE, choice); assert.equal(look.cutTop, undefined); assert.equal(look.fit, choice === 'whole' ? 'blur' : 'crop'); assert.ok(look.cutBottom! > .057 && look.cutBottom! < .062, 'the stripes begin 5.7 % above the edge, the ammunition ends at 6.2 %'); }
   // Black bars go with it, and what is left is laid out like any other small recording: over a blurred fill.
-  const barred = chooseLook([{ width: 1280, height: 720 }], [{ left: .4, top: .6, right: .6, bottom: .665 }], 'auto', [], true, 0, { top: .098, bottom: .098 });
-  assert.equal(barred.cutTop, .098); assert.equal(barred.cutBottom, .132); assert.equal(barred.fit, 'blur');
-  const box = pictureWindow(1080, 1920, 1280, 720 * .77, 'blur', barred.pictureShape), top = (box.y + (.6 - .098) / .77 * box.height) / 1920, bottom = (box.y + (.665 - .098) / .77 * box.height) / 1920, y = barred.captions!.y; assert.ok(y + .016 < top || y - .042 > bottom, `${y}`);
+  const barred = chooseLook([{ width: 1280, height: 640 }], [{ left: .4, top: .6, right: .6, bottom: .665 }], 'auto', [], true, 0, { top: .098, bottom: .098 });
+  assert.equal(barred.cutTop, .098); assert.equal(barred.cutBottom, .146); assert.equal(barred.fit, 'blur');
+  const box = pictureWindow(1080, 1920, 1280, 640 * .756, 'blur', barred.pictureShape), top = (box.y + (.6 - .098) / .756 * box.height) / 1920, bottom = (box.y + (.665 - .098) / .756 * box.height) / 1920, y = barred.captions!.y; assert.ok(y + .016 < top || y - .042 > bottom, `${y}`);
+  // With 720 lines the game fills the screen even then, and with the row of a name gone as well.
+  assert.equal(chooseLook([{ width: 1280, height: 720 }], [], 'auto', [], true, 0, { top: .098, bottom: .098 }).fit, 'crop'); assert.equal(chooseLook([{ width: 1560, height: 720 }], [], 'auto', [], true, .16).fit, 'crop');
   assert.equal(chooseLook([{ width: 1280, height: 720 }], [], 'auto', [], true, .16, { top: .098, bottom: .098 }).cutTop, .16, 'the name stands below the bar');
   // A game in the middle of an upright recording gets its blurred fill instead of the black one.
-  const upright = chooseLook([{ width: 720, height: 1560 }], [], 'auto', [], false, 0, { top: .355, bottom: .355 }); assert.equal(upright.fit, 'blur'); assert.ok(upright.pictureShape! > .8 && upright.cutBottom! > .366 && upright.cutBottom! < MAX_CUT);
+  const upright = chooseLook([{ width: 720, height: 1560 }], [], 'auto', [], false, 0, { top: .355, bottom: .355 }); assert.equal(upright.fit, 'blur'); assert.ok(upright.pictureShape! > .7 && upright.cutBottom! > .366 && upright.cutBottom! < MAX_CUT);
   // Its shape is chosen as before: this thin strip does not turn a full screen into a window.
   const long = [{ left: .33, top: .62, right: .67, bottom: .7 }]; assert.equal(chooseLook([{ width: 1520, height: 720 }], long).fit, 'crop');
 });

@@ -39,11 +39,9 @@ export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, v
   const foreign = [...new Set(edit.segments.map(s => s.sourceId))].flatMap(id => { const { words } = scans.get(id)!; return covered(words, edit.segments.filter(s => s.sourceId === id).map(s => ({ start: s.start, end: s.start + s.duration }))) > .1 ? [words] : []; });
   const counted = !!style.counter && edit.segments.some(s => s.kills?.length);
   const { titleY, captions, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame, foreign, counted, style.cut, style.bars);
-  // Three lines move up, off the first target.
-  const heading = titleLines(title), above = heading.split('\n').length > 2 && titleY > .2 ? .025 : 0;
   return {
     ...DEFAULT_SETTINGS, keepFullVideo: true, videoCuts: true, format: 'vertical', resolution: 1080, fps,
-    ...look, captions: { ...captions!, pairs: true }, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: heading, y: Math.round((titleY - above) * 1000) / 1000, look: 'heavy' },
+    ...look, captions: { ...captions!, pairs: true }, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: titleLines(title), y: titleY, look: 'heavy' },
     ...(counted ? { killCounter: { ...DEFAULT_KILL_COUNTER } } : {}), ...(style.outro ? { outro: style.outro } : {}),
     // Nothing of the recording's own sound: its shots come back on a track of their own.
     musicStart: 0, musicVolume: 1, gameVolume: 0, bpm: null,

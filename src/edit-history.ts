@@ -36,6 +36,7 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
       id: segment.id, sourceId: segment.sourceId, start: segment.start,
       duration: segment.duration, score: segment.score, reason: segment.reason,
       ...(segment.punch===undefined?{}:{punch:{at:segment.punch.at,scale:segment.punch.scale}}),
+      ...(segment.pan===undefined?{}:{pan:segment.pan.slice()}),
       ...(segment.grade===undefined?{}:{grade:{...segment.grade}}),
       ...(segment.kills===undefined?{}:{kills:segment.kills.slice()}),
     })),

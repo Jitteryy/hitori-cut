@@ -494,6 +494,9 @@ test('a film that is changed again and again leaves one copy in «Мои вид�
   const ways = new Set<string>(), moved = createFilmRunner({ ...w.deps, save: async (files, inside) => ({ path: `Готовое/${inside}`, video: lying(files[0].blob) }), link: async () => { const id = `way${++n}`; ways.add(id); return { id }; }, drop: async id => { kept.delete(id); ways.delete(id); } });
   await moved.files([file('one'), file('two')], CHOICE); await moved.again(moved.get().film!.outline.lines); assert.deepEqual([ways.size, moved.get().past.length], [1, 2]);
   const full = world({ one: match('one', 1), two: match('two', 2) }, { archive: async () => { if (n < 0) throw new Error('Архив заполнен.'); return { id: 'only' }; }, drop: async () => assert.fail('the only copy') }); await full.runner.files([file('one'), file('two')], CHOICE); n = -1; assert.equal(await full.runner.again(full.runner.get().film!.outline.lines), true); assert.equal(full.runner.get().film!.saved, false);
+  // Once there is room again, the next version still takes the place of the copy that was left.
+  const left = new Set<string>(); let tries = 0; const later = world({ one: match('one', 1), two: match('two', 2) }, { archive: async (_b, _n, _d, instead) => { if (++tries === 2) throw new Error('Архив заполнен.'); const id = instead && left.has(instead) ? instead : `v${tries}`; left.add(id); return { id }; }, drop: async id => { left.delete(id); } });
+  await later.runner.files([file('one'), file('two')], CHOICE); for (let i = 0; i < 3; i++) assert.equal(await later.runner.again(later.runner.get().film!.outline.lines), true); assert.equal(tries, 4); assert.deepEqual([...left], ['v1']);
 });
 test('a clip that broke a film stands behind the others even after «Понятно» and in a series', async () => {
   const ids = Array.from({ length: 30 }, (_, i) => ID(i + 1)), bad = ids[0]; let time = 1_798_000_000_000;

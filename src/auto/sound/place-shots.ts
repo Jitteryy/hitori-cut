@@ -1,3 +1,4 @@
+import type { Area } from '../events';
 import type { Loudness } from '../gunfire';
 import type { ReelShot, ShotsFound, SoundPiece } from './contracts';
 import type { GunClass } from './gunshots';
@@ -5,7 +6,7 @@ import type { Burst, Shot } from './shotcounter';
 import type { Weapon, WeaponKind } from './weapon';
 
 /** What was seen in one piece. `from` is null when neither a counter nor flashes were there; a counter that stands still gives no bursts. */
-export type Seen = { from: 'counter' | 'flash' | null; bursts: Burst[]; weapon: Pick<Weapon, 'kind' | 'sure'> | null };
+export type Seen = { from: 'counter' | 'flash' | null; bursts: Burst[]; weapon: Pick<Weapon, 'kind' | 'sure'> | null; /** Where the number of rounds stands, in shares of the recording. */ rounds?: Area };
 /** Two pieces that touch may both show the picture of one shot. */
 const ONE_SHOT = .035;
 
@@ -76,13 +77,13 @@ export function arrange(pieces: readonly Omit<SoundPiece, 'file'>[], recordings:
     const all = own.map((_, n) => seen?.[n] ?? null), kinds = gunsOf(all);
     own.forEach((i, n) => { const s = all[n]; guns[i] = kinds[n]; if (!s?.from) blind.push(i); else if (s.bursts.length) { bursts[i] = s.bursts; ways.add(s.from); } });
   }
-  const shots = placeShown(pieces, bursts, guns);
-  if (shots.length) return { shots, by: ways.size > 1 ? 'mixed' : ways.has('flash') ? 'flash' : 'counter' };
+  const shots = placeShown(pieces, bursts, guns), rounds = recordings.flatMap(r => r.seen ?? []).flatMap(s => s.rounds ?? []), found = rounds.length ? { rounds } : {};
+  if (shots.length) return { shots, by: ways.size > 1 ? 'mixed' : ways.has('flash') ? 'flash' : 'counter', ...found };
   const loud = new Map<Loudness, ReturnType<typeof loudStretches>>(), heard = merged(blind.flatMap(i => {
     const { sound, start, duration } = pieces[i];
     if (!sound) return [];
     if (!loud.has(sound)) loud.set(sound, loudStretches(sound));
     return loud.get(sound)!.filter(l => l.end > start && l.start < start + duration).flatMap(l => Array.from({ length: Math.ceil((l.end - l.start) / PACE) }, (_, n) => l.start + n * PACE)).flatMap(t => inside(pieces[i], t, guns[i]));
   }));
-  return { shots: heard, by: heard.length ? 'sound' : 'none' };
+  return { shots: heard, by: heard.length ? 'sound' : 'none', ...found };
 }

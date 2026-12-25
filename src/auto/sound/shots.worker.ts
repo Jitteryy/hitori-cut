@@ -59,7 +59,8 @@ async function look({ file, pieces, joints }: ShotsOrder['jobs'][number], progre
         const { panel, bursts: counted, numbers } = piece, rows = flashesIn(read[i].light, read[i].times, frame), bursts = withFlashes(piece, rows);
         if (!panel) return { from: rows.length ? 'flash' : null, bursts, weapon: null };
         const { kind, sure } = weaponOf(read[i].shapes[panels.indexOf(panel)] ?? [], KNOWN, counted, numbers.reduce((a, b) => Math.max(a, b), 0));
-        return { from: 'counter', bursts, weapon: { kind, sure } };
+        const [x, y, w, h] = scaled(digitsOf(panel));
+        return { from: 'counter', bursts, weapon: { kind, sure }, rounds: { left: x / width, top: (y + h * .1) / height, right: (x + w) / width, bottom: (y + h * .95) / height } };
       });
     }, all: Seen[] = [];
     for (const [n, { start, end }] of pieces.entries()) {

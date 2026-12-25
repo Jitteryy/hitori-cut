@@ -269,13 +269,13 @@ export function createRunner(deps: Deps) {
   }
 
   /** The sound of a reel, and what the page and the editor have to know about it. */
-  async function soundOf(plan: SoundParts['plan'], tune: Tune | null, volumes: TrackVolumes, known: ShotsFound | null, voiceId: string, settings: EditSettings, signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void): Promise<{ sound: ReelTracks; parts: SoundParts; settings: EditSettings }> {
+  async function soundOf(plan: SoundParts['plan'], tune: Tune | null, volumes: TrackVolumes, known: ShotsFound | null, voiceId: string, laid: (rounds?: ShotsFound['rounds']) => EditSettings, signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void): Promise<{ sound: ReelTracks; parts: SoundParts; settings: EditSettings }> {
     step('sound', 'Готовлю звук');
     const made = await deps.sound({ ...plan, tune, volumes, known: known ?? undefined, signal, onProgress: (note, progress) => step('sound', note, progress) });
     signal.throwIfAborted();
     return {
       sound: { tune: tune && { soundId: tune.soundId, name: tune.name }, volumes, by: made.found?.by ?? 'none', shots: volumes.shots > 0 ? made.found?.shots.length ?? 0 : 0 },
-      parts: { plan, tune, made }, settings: withTracks(settings, voiceId, made, tune?.name ?? null),
+      parts: { plan, tune, made }, settings: withTracks(laid(made.found?.rounds), voiceId, made, tune?.name ?? null),
     };
   }
 
@@ -294,10 +294,13 @@ export function createRunner(deps: Deps) {
     const told = outro ? accentInvitation(opened.voice.words, length - outro.seconds) : opened.voice.words;
     const words = steadyWords(told, opened.voice.duration).map(({ accent, ...word }) => accent && rules.accents ? { ...word, accent } : word);
     const voice: Voice = { ...opened.voice, words };
-    const settings = reelSettings(edit, new Map(used.map(m => [m.source.id, m.scan])), voice, { logoOpacity: kit.logoOpacity, frame: kit.frame, counter, outro, cut: names.cut, bars: names.bars }, title, fps), sources = used.map(m => m.source);
+    const laid = (rounds?: ShotsFound['rounds']) => reelSettings(edit, new Map(used.map(m => [m.source.id, m.scan])), voice, { logoOpacity: kit.logoOpacity, frame: kit.frame, counter, outro, cut: names.cut, bars: names.bars, rounds }, title, fps);
+    const sources = used.map(m => m.source);
     // The sound comes first: whatever is wrong with it shows before the long work on the picture.
     const heard = await soundOf({ ...soundPlan(edit, sources, new Map(used.map(m => [m.source.id, m.scan])), fps), voice: opened.voiceFile, seconds: length, words: words.map(({ start, end }) => ({ start, end })) },
-      opened.tune ?? null, kitVolumes(kit), null, voice.soundId, settings, signal, step);
+      opened.tune ?? null, kitVolumes(kit), null, voice.soundId, laid, signal, step);
+    // The words and the mark keep away from the rounds, and where these stand is only known now.
+    const settings = laid(heard.parts.made.found?.rounds);
     step('render', 'Собираю видео', 0);
     signal.throwIfAborted();
     const output = await deps.render({
@@ -542,7 +545,7 @@ export function createRunner(deps: Deps) {
         if (tuneId === null) tune = null;
         else if (tuneId !== undefined && tuneId !== tune?.soundId) try { tune = { ...await deps.tune(tuneId), soundId: tuneId }; }
         catch { throw new Stop({ kind: 'setup', text: 'Этой мелодии больше нет в браузере. Добавь её ещё раз или выбери другую.' }); }
-        const heard = await soundOf(plan, tune, volumes, made.found, reel.voice.soundId, reel.settings, signal, step);
+        const heard = await soundOf(plan, tune, volumes, made.found, reel.voice.soundId, () => reel.settings, signal, step);
         step('render', 'Меняю звук в ролике', 0);
         const blob = await deps.swap(reel.blob, heard.parts.made.mix, plan.seconds, signal, value => step('render', 'Меняю звук в ролике', value));
         signal.throwIfAborted();

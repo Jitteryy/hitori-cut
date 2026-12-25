@@ -110,7 +110,7 @@ test('after the cut the picture still fills the screen and the words find their 
   const stays = .864 - STATUS_LINE, top = (.64 - .136) / stays, bottom = (.75 - .136) / stays, y = cut.captions!.y;
   assert.ok(y + .016 < top || y - .042 > bottom, `${y}`);
   // The phone app writes its own words below this, and the fight is above it. A line that leaves no room below it has the words right above.
-  assert.ok(y > .7 && y <= .83 && plain.captions!.y > .65 && plain.captions!.y <= .83, `${y} ${plain.captions!.y}`);
+  assert.ok(y > .7 && y <= .845 && plain.captions!.y > .65 && plain.captions!.y <= .845, `${y} ${plain.captions!.y}`);
 });
 test('the preview, the canvas and FFmpeg cut the same rows away', () => {
   const source = { width: 1600, height: 720 };

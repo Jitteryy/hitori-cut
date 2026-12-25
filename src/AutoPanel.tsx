@@ -302,7 +302,7 @@ function Invitation({kit,onChange}:{kit:Kit;onChange:(kit:Kit)=>void}){
       <label className="field"><span>Вопросы над карточкой, каждый раз новый</span><textarea rows={6} spellCheck={false} value={headings} onChange={e=>setHeadings(e.target.value)} onBlur={()=>{const list=parseHeadings(headings);setHeadings(list.join('\n'));save({headings:list});}}/></label>
     </>}
     <label className="field"><span>Подпись для публикации</span><textarea rows={4} maxLength={MAX_POST} spellCheck={false} value={post} onChange={e=>setPost(e.target.value)} onBlur={()=>{const text=post.trim()||DEFAULT_POST;setPost(text);onChange({...kit,post:text});}}/></label>
-    <small>{'{надпись}'} и {'{призыв}'} возьму из ролика.</small>
+    <small>{'{надпись}'} и {'{призыв}'} возьму из ролика, {'{ссылка}'} и {'{вопрос}'} каждый раз новые.</small>
     <div><button type="button" className="text-button" onClick={()=>{setHeadings(DEFAULT_INVITE.headings.join('\n'));setPost(DEFAULT_POST);onChange({...kit,counter:true,invite:DEFAULT_INVITE,post:DEFAULT_POST});}}>Вернуть, как было</button></div>
   </Fold>;
 }

@@ -225,17 +225,17 @@ function Finished({film,old,busy}:{film?:Film;old?:Old;busy:boolean}){
 }
 
 /** One text to paste on YouTube. */
-function Copied({name,text}:{name:string;text:string}){
+function Copied({name,text,note}:{name:string;text:string;note?:string}){
   const [state,setState]=useState<'copied'|'failed'|''>('');
-  return <section className="auto-post" aria-label={name}><h3>{name}</h3><p className="post" tabIndex={0}>{text}</p>
+  return <section className="auto-post" aria-label={name}><h3>{name}</h3>{note&&<p>{note}</p>}<p className="post" tabIndex={0}>{text}</p>
     <button type="button" className="btn" onClick={()=>void navigator.clipboard.writeText(text).then(()=>setState('copied'),()=>setState('failed'))}><Glyph name={state==='copied'?'check':'copy'}/><span aria-live="polite">{state==='copied'?'Скопировано':'Скопировать'}</span><span className="sr-only">: {name.toLowerCase()}</span></button>
     {state==='failed'&&<small role="alert">Браузер не дал скопировать. Выдели текст и нажми Ctrl+C.</small>}
   </section>;
 }
-function Texts({title,description,chapters,subtitles,tags,name}:Pick<PastFilm,'title'|'description'|'chapters'|'subtitles'|'tags'|'name'>){
+function Texts({title,description,chapters,subtitles,tags,comment,name}:Pick<PastFilm,'title'|'description'|'chapters'|'subtitles'|'tags'|'comment'|'name'>){
   const link=useMemo(()=>subtitles?URL.createObjectURL(new Blob(['\ufeff'+subtitles],{type:'application/x-subrip'})):'',[subtitles]);
   useEffect(()=>()=>{if(link)URL.revokeObjectURL(link);},[link]);
-  return <div className="film-texts"><Copied name="Название" text={title}/><Copied name="Описание" text={description}/>{tags?<Copied name="Теги" text={tags}/>:chapters&&<Copied name="Главы" text={chapters}/>}
+  return <div className="film-texts"><Copied name="Название" text={title}/><Copied name="Описание" text={description}/>{tags?<Copied name="Теги" text={tags}/>:chapters&&<Copied name="Главы" text={chapters}/>}{comment&&<Copied name="Первый комментарий" text={comment} note="Оставь его под видео сразу и закрепи: ссылка будет на самом виду."/>}
     {link&&<section aria-label="Субтитры"><h3>Субтитры</h3><p>Слова диктора со временем. Загрузи файл в YouTube Studio, в самом видео их нет.</p><a className="btn" href={link} download={name.replace(/\.mp4$/i,'')+'.srt'}><Icon name="down"/>Скачать .srt</a></section>}
   </div>;
 }

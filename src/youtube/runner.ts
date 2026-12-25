@@ -23,7 +23,7 @@ import { COPIES, recent, withFilm, withVoice, type Choice, type PastFilm, type S
 import { plural } from './numbers';
 import { estimate } from './phrases';
 import { arrange, GATHER, lineUp, WIDE, type Choosable } from './picks';
-import { chapterList, description, srt, tagsOf, textFile } from './texts';
+import { chapterList, description, firstComment, srt, tagsOf, textFile } from './texts';
 import { lengthOf, place } from './timeline';
 import type { Promised } from './verify';
 import { filmOf, layOutWhole, outlineWhole } from './whole';
@@ -45,7 +45,7 @@ export type Film = {
   id: string; url: string; file: Blob; name: string; title: string; seconds: number; width: number; height: number; fps: number;
   project: YouTubeProject; ready: Ready; outline: Outline;
   /** Phrases that found no place in the end. */ unspoken: string[];
-  description: string; chapters: string; subtitles: string; tags: string;
+  description: string; chapters: string; subtitles: string; tags: string; /** To be pinned below the video. */ comment: string;
   /** The picture people see before they press play. */ cover?: Cover; /** The other covers of the same drawing, they lie in the folder as well. */ spare: readonly Blob[]; /** Another one is being drawn. */ drawing?: boolean; coverProblem?: string; covers: number;
   /** The clean shots of the game. Null when it sounds as it was recorded. */ shots: { count: number; by: ShotsFound['by'] } | null;
   /** What the person should know: skipped recordings, a shorter video. */ notes: string[];
@@ -453,7 +453,8 @@ export function createFilmRunner(deps: Deps) {
     const picture = { project, film: made.file, seconds: made.seconds, recordings, title: outline.title, facts: outline.facts, ...told(project, used) };
     let [cover, ...spare]: readonly Blob[] = former?.cover ? [former.cover.blob, ...former.spare] : [], coverProblem: string | undefined;
     if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed }); } catch (error) { coverProblem = messageOf(error); } }
-    const placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
+    // The wordings below the videos take turns.
+    const turn = Math.max(0, deps.stock().films - (mode === 'again' ? 1 : 0)), placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit, turn), comment: firstComment(project, material, turn), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
     let video: string | undefined, saveProblem: string | undefined, folder: string | undefined, folderProblem: string | undefined;
     say('Видео готово, сохраняю');
     try { folder = await deps.save?.(filesOf({ title, file: made.file, covers: cover ? [cover, ...spare] : [], ...texts }), title.split(' | ')[0].slice(0, 90)) ?? undefined; } catch (error) { folderProblem = messageOf(error); }
@@ -588,9 +589,9 @@ export type FilmRunner = ReturnType<typeof createFilmRunner>;
 /** What a cover may say about the recordings of a film. */
 const told = (project: YouTubeProject, used: readonly Material[]): Pick<CoverOrder, 'whole' | 'sight'> => { const { whole, sight } = proven(used); return { whole: !!project.whole && whole, sight }; };
 /** The files of one film, as they lie in its folder or are downloaded one by one. */
-export const filesOf = ({ title, file, covers, description, tags, subtitles }: { title: string; file: Blob; covers: readonly Blob[]; description: string; tags?: string; subtitles: string }): Finished[] => [
+export const filesOf = ({ title, file, covers, description, tags, comment, subtitles }: { title: string; file: Blob; covers: readonly Blob[]; description: string; tags?: string; comment?: string; subtitles: string }): Finished[] => [
   { name: `${title.split(' | ')[0].slice(0, 90)}.mp4`, blob: file }, ...covers.map((blob, i) => ({ name: i ? `Обложка ${i + 1}.jpg` : 'Обложка.jpg', blob })),
-  { name: 'Название, описание, теги.txt', blob: new Blob(['\ufeff' + textFile({ title, description, tags })], { type: 'text/plain' }) }, ...(subtitles ? [{ name: 'Субтитры.srt', blob: new Blob(['\ufeff' + subtitles], { type: 'application/x-subrip' }) }] : []),
+  { name: 'Название, описание, теги.txt', blob: new Blob(['\ufeff' + textFile({ title, description, tags, comment })], { type: 'text/plain' }) }, ...(subtitles ? [{ name: 'Субтитры.srt', blob: new Blob(['\ufeff' + subtitles], { type: 'application/x-subrip' }) }] : []),
 ];
 
 /** What is wrong with the shots, in words. Nothing when every recording has some. */

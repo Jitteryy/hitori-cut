@@ -8,7 +8,7 @@ export type Choice = {
   /** The game sounds as it was recorded, with the songs and voices in it. Without this only clean shots are heard. */
   recorded?: boolean;
 };
-export type PastFilm = { id: string; at: number; title: string; name: string; seconds: number; /** The copy in «Мои видео». */ video?: string; /** Where its files lie in the folder for finished videos. */ folder?: string; /** The question of the invitation. */ invite?: string; description: string; chapters: string; subtitles: string; /** For the field of its own on YouTube. */ tags?: string; /** Its lines by their ids: the next film says other ones. */ said?: string[] };
+export type PastFilm = { id: string; at: number; title: string; name: string; seconds: number; /** The copy in «Мои видео». */ video?: string; /** Where its files lie in the folder for finished videos. */ folder?: string; /** The question of the invitation. */ invite?: string; description: string; chapters: string; subtitles: string; /** For the field of its own on YouTube. */ tags?: string; /** The first one below the video, to be pinned. */ comment?: string; /** Its lines by their ids: the next film says other ones. */ said?: string[] };
 /** What films were made of. The short videos have a memory of their own: a clip may be in both. */
 export type Stock = { /** Clips of the feed and the time of their last film. */ clips: ReadonlyMap<string, number>; /** Titles of all films, the latest last: none is given twice. */ titles: readonly string[]; /** How many films were made: every one gets the next tune. */ films: number; /** How long the voice really speaks. */ voice: { pace: number; seconds: ReadonlyMap<string, number> } };
 export type Store = Pick<Storage, 'getItem' | 'setItem'>;
@@ -31,7 +31,7 @@ export function readPast(store: Store | undefined = globalThis.localStorage): Pa
   const raw = read(PAST, store);
   return (Array.isArray(raw) ? raw.slice(-MOST) as Partial<PastFilm>[] : []).flatMap(f => f && text(f.id, 60) && Number(f.at) > 0 && Number(f.seconds) > 0 ? [{
     id: text(f.id, 60), at: Number(f.at), title: text(f.title, 120), name: text(f.name, 255), seconds: Number(f.seconds), ...(text(f.video, 128) ? { video: text(f.video, 128) } : {}), ...(text(f.folder, 400) ? { folder: text(f.folder, 400) } : {}), ...(text(f.invite, 60) ? { invite: text(f.invite, 60) } : {}),
-    description: text(f.description, 5000), chapters: text(f.chapters, 3000), subtitles: text(f.subtitles, 60_000), ...(text(f.tags, 500) ? { tags: text(f.tags, 500) } : {}), ...(Array.isArray(f.said) ? { said: f.said.slice(0, 400).flatMap(id => text(id, 40) || []) } : {}),
+    description: text(f.description, 5000), chapters: text(f.chapters, 3000), subtitles: text(f.subtitles, 60_000), ...(text(f.tags, 500) ? { tags: text(f.tags, 500) } : {}), ...(text(f.comment, 1000) ? { comment: text(f.comment, 1000) } : {}), ...(Array.isArray(f.said) ? { said: f.said.slice(0, 400).flatMap(id => text(id, 40) || []) } : {}),
   }] : []);
 }
 export const recent = (films: readonly PastFilm[]): PastFilm[] => films.slice(-MOST);

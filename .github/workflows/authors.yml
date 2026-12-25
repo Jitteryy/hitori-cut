@@ -1,0 +1,32 @@
+name: Other clips of known authors
+on:
+  push:
+    branches: [author-index]
+concurrency: author-index
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', cache: pip, cache-dependency-path: scripts/requirements-metro.txt}
+      - run: 'python -m pip install -q --only-binary=:all: -r scripts/requirements-metro.txt'
+      - run: python scripts/authors.py ${{ matrix.shard }} 4 36
+      - name: Lock the result
+        if: always()
+        run: |
+          openssl rand -hex 32 > "$RUNNER_TEMP/k"
+          mkdir locked
+          tar c out | openssl enc -aes-256-cbc -pbkdf2 -pass "file:$RUNNER_TEMP/k" -out locked/data.bin
+          openssl pkeyutl -encrypt -pubin -inkey extra/pub.pem -in "$RUNNER_TEMP/k" -out locked/key.bin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'look-${{ matrix.shard }}', path: locked, retention-days: 1}

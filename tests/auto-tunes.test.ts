@@ -44,6 +44,7 @@ test('a lost tune gives way to the next one and never stops the reel',async()=>{
   const none=await openKit(kit,load('a'));assert.equal(none.tune,undefined);assert.deepEqual(none.lost,['мелодия b','мелодия c']);
   const off=await openKit({...kit,music:{on:false,volume:1}},load('a'));assert.deepEqual([off.tune,off.lost],[undefined,undefined],'without music nothing is missed');
   assert.equal(lostNote(next.lost!,next.tune!.name),'Мелодии «мелодия b» больше нет в браузере. Вместо неё играет «мелодия c».');
+  assert.match(lostNote(none.lost!,'мелодия d'),/Вместо них играет «мелодия d»\.$/);
   assert.equal(lostNote(none.lost!),'Мелодий «мелодия b», «мелодия c» больше нет в браузере. Ролик выйдет без музыки.');
 });
 
@@ -70,7 +71,7 @@ const set=(name:string,value:unknown)=>Object.defineProperty(globalThis,name,{co
 let sizes=new Map<string,string>();
 before(()=>{
   URL.createObjectURL=object=>{const url=make(object);sizes.set(url,(object as File).name);return url;};
-  set('document',{createElement(){const audio={duration:NaN,onloadedmetadata:null as null|(()=>void),onerror:null as null|(()=>void),removeAttribute(){},load(){},set src(url:string){const n=/(\d+)с/.exec(sizes.get(url)??'');queueMicrotask(()=>{if(n){audio.duration=Number(n[1]);audio.onloadedmetadata?.();}else audio.onerror?.();});}};return audio;}});
+  set('document',{createElement(){const audio={duration:NaN,onloadedmetadata:null as null|(()=>void),onerror:null as null|(()=>void),removeAttribute(){},load(){},set src(url:string){const n=/([\d.]+)с/.exec(sizes.get(url)??'');queueMicrotask(()=>{if(n){audio.duration=Number(n[1]);audio.onloadedmetadata?.();}else audio.onerror?.();});}};return audio;}});
 });
 after(()=>{URL.createObjectURL=make;names.forEach((n,i)=>native[i]?Object.defineProperty(globalThis,n,native[i]!):Reflect.deleteProperty(globalThis,n));});
 beforeEach(async()=>{sizes=new Map();set('localStorage',store());for(const s of await listSounds())await deleteSound(s.id);});
@@ -115,6 +116,26 @@ test('a wrong choice of the narration is explained and saves nothing',async()=>{
   await assert.rejects(addSetup([file('сломан.hitori-sounds')],go,quiet),/«сломан.hitori-sounds» не открылся/);
   await assert.rejects(addSetup([file('clip.mp4'),file('a.json')],go,quiet),/Здесь нет озвучки/);
   assert.deepEqual([await listSounds(),readKit()],[[],EMPTY_KIT]);
+});
+test('a narration a little too long is refused with its real length',async()=>{
+  for(const [name,said] of [['voice 60.4с.mp3','60,4'],['voice 60.04с.mp3','60,1'],['voice 5.97с.mp3','5,9']])await assert.rejects(addSetup([file(name)],go,quiet),(error:Error)=>error.message.endsWith(`Эта длится ${said}.`),name);
+});
+test('of many narrations that fail every one is counted, also those that were not tried any more',async()=>{
+  writeKit(withVoice(EMPTY_KIT,voice(hash('speech'))));
+  const {note}=await addSetup([file('voice 0 18с.mp3','speech'),...[1,2,3,4,5,6].map(n=>file(`voice ${n} 70с.mp3`))],go,quiet);
+  assert.match(note!,/«voice 1 70с» не добавилась.*И ещё не добавилось: 5\.$/);
+});
+test('in a full list a narration whose sound is gone gives its place to a new one, the others stay',async()=>{
+  set('OfflineAudioContext',class{decodeAudioData=async()=>({length:4800,numberOfChannels:1,sampleRate:48000,getChannelData:()=>new Float32Array(4800).fill(.1)});});
+  const many=Array.from({length:24},(_,i)=>({...voice(i?'sound-'+String(i).padStart(2,'0').repeat(32):hash('old')),name:'старая '+i})),given=(text:string)=>[file(`voice ${text} 18с.mp3`,text),file('слова.json',wordsFile(voice(hash(text))))];
+  await saveSound(file('старая 18с.mp3','old'),18,'старая');writeKit({...EMPTY_KIT,voices:many});
+  const {kit,note}=await addSetup(given('new'),go,quiet),ids=kit.voices.map(v=>v.soundId);
+  assert.deepEqual([kit.voices.length,ids.includes(hash('new')),ids.includes(hash('old')),ids.includes(many[1].soundId),note],[24,true,true,false,undefined]);
+  // A file that does not come in costs nobody the place.
+  await assert.rejects(addSetup([file('voice 70с.mp3','long')],go,quiet));assert.equal(readKit().voices.length,24);
+  // When all of them can be heard, the list is full.
+  for(const v of readKit().voices)if(!(await listSounds()).some(s=>s.id===v.soundId)){const text='звук '+v.name;writeKit({...readKit(),voices:readKit().voices.map(x=>x===v||x.soundId===v.soundId?{...x,soundId:hash(text)}:x)});await saveSound(file(v.name+' 18с.mp3',text),18,v.name);}
+  await assert.rejects(addSetup(given('more'),go,quiet),/Помещается 24 озвучки/);
 });
 test('a sound of the library keeps its own record when the same file comes again',async()=>{
   const old=await saveSound(file('night drive 114с.mp3'),114,'Ночь');

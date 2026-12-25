@@ -34,4 +34,4 @@ export function keepChange(kit: Kit, { tuneId, volumes }: SoundChange, tunes: re
 
 /** About tunes that are gone from the browser: what plays instead. */
 export const lostNote = (lost: readonly string[], instead?: string): string =>
-  `${lost.length > 1 ? 'Мелодий' : 'Мелодии'} ${lost.map(name => `«${name}»`).join(', ')} больше нет в браузере. ${instead ? `Вместо неё играет «${instead}».` : 'Ролик выйдет без музыки.'}`;
+  `${lost.length > 1 ? 'Мелодий' : 'Мелодии'} ${lost.map(name => `«${name}»`).join(', ')} больше нет в браузере. ${instead ? `Вместо ${lost.length > 1 ? 'них' : 'неё'} играет «${instead}».` : 'Ролик выйдет без музыки.'}`;

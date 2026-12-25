@@ -148,10 +148,12 @@ export function phraseFits(text: string, seen: Observed): boolean {
   const known = PHRASES.find(p => p.text === text);
   return known ? !known.when || known.when(seen) : !NUMBERS.test(text) || seen.exact && seen.eliminations >= 2;
 }
+/** No longer than fits. A mark like `{киллы}` stays whole or goes. */
+export const shortPhrase = (text: string): string => text.length <= MAX_PHRASE ? text : text.slice(0, MAX_PHRASE).replace(/\{[^}]*$/, '').trim();
 /** One phrase a line, as typed in the settings. Empty input returns the original list. */
 export function parsePhrases(text: string): string[] {
   const seen = new Set<string>();
-  const lines = text.split('\n').map(line => line.replace(/\s+/g, ' ').trim().slice(0, MAX_PHRASE)).filter(line => line && !seen.has(line.toLowerCase()) && seen.add(line.toLowerCase()));
+  const lines = text.split('\n').map(line => shortPhrase(line.replace(/\s+/g, ' ').trim())).filter(line => line && !seen.has(line.toLowerCase()) && seen.add(line.toLowerCase()));
   return lines.length ? lines.slice(0, MAX_PHRASES) : [...BUILT_IN_PHRASES];
 }
 

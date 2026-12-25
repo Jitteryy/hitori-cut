@@ -192,7 +192,8 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
       const key = `${eye.scale.toFixed(5)} ${eye.x} ${eye.y} ${painter.key(time)}${extras ? ` ${Object.values(push).map(v => v.toFixed(5))} ${Object.values(grade).map(v => v.toFixed(3))} ${extras.key(time)}` : ''}`;
       if (sample !== drawn || key !== drawnKey) {
         if (extras) extras.picture(ctx, push, grade, to => camera.draw(to as OffscreenCanvasRenderingContext2D, sample, framing, eye)); else camera.draw(ctx, sample, framing, eye);
-        painter.draw(ctx, time); extras?.draw(ctx, time); drawn = sample; drawnKey = key;
+        // The counter, the cards and the channel lie on top: rays and cinema bars would darken or cut them.
+        extras?.draw(ctx, time); painter.draw(ctx, time); drawn = sample; drawnKey = key;
       }
       if (n % fps === 0) await addSound(time + 1);
       if (next >= 0 && places[next].first - n < fps / 2) reel(next);

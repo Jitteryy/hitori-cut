@@ -158,11 +158,10 @@ test('on the real sets every video has its own opening: another scene than the v
     const { sources } = coverInput({ project, film: new Blob(), seconds: total, recordings: new Map(list.map(m => [m.id, m.file])), title: '', facts: {} as never, whole: false, sight: true, seed: turn }); assert.equal(sources.length, list.length - 1, 'the cover shows something else');
     return { id: first.sourceId, from: first.from, to: first.to };
   }));
-  const same = (a: { id: string; from: number; to: number }, b: typeof a) => a.id === b.id && a.from < b.to && b.from < a.to;
+  const same = (a: { id: string }, b: typeof a) => a.id === b.id;
   // Also between two sets: nobody knows of what the video before was made.
   for (const one of films) for (const other of films) for (let i = 1; i < 6; i++) assert.ok(!same(one[i - 1], other[i]) && !same(other[i - 1], one[i]), `videos ${i} and ${i + 1}: ${JSON.stringify([one[i - 1], other[i]])}`);
-  for (const one of films) assert.ok(new Set(one.map(o => `${o.id} ${o.from}`)).size >= 4, JSON.stringify(one));
-  if (process.env.SHOW) for (const one of films) console.log(one.map(o => `${o.id.slice(-4)}@${o.from.toFixed(0)}`).join(' | '));
+  for (const one of films) assert.ok(new Set(one.map(o => `${o.id} ${o.from}`)).size >= (sets[films.indexOf(one)].length > 5 ? 5 : 4), JSON.stringify(one));
 });
 
 test("somebody's subtitles are covered while they are there, a notice of the game is not", () => {

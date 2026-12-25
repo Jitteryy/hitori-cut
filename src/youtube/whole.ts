@@ -222,12 +222,13 @@ const sideOf = (id: string): number => { let h = 7; for (const c of id) h = Math
 /**
  * The moment before the hello, never one of the first recording. Only where several clips are shown: a match is told from its beginning. With the
  * number of the video the strongest moments take turns, and two videos in a row never open with the same one, whatever recordings they share: a video
- * takes the best moments of its own side and the second best of the other one, the next video the rest. Without a number it is the longest row of kills.
+ * takes the recordings of its own side, and where it has none a second best moment of the other, which nobody there would take. Without a number it is the longest row of kills.
  */
 export function teaserOf(film: Film, turn?: number): Range | null {
   if (film.parts.length < 2) return null;
   const all = scenesOf(film).filter(({ start, end }) => start >= film.parts[1].offset && filmTime(film, start) > TEASER.soon && film.pieces.some(p => p.speed === 1 && p.from <= start && p.to >= end)).sort((a, b) => b.worth - a.worth || b.start - a.start);
-  const list = turn === undefined ? all.filter(s => s.kills > 1).sort((a, b) => b.kills - a.kills || b.start - a.start) : all.filter(s => (sideOf(s.id) === turn % 2) === (s.rank % 2 === 0)), best = list[turn === undefined ? 0 : Math.floor(turn / 2) % Math.min(list.length, TEASER.some)] ?? (turn === undefined ? undefined : all[0]);
+  const own = all.filter(s => sideOf(s.id) === (turn ?? 0) % 2 && s.rank % 2 === 0), guest = all.filter(s => sideOf(s.id) !== (turn ?? 0) % 2 && s.rank % 2 === 1);
+  const list = turn === undefined ? all.filter(s => s.kills > 1).sort((a, b) => b.kills - a.kills || b.start - a.start) : own.length ? own : guest, best = list[turn === undefined ? 0 : Math.floor(turn / 2) % Math.min(list.length, TEASER.some)] ?? (turn === undefined ? undefined : all[0]);
   return best ? { start: best.start, end: best.end } : null;
 }
 const aheadOf = (film: Film, turn?: number): number => { const teaser = teaserOf(film, turn); return teaser ? round(teaser.end - teaser.start) : 0; };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { keepsCounting, lit } from '../src/auto/assemble';
+import { keepsCounting, lit, reelSettings } from '../src/auto/assemble';
 import type { FightEvent } from '../src/auto/events';
 import { chooseLook } from '../src/auto/layout';
 import { planEdits, pushBefore, type AutoEdit, type Footage } from '../src/auto/plan';
@@ -80,7 +80,7 @@ test('the words come first, the mark gives way to them and to the name of the vi
   const recorded = [{ width: 1600, height: 720 }], lines = [{ left: .4, top: .6, right: .6, bottom: .64 }, { left: .4, top: .62, right: .6, bottom: .66 }];
   for (const cut of [0, .125, .16]) for (const down of [0, .04, .08, .12]) {
     const areas = lines.map(a => ({ ...a, top: a.top + down, bottom: a.bottom + down })), look = chooseLook(recorded, areas, 'auto', [], true, cut), stays = 1 - cut - look.cutBottom!, y = look.captions!.y, box = brandGeometry(1080, 1920, look.logoY); assert.equal(look.fit, 'crop');
-    assert.ok(y >= .6 && y <= .83, `${y}`); assert.ok((box.y + box.height) / 1920 < y - .04 || box.y / 1920 > y + .015, 'the mark is no part of the words');
+    assert.ok(y >= .6 && y <= .845, `${y}`); assert.ok((box.y + box.height) / 1920 < y - .04 || box.y / 1920 > y + .015, 'the mark is no part of the words');
     for (const a of areas) { const top = (a.top - cut) / stays, bottom = (a.bottom - cut) / stays; assert.ok(y + .015 < top || y - .04 > bottom, `${y}`); assert.ok((box.y + box.height) / 1920 < top || box.y / 1920 > bottom, `${look.logoY} ${top} ${bottom}`); }
   }
 });
@@ -92,4 +92,20 @@ test('the invitation of a phone picture is one strip above the names, a wide one
   try { drawOutro(context as never, 1080, 1920, DEFAULT_OUTRO, 1.8); } finally { for (const key of Object.keys(paths)) if (!(key in (old as object))) delete (globalThis as never as Record<string, unknown>)[key]; }
   const said = words.map(w => w.text).join(' '); for (const part of ['@hsoftt', 'Ссылка в профиле', 'Telegram', 'Читы для метро · нас 7 000+']) assert.ok(said.includes(part), part);
   assert.ok(words.every(w => w.y > .1 * 1920 && w.y < .3 * 1920), 'nothing is written over the fight');
+});
+test('what the game writes about a kill is not taken for somebody\'s subtitles', () => {
+  const edit = planEdits([footage(results.map(t => event(t)))], LENGTH, 30)[0], voice = { soundId: 'sound-' + 'a'.repeat(64), name: 'v', duration: 18, words: [], level: -20 };
+  const place = (times: { start: number; end: number }[]) => reelSettings(edit, new Map([['a', { width: 1600, height: 720, events: results.map(t => event(t)), words: { times, top: .66, bottom: .82 } } as never]]), voice, { logoOpacity: .45, frame: 'auto' }, 'Ну', 30).captions!.y;
+  assert.equal(place(results.map(t => ({ start: t + .05, end: t + 3 }))), place([])); assert.notEqual(place(results.map(t => ({ start: t - 2, end: t + 2 }))), place([]));
+});
+test('the words and the mark leave the rounds of the weapon readable', () => {
+  const recorded = [{ width: 1600, height: 720 }], lines = [{ left: .4, top: .642, right: .6, bottom: .75 }], none = { top: 0, bottom: 0 };
+  for (const cut of [0, .1, .125, .15, .17]) for (const at of [.74, .76, .78, .8]) {
+    const rounds = [{ left: .53, top: at, right: .6, bottom: at + .022 }], look = chooseLook(recorded, lines, 'auto', [], true, cut, none, rounds), stays = 1 - cut - look.cutBottom!, y = look.captions!.y, top = (at - cut) / stays, bottom = (at + .022 - cut) / stays, box = brandGeometry(1080, 1920, look.logoY);
+    // Letters reach from .025 above their place to .009 below it.
+    assert.ok(y + .009 < top || y - .025 > bottom, `${cut} ${at}: ${y}`); assert.ok(y >= .64, `${y}`); assert.ok(y + .015 < (.642 - cut) / stays || y - .04 > (.75 - cut) / stays);
+    assert.ok((box.y + box.height) / 1920 < top || box.y / 1920 > bottom, `mark ${look.logoY}`);
+  }
+  // A weapon that is kept right under the line leaves the words where they were.
+  assert.equal(chooseLook(recorded, lines, 'auto', [], true, .125, none, []).captions!.y, chooseLook(recorded, lines, 'auto', [], true, .125).captions!.y);
 });

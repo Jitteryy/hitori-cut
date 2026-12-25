@@ -26,7 +26,7 @@ async function digest(file:Blob,signal?:AbortSignal):Promise<string>{
 }
 
 /** Blob parts preserve original files without a full-library ArrayBuffer or base64 expansion. */
-export async function createSoundBackup(sounds:readonly SavedSound[],load:(id:string)=>Promise<File>,options:{signal?:AbortSignal;onProgress?:BackupProgress}={}):Promise<Blob>{
+export async function createSoundBackup(sounds:readonly SavedSound[],load:(id:string)=>Promise<File>,options:{signal?:AbortSignal;onProgress?:BackupProgress;/** What else to write beside a sound. Readers that do not know it skip it. */about?:(sound:SavedSound)=>object}={}):Promise<Blob>{
   if(!sounds.length)throw new Error('В библиотеке пока нет звуков для копии.');
   if(sounds.length>SOUND_LIBRARY_LIMITS.tracks)throw new Error('В копии не может быть больше 100 звуков.');
   const entries:Entry[]=[],files:File[]=[];let total=0;
@@ -35,7 +35,7 @@ export async function createSoundBackup(sounds:readonly SavedSound[],load:(id:st
     if(file.size!==sound.size)throw new Error('Размер сохранённого звука изменился. Копия не создана.');
     const storedHash=/^sound-([a-f0-9]{64})$/.exec(sound.id)?.[1],actualHash=await digest(file,options.signal);
     if(storedHash&&storedHash!==actualHash)throw new Error(`Звук «${sound.name}» в библиотеке повреждён. Копия не создана.`);
-    const entry:Entry={name:sound.name,fileName:sound.fileName,type:sound.type,size:file.size,duration:sound.duration,sha256:actualHash};
+    const entry:Entry={...options.about?.(sound),name:sound.name,fileName:sound.fileName,type:sound.type,size:file.size,duration:sound.duration,sha256:actualHash};
     validateEntry(entry);total+=file.size;if(total>SOUND_LIBRARY_LIMITS.totalBytes)throw new Error('Общий размер звуков превышает 500 МиБ.');
     entries.push(entry);files.push(file);options.onProgress?.(files.length,sounds.length);
   }

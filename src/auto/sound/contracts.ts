@@ -1,3 +1,4 @@
+import type { Area } from '../events';
 import type { Loudness } from '../gunfire';
 import type { GunClass } from './gunshots';
 
@@ -8,7 +9,7 @@ export const RATE = 48000;
 /** One own shot on the time line of the finished reel. */
 export type ReelShot = { time: number; gun: GunClass; /** Decibels. */ gain?: number; /** The recording's own shot, already cleaned and starting at its attack. Without it a clean gunshot of the kit is placed. */ original?: Stereo };
 /** How the shots of the chosen pieces were found. */
-export type ShotsFound = { shots: ReelShot[]; /** Where the times come from: the ammo counter, the light at the muzzle, both, or only the sound, which may be out of step with the picture. */ by: 'counter' | 'flash' | 'mixed' | 'sound' | 'none' };
+export type ShotsFound = { shots: ReelShot[]; /** Where the times come from: the ammo counter, the light at the muzzle, both, or only the sound, which may be out of step with the picture. */ by: 'counter' | 'flash' | 'mixed' | 'sound' | 'none'; /** Where the numbers of rounds stand in the recordings: nothing should lie over them. */ rounds?: Area[] };
 
 /** A piece of a recording as it stands in the reel. */
 export type SoundPiece = { file: File; /** Seconds in the recording. */ start: number; duration: number; /** Seconds in the reel. */ at: number; /** Pictures a second in the reel. */ fps?: number; /** How fast the picture runs, 1 when it is left out. The shots come nearer together or further apart with it, each one sounds as always. */ speed?: number; /** The speed of the piece before, when the picture goes on from it without a cut. */ joined?: number; /** Of its shots, in decibels. */ gain?: number; /** Places where the recording itself was already cut, in its own time. */ joints?: readonly number[]; /** How loud the recording is, for pieces without a readable counter. It is only looked at and never gets into the reel. */ sound?: Loudness | null };

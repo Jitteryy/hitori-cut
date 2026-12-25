@@ -4,11 +4,12 @@ import type { SubtitleWord } from '../subtitles';
 import { DEFAULT_KILL_COUNTER, MAX_MARKS } from '../kill-counter';
 import type { Outro } from '../outro';
 import { DEFAULT_SETTINGS } from '../project';
+import type { Area } from './events';
 import { chooseLook, type FrameChoice } from './layout';
 import type { Bars, Names } from './names';
 import { confirmed, type AutoEdit } from './plan';
 import type { Scan } from './scan';
-import { covered } from './screen';
+import { covered, type Words } from './screen';
 import type { ReelSound, SoundPiece } from './sound/contracts';
 import { titleLines } from './titles';
 
@@ -21,7 +22,7 @@ export function reelSeconds(voice: number, fps: OutputFps): number { return Math
 export const outputFps = (scans: readonly Pick<Scan, 'fps'>[]): OutputFps => { const rate = Math.min(...scans.map(s => s.fps)); return rate >= 50 ? 60 : rate >= 38 ? 48 : 30; };
 
 export type Voice = { soundId: string; name: string; duration: number; words: SubtitleWord[]; /** Average level of the speech itself, in decibels. */ level: number };
-export type Style = { logoOpacity: number; frame: FrameChoice; /** Counts the marked kills on the picture. */ counter?: boolean; outro?: Outro; /** Share of the height with somebody else's name, it goes away at the top. */ cut?: number; /** Black bars of the recordings, they go too. */ bars?: Bars };
+export type Style = { logoOpacity: number; frame: FrameChoice; /** Counts the marked kills on the picture. */ counter?: boolean; outro?: Outro; /** Share of the height with somebody else's name, it goes away at the top. */ cut?: number; /** Black bars of the recordings, they go too. */ bars?: Bars; /** Where the weapons show their rounds. */ rounds?: readonly Area[] };
 
 /** The confirmed eliminations of every piece, at the moment the game shows them. Their sum is the number in the title. */
 export const markKills = (edit: AutoEdit): AutoEdit => ({ ...edit, segments: edit.segments.map((piece, i) => {
@@ -47,13 +48,17 @@ export function keepsCounting(edit: AutoEdit, length: number): boolean {
 /** Every piece keeps the light that was measured for it. */
 export const lit = (edit: AutoEdit, light: Names['light']): AutoEdit => light?.length ? { ...edit, segments: edit.segments.map(piece => { const found = light.find(l => l.sourceId === piece.sourceId && Math.abs(l.start - piece.start) < 1e-3); return found ? { ...piece, grade: found.grade } : piece; }) } : edit;
 
+/** The game writes more than one line about a result, some for a few seconds and lower than usual. What begins right after one is taken for its own, nobody's subtitles. */
+const NOTICE = 3.3;
+const othersWords = (words: Words, events: Scan['events']): Words => ({ ...words, times: words.times.filter(w => !events.some(e => e.own && e.kind !== 'action' && w.start > e.result - .3 && w.start < e.result + NOTICE)) });
+
 /** The settings of an ordinary project. The editor opens the same edit, so nothing here is special to this mode. */
 export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, voice: Voice, style: Style, title: string, fps: OutputFps): EditSettings {
   const used = [...new Set(edit.segments.map(s => s.sourceId))].map(id => scans.get(id)!);
   // Somebody's subtitles that stay in the picture need their place too.
-  const foreign = [...new Set(edit.segments.map(s => s.sourceId))].flatMap(id => { const { words } = scans.get(id)!; return covered(words, edit.segments.filter(s => s.sourceId === id).map(s => ({ start: s.start, end: s.start + s.duration }))) > .1 ? [words] : []; });
+  const foreign = [...new Set(edit.segments.map(s => s.sourceId))].flatMap(id => { const { words, events } = scans.get(id)!; return covered(othersWords(words, events), edit.segments.filter(s => s.sourceId === id).map(s => ({ start: s.start, end: s.start + s.duration }))) > .1 ? [words] : []; });
   const counted = !!style.counter && edit.segments.some(s => s.kills?.length);
-  const { titleY, captions, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame, foreign, counted, style.cut, style.bars);
+  const { titleY, captions, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame, foreign, counted, style.cut, style.bars, style.rounds);
   return {
     ...DEFAULT_SETTINGS, keepFullVideo: true, videoCuts: true, format: 'vertical', resolution: 1080, fps,
     ...look, captions: { ...captions!, pairs: true }, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: titleLines(title), y: titleY, look: 'heavy' },

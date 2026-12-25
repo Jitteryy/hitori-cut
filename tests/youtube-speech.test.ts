@@ -56,6 +56,14 @@ test('numbers have their cases and genders', () => {
   for (let n = 0; n <= 120; n++) for (const word of cardinal(n).split(' ')) if ((plain(word).match(/[аеёиоуыэюя]/g) ?? []).length > 1) assert.match(word, /\+[аеиоуыэюя]|ё/, word);
 });
 
+test('in a phrase that is all in capitals the words are read and the short forms are spelled', () => {
+  const said: Record<string, string> = {
+    'УБИЛ ИЗ АКМ': 'убил из а ка эм', 'МЫ ИЗ США': 'мы из эс шэ а', 'АКМ ИЛИ М416': 'а ка эм или эм четыреста шестнадцать', 'ВЗЯЛ СВД': 'взял эс вэ дэ', 'НОВЫЙ АКМ': 'новый а ка эм', 'ВКЛЮЧИЛ ВХ': 'включил вэ ха',
+    'БЕРИ НОЖ': 'бери нож', 'ВОТ МОЙ НОЖ': 'вот мой нож', 'ЭТО ОЧЕНЬ ВАЖНО': 'это очень важно', 'ВСЕ НА ДНО': 'все на дно', 'ТУТ ПВО': 'тут пэ вэ о',
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(said).map(typed => [typed, plain(readable(typed))])), said);
+});
+
 test('a phrase loses its silence and always gets the same loudness', () => {
   const tone = (gain: number) => Float32Array.from({ length: RATE * 2 }, (_, i) => i < RATE * .4 || i > RATE * 1.6 ? 0 : gain * Math.sin(i / RATE * 2 * Math.PI * 220) * (.6 + .4 * Math.sin(i / 900)));
   for (const gain of [.02, .2, .9]) {

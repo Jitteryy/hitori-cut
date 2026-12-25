@@ -124,13 +124,15 @@ function latin(word: string): string {
   return out;
 }
 /** Short words that are written large as often as short forms are. */
-const SHORT = new Set('да не ни но на за по из от до без над под при про для или если нет ну он она оно они мы ты вы кто что как где там тут вот всё все моё мой моя мои твой твоя его её их им нас вас вам нам мне меня тебе это эта этот эти уже ещё раз два три пять шесть семь чит читы лут бой бои бог боги топ стоп враг враги бан бей жми иди беги стой ура ага эй ах ох эх так тот та те то был была день час год мир дом игра'.split(' '));
+const SHORT = new Set('да не ни но на за по из от до без над под при про для или если нет ну он она оно они мы ты вы кто что как где там тут вот всё все моё мой моя мои твой твоя его её их им нас вас вам нам мне меня тебе это эта этот эти уже ещё раз два три пять шесть семь кто дно зло сто хм тсс чит читы лут бой бои бог боги топ стоп враг враги бан бей жми иди беги стой ура ага эй ах ох эх так тот та те то был была день час год мир дом игра'.split(' '));
+/** Short forms with a vowel that are spelled in a loud phrase too. */
+const SPELLED = new Set('ак акм акс авм авп амр умп сша пво нло'.split(' '));
 function capitals(text: string): string {
-  const speakable = (t: string) => { if (SHORT.has(t.toLowerCase())) return true; const vowels = [...t].filter(c => V.includes(c)).length; return t.length >= 5 ? vowels / t.length >= .25 : t.length === 4 && vowels > 0 && !new RegExp(`[^${V}]{3}`).test(t); };
+  const speakable = (t: string) => { if (SHORT.has(t.toLowerCase())) return true; if (SPELLED.has(t.toLowerCase())) return false; const vowels = [...t].filter(c => V.includes(c)).length; return t.length >= 5 ? vowels / t.length >= .25 : t.length === 4 && vowels > 0 && !new RegExp(`[^${V}]{3}`).test(t); };
   return text.replace(new RegExp(`(?<![\\p{L}\\p{N}_+])([${U}]{2,})([а-яё]+)?(?![\\p{L}\\p{N}_+])`, 'gu'), (_: string, token: string, end: string | undefined, place: number) => {
     const before = new RegExp(`(?<![\\p{L}\\p{N}_+])([${U}]+)\\s+$`, 'u').exec(text.slice(0, place))?.[1], after = new RegExp(`^\\s+([${U}]+)(?![\\p{L}\\p{N}_+])`, 'u').exec(text.slice(place + token.length + (end?.length ?? 0)))?.[1];
-    // ЭТО ОЧЕНЬ ВАЖНО is loud, ПВО is spelled.
-    if (speakable(token) || !end && [before, after].some(t => t && speakable(t))) return token.toLowerCase() + (end ?? '');
+    // БЕРИ НОЖ is loud, ПВО is spelled, and so is ВЗЯЛ СВД: nobody can read it as a word.
+    if (speakable(token) || !end && !SPELLED.has(token.toLowerCase()) && [...token].some(c => V.includes(c)) && [before, after].some(t => t && speakable(t))) return token.toLowerCase() + (end ?? '');
     return [...token.toLowerCase()].map(c => LETTERS[c] ?? c).join(' ') + (end ? ` ${end}` : '');
   });
 }

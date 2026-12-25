@@ -1,7 +1,7 @@
 import {memo,useEffect,useLayoutEffect,useMemo,useRef,useState,type RefObject} from 'react';
 import type {EditSettings,Segment} from './contracts';
 import {DEFAULT_KILL_COUNTER,killTimes} from './kill-counter';
-import {MAX_OUTRO,MIN_OUTRO,OUTRO_LIMITS,OUTRO_STILL,OUTRO_TEXTS,plainLine,switchOutro,type Outro} from './outro';
+import {DEFAULT_OUTRO,MAX_OUTRO,MIN_OUTRO,OUTRO_LIMITS,OUTRO_STILL,OUTRO_TEXTS,type Outro} from './outro';
 import {openOverlay,overlayKey,planOverlay,type OverlayPainter} from './overlay';
 import {Slider,Toggle} from './StudioControls';
 
@@ -43,9 +43,9 @@ export function OverlayControls({settings,segments,canPreview,onChange,onPreview
   const {outro,killCounter}=settings,marks=useMemo(()=>killTimes(segments).length,[segments]);
   return <>
     <section className="overlay-controls">
-      <Toggle name="Призыв в конце" note="Карточка твоего Telegram на последних секундах" on={!!outro} onChange={on=>onChange({outro:switchOutro(on,outro)})}/>
+      <Toggle name="Призыв в конце" note="Карточка твоего Telegram на последних секундах" on={!!outro} onChange={on=>onChange({outro:on?{...DEFAULT_OUTRO}:undefined})}/>
       {outro&&<>
-        {OUTRO_TEXTS.map(key=><label className="field" key={key}><span>{labels[key]}</span><input value={outro[key]} maxLength={OUTRO_LIMITS[key]} onChange={event=>onChange({outro:{...outro,[key]:plainLine(event.target.value)}})}/></label>)}
+        {OUTRO_TEXTS.map(key=><label className="field" key={key}><span>{labels[key]}</span><input value={outro[key]} maxLength={OUTRO_LIMITS[key]} onChange={event=>onChange({outro:{...outro,[key]:event.target.value}})}/></label>)}
         <Slider name="Сколько секунд" said={outro.seconds.toLocaleString('ru-RU',{maximumFractionDigits:1})+' с'} min={MIN_OUTRO} max={MAX_OUTRO} step={.1} value={outro.seconds} onChange={seconds=>onChange({outro:{...outro,seconds}})}/>
         <div><button className="text-button" type="button" disabled={!canPreview} onClick={()=>onPreview(outro)}>Посмотреть концовку</button></div>
       </>}

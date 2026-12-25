@@ -42,10 +42,14 @@ WIDTH, HEIGHT = 800, 448
 TOKEN = re.compile('3x[a-z0-9]{13}')
 # Clips a person took out for good, with the reason. The site leaves them out as well, whatever the published list says.
 REFUSED = frozenset(json.loads((ROOT / 'src/metro-refused.json').read_text(encoding='utf-8')))
-# Clips a person let in although the cheat does not show clearly enough for the network.
-ACCEPTED = frozenset(json.loads((ROOT / 'scripts/metro/accepted.json').read_text(encoding='utf-8')))
-# Every fifth good clip of the library lies between these two: such ones are written down for a person to look at.
+# Clips a person let in although the network does not see the cheat clearly enough, or not at all. Each with what a search says of it.
+ACCEPTED = json.loads((ROOT / 'scripts/metro/accepted.json').read_text(encoding='utf-8'))
+# Every fifth good clip of the library lies between this and the bar of the network: such ones are written down for a person to look at.
 DOUBT = .45
+# So large a share of a picture in pure red, green or blue counts like a drawn cheat, but only for that person.
+PAINT = .008
+# Raise it when clips are looked at in another way: the second look at known clips then begins anew.
+RULE = 2
 SHORTEST, LONGEST = 6, 480
 # What a broken or missing file usually does.
 BROKEN = ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError, struct.error
@@ -64,7 +68,7 @@ SEARCHING = .6
 CHEATER, PLAYER = 10, 1
 LIBRARY_LIMIT, CHECKED_LIMIT, BACKLOG_LIMIT, QUERY_LIMIT, LEAD_LIMIT, IDEA_LIMIT, WHOLE_LIMIT, PEOPLE_LIMIT, NEAR_LIMIT = 3000, 150000, 3000, 30000, 200, 4000, 600, 8000, 400
 METRO = re.compile(r'地铁|地鐵|metro|метро', re.I)
-MOD = re.compile(r'改文件|战神|上色|染色|[红绿白黄紫粉蓝]体|绘制|透视|透視|方框|射线|骨骼|内核|直装|免越狱|追踪|外挂|开挂|自瞄|科技|辅助|\besp\b|hack|cheat|wallhack|подсветк|чит', re.I)
+MOD = re.compile(r'文件|战神|上色|染色|[红绿白黄紫粉蓝彩]体|内透|发光|荧光|描边|高亮|\bobb\b|绘制|透视|透視|方框|射线|骨骼|内核|直装|免越狱|追踪|外挂|开挂|自瞄|科技|辅助|\besp\b|hack|cheat|wallhack|подсветк|чит', re.I)
 ACTION = re.compile(r'实战|打架|打图|击杀|灭队|反杀|一穿四|乱杀|清图|1v[234]|gameplay|kills?|геймплей|килл', re.I)
 # The report review, where the game itself paints every player, usually names itself.
 REVIEW = re.compile(r'巡查|巡警|巡检|审判|猎鹰|鹰眼|举报')
@@ -310,20 +314,46 @@ class Judge:
                 'v': base64.b64encode(np.clip(np.round(style * 127), -127, 127).astype(np.int8).tobytes()).decode()}
 
 
-def examine(card, judge, load=clip_frames, near=None):
-    """(evidence or None, whether a cheat is visible at all). The evidence that is not enough goes into `near`."""
+def paint(frame):
+    """The share of a picture in pure red, green, blue or violet, without the edges where the game has its buttons.
+
+    Modified files of the game paint players and things like that, and the network was never shown such a picture. The
+    game itself keeps to teal fog, a light blue sky and yellow loot.
+    """
+    view = cv2.resize(frame[HEIGHT // 10:HEIGHT * 17 // 20], (400, 168), interpolation=cv2.INTER_AREA)
+    hue, colour, light = cv2.split(cv2.cvtColor(view, cv2.COLOR_RGB2HSV))
+    pure = (hue <= 5) | (hue >= 174) | (hue >= 50) & (hue <= 75) | (hue >= 113) & (hue <= 145)
+    return float((pure & (colour >= 175) & (light >= 150)).mean())
+
+
+def see(judge, frames):
+    return [{**look, 'paint': paint(frame)} for look, frame in zip(judge.look(frames), frames)]
+
+
+def painted(looks):
+    """The same looks for a person, to whom a painted player is a cheat like any other."""
+    return [{**look, 'overlay': max(look['overlay'], min(1., look['paint'] / PAINT / 2)), 'area': max(look['area'], look['paint'])} for look in looks]
+
+
+def examine(card, judge, load=clip_frames, near=None, known=False):
+    """(evidence or None, whether a cheat is visible at all). The evidence that is not enough goes into `near`.
+
+    The network has already judged a `known` clip. Only what it cannot see is worth another look.
+    """
     times, frames, ratio = load(card)
     if len(frames) < 4:
         raise ValueError('too few frames')
-    looks = judge.look(frames)
+    if known and sum(paint(frame) >= PAINT for frame in frames) < 2:
+        return None, False
+    looks = see(judge, frames)
     # A flash of an overlay in a long clip deserves a second, denser look.
     if max(look['overlay'] for look in looks) >= judge.settings['overlay'] / 2 and card['duration'] > 20:
         more_times, more, _ = load(card, DETAIL, tuple(times))
         if len(more):
-            both = sorted(zip([*times, *more_times], [*looks, *judge.look(more)]), key=lambda pair: pair[0])
+            both = sorted(zip([*times, *more_times], [*looks, *see(judge, more)]), key=lambda pair: pair[0])
             times, looks = [pair[0] for pair in both], [pair[1] for pair in both]
     evidence = judge.verdict(times, looks)
-    doubt = None if evidence or near is None else judge.verdict(times, looks, DOUBT)
+    doubt = None if evidence or near is None else judge.verdict(times, painted(looks), DOUBT)
     if doubt:
         near[card['id']] = {**doubt, 'x': round(ratio, 2)}
     return evidence and {**evidence, 'x': round(ratio, 2)}, bool(judge.cheats(looks))
@@ -353,7 +383,7 @@ def still_public(item):
         connection.close()
 
 
-def vanished(items, alive, now, others=()):
+def vanished(items, alive, now):
     """Ids of deleted clips. When many seem to be gone at once, the servers refuse this runner and nothing is believed.
 
     A server may refuse a single file for other reasons too. So the first refusal only leaves the mark `g`, and the
@@ -363,11 +393,6 @@ def vanished(items, alive, now, others=()):
         answers = [(item, public) for item, public in zip(items, workers.map(alive, items)) if public is not None]
     marked = {item['id'] for item in items if 'g' in item}
     refused = {item['id'] for item, public in answers if not public}
-    # A short list that is refused as a whole tells nothing by itself. Clips of another list show whether anything is served.
-    if others and refused and len(refused) == len(answers) <= 3:
-        with ThreadPoolExecutor(8) as workers:
-            if not any(workers.map(alive, others)):
-                return []
     for item, public in answers:
         if public:
             item.pop('g', None)
@@ -384,27 +409,29 @@ def vanished(items, alive, now, others=()):
 def build(library, state, judge, now, seconds, rng=random, find=search, feed=None, load=clip_frames, alive=still_public, again=False):
     """One round: ask new questions, look at new clips, extend the library.
 
-    `again` asks the fixed wordings once more and looks a second time at clips whose captions have the words of cheats:
-    before the doubtful ones were written down, nobody learned of them.
+    `again` asks about modified files of the game once more and looks a second time at clips whose captions have the words
+    of cheats: the network knows nothing of painted players, and turned down every such clip.
     """
     started = time.monotonic()
     items = {item['id']: item for item in library.get('items', []) if item['id'] not in REFUSED}
     near = {key: item for key, item in state.get('near', {}).items() if key not in REFUSED}
-    for key in ACCEPTED & near.keys():
-        items[key] = {**near.pop(key), 'n': now}
-    checked, looked, doubts = dict.fromkeys(state.get('checked', [])), dict.fromkeys(state.get('looked', [])), {}
+    # Accepted clips that no earlier round has written down are looked at now.
+    awaited = ACCEPTED.keys() - items.keys() - near.keys()
+    checked, doubts = dict.fromkeys(state.get('checked', [])), {}
+    looked, known = dict.fromkeys(state.get('looked', []) if state.get('rule') == RULE else []), {'3x' + key for key in checked} - awaited
     stats = state.get('queries', {})
     # A cheat in another mode is not for the feed, but its author may have posted a Metro clip too.
     leads = {key: lead for key, lead in state.get('leads', {}).items() if about(lead['t'], lead['a'])}
-    questions = metro_queries.plan(stats, [*items.values(), *leads.values()], now, QUERIES, rng, state.get('ideas', ())) if not again else (
-        rng.sample(metro_queries.seeds(), min(QUERIES, len(metro_queries.seeds()))))
+    questions, tagged = (metro_queries.files(stats, QUERIES), ()) if again else (
+        metro_queries.plan(stats, [*items.values(), *leads.values()], now, QUERIES, rng, state.get('ideas', ())),
+        metro_queries.tagged(stats, items.values(), QUERIES // 3, rng))
     people = dict(state.get('people', {}))
 
     def new(card):
-        key = card['id'][2:]
-        return card['id'] not in items and eligible(card) and (key not in checked or again and key not in looked and max(poster(card).values(), default=0) >= CHEATER)
-    cards, answers = ask(questions, people, stats, started + seconds * SEARCHING, find, feed, new,
-                         metro_queries.tagged(stats, items.values(), QUERIES // 3, rng))
+        return card['id'] not in items and eligible(card) and (
+            card['id'] not in known or again and card['id'][2:] not in looked and max(poster(card).values(), default=0) >= CHEATER)
+    cards, answers = ask(questions, people, stats, started + seconds * SEARCHING, find, feed, new, tagged)
+    cards.update((key, {'id': key, **ACCEPTED[key]}) for key in awaited)
     waiting = {card['id'] for card in state.get('backlog', [])}
     for card in state.get('backlog', []):
         cards.setdefault(card['id'], card)
@@ -416,7 +443,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
     # the time by a second: a page that is open takes no library without a later time.
     searched = answers or any(card['id'] not in waiting for card in todo)
     updated = now if searched else min(now, library.get('updated', now) + 1)
-    fresh = {card['id'] for card in todo}
+    fresh = {card['id'] for card in todo} - known
     whole = {card['id']: card for card in [*state.get('whole', []), *(card for key, card in cards.items() if key[2:] not in checked and eligible(card, *WHOLE))]}
     retries = state.get('retries', {})
     found, left, failed = [], [], 0
@@ -425,7 +452,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
         if time.monotonic() - started >= seconds:
             return 'late', None, False
         try:
-            return 'done', *examine(card, judge, load, doubts)
+            return 'done', *examine(card, judge, load, doubts, card['id'] in known)
         except BROKEN:
             return 'failed', None, False
         except Exception as error:
@@ -450,6 +477,9 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
                 found.append(key)
             elif cheat and about(card['title'], card.get('author', '')):
                 leads[key] = {'t': card['title'][:200], 'a': card.get('author', '')[:60], 'n': now}
+    for key in ACCEPTED.keys() & near.keys():
+        items[key] = {**near.pop(key), 'n': now}
+        found.append(key)
     if len(todo) > 20 and failed == len(todo):
         raise RuntimeError('No previews decoded; keeping the previous library')
     for query, ids in answers.items():
@@ -482,8 +512,8 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
              'ideas': sorted(rng.sample(ideas, len(ideas)), key=metro_queries.named, reverse=True)[:IDEA_LIMIT],
              'people': dict(sorted(((query, count) for query, count in people.items() if query not in stats), key=lambda pair: -pair[1])[:PEOPLE_LIMIT]),
              'near': dict(sorted(near.items(), key=lambda pair: pair[1]['n'])[-NEAR_LIMIT:]),
-             # What was looked at since the doubtful ones are written down.
-             'looked': list(looked)[-CHECKED_LIMIT:],
+             # What was looked at by the present rule.
+             'looked': list(looked)[-CHECKED_LIMIT:], 'rule': RULE,
              'retries': {key: count for key, count in retries.items() if key in known},
              # Counted by metro_matches.py, kept between the steps.
              'wholeRetries': state.get('wholeRetries', {}),

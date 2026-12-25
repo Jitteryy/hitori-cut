@@ -16,7 +16,7 @@ test('the fast encoder of the editor opens MP4, MOV, MKV and WebM, whatever thei
   const require = createRequire(import.meta.url);
   let restore = stubs({ self: { location: { href: 'file:///worker.js' } } });
   const files = new Map<string, File>();
-  let broken: File | undefined, later: File | undefined;
+  let broken: File | undefined;
   try {
     const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) });
     const log: string[] = [];
@@ -28,9 +28,6 @@ test('the fast encoder of the editor opens MP4, MOV, MKV and WebM, whatever thei
     }
     ff.reset();
     assert.equal(ff.exec('-f', 'lavfi', '-i', 'testsrc=s=64x64:r=30:d=4', '-f', 'lavfi', '-i', 'sine=440:r=48000:d=4', '-c:v', 'libx264', '-g', '30', '-pix_fmt', 'yuv420p', '-c:a', 'libopus', 'long.mkv'), 0, log.slice(-8).join('\n'));
-    ff.reset();
-    assert.equal(ff.exec('-i', 'long.mkv', '-c:v', 'copy', '-c:a', 'aac', '-output_ts_offset', '0.7', 'later.mp4'), 0, log.slice(-8).join('\n'));
-    later = new File([ff.FS.readFile('later.mp4')], 'later.mp4');
     const long = ff.FS.readFile('long.mkv');
     broken = new File([long.subarray(0, Math.round(long.length / 2))], 'match.mkv');
   } finally { restore(); }
@@ -56,12 +53,6 @@ test('the fast encoder of the editor opens MP4, MOV, MKV and WebM, whatever thei
     assert.equal(await nativeEncodeVideo(files.get('a.mp4')!, { ...piece, duration: .6, cut: { start: 0, sourceDuration: .6, contentFrames: 18, outputFrames: 18 } }), null);
     assert.equal(encoder, 0);
     await assert.rejects(nativeEncodeVideo(files.get('a.mp4')!, { ...piece, duration: .3, cut: { start: .1, sourceDuration: .6, contentFrames: 9, outputFrames: 9 } }), /изменилась/);
-    // An MP4 that begins later: the browser says how long it is without the time before its beginning. A piece is what was seen there, the whole goes to FFmpeg.
-    assert.equal(await nativeEncodeVideo(later!, { ...piece, duration: .3, cut: { start: 2, sourceDuration: 4.02, contentFrames: 9, outputFrames: 9 } }), null);
-    assert.ok(encoder > 0, 'the piece never reached the encoder');
-    encoder = 0;
-    assert.equal(await nativeEncodeVideo(later!, { ...piece, duration: 4.02, cut: { start: 0, sourceDuration: 4.02, contentFrames: 121, outputFrames: 121 } }), null);
-    assert.equal(encoder, 0);
     // Broken off in the middle: the head of the file still promises all of it.
     await assert.rejects(nativeEncodeVideo(broken!, { ...piece, duration: 4, cut: { start: 0, sourceDuration: 4, contentFrames: 120, outputFrames: 120 } }), /«match\.mkv» оборвана: из 4,0 с целы только первые [12],/);
     // A step that hangs is noticed after 45 seconds. The whole work of the editor has no deadline: five minutes at 60 fps take a weak computer longer than eight.

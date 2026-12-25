@@ -385,15 +385,6 @@ test('a film says when the tune of the site did not come and one of the person, 
   await w.runner.files(both, CHOICE); assert.deepEqual(said(), [], 'a film without music was wanted');
 });
 
-test('a browser that remembers nothing but the number of its film makes another one for every number', async () => {
-  const found = plenty(), known = async () => new Map(Object.entries(found).map(([id, s]) => [id, { ...(s as Scan), score: 5 }])) as never, rows: string[][] = [];
-  for (const films of [3, 4, 5, 6]) {
-    const w = world(found, { known, stock: () => ({ clips: new Map(), titles: [], films, voice: { pace: 1, seconds: new Map() } }) }); assert.equal(await w.runner.make(CHOICE), true);
-    const film = w.runner.get().film!; rows.push(film.ready.material.map(m => m.id)); assert.ok(!film.notes.some(n => /уже были/.test(n)), 'nobody knows what was in the others');
-  }
-  rows.slice(1).forEach((r, i) => { assert.notEqual(r[0], rows[i][0], 'another beginning'); assert.notDeepEqual(r, rows[i]); });
-});
-
 test('one device makes one video at a time, whoever began', async () => {
   let film = true; const free = announce('film', () => film);
   try {

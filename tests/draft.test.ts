@@ -1,17 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { createDraftStorage, EARLIER_DRAFTS_KEY, DRAFT_MAX_BYTES, DRAFT_STORAGE_KEY, type DraftStorage, openingOver } from '../src/draft';
 import type { VideoSource } from '../src/contracts';
 import { fullVideoSegments } from '../src/full-video';
 import { DEFAULT_SETTINGS, parseProject, serializeProject } from '../src/project';
 
 const projectJson = () => serializeProject([], [], { ...DEFAULT_SETTINGS }, null);
-/** A montage of these recordings, told by its tempo. */
-const montage = (bpm: number, ...names: string[]) => {
-  const sources = names.map(name => ({ id: name, name, file: { size: 1, lastModified: 0 }, duration: 5, candidates: [] })) as unknown as VideoSource[];
-  return serializeProject(sources, fullVideoSegments(sources), { ...DEFAULT_SETTINGS, bpm }, null);
-};
 
 function fixture(initial?: string) {
   const values = new Map<string, string>();
@@ -152,6 +146,10 @@ test('an old tab without changes leaves the work that went on in another tab alo
   // Two pages of the site in one browser: one storage, each page with its own memory. A montage is told by its tempo.
   const { storage, values } = fixture();
   const old = createDraftStorage(storage), fresh = createDraftStorage(storage);
+  const montage = (bpm: number, ...names: string[]) => {
+    const sources = names.map(name => ({ id: name, name, file: { size: 1, lastModified: 0 }, duration: 5, candidates: [] })) as unknown as VideoSource[];
+    return serializeProject(sources, fullVideoSegments(sources), { ...DEFAULT_SETTINGS, bpm }, null);
+  };
   const tempo = () => JSON.parse(values.get(DRAFT_STORAGE_KEY)!).project.settings.bpm;
   old.writeDraft(montage(100, 'a'), null);
   fresh.readDraft(); // restored there and continued, with one more recording
@@ -229,88 +227,6 @@ test('a new montage begun without an answer about the last one leaves both of th
   drafts.removeDraft();
   assert.equal(drafts.readDraft(), null);
   assert.equal(values.size, 0, 'nothing is left behind');
-});
-
-test('two tabs with montages of their own do not write over each other', () => {
-  const { storage, values } = fixture(), titled = (text: string) => serializeProject([], [], { ...DEFAULT_SETTINGS, introTitle: { enabled: true, text } }, null);
-  const waiting = () => (JSON.parse(values.get(EARLIER_DRAFTS_KEY) ?? '[]') as string[]).map(text => JSON.parse(text).project.settings.introTitle.text);
-  const old = createDraftStorage(storage), fresh = createDraftStorage(storage);
-  old.readDraft(); fresh.readDraft();
-  old.writeDraft(titled('старая вкладка'), null); fresh.writeDraft(titled('новая вкладка'), null);
-  assert.deepEqual(waiting(), ['старая вкладка']);
-  // They take turns: each of them stands there once, as it was last.
-  for (let turn = 0; turn < 9; turn++) { old.writeDraft(titled('старая ' + turn), null); fresh.writeDraft(titled('новая ' + turn), null); }
-  assert.deepEqual(waiting(), ['старая 8']);
-  const later = createDraftStorage(storage);
-  assert.equal(later.readDraft()?.project.settings.introTitle?.text, 'новая 8');
-  later.writeDraft(titled('новая, дальше'), null);assert.deepEqual(waiting(), ['старая 8'], 'whoever opened a draft goes on with it');
-  later.removeDraft();assert.equal(later.readDraft()?.project.settings.introTitle?.text, 'старая 8');
-});
-
-test('a tab that is loaded again offers its own montage, also when another tab has written since', () => {
-  const { storage } = fixture(), session = fixture().storage, bpm = (draft: ReturnType<ReturnType<typeof createDraftStorage>['readDraft']>) => draft?.project.settings.bpm;
-  const first = createDraftStorage(storage, session), other = createDraftStorage(storage, fixture().storage);
-  assert.equal(first.readOwn(), null);other.readOwn();
-  first.writeDraft(montage(100, 'one'), null);other.writeDraft(montage(120, 'two'), null);
-  const again = createDraftStorage(storage, session), own = again.readOwn()!;
-  assert.deepEqual([bpm(own), own.aside], [100, true]);
-  // New work begins without an answer: all three stay.
-  again.writeDraft(montage(140, 'three'), null);
-  const kept = createDraftStorage(storage, session);
-  assert.equal(kept.readOwn(), null, 'its own is the last one and needs no search');
-  assert.deepEqual([bpm(kept.readDraft()), bpm(kept.readAside())], [140, 120]);kept.dropAside();assert.equal(bpm(kept.readAside()), 100);
-  assert.equal(createDraftStorage(storage, null).readOwn(), null, 'a browser that keeps nothing for a tab offers the last montage');
-  assert.match(readFileSync('src/main.tsx', 'utf8'), /let draft=readOwn\(\)\?\?readDraft\(\);/);
-});
-
-test('a montage thrown away in another tab is kept once more by the tab in which it is still open', () => {
-  const { storage, values } = fixture(), open = createDraftStorage(storage), other = createDraftStorage(storage);
-  const kept = () => { const later = createDraftStorage(storage); return [later.readDraft(), later.readAside()].map(draft => draft?.project.settings.bpm); };
-  open.writeDraft(montage(100, 'one', 'two'), null);
-  open.leaveDraft();assert.deepEqual(kept(), [100, undefined], 'it is here already, nothing to add');
-  other.readDraft();other.removeDraft();assert.deepEqual([...values.keys()], [], 'the bin has taken the only copy');
-  open.leaveDraft();assert.deepEqual(kept().slice(0, 1), [100]);
-  // The other tab has begun something else since: its montage stays the last one.
-  other.readDraft();other.removeDraft();other.writeDraft(montage(120, 'three'), null);
-  open.leaveDraft();open.leaveDraft();assert.deepEqual(kept(), [120, 100]);
-  // The montage went on in the other tab, with a recording less: the old state of it is no work of its own.
-  other.dropAside();values.clear();open.writeDraft(montage(100, 'one', 'two'), null);
-  other.readDraft();other.writeDraft(montage(130, 'two'), null);
-  open.leaveDraft();assert.deepEqual(kept(), [130, undefined]);
-  // A tab that has written nothing has nothing to keep.
-  values.clear();createDraftStorage(storage).leaveDraft();assert.deepEqual([...values.keys()], []);
-  assert.match(readFileSync('src/main.tsx', 'utf8'), /const leave=\(\)=>\{if\(!stored\|\|activeProject\)save\(\);else try\{leaveDraft\(\);\}/);
-});
-
-test('a saved project left open in an old tab hides nothing, and the answer goes to the right montage', () => {
-  const { storage } = fixture(), id = '12345678-1234-1234-1234-123456789abc', saved = { id, revision: id, unchanged: true, position: 4 };
-  const tempo = (draft: ReturnType<ReturnType<typeof createDraftStorage>['readDraft']>) => draft?.project.settings.bpm;
-  const old = createDraftStorage(storage), fresh = createDraftStorage(storage);
-  old.writeDraft(montage(100, 'a'), null, saved); fresh.readDraft(); fresh.writeDraft(montage(120, 'b'), null);
-  old.writeDraft(montage(100, 'a'), null, saved); // it is closed and leaves its place in the project
-  const next = createDraftStorage(storage);
-  assert.equal(next.readDraft()?.linked?.unchanged, true);
-  assert.equal(tempo(next.readAside()), 120); assert.equal(next.readAside()?.aside, true);
-  // Another tab puts its own on top before the person answers.
-  next.writeDraft(montage(130, 'c'), null); old.writeDraft(montage(101, 'a'), null);
-  next.dropAside();
-  const last = createDraftStorage(storage); assert.equal(tempo(last.readDraft()), 101); assert.equal(tempo(last.readAside()), 130);
-});
-
-test('what another tab has kept since the question was asked is not thrown away with the answer', () => {
-  const { storage, values } = fixture(), titled = (text: string) => serializeProject([], [], { ...DEFAULT_SETTINGS, introTitle: { enabled: true, text } }, null);
-  const text = (draft: ReturnType<ReturnType<typeof createDraftStorage>['readDraft']>) => draft?.project.settings.introTitle?.text, id = '12345678-1234-1234-1234-123456789abc';
-  const old = createDraftStorage(storage), fresh = createDraftStorage(storage);
-  old.writeDraft(titled('вчера'), null);assert.equal(text(fresh.readDraft()), 'вчера');
-  old.writeDraft(titled('вчера и дальше'), null); // the old tab goes on while the new one asks
-  fresh.removeDraft();assert.equal(text(fresh.readDraft()), 'вчера и дальше', 'the newer one is offered next');
-  old.writeDraft(titled('ещё дальше'), null);
-  fresh.putAside(); fresh.writeDraft(titled('новый'), null); fresh.dropAside();
-  assert.equal(text(fresh.readDraft()), 'новый');assert.equal(text(fresh.readAside()), 'ещё дальше');
-  // The old tab opens a saved project and is closed: only the last state of the new one is left.
-  old.writeDraft(titled('проект'), null, { id, revision: id, unchanged: true, position: 0 });
-  fresh.writeDraft(titled('новый, дальше'), null);
-  assert.equal(text(fresh.readDraft()), 'новый, дальше');assert.equal(fresh.readAside(), null);assert.equal(values.has(EARLIER_DRAFTS_KEY), false);
 });
 
 test('a montage put aside and then opened again or thrown away does not come back, and only a few are kept', () => {

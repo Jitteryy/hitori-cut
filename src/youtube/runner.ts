@@ -1,5 +1,4 @@
 import { chooseHeading } from '../auto/invite';
-import { burned, type Veil } from './burned';
 import type { Kit } from '../auto/kit';
 import { withSight, type Facts } from '../auto/known';
 import { addUnsuitable, avoidedClips, type Memory, type Unsuitable } from '../auto/memory';
@@ -26,7 +25,7 @@ import { COPIES, recent, withFilm, withVoice, type Choice, type PastFilm, type S
 import { isSiteTune } from './music-library';
 import { plural } from './numbers';
 import { estimate } from './phrases';
-import { arrange, brings, GATHER, lineUp, supposed, WIDE, type Choosable } from './picks';
+import { arrange, brings, GATHER, lineUp, WIDE, type Choosable } from './picks';
 import { chapterList, description, firstComment, srt, tagsOf, textFile } from './texts';
 import { lengthOf, place } from './timeline';
 import type { Promised } from './verify';
@@ -58,7 +57,7 @@ export type Film = {
 };
 export type FilmState = { job: Job | null; chain: Chain | null; film: Film | null; problem: Problem | null; notice: string; past: PastFilm[] };
 /** Everything a cover can be drawn from. `seed` is another one for every cover of the same film. */
-export type CoverOrder = { project: YouTubeProject; film: Blob; seconds: number; recordings: ReadonlyMap<string, File>; title: string; facts: Outline['facts']; /** One match from the first to the last minute. */ whole: boolean; /** The cheat is seen in every recording: the feed only has such clips. */ sight: boolean; seed: number; /** The number of the video: covers beside each other are of another kind. */ turn?: number };
+export type CoverOrder = { project: YouTubeProject; film: Blob; seconds: number; recordings: ReadonlyMap<string, File>; title: string; facts: Outline['facts']; /** One match from the first to the last minute. */ whole: boolean; /** The cheat is seen in every recording: the feed only has such clips. */ sight: boolean; seed: number };
 
 export type Deps = {
   kit(): Kit;
@@ -250,7 +249,7 @@ export function createFilmRunner(deps: Deps) {
     const kit = deps.kit(), { on, headings, ...texts } = kit.invite, asked = [...deps.memory().reels, ...state.past].sort((a, b) => a.at - b.at).flatMap(r => r.invite ?? []), { titles } = deps.stock();
     // Below a video on YouTube there is a description, not a profile.
     const outro: Outro | null = on ? { seconds: 4, heading: chooseHeading(headings, asked), ...texts, link: texts.link.replace(/в профиле/i, 'в описании') } : null;
-    return { narrator: choice.narrator, look: kit.look, logoOpacity: kit.logoOpacity, counter: kit.counter, outro, music: !!tune, whole: { recorded: !!choice.recorded, before: state.past.flatMap(p => p.said ?? []), titles, voice: voice(), turn: deps.stock().films } };
+    return { narrator: choice.narrator, look: kit.look, logoOpacity: kit.logoOpacity, counter: kit.counter, outro, music: !!tune, whole: { recorded: !!choice.recorded, before: state.past.flatMap(p => p.said ?? []), titles, voice: voice() } };
   }
   const voice = () => ({ ...deps.stock().voice, ...(deps.says ? { says: deps.says } : {}) });
   /** What is missing is told early. A browser that was just opened needs up to 40 seconds to say what it can do, so the first part begins meanwhile and is given up if the answer is no. */
@@ -359,11 +358,9 @@ export function createFilmRunner(deps: Deps) {
     let library: Clip[], matches: Clip[], known: ReadonlyMap<string, Facts> = new Map();
     try { [library, known, matches] = await Promise.all([deps.library(signal), deps.known?.(signal) ?? known, deps.matches?.(signal).catch(error => { if (signal.aborted) throw error; return []; }) ?? []]); }
     catch (error) { if (signal.aborted) throw error; throw stop('offline', 'Лента не отвечает. Проверь интернет и нажми ещё раз.', 'retry'); }
-    const { clips: before, films: made } = deps.stock(), memory = deps.memory(), rejected = new Set(deps.feedback().rejected);
+    const { clips: before } = deps.stock(), memory = deps.memory(), rejected = new Set(deps.feedback().rejected);
     const spoiled = new Set([...deps.aside(), ...rejected, ...avoidedClips({ ...memory, reels: [], used: [] }, deps.now())]);
-    // Another number, another film, also where nothing but the number is remembered: whole matches first, one for each film.
-    const past = !before.size && made ? supposed(library, known, spoiled, made) : null, passed = past ? made : 0;
-    const whole = matches.filter(c => c.duration >= WHOLE.recording && c.duration <= LIMITS.recordingSeconds && c.ratio >= WIDE && !before.has(c.id) && !spoiled.has(c.id) && !unlucky.has(c.id)).slice(passed, passed + 2), { queue: clips, aside } = lineUp(library, known, past?.used ?? before, spoiled, past?.seed ?? seed);
+    const whole = matches.filter(c => c.duration >= WHOLE.recording && c.duration <= LIMITS.recordingSeconds && c.ratio >= WIDE && !before.has(c.id) && !spoiled.has(c.id) && !unlucky.has(c.id)).slice(0, 2), { queue: clips, aside } = lineUp(library, known, before, spoiled, seed);
     const late = (id: string) => deps.now() - (missed.get(id) ?? -Infinity) < MISSED, behind = new Set(clips.flatMap(({ clip: { id } }) => unlucky.has(id) || late(id) ? [id] : []));
     // Every press has another order, so what an earlier try has fetched already would hardly come up again.
     const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips.sort((a, b) => Number(behind.has(a.clip.id)) - Number(behind.has(b.clip.id)) || (a.last ?? 0) - (b.last ?? 0) || Number(files.has(b.clip.id)) - Number(files.has(a.clip.id)))];
@@ -443,7 +440,7 @@ export function createFilmRunner(deps: Deps) {
         const long = filmOf(found).whole;
         if (item.whole && long < WHOLE.recording) { deps.putAside(item.clip.id); files.delete(item.clip.id); share = 0; continue; }
         material.push(found); have += long; live += lively(found);
-        if (item.last !== undefined && !past) again.add(item.clip.id);
+        if (item.last !== undefined) again.add(item.clip.id);
         if (item.whole || live >= GATHER || material.length >= LIMITS.recordings) break;
       }
     } finally { rest.abort(); }
@@ -455,7 +452,7 @@ export function createFilmRunner(deps: Deps) {
     }
     // The person has to know why the film looks familiar or is short.
     const absent = new Set([...failed, ...[...missed.keys()].filter(late)]), lost = absent.size, notes = [...again.size ? [again.size === material.length ? `${[...absent].some(id => !before.has(id)) ? 'Новые ролики сейчас не скачались' : 'Новых роликов в ленте сейчас нет'}, поэтому все ролики тут уже были в прошлых видео. Порядок и слова другие.` : `Новых роликов не хватило: ${again.size} из ${material.length} уже были в прошлых видео.`] : [], ...have < WHOLE.film ? [`Чистых роликов хватило только на ${clock(have)}${lost ? `, ещё ${lost} ${plural(lost, 'не скачался', 'не скачались', 'не скачались')}` : ''}, поэтому видео короче 10 минут.`] : []];
-    return { mode: 'feed', choice, options: optionsOf(choice, tune), tune, seed, material: arrange(material, past?.seed ?? seed, past?.opened), names, notes };
+    return { mode: 'feed', choice, options: optionsOf(choice, tune), tune, seed, material: arrange(material, seed), names, notes };
   }
 
   /** The shots of the pieces that are in the video. Only what no earlier video of this session has shown is read. */
@@ -495,7 +492,7 @@ export function createFilmRunner(deps: Deps) {
     }
     await quick(signal);
     const { outline, options } = plan, shapedProject = shaped(layOutWhole(outline, material, spoken, options), choice.quality, material), shown = new Set(shapedProject.shots.map(s => s.sourceId));
-    const seen = material.flatMap(m => { const names = plan.names.get(m.id); return names && shown.has(m.id) ? [[m.id, names] as const] : []; }), trims = Object.fromEntries(seen.flatMap(([id, { cut }]) => cut ? [[id, cut]] : [])), marks = Object.fromEntries(seen.flatMap(([id, { stays = [], covers = [] }]) => stays.length + covers.length ? [[id, [...stays, ...covers]]] : [])), covers = Object.fromEntries(material.flatMap(({ id, scan }) => { const lines = shown.has(id) ? burned(scan) : null, all: Veil[] = [...(shown.has(id) ? plan.names.get(id)?.covers ?? [] : []), ...(lines ? [lines] : [])]; return all.length ? [[id, all]] : []; }));
+    const seen = material.flatMap(m => { const names = plan.names.get(m.id); return names && shown.has(m.id) ? [[m.id, names] as const] : []; }), trims = Object.fromEntries(seen.flatMap(([id, { cut }]) => cut ? [[id, cut]] : [])), marks = Object.fromEntries(seen.flatMap(([id, { stays = [], covers = [] }]) => stays.length + covers.length ? [[id, [...stays, ...covers]]] : [])), covers = Object.fromEntries(seen.flatMap(([id, { covers }]) => covers?.length ? [[id, covers]] : []));
     const project = withTricks({ ...shapedProject, effects: 'normal', ...(Object.keys(trims).length ? { trims } : {}), ...(Object.keys(marks).length ? { marks } : {}), ...(Object.keys(covers).length ? { covers } : {}) });
     const used = material.filter(m => shown.has(m.id)), recordings = new Map(used.map(m => [m.id, m.file])), clean = choice.recorded ? null : await findShots(project, used, signal, step);
     step('render', 'Собираю видео', 0);
@@ -515,11 +512,10 @@ export function createFilmRunner(deps: Deps) {
     saving = true;
     const say = (note: string) => { if (state.job) set({ job: { ...state.job, note: chained?.signal.aborted ? LAST : note, progress: null, saving: true } }); };
     const picture = { project, film: made.file, seconds: made.seconds, recordings, title: outline.title, facts: outline.facts, ...told(project, used) };
-    const turn = Math.max(0, deps.stock().films - (mode === 'again' ? 1 : 0));
     let [cover, ...spare]: readonly Blob[] = former?.cover ? [former.cover.blob, ...former.spare] : [], coverProblem: string | undefined;
-    if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed, turn }); } catch (error) { coverProblem = messageOf(error); } }
+    if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed }); } catch (error) { coverProblem = messageOf(error); } }
     // The wordings below the videos take turns.
-    const placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit, turn), comment: firstComment(project, material, turn), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
+    const turn = Math.max(0, deps.stock().films - (mode === 'again' ? 1 : 0)), placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit, turn), comment: firstComment(project, material, turn), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
     const older = former && (state.past.find(p => p.id === former.id)?.video ?? former.left);
     let video: string | undefined, saveProblem: string | undefined, laid: string | Placed | null | undefined, folderProblem: string | undefined, file = made.file, linked = false;
     say('Видео готово, сохраняю');
@@ -644,7 +640,7 @@ export function createFilmRunner(deps: Deps) {
       try {
         const shown = new Set(film.project.shots.map(s => s.sourceId)), used = film.ready.material.filter(m => shown.has(m.id));
         // The ones that were drawn together with the first come before a new drawing.
-        const [cover, ...spare] = film.spare.length ? film.spare : await draw({ project: film.project, film: film.file, seconds: film.seconds, recordings: new Map(used.map(m => [m.id, m.file])), title: film.title, facts: film.outline.facts, ...told(film.project, used), seed: film.ready.seed + film.covers * 101, turn: Math.max(0, deps.stock().films - 1) + film.covers });
+        const [cover, ...spare] = film.spare.length ? film.spare : await draw({ project: film.project, film: film.file, seconds: film.seconds, recordings: new Map(used.map(m => [m.id, m.file])), title: film.title, facts: film.outline.facts, ...told(film.project, used), seed: film.ready.seed + film.covers * 101 });
         if (!cover) throw new Error('Обложка не нарисовалась.');
         if (state.film?.id !== film.id) return false;
         const old = state.film.cover;

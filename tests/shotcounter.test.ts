@@ -89,9 +89,6 @@ test('shots under a title that hides the number are filled in where their count 
   const at = row(.5, 26, .1), under = (from: number, to: number) => (i: number) => i / 60 > from && i / 60 < to, shotsOf = (p: ReturnType<typeof piece>) => p.bursts.flatMap(b => b.shots);
   const found = piece(30, at, 3.6, under(1.15, 2.45)), shots = shotsOf(found); assert.ok(found.numbers.includes(-1)); assert.equal(found.bursts.length, 1);
   assert.deepEqual(shots.map(s => s.left), Array.from(at, (_, i) => 29 - i)); assert.ok(shots.every((s, i) => Math.abs(s.even - at[i]) < .02 && s.confidence > .5), JSON.stringify(shots));
-  // Four shots before the title are too few for the rhythm: the weapon is told by it, so it is taken from the whole row.
-  const quick = row(.5, 26, .0865), [whole, ...others] = piece(30, quick, 3.2, under(.8, 1.75)).bursts; assert.equal(others.length, 0); assert.ok(Math.abs(whole.period - .0865) < .0006, `${whole.period}`);
-  assert.equal(whole.shots.length, 26); assert.ok(whole.shots.every((s, i) => Math.abs(s.even - quick[i]) < .02), JSON.stringify(whole.shots.map((s, i) => s.even - quick[i])));
   // The finger was lifted somewhere under the title. Nobody knows when, so nothing is made up.
   const paused = [...row(.5, 10, .1), ...row(2.3, 10, .1)], seen = shotsOf(piece(30, paused, 3.6, under(1.15, 2.55))); assert.equal(seen.length, 14); assert.ok(seen.every(s => s.time < 1.15 || s.time > 2.55));
   // The weapon was put away and another one with a smaller number taken out: it shoots, but not in time with the first one.

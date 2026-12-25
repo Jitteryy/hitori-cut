@@ -387,7 +387,7 @@ export function createRunner(deps: Deps) {
       const next = tried.size < MAX_ORIGINALS ? queue.shift() : undefined;
       if (!next) return null;
       tried.add(next.clip.id);
-      const where = `Ролик ${tried.size}`, item = { next, where, note: `${where}: скачиваю`, progress: 0 } as Load;
+      const where = `Запись ${tried.size}`, item = { next, where, note: `${where}: скачиваю`, progress: 0 } as Load;
       item.arrival = deps.download(next.clip, running, (text, progress) => {
         const size = /[\d, из]+МБ$/.exec(text)?.[0].trim();
         item.note = `${where}: скачиваю${size ? `, ${size}` : ''}`; item.progress = progress ?? null;
@@ -496,7 +496,7 @@ export function createRunner(deps: Deps) {
       const list = await earlier(library, known, setup, signal, loose);
       let spare: { found: Material; edit: AutoEdit; names: Names } | undefined, silent = 0;
       for (const [i, { clip }] of list.entries()) {
-        const where = `Ролик ${i + 1}`;
+        const where = `Запись ${i + 1}`;
         step('download', `${where}: скачиваю`, 0);
         let found: Material;
         try { found = await analyse(await deps.download(clip, signal, (_text, progress) => step('download', `${where}: скачиваю`, progress ?? null)), clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу другие киллы`, known.get(clip.id)); }

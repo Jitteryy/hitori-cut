@@ -32,7 +32,7 @@ onmessage = async ({ data: { file, pieces, wide } }: MessageEvent<{ file: File; 
       }
       if (!wide) for (const [i, { start }] of order.entries()) { const grade = gradeOf(counts[i]); if (grade) light.push({ start, grade }); }
     }
-    const found = names.finish(), { top, bottom } = blackBorders(looks, WHOLE.width, WHOLE.height), stays = found.stays?.map(({ left, right, ...rest }) => { const n = Math.floor(left / 2), { x, width: wide } = places[n], at = (v: number) => (x + (v - n * 2) * wide) / width; return { left: at(left), right: at(right), ...rest }; });
+    const { top, bottom } = blackBorders(looks, WHOLE.width, WHOLE.height), found = names.finish({ top, bottom }), stays = found.stays?.map(({ left, right, ...rest }) => { const n = Math.floor(left / 2), { x, width: wide } = places[n], at = (v: number) => (x + (v - n * 2) * wide) / width; return { left: at(left), right: at(right), ...rest }; });
     post({ names: { ...found, ...(stays ? { stays } : {}), ...(top || bottom ? { bars: { top, bottom } } : {}), ...(light.length ? { light } : {}) } });
   } catch (error) { post({ problem: error instanceof Error ? error.message : String(error) }); } finally { input.dispose(); }
 };

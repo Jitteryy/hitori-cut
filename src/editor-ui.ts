@@ -29,6 +29,12 @@ export function removedNote(ownSound:boolean):string{
   return ownSound?'Фрагмент удалён вместе со своим звуком. Озвучка и музыка остались на месте.':'Фрагмент удалён вместе со своим звуком.';
 }
 
+/** A finished video goes to the person first and is copied after that: a slow or full archive may cost the copy, never the file. Returns why there is no copy. */
+export async function giveOut(give:()=>void,copy:()=>Promise<unknown>):Promise<string|undefined>{
+  give();
+  try{await copy();}catch(error){return error instanceof Error?error.message:String(error);}
+}
+
 export function elapsedLabel(milliseconds:number):string{
   const seconds=Math.floor(Math.max(0,Number.isFinite(milliseconds)?milliseconds:0)/1000);
   return `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;

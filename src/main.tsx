@@ -31,7 +31,7 @@ import {IntroTitleControls,IntroTitlePreview} from './IntroTitleControls';
 import {OverlayControls,OverlayPreview} from './OverlayControls';
 import {activeIntroText} from './intro-title';
 import {EditorNotes,EditorStart,FinishedVideo,OpeningReview,TaskProgressPanel} from './EditorStatus';
-import {exportFileName,isLivePreviewPatch,mayBeRecording,recordingProblem,refusedText} from './editor-ui';
+import {exportFileName,giveOut,isLivePreviewPatch,mayBeRecording,recordingProblem,refusedText} from './editor-ui';
 import {createSourceUrlPool,prepareSourcePreview} from './source-urls';
 import SoundBackup from './SoundBackup';
 import VideoArchive from './VideoArchive';
@@ -540,15 +540,15 @@ function App(){
     controller.signal.throwIfAborted();
     const output=await exportVideo({sources:videos,segments:clips,music,soundLayers,subtitles:subtitleWords,settings:options,signal:controller.signal,onProgress:setProgress});
     if(controller.signal.aborted)return;
-    const name=exportFileName(videos.map(source=>source.name),options);
-    setProgress({progress:1,message:'Сохраняю в «Мои видео»…'});
-    let archiveIssue:string|undefined;
-    try{await saveVideo(output.blob,name,output.duration);}catch(error){archiveIssue=messageOf(error);}
-    if(!mounted.current||controller.signal.aborted)return;
-    const url=sourceUrls.create(output.blob);
+    const name=exportFileName(videos.map(source=>source.name),options),url=sourceUrls.create(output.blob);
+    const archiveIssue=await giveOut(()=>{
+      const link=document.createElement('a');
+      link.href=url;link.download=name;link.click();
+      setProgress({progress:1,message:'Файл уже в загрузках, кладу копию в «Мои видео»…'});
+    },()=>saveVideo(output.blob,name,output.duration));
+    // No look at the signal here: the file is out, a stop that comes only now changes nothing.
+    if(!mounted.current)return;
     setResult({url,name,size:output.blob.size,duration:output.duration,width:output.width,height:output.height,fps:options.fps,hasLogo:(options.logoOpacity||0)>0,archiveIssue});
-    const link=document.createElement('a');
-    link.href=url;link.download=name;link.click();
     setNotice(archiveIssue?'MP4 готов, но копия в «Мои видео» не сохранилась.':'MP4 готов и добавлен в «Мои видео».');
     requestAnimationFrame(()=>document.getElementById('montage-output')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'}));
   }

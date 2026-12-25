@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch,mayBeRecording,recordingProblem,refusedText,removedNote} from '../src/editor-ui';
+import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch,mayBeRecording,recordingProblem,refusedText,removedNote,afterListRead} from '../src/editor-ui';
 import {DEFAULT_SETTINGS} from '../src/project';
 test('download names retain source identity, quality and the enabled user logo',()=>{
   assert.equal(exportFileName(['My game.mp4'],DEFAULT_SETTINGS),'My game-1080p60-hsoftt.mp4');
@@ -90,4 +90,14 @@ test('a video without an ending in its name is tried, an empty file and other ki
 test('a deleted piece takes its own sound along, and the words say so',()=>{
   for(const own of [true,false])assert.match(removedNote(own),/удалён вместе со своим звуком/);
   assert.match(removedNote(true),/Озвучка и музыка остались/);assert.doesNotMatch(removedNote(false),/осталась|остались|остался/);
+});
+test('reading the project list again never takes back a failed save; its own complaint goes when the list is read',()=>{
+  const failed={text:'В браузере недостаточно места.'};
+  assert.deepEqual(afterListRead(failed),failed);
+  assert.deepEqual(afterListRead(failed,'Браузер не смог открыть локальные проекты.'),failed);
+  const unread=afterListRead(null,'Браузер не смог открыть локальные проекты.');
+  assert.equal(unread?.text,'Браузер не смог открыть локальные проекты.');
+  assert.equal(afterListRead(unread),null);
+  assert.equal(afterListRead(unread,'Всё ещё нет.')?.text,'Всё ещё нет.');
+  assert.equal(afterListRead(null),null);
 });

@@ -45,7 +45,7 @@ export function readMemory(store: MemoryStore | undefined = globalThis.localStor
       ...(Array.isArray(r.shown) ? { shown: (r.shown as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) } : {}),
       complaints: COMPLAINTS.filter(c => Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
     }] : []),
-    unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && Object.hasOwn(LASTS, String(r.why)) && (r.why !== 'fights' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'] }] : []),
+    unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && typeof r.why === 'string' && Object.hasOwn(LASTS, r.why) && (r.why !== 'fights' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'] }] : []),
     used: (rows(raw.used, MAX_USED) as unknown[]).filter((id): id is string => typeof id === 'string' && /^3x[a-z0-9]{13}$/.test(id)),
     forgiven: time(raw.forgiven),
   };

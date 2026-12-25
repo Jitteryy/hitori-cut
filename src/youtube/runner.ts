@@ -5,7 +5,7 @@ import { addUnsuitable, avoidedClips, type Memory, type Unsuitable } from '../au
 import type { Names } from '../auto/names';
 import { confirmed } from '../auto/plan';
 import { sameFights } from '../auto/reposts';
-import { crisp, reelName, traceOf } from '../auto/runner';
+import { AWAY, awayNote, crisp, pause as wait, quick, reelName, traceOf } from '../auto/runner';
 import { ScanProblem, type Scan } from '../auto/scan';
 import type { Range } from '../auto/shots';
 import type { ShotsFound } from '../auto/sound/contracts';
@@ -14,30 +14,33 @@ import type { ShotsOrder } from '../auto/sound/shots';
 import type { Feedback } from '../discovery';
 import type { Clip } from '../metro-feed';
 import type { Outro } from '../outro';
+import { ELSEWHERE } from '../one-job';
 import { sourceKey } from '../project';
-import type { Finished } from '../save-folder';
+import { NEED, noRoom, roomNote } from '../room';
+import type { Finished, Placed } from '../save-folder';
 import type { Series as Count } from '../series';
-import { LIMITS, proven, StoryProblem, WHOLE, type Line, type Material, type Outline, type Progress, type Rendered, type RenderFiles, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
+import { LIMITS, proven, RoomProblem, StoryProblem, WHOLE, type Line, type Material, type Outline, type Progress, type Rendered, type RenderFiles, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
 import { learn, shotsOf, silentOnes, unread, type Watched } from './fire';
 import { COPIES, recent, withFilm, withVoice, type Choice, type PastFilm, type Stock } from './keep';
 import { plural } from './numbers';
 import { estimate } from './phrases';
-import { arrange, GATHER, lineUp, WIDE, type Choosable } from './picks';
-import { chapterList, description, srt, tagsOf, textFile } from './texts';
+import { arrange, brings, GATHER, lineUp, WIDE, type Choosable } from './picks';
+import { chapterList, description, firstComment, srt, tagsOf, textFile } from './texts';
 import { lengthOf, place } from './timeline';
 import type { Promised } from './verify';
-import { filmOf, layOutWhole, outlineWhole } from './whole';
+import { withTricks } from './tricks';
+import { filmOf, layOutWhole, lively, outlineWhole } from './whole';
 
 export type Stage = 'search' | 'download' | 'scan' | 'shots' | 'story' | 'voice' | 'render' | 'check';
 export type Mode = 'feed' | 'files' | 'again';
 export type Job = { mode: Mode; stage: Stage; note: string; /** Null while the size of the work is unknown. */ progress: number | null; startedAt: number; /** The video is finished and only put away: there is nothing to stop any more. */ saving?: true };
 /** Several films one after another. */
-export type Chain = { /** Zero is without an end. */ of: Count; /** This one is being made now. */ number: number; made: number };
+export type Chain = { /** Zero is without an end. */ of: Count; /** This one is being made now. */ number: number; made: number; /** There is no connection: when the next try comes. */ waiting?: string; /** The disk is nearly full. */ room?: string };
 /** What can be done about a problem: the same once more, or the video without a voice. */
 export type Offer = 'retry' | 'silent';
 export type Problem = { kind: 'busy' | 'offline' | 'empty' | 'fights' | 'download' | 'codec' | 'music' | 'voice' | 'render' | 'room'; text: string; offers: Offer[] };
 /** The tune of one film. `credit` stands in the description. */
-export type Tune = { id: string; file: File; credit?: string };
+export type Tune = { id: string; file: File; credit?: string; /** Other tunes for the matches after the first one. Their authors stand in `credit` too. */ more?: readonly File[] };
 /** Recordings that are looked through, and everything that was decided about them. Enough to begin again without the long first part. */
 type Ready = { mode: Mode; choice: Choice; options: StoryOptions; seed: number; tune: Tune | null; material: Material[]; names: Map<string, Names>; notes: string[]; outline?: Outline };
 export type Cover = { blob: Blob; url: string };
@@ -45,7 +48,7 @@ export type Film = {
   id: string; url: string; file: Blob; name: string; title: string; seconds: number; width: number; height: number; fps: number;
   project: YouTubeProject; ready: Ready; outline: Outline;
   /** Phrases that found no place in the end. */ unspoken: string[];
-  description: string; chapters: string; subtitles: string; tags: string;
+  description: string; chapters: string; subtitles: string; tags: string; /** To be pinned below the video. */ comment: string;
   /** The picture people see before they press play. */ cover?: Cover; /** The other covers of the same drawing, they lie in the folder as well. */ spare: readonly Blob[]; /** Another one is being drawn. */ drawing?: boolean; coverProblem?: string; covers: number;
   /** The clean shots of the game. Null when it sounds as it was recorded. */ shots: { count: number; by: ShotsFound['by'] } | null;
   /** What the person should know: skipped recordings, a shorter video. */ notes: string[];
@@ -93,8 +96,18 @@ export type Deps = {
   archive(blob: Blob, name: string, duration: number): Promise<{ id: string }>;
   /** Takes a copy out of «Мои видео». */
   drop?(id: string): Promise<void>;
-  /** Puts the files of one film into a folder of their own. Null when the person has chosen no folder. */
-  save?(files: readonly Finished[], inside: string): Promise<string | null>;
+  /** The same copy opened out of «Мои видео», so the file it was made from can go. */
+  copy?(id: string): Promise<Blob>;
+  /** Puts the files of one film into a folder of their own. Null when the person has chosen no folder. A plain path when the film cannot be opened there again. */
+  save?(files: readonly Finished[], inside: string): Promise<string | Placed | null>;
+  /** Shows a film of that folder in «Мои видео» instead of a second copy. */
+  link?(file: FileSystemFileHandle, name: string, size: number, duration: number): Promise<{ id: string }>;
+  /** Nobody reads this finished file any more. */
+  letGo?(file: Blob): void;
+  /** How many more films fit on the disk. */
+  room?(quality: Choice['quality']): Promise<number>;
+  /** Takes the work for this tab. Null when another tab is at it. */
+  claim?(): Promise<(() => void) | null>;
   readPast(): PastFilm[]; writePast(films: PastFilm[]): void;
   /** Clips that turned out to be no use for a wide picture. */
   aside(): ReadonlySet<string>; putAside(id: string): void;
@@ -118,8 +131,6 @@ const MOST = 75 * 60;
 const HEAVY = 20 * 60;
 /** So many failures in a row end a chain. */
 const GIVE_UP = 3;
-/** A router that starts anew or a source that refuses for a while must not end a night of work: so long a chain waits before every new try, almost an hour in all. */
-const AWAY = [30, 60, 120, 300, 600, 600, 600, 600].map(seconds => seconds * 1000);
 /** A cover that takes longer is not worth waiting for. */
 const DRAWING = 270_000;
 /** The check opens a few frames. A decoder that says nothing for so long never will. */
@@ -129,8 +140,12 @@ type Step = (stage: Stage, note: string, progress?: number | null) => void;
 class Stop extends Error { constructor(readonly problem: Problem) { super(problem.text); } }
 const stop = (kind: Problem['kind'], text: string, ...offers: Offer[]) => new Stop({ kind, text, offers });
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
-/** A pause before long counting, so the page can show what is going on and the work can be stopped. */
-const quick = async (signal: AbortSignal) => { await new Promise(done => setTimeout(done)); signal.throwIfAborted(); };
+/** A time limit counted in steps: a laptop that slept for an hour has not used it up. */
+function limit(ms: number): { signal: AbortSignal; end(): void } {
+  const late = new AbortController(), timer = setInterval(() => { if ((ms -= STEP) <= 0) { clearInterval(timer); late.abort(); } }, STEP);
+  return { signal: late.signal, end: () => clearInterval(timer) };
+}
+const STEP = 5000;
 /** Does not wait for an answer nobody needs any more. */
 const orStopped = <T,>(signal: AbortSignal, work: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
   const leave = () => reject(new DOMException('Остановлено.', 'AbortError'));
@@ -139,7 +154,6 @@ const orStopped = <T,>(signal: AbortSignal, work: Promise<T>): Promise<T> => new
   work.then(resolve, reject).finally(() => signal.removeEventListener('abort', leave));
 });
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
-const wait = (ms: number, signal: AbortSignal) => new Promise<void>(done => { const timer = setTimeout(done, ms); signal.addEventListener('abort', () => { clearTimeout(timer); done(); }, { once: true }); });
 const results = (scan: Pick<Scan, 'events'>) => scan.events.filter(e => e.own && (e.kind === 'elimination' || e.kind === 'knock'));
 const kills = (scan: Pick<Scan, 'events'>) => scan.events.filter(e => e.own && confirmed(e)).length;
 
@@ -193,7 +207,9 @@ export function createFilmRunner(deps: Deps) {
     // A part that is still running somewhere has nothing to say after the end.
     const live = () => current === controller && !controller.signal.aborted;
     set({ job: { mode, stage: mode === 'feed' ? 'search' : mode === 'files' ? 'scan' : 'voice', note: 'Начинаю…', progress: null, startedAt }, problem: null, notice: '' });
+    let free: (() => void) | null = null;
     try {
+      if (deps.claim && !(free = await deps.claim())) throw stop('busy', ELSEWHERE);
       const film = await work(controller.signal, (stage, note, progress = null) => { if (live()) set({ job: { mode, stage, note, progress, startedAt } }); }, startedAt);
       if (id !== serial) { deps.revoke(film.url); return false; }
       set({ job: null, film });
@@ -201,9 +217,9 @@ export function createFilmRunner(deps: Deps) {
     } catch (error) {
       if (id !== serial) return false;
       if (controller.signal.aborted) set({ job: null, notice: stopped() });
-      else set({ job: null, problem: error instanceof Stop ? error.problem : { kind: 'render', text: filmText(error), offers: ['retry'] } });
+      else set({ job: null, problem: error instanceof Stop ? error.problem : { kind: error instanceof RoomProblem ? 'room' : 'render', text: filmText(error), offers: ['retry'] } });
       return false;
-    } finally { dark?.(); if (id === serial) current = null; }
+    } finally { free?.(); dark?.(); if (id === serial) current = null; }
   }
 
   function optionsOf(choice: Choice, tune: Tune | null): StoryOptions {
@@ -316,7 +332,7 @@ export function createFilmRunner(deps: Deps) {
     const whole = matches.filter(c => c.duration >= WHOLE.recording && c.duration <= LIMITS.recordingSeconds && c.ratio >= WIDE && !before.has(c.id) && !spoiled.has(c.id) && !unlucky.has(c.id)).slice(0, 2), { queue: clips, aside } = lineUp(library, known, before, spoiled, seed);
     const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips.sort((a, b) => Number(unlucky.has(a.clip.id)) - Number(unlucky.has(b.clip.id)))];
     const material: Material[] = [], names = new Map<string, Names>(), again = new Set<string>(), silent: string[] = [], rest = new AbortController(), running = AbortSignal.any([signal, rest.signal]);
-    let have = 0, tried = 0, offline = 0, refused = 0, received = false, share = 0;
+    let have = 0, live = 0, tried = 0, offline = 0, refused = 0, received = false, share = 0;
     const traces = [...before].flatMap(([id, at]) => { const facts = known.get(id); return facts ? [{ at, trace: traceOf(facts) }] : []; });
     /** A repost under another ID is the clip that was shown: it waits until the new ones are over. */
     const pick = () => {
@@ -328,10 +344,12 @@ export function createFilmRunner(deps: Deps) {
     };
     type Load = Choosable & { whole?: true; where: string; note: string; progress: number | null; arrival: Promise<{ file?: File; error?: unknown }> };
     let shown: Load | null = null, ahead: Load | null = null;
+    /** How much of a clip will be shown, as far as it is known before the download. */
+    const hoped = (clip: Clip): number => { const facts = known.get(clip.id); return facts ? brings(facts) : clip.duration * .6; };
     /** One number for the whole gathering: it grows with every second that is found. */
     const tell = (item: Load): Step => (stage, note, progress) => {
       const [from, to] = stage === 'download' ? [0, .25] : stage === 'scan' ? [.25, .8] : [.8, 1], goal = item.whole ? item.clip.duration : GATHER;
-      share = Math.max(share, Math.min(.99, ((item.whole ? 0 : have) + item.clip.duration * (from + (to - from) * (progress ?? 0))) / goal)); step(stage, note, share);
+      share = Math.max(share, Math.min(.99, ((item.whole ? 0 : live) + (item.whole ? item.clip.duration : hoped(item.clip)) * (from + (to - from) * (progress ?? 0))) / goal)); step(stage, note, share);
     };
     const load = (): Load | null => {
       const next = tried < MAX_DOWNLOADS ? pick() : undefined;
@@ -356,7 +374,7 @@ export function createFilmRunner(deps: Deps) {
       received = true;
       const useless = () => { files.delete(clip.id); return null; };
       // The connection has nothing to do while this clip is looked through.
-      if (!item.whole && have + clip.duration < GATHER && material.length + 1 < LIMITS.recordings) ahead = load();
+      if (!item.whole && live + hoped(clip) < GATHER && material.length + 1 < LIMITS.recordings) ahead = load();
       try {
         const { found, names: seen } = await analyse(file, clip.title, clip, signal, step, where, known.get(clip.id));
         if (!kills(found.scan) || found.scan.width < found.scan.height * WIDE) { deps.putAside(clip.id); return useless(); }
@@ -383,9 +401,9 @@ export function createFilmRunner(deps: Deps) {
         if (!found) continue;
         const long = filmOf(found).whole;
         if (item.whole && long < WHOLE.recording) { deps.putAside(item.clip.id); files.delete(item.clip.id); continue; }
-        material.push(found); have += long;
+        material.push(found); have += long; live += lively(found);
         if (item.last !== undefined) again.add(item.clip.id);
-        if (item.whole || have >= GATHER || material.length >= LIMITS.recordings) break;
+        if (item.whole || live >= GATHER || material.length >= LIMITS.recordings) break;
       }
     } finally { rest.abort(); }
     for (const id of silent) note({ id, at: deps.now(), why: received ? 'file' : 'busy' });
@@ -434,17 +452,17 @@ export function createFilmRunner(deps: Deps) {
     }
     await quick(signal);
     const { outline, options } = plan, shapedProject = shaped(layOutWhole(outline, material, spoken, options), choice.quality, material), shown = new Set(shapedProject.shots.map(s => s.sourceId));
-    const seen = material.flatMap(m => { const names = plan.names.get(m.id); return names && shown.has(m.id) ? [[m.id, names] as const] : []; }), trims = Object.fromEntries(seen.flatMap(([id, { cut }]) => cut ? [[id, cut]] : [])), marks = Object.fromEntries(seen.flatMap(([id, { stays }]) => stays?.length ? [[id, stays]] : []));
-    const project: YouTubeProject = { ...shapedProject, effects: 'normal', ...(Object.keys(trims).length ? { trims } : {}), ...(Object.keys(marks).length ? { marks } : {}) };
+    const seen = material.flatMap(m => { const names = plan.names.get(m.id); return names && shown.has(m.id) ? [[m.id, names] as const] : []; }), trims = Object.fromEntries(seen.flatMap(([id, { cut }]) => cut ? [[id, cut]] : [])), marks = Object.fromEntries(seen.flatMap(([id, { stays = [], covers = [] }]) => stays.length + covers.length ? [[id, [...stays, ...covers]]] : [])), covers = Object.fromEntries(seen.flatMap(([id, { covers }]) => covers?.length ? [[id, covers]] : []));
+    const project = withTricks({ ...shapedProject, effects: 'normal', ...(Object.keys(trims).length ? { trims } : {}), ...(Object.keys(marks).length ? { marks } : {}), ...(Object.keys(covers).length ? { covers } : {}) });
     const used = material.filter(m => shown.has(m.id)), recordings = new Map(used.map(m => [m.id, m.file])), clean = choice.recorded ? null : await findShots(project, used, signal, step);
     step('render', 'Собираю видео', 0);
-    const made = await deps.render(project, { recordings, ...(clean ? { fire: clean.fire } : {}), speech: spoken.filter(s => project.narration.some(l => l.id === s.id)), ...(tune ? { music: tune.file } : {}) }, { signal, onProgress: (progress, note) => step('render', note, Math.min(1, Math.max(0, progress))) });
+    const made = await deps.render(project, { recordings, ...(clean ? { fire: clean.fire } : {}), speech: spoken.filter(s => project.narration.some(l => l.id === s.id)), ...(tune ? { music: tune.file, more: tune.more } : {}) }, { signal, onProgress: (progress, note) => step('render', note, Math.min(1, Math.max(0, progress))) });
     // The browser keeps one finished video on the disk. From here on it is the new one.
     if (state.film) { deps.revoke(state.film.url); if (state.film.cover) deps.revoke(state.film.cover.url); set({ film: null }); }
     signal.throwIfAborted();
     step('check', 'Проверяю готовый файл');
-    const late = AbortSignal.timeout(CHECKING), either = AbortSignal.any([signal, late]);
-    await orStopped(either, deps.verify(made.file, { seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }, either)).catch(error => { throw late.aborted && !signal.aborted ? new Error('Готовый файл не проверился: видеокодек перестал отвечать. Закрой лишние вкладки и попробуй ещё раз.') : error; });
+    const late = limit(CHECKING), either = AbortSignal.any([signal, late.signal]);
+    await orStopped(either, deps.verify(made.file, { seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }, either)).finally(late.end).catch(error => { throw late.signal.aborted && !signal.aborted ? new Error('Готовый файл не проверился: видеокодек перестал отвечать. Закрой лишние вкладки и попробуй ещё раз.') : error; });
     signal.throwIfAborted();
     const now = deps.now(), name = reelName(outline.title, now, 'YouTube'), id = `film-${now.toString(36)}-${serial}`;
     // From here on the video is finished: a late stop must not throw it away.
@@ -453,51 +471,68 @@ export function createFilmRunner(deps: Deps) {
     const picture = { project, film: made.file, seconds: made.seconds, recordings, title: outline.title, facts: outline.facts, ...told(project, used) };
     let [cover, ...spare]: readonly Blob[] = former?.cover ? [former.cover.blob, ...former.spare] : [], coverProblem: string | undefined;
     if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed }); } catch (error) { coverProblem = messageOf(error); } }
-    const placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
-    let video: string | undefined, saveProblem: string | undefined, folder: string | undefined, folderProblem: string | undefined;
+    // The wordings below the videos take turns.
+    const turn = Math.max(0, deps.stock().films - (mode === 'again' ? 1 : 0)), placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit, turn), comment: firstComment(project, material, turn), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
+    let video: string | undefined, saveProblem: string | undefined, laid: string | Placed | null | undefined, folderProblem: string | undefined, file = made.file, linked = false;
     say('Видео готово, сохраняю');
-    try { folder = await deps.save?.(filesOf({ title, file: made.file, covers: cover ? [cover, ...spare] : [], ...texts }), title.split(' | ')[0].slice(0, 90)) ?? undefined; } catch (error) { folderProblem = messageOf(error); }
-    if (folder) await thin();
-    if (made.file.size > ARCHIVE_LIMIT) saveProblem = 'файл больше 1 ГБ';
-    else try { video = (await deps.archive(made.file, name, made.seconds)).id; } catch (error) { saveProblem = messageOf(error); }
+    try { laid = await deps.save?.(filesOf({ title, file: made.file, covers: cover ? [cover, ...spare] : [], ...texts }), title.split(' | ')[0].slice(0, 90)); } catch (error) { folderProblem = messageOf(error); }
+    const { path: folder, video: there } = typeof laid === 'string' ? { path: laid, video: undefined } : laid ?? { path: undefined, video: undefined };
+    // A film has hundreds of megabytes, so it lies on the disk once: in the person's folder, or else in «Мои видео». The page shows it from there.
+    if (there && deps.link) try { const own = await there.getFile(); if (own.size !== file.size) throw new Error('not the whole film'); video = (await deps.link(there, name, own.size, made.seconds)).id; file = own; linked = true; } catch { /* Then a copy, as without a folder. */ }
+    if (folder) await thin(linked);
+    if (!linked) {
+      if (made.file.size > ARCHIVE_LIMIT) saveProblem = 'файл больше 1 ГБ';
+      else try { video = (await deps.archive(made.file, name, made.seconds)).id; } catch (error) { saveProblem = messageOf(error); }
+      if (video && deps.copy) file = await deps.copy(video).catch(() => made.file);
+    }
+    if (file !== made.file) deps.letGo?.(made.file);
     if (cover) await deps.keepCover?.(id, cover).catch(() => {});
     if (mode !== 'again') deps.writeStock(withFilm(deps.stock(), { clips: used.flatMap(m => m.clip?.id ?? []), title, at: now }));
     const notes = [...plan.notes, ...(mode === 'feed' ? [] : material.filter(m => !shown.has(m.id)).map(m => `В записи «${m.name}» нечего показать, в видео её нет.`)), ...(mode === 'files' && made.seconds < WHOLE.film ? [`${material.length > 1 ? 'Записи короткие' : 'Запись короткая'}, поэтому видео вышло на ${clock(made.seconds)}, а не на 10 минут.`] : []),
       ...(clean ? shotNotes(clean.found.by, used.filter(m => clean.silent.includes(m.id)).map(m => m.name)) : []),
       ...(used.some(m => plan.names.get(m.id)?.left) ? ['В записи осталась чужая надпись или наклейка: она стоит там, где её не срезать.'] : [])];
-    const past: PastFilm = { id, at: now, title, name, seconds: made.seconds, ...(video ? { video } : {}), ...(folder ? { folder } : {}), ...(options.outro ? { invite: options.outro.heading } : {}), ...texts, said: project.narration.map(l => l.id) };
+    const past: PastFilm = { id, at: now, title, name, seconds: made.seconds, ...(video ? { video } : {}), ...(linked ? { linked } : {}), ...(folder ? { folder } : {}), ...(options.outro ? { invite: options.outro.heading } : {}), ...texts, said: project.narration.map(l => l.id) };
     set({ past: recent([...state.past.filter(p => p.id !== former?.id), past]) });
     deps.writePast(state.past); files.clear();
-    return { id, url: deps.url(made.file), file: made.file, name, title, seconds: made.seconds, width: made.width, height: made.height, fps: made.fps, project, ready: plan, outline, unspoken: choice.narrator ? outline.lines.filter(l => !placed.has(l.id)).map(l => l.id) : [], ...texts, ...(cover ? { cover: { blob: cover, url: deps.url(cover) } } : {}), ...(coverProblem ? { coverProblem } : {}), spare, covers: 1,
+    return { id, url: deps.url(file), file, name, title, seconds: made.seconds, width: made.width, height: made.height, fps: made.fps, project, ready: plan, outline, unspoken: choice.narrator ? outline.lines.filter(l => !placed.has(l.id)).map(l => l.id) : [], ...texts, ...(cover ? { cover: { blob: cover, url: deps.url(cover) } } : {}), ...(coverProblem ? { coverProblem } : {}), spare, covers: 1,
       shots: clean && { count: clean.found.shots.length, by: clean.found.by }, notes, saved: !!video, saveProblem, folder, folderProblem, took: (deps.now() - startedAt) / 1000 };
   }
   /** A cover may take its time, but not all of it. */
   function draw(order: CoverOrder): Promise<readonly Blob[]> {
-    const late = AbortSignal.timeout(DRAWING);
-    return orStopped(late, deps.cover!(order, late)).catch(error => { throw late.aborted ? new Error('Обложка рисовалась слишком долго.') : error; });
+    const late = limit(DRAWING);
+    return orStopped(late.signal, deps.cover!(order, late.signal)).finally(late.end).catch(error => { throw late.signal.aborted ? new Error('Обложка рисовалась слишком долго.') : error; });
   }
-  /** An endless chain must not fill the disk. What lies in the person's folder keeps only its newest copies here. */
-  async function thin(): Promise<void> {
+  /** An endless chain must not fill the disk. What lies in the person's folder keeps only its newest copies here, and none once the page can open the folder itself. */
+  async function thin(all: boolean): Promise<void> {
     if (!deps.drop) return;
-    const old = state.past.filter(p => p.video && p.folder).slice(0, -(COPIES - 1)), gone = new Set<string>();
+    const old = state.past.filter(p => p.video && p.folder && !p.linked).slice(0, all ? undefined : -(COPIES - 1)), gone = new Set<string>();
     for (const { video } of old) try { await deps.drop(video!); gone.add(video!); } catch { /* It is only another copy. */ }
     if (gone.size) { set({ past: state.past.map(({ video, ...p }) => video && !gone.has(video) ? { ...p, video } : p) }); deps.writePast(state.past); }
   }
 
+  /** Half an hour of work must not end on a full disk, so it is asked before every film. */
+  async function space(choice: Choice, signal: AbortSignal): Promise<void> {
+    if (!deps.room) return;
+    const fits = await orStopped(signal, deps.room(choice.quality)), { chain } = state;
+    if (fits < 1) throw stop('room', noRoom(NEED.film.originals + 2 * NEED.film[choice.quality]));
+    if (chain) set({ chain: { of: chain.of, number: chain.number, made: chain.made, ...(roomNote(fits, chain.of && chain.of - chain.made) ? { room: roomNote(fits, chain.of && chain.of - chain.made) } : {}) } });
+  }
+
   /** One film of the feed. */
   function one(choice: Choice): Promise<boolean> {
-    const work = () => run('feed', async (signal, step, startedAt) => make(await able(choice, signal, (tune, s) => gather(choice, tune, s, step)), signal, step, startedAt));
-    if (state.problem) for (const { clip } of ready?.material ?? []) if (clip) unlucky.add(clip.id);
+    const work = () => run('feed', async (signal, step, startedAt) => { await space(choice, signal); return make(await able(choice, signal, (tune, s) => gather(choice, tune, s, step)), signal, step, startedAt); });
+    // Their files go as well: every one has up to a hundred megabytes.
+    if (state.problem) for (const { clip } of ready?.material ?? []) if (clip) { unlucky.add(clip.id); files.delete(clip.id); }
     ready = null; last = work; voices.clear();
     return work();
   }
-  /** Films one after another. One that failed is tried once more and then replaced by another; three failures in a row end it with their reason. Without a connection it waits longer and longer first. */
-  async function several(choice: Choice, of: Count): Promise<boolean> {
+  /** Films one after another. One that failed is tried once more and then replaced by another; three failures in a row end it with their reason. Without a connection it waits longer and longer first. `made` films of the same press were finished before the page was closed. */
+  async function several(choice: Choice, of: Count, made = 0): Promise<boolean> {
     const controller = chained = new AbortController(), { signal } = controller, dark = deps.awake?.();
-    let made = 0, failed = 0, lost = 0;
+    let failed = 0, lost = 0;
     const end = (patch: Partial<FilmState>) => { if (chained === controller) { chained = null; set({ chain: null, ...patch }); } };
     const count = () => `${made} видео`;
-    set({ chain: { of, number: 1, made }, problem: null, notice: '' });
+    set({ chain: { of, number: made + 1, made }, problem: null, notice: '' });
     try {
       while (!of || made < of) {
         const good = failed === 1 && state.problem?.offers.includes('retry') && last ? await last() : await one(choice);
@@ -511,9 +546,12 @@ export function createFilmRunner(deps: Deps) {
         }
         const why = state.problem, away = why?.kind === 'offline' || why?.kind === 'download';
         // Another try would only meet the same.
-        if (why && ['busy', 'codec', 'music', 'empty'].includes(why.kind)) { end({}); return made > 0; }
-        if (away ? lost >= AWAY.length : ++failed >= GIVE_UP) { end({ problem: { kind: why?.kind ?? 'render', text: `${away ? 'Почти час ничего не скачивается' : 'Три раза подряд не вышло'}, поэтому остановил.${made ? ` Готово: ${count()}.` : ''} ${why?.text ?? ''}`.trim(), offers: [] } }); return made > 0; }
-        await (deps.pause ?? wait)(away ? AWAY[lost++] : 2_000, signal);
+        if (why && ['busy', 'codec', 'music', 'empty', 'room'].includes(why.kind)) { end({}); return made > 0; }
+        if (away ? lost >= AWAY.length : ++failed >= GIVE_UP) { end({ problem: { kind: why?.kind ?? 'render', text: `${away ? 'Уже восемь часов ничего не скачивается' : 'Три раза подряд не вышло'}, поэтому остановил.${made ? ` Готово: ${count()}.` : ''} ${why?.text ?? ''}`.trim(), offers: [] } }); return made > 0; }
+        const ms = away ? AWAY[lost++] : 2_000;
+        if (away) set({ chain: { of, number: made + 1, made, waiting: awayNote(why!.kind, deps.now() + ms) } });
+        await (deps.pause ?? wait)(ms, signal);
+        if (away && !signal.aborted) set({ chain: { of, number: made + 1, made } });
         if (signal.aborted) { end({ notice: made ? `Остановлено. Готово: ${count()}.` : 'Остановлено.', problem: null }); return made > 0; }
       }
       end({ notice: `Готово: ${count()}.` });
@@ -526,11 +564,11 @@ export function createFilmRunner(deps: Deps) {
     get: () => state,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     /** The one button: a film out of the feed, or several one after another. */
-    make(choice: Choice, of: Count = 1): Promise<boolean> { return free() ? of === 1 ? one(choice) : several(choice, of) : Promise.resolve(false); },
+    make(choice: Choice, of: Count = 1, made = 0): Promise<boolean> { return free() ? of === 1 ? one(choice) : several(choice, of, made) : Promise.resolve(false); },
     /** Recordings the person has made, one match or several. */
     files(given: readonly File[], choice: Choice): Promise<boolean> {
       if (!free() || !given.length) return Promise.resolve(false);
-      const work = () => run('files', async (signal, step, startedAt) => make(await able(choice, signal, (tune, s) => look(given, choice, tune, s, step)), signal, step, startedAt));
+      const work = () => run('files', async (signal, step, startedAt) => { await space(choice, signal); return make(await able(choice, signal, (tune, s) => look(given, choice, tune, s, step)), signal, step, startedAt); });
       ready = null; last = work; voices.clear();
       return work();
     },
@@ -588,9 +626,9 @@ export type FilmRunner = ReturnType<typeof createFilmRunner>;
 /** What a cover may say about the recordings of a film. */
 const told = (project: YouTubeProject, used: readonly Material[]): Pick<CoverOrder, 'whole' | 'sight'> => { const { whole, sight } = proven(used); return { whole: !!project.whole && whole, sight }; };
 /** The files of one film, as they lie in its folder or are downloaded one by one. */
-export const filesOf = ({ title, file, covers, description, tags, subtitles }: { title: string; file: Blob; covers: readonly Blob[]; description: string; tags?: string; subtitles: string }): Finished[] => [
+export const filesOf = ({ title, file, covers, description, tags, comment, subtitles }: { title: string; file: Blob; covers: readonly Blob[]; description: string; tags?: string; comment?: string; subtitles: string }): Finished[] => [
   { name: `${title.split(' | ')[0].slice(0, 90)}.mp4`, blob: file }, ...covers.map((blob, i) => ({ name: i ? `Обложка ${i + 1}.jpg` : 'Обложка.jpg', blob })),
-  { name: 'Название, описание, теги.txt', blob: new Blob(['\ufeff' + textFile({ title, description, tags })], { type: 'text/plain' }) }, ...(subtitles ? [{ name: 'Субтитры.srt', blob: new Blob(['\ufeff' + subtitles], { type: 'application/x-subrip' }) }] : []),
+  { name: 'Название, описание, теги.txt', blob: new Blob(['\ufeff' + textFile({ title, description, tags, comment })], { type: 'text/plain' }) }, ...(subtitles ? [{ name: 'Субтитры.srt', blob: new Blob(['\ufeff' + subtitles], { type: 'application/x-subrip' }) }] : []),
 ];
 
 /** What is wrong with the shots, in words. Nothing when every recording has some. */

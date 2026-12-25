@@ -7,7 +7,7 @@ import argparse
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageCms
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('source', type=Path)
@@ -15,6 +15,10 @@ parser.add_argument('--crop', type=int, nargs=4, metavar=('LEFT', 'TOP', 'RIGHT'
 args = parser.parse_args()
 with Image.open(args.source) as source:
     image = source.convert('RGBA')
+    profile = source.info.get('icc_profile')
+# Every logo gets ordinary sRGB colours.
+if profile and ImageCms.getOpenProfile(BytesIO(profile)).profile.xcolor_space.strip() == 'RGB':
+    image = ImageCms.profileToProfile(image, BytesIO(profile), ImageCms.createProfile('sRGB'), outputMode='RGBA')
 if args.crop:
     image = image.crop(args.crop)
 alpha = image.getchannel('A')
@@ -27,6 +31,9 @@ if not bounds:
 left, top, right, bottom = bounds
 image = image.crop((left-2, top-2, right+2, bottom+2))
 image.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+# A fresh picture of the seen pixels.
+seen = image.getchannel('A').point(lambda value: 255 if value >= 8 else 0)
+image = Image.composite(image, Image.new('RGBA', image.size), seen)
 buffer = BytesIO()
 image.save(buffer, format='PNG', optimize=True)
 data = buffer.getvalue()

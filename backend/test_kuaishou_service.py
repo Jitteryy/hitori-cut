@@ -771,6 +771,24 @@ class StoreTests(unittest.TestCase):
             release.set()
             self.store.queue.join()
 
+    def test_cancelled_jobs_give_their_place_in_the_queue_back(self):
+        entered, release = threading.Event(), threading.Event()
+        def block(*args):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return PAGE
+        self.net.page = block
+        try:
+            with patch.object(s, 'CACHE_LIMIT', 10 * s.MEDIA_LIMIT):
+                self.store.submit(URL, 'first')
+                self.assertTrue(entered.wait(2))
+                for _ in range(3):
+                    self.assertTrue(self.store.delete(self.store.submit(URL, 'second')['id']))
+                self.assertEqual(self.store.submit(URL, 'third')['state'], 'queued')
+        finally:
+            release.set()
+            self.store.queue.join()
+
     def test_delete_active_cannot_publish(self):
         entered, release = threading.Event(), threading.Event()
         def block(*args):

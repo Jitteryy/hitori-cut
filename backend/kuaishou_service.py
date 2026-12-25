@@ -890,7 +890,7 @@ class Store:
         self.clock = clock
         self.lock = threading.RLock()
         self.jobs = {}
-        self.queue = queue.Queue(maxsize=2)
+        self.queue = queue.Queue()  # submit() bounds the waiting jobs; cancelled ones do not count.
         self.active = None
         self.stopped = threading.Event()
         self.salt = secrets.token_bytes(32)
@@ -938,7 +938,7 @@ class Store:
                            for job in self.jobs.values())
             if reserved + MEDIA_LIMIT > CACHE_LIMIT:
                 raise AdmissionFailure('Кэш занят. Удалите предыдущий импорт или подождите.', 503)
-            if self.queue.full():
+            if sum(job['state'] == 'queued' and key != self.active for key, job in self.jobs.items()) >= 2:
                 raise AdmissionFailure('Очередь заполнена. Попробуйте позже.', 503)
             if shutil.disk_usage(self.root).free < MEDIA_LIMIT + 64 * 1024 * 1024:
                 raise AdmissionFailure('Недостаточно места для безопасного импорта.', 503)

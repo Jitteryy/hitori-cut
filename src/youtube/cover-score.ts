@@ -36,7 +36,7 @@ export function scoreFrame(pixels: Pixels): FrameScore {
   // Letters: small and bright strokes close together.
   const around = boxBlur(luma, w, h, Math.max(2, Math.round(w / 110))); let letters = 0;
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * w + x; if (luma[i] > .72 && luma[i] - around[i] > .17) letters++; }
-  const clean = (1 - smooth(.3, 1.1, boards)) * (1 - .8 * smooth(.02, .075, letters / n));
+  const clean = (1 - smooth(.12, .7, boards)) * (1 - .8 * smooth(.02, .075, letters / n));
   // The calmest of the four quarters is where the words go.
   let least = 1; const mx = x0 + x1 >> 1, my = y0 + y1 >> 1;
   for (const [a, b, c, d] of [[x0, mx, y0, my], [mx, x1, y0, my], [x0, mx, my, y1], [mx, x1, my, y1]]) { let sum = 0; for (let y = c; y < d; y++) for (let x = a; x < b; x++) sum += edges[y * w + x]; least = Math.min(least, sum / ((b - a) * (d - c))); }

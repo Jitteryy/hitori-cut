@@ -1,6 +1,6 @@
 import { cleanCut, type Cut, type Figure, type Mess } from './cover-hero';
 import { drawArrow, drawCorner, drawCrown, drawRing, drawSparks, drawStreaks, drawWords, HEIGHT, LOOKS, setWords, WIDTH, type Block, type Context, type LookName, type Make } from './cover-art';
-import { blur, boxBlur, clamp, dice, distance, grade, mix, smooth, type Pixels } from './cover-pixels';
+import { blur, boxBlur, clamp, dice, distance, grade, guided, lumaOf, mix, smooth, type Pixels } from './cover-pixels';
 import type { Found } from './cover-scenes';
 import { coverWords, type CoverFacts, type CoverWords } from './cover-words';
 
@@ -85,14 +85,14 @@ export type LayoutName = 'low-right' | 'high-right' | 'low-left' | 'high-left' |
 type Layout = { name: LayoutName; /** The words, inside this box. */ words: Box; /** The middle of the hero, how tall he may be and where he ends. */ hero: { x: number; tall: number; bottom: number }; /** The enemy beside the hero. */ enemy: { x: number; y: number }; /** The enemy or the crosshair when there is no hero. */ focus: { x: number; y: number } };
 /** YouTube writes the length into the lower right corner. */
 export const CORNER = { left: 1040, top: 618 } as const;
-const BELOW: Box = { x: 45, y: 412, width: 970, height: 262 }, ABOVE: Box = { x: 90, y: 42, width: 1100, height: 262 };
+const BELOW: Box = { x: 45, y: 412, width: 970, height: 262 }, ABOVE: Box = { x: 90, y: 34, width: 1100, height: 240 };
 const LAYOUTS: readonly Layout[] = [
-  { name: 'low-right', words: { x: 520, y: 318, width: 715, height: 284 }, hero: { x: 325, tall: 610, bottom: 720 }, enemy: { x: 860, y: 165 }, focus: { x: 330, y: 330 } },
-  { name: 'high-right', words: { x: 530, y: 48, width: 710, height: 290 }, hero: { x: 330, tall: 610, bottom: 720 }, enemy: { x: 900, y: 510 }, focus: { x: 340, y: 430 } },
-  { name: 'low-left', words: { x: 45, y: 385, width: 725, height: 292 }, hero: { x: 965, tall: 610, bottom: 720 }, enemy: { x: 400, y: 205 }, focus: { x: 930, y: 310 } },
-  { name: 'high-left', words: { x: 45, y: 48, width: 715, height: 290 }, hero: { x: 950, tall: 610, bottom: 720 }, enemy: { x: 380, y: 520 }, focus: { x: 930, y: 420 } },
+  { name: 'low-right', words: { x: 520, y: 318, width: 715, height: 284 }, hero: { x: 305, tall: 610, bottom: 720 }, enemy: { x: 860, y: 165 }, focus: { x: 330, y: 330 } },
+  { name: 'high-right', words: { x: 530, y: 48, width: 710, height: 290 }, hero: { x: 305, tall: 610, bottom: 720 }, enemy: { x: 900, y: 510 }, focus: { x: 340, y: 430 } },
+  { name: 'low-left', words: { x: 45, y: 385, width: 725, height: 292 }, hero: { x: 980, tall: 610, bottom: 720 }, enemy: { x: 400, y: 205 }, focus: { x: 930, y: 310 } },
+  { name: 'high-left', words: { x: 45, y: 48, width: 715, height: 290 }, hero: { x: 975, tall: 610, bottom: 720 }, enemy: { x: 380, y: 520 }, focus: { x: 930, y: 420 } },
   ...[-1, 1].map((side): Layout => ({ name: 'below', words: BELOW, hero: { x: 640 + side * 250, tall: 600, bottom: 668 }, enemy: { x: 640 - side * 260, y: 215 }, focus: { x: 640 + side * 130, y: 215 } })),
-  ...[-1, 1].map((side): Layout => ({ name: 'above', words: ABOVE, hero: { x: 640 + side * 270, tall: 455, bottom: 720 }, enemy: { x: 640 - side * 260, y: 490 }, focus: { x: 640 + side * 130, y: 505 } })),
+  ...[-1, 1].map((side): Layout => ({ name: 'above', words: ABOVE, hero: { x: 640 + side * 270, tall: 375, bottom: 720 }, enemy: { x: 640 - side * 260, y: 490 }, focus: { x: 640 + side * 130, y: 505 } })),
 ];
 export type Plan = {
   layout: LayoutName; /** What of the picture is seen. */ view: Box; tilt: number; words: Box;
@@ -109,14 +109,15 @@ const crownWidth = (r: number): number => clamp(r * 1.75, 96, 190);
 const within = (x: number, y: number, b: Box, more = 0): boolean => x > b.x - more && x < b.x + b.width + more && y > b.y - more && y < b.y + b.height + more;
 
 /** Tries every layout with many zooms and places and takes the one with the least rubbish in sight. The seed decides between layouts that are nearly as good. */
-export function planCover(scene: Pick<Scene, 'width' | 'height' | 'enemy' | 'scope'>, figure: Figure | null, dirt: Dirt, seed: number, options: { only?: LayoutName; not?: readonly LayoutName[]; /** The hero is from another picture, and this is the map of that one. */ other?: Dirt & { of: { width: number; height: number } } } = {}): Plan {
+export function planCover(scene: Pick<Scene, 'width' | 'height' | 'enemy' | 'scope' | 'gone'>, figure: Figure | null, dirt: Dirt, seed: number, options: { only?: LayoutName; not?: readonly LayoutName[]; /** The hero is from another picture, and this is the map of that one. */ other?: Dirt & { of: { width: number; height: number } } } = {}): Plan {
   const next = dice(seed), { width: w, height: h, enemy } = scene, fancy = LAYOUTS.map(() => next() * 90), signs = next(), tilt = -(2.2 + next() * 2.6);
   // Third person, but the hero could not be cut out: he stays in the picture, a little left of its middle, and is shown there.
   const lonely = !figure && !enemy && !scene.scope, COLS = 40, ROWS = 23; let best: Plan | null = null;
   const least = Math.max(WIDTH / w, HEIGHT / h);
   LAYOUTS.forEach((layout, index) => {
     if ((options.only && options.only !== layout.name) || options.not?.includes(layout.name)) return;
-    const words = layout.words, block = { x: words.x - 24, y: words.y - 16, width: words.width + 48, height: words.height + 32 };
+    // The words are turned, and their brush stroke is larger than they are: at its lower end it reaches far below their box.
+    const words = layout.words, block = { x: words.x - 40, y: words.y - 28, width: words.width + 80, height: words.height + 88 }, slope = Math.tan(tilt * Math.PI / 180), said = (x: number, y: number) => within(x, y - (x - words.x - words.width / 2) * slope, block);
     {
       let hero: Plan['hero'], seen: ((x: number, y: number) => boolean) | null = null;
       if (figure) {
@@ -127,9 +128,9 @@ export function planCover(scene: Pick<Scene, 'width' | 'height' | 'enemy' | 'sco
         hero = { scale, x, y, head: { x: x + figure.head.x * k, y: y + figure.head.y * k, r: figure.head.r * k } };
         const x0 = x, y0 = y; seen = (px, py) => { const mx = Math.floor((px - x0) / k), my = Math.floor((py - y0) / k); return mx >= 0 && my >= 0 && mx < figure.width && my < figure.height && figure.alpha[my * figure.width + mx] > .5; };
       }
-      const head = hero?.head, hidden = head ? [-1, 0, 1].reduce((a, i) => a + [-1, 0, 1].filter(j => within(head.x + head.r * i * .9, head.y + head.r * j * .9, block)).length, 0) : 0;
+      const head = hero?.head, hidden = head ? [-1, 0, 1].reduce((a, i) => a + [-1, 0, 1].filter(j => said(head.x + head.r * i * .9, head.y + head.r * j * .9)).length, 0) : 0;
       const cover = new Uint8Array(COLS * ROWS), own = figure && !options.other, map = options.other ?? dirt, whole = options.other?.of ?? scene; let written = 0, shown = 0, under = 0;
-      for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) { const x = (i + .5) * WIDTH / COLS, y = (j + .5) * HEIGHT / ROWS; const he = !!seen?.(x, y), ours = within(x, y, block); cover[j * COLS + i] = ours ? 2 : he ? 1 : 0; if (he) { shown++; if (ours) under++; }
+      for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) { const x = (i + .5) * WIDTH / COLS, y = (j + .5) * HEIGHT / ROWS; const he = !!seen?.(x, y), ours = said(x, y); cover[j * COLS + i] = ours ? 2 : he ? 1 : 0; if (he) { shown++; if (ours) under++; }
         // Notices over the hero himself: they should lie under our words.
         if (cover[j * COLS + i] === 1 && hero && figure) { const u = figure.box.x + (x - hero.x) / hero.scale, v = figure.box.y + (y - hero.y) / hero.scale; written += map.signs[clamp(Math.floor(v / whole.height * map.height), 0, map.height - 1) * map.width + clamp(Math.floor(u / whole.width * map.width), 0, map.width - 1)]; }
       }
@@ -145,8 +146,10 @@ export function planCover(scene: Pick<Scene, 'width' | 'height' | 'enemy' | 'sco
             if (cover[j * COLS + i]) continue;
             const u = x + (i + .5) / COLS * vw, v = y + (j + .5) / ROWS * vh; rubbish += dirt.at[Math.min(dirt.height - 1, Math.floor(v / h * dirt.height)) * dirt.width + Math.min(dirt.width - 1, Math.floor(u / w * dirt.width))];
             if (own) { const mx = Math.floor((u - figure.box.x) / figure.box.width * figure.width), my = Math.floor((v - figure.box.y) / figure.box.height * figure.height); if (mx >= 0 && my >= 0 && mx < figure.width && my < figure.height && figure.alpha[my * figure.width + mx] > .3) ghost++; }
+            // Where the player of this picture was taken out nothing is left to see: words or the new hero belong there.
+            else if (scene.gone) { const { box, mask, width: gw = box.width, height: gh = box.height } = scene.gone, mx = Math.floor((u - box.x) / box.width * gw), my = Math.floor((v - box.y) / box.height * gh); if (mx >= 0 && my >= 0 && mx < gw && my < gh && mask[my * gw + mx] > 127) ghost += .7; }
           }
-          let cost = rubbish * 3.8 + ghost * 2.2 + (zoom - 1.12) * (own ? 70 : 60) + (Math.abs(dx) + Math.abs(dy)) * 40 + fancy[index] + hidden * 60 + written * 4 + (shown ? 420 * Math.max(0, under / shown - .18) : 0), spot: Box | undefined;
+          let cost = rubbish * 3.8 + ghost * 2.2 + (zoom - 1.12) * (own ? 70 : 60) + (Math.abs(dx) + Math.abs(dy)) * 40 + fancy[index] + (figure && layout.name === 'above' ? 110 : 0) + hidden * 60 + written * 4 + (shown ? 420 * Math.max(0, under / shown - .18) : 0), spot: Box | undefined;
           if (enemy) {
             spot = { x: (enemy.x - x) * z, y: (enemy.y - y) * z, width: enemy.width * z, height: enemy.height * z }; const ex = spot.x + spot.width / 2, ey = spot.y + spot.height / 2;
             const rx = Math.max(40, spot.width * .6), ry = Math.max(40, spot.height * .6);
@@ -235,6 +238,16 @@ function quiet(make: Make, ground: Pixels, view: Box, { avoid = [], fixed, width
   const plane = new Float32Array(WIDTH * HEIGHT);
   for (let q = 0; q < 3; q++) { for (let i = 0; i < plane.length; i++) plane[i] = ground.data[i * 4 + q]; const lens = blur(plane, WIDTH, HEIGHT, soft); for (let i = 0; i < plane.length; i++) ground.data[i * 4 + q] = mix(lens[i], plane[i], sharp[i]); }
 }
+/**
+ * A part of a frame without the squares of its compression. Enlarged two or three times they would be the first thing one sees, so they go
+ * before that, at the size they were made: flat places become flat, edges stay, and colours, which a video keeps at half the size, are calmed twice as far.
+ */
+function mended(make: Make, { picture }: Picture, box: Box): Context {
+  const w = Math.max(1, Math.round(box.width)), h = Math.max(1, Math.round(box.height)), ctx = sheet(make, w, h); ctx.drawImage(picture, box.x, box.y, box.width, box.height, 0, 0, w, h);
+  const pixels = ctx.getImageData(0, 0, w, h), { data } = pixels, luma = lumaOf(pixels), even = guided(guided(luma, luma, w, h, 2, .0016), luma, w, h, 1, .0008), plane = new Float32Array(w * h);
+  for (let q = 0; q < 3; q++) { for (let i = 0; i < plane.length; i++) plane[i] = data[i * 4 + q] / 255 - luma[i]; const calm = guided(plane, even, w, h, 4, .0012); for (let i = 0; i < plane.length; i++) data[i * 4 + q] = (even[i] + calm[i]) * 255; }
+  ctx.putImageData(pixels as ImageData, 0, 0); return ctx;
+}
 /** Smooth random hills, 0..1, for flames. */
 function hills(width: number, height: number, cell: number, seed: number): (x: number, y: number) => number {
   const w = Math.ceil(width / cell) + 2, h = Math.ceil(height / cell) + 2, next = dice(seed), at = Float32Array.from({ length: w * h }, () => next());
@@ -312,7 +325,8 @@ export function drawCover(ctx: Context, scene: Scene, words: CoverWords, lookNam
     const { hero } = plan, box = { x: hero.x, y: hero.y, width: figure.box.width * hero.scale, height: figure.box.height * hero.scale }, k = box.width / figure.width;
     // Only the part of the cover where he stands is worked on.
     const x0 = clamp(Math.floor(box.x + figure.left * k) - 8, 0, WIDTH - 40), y0 = clamp(Math.floor(box.y + figure.top * k) - 8, 0, HEIGHT - 40), pw = clamp(Math.ceil((figure.right - figure.left) * k) + 16, 40, WIDTH - x0), ph = clamp(Math.ceil((figure.bottom - figure.top) * k) + 16, 40, HEIGHT - y0), front = sheet(make, pw, ph);
-    front.translate(-x0, -y0); front.drawImage(from.picture, figure.box.x, figure.box.y, figure.box.width, figure.box.height, box.x, box.y, box.width, box.height);
+    const clean = mended(make, from, figure.box);
+    front.translate(-x0, -y0); front.drawImage(clean.canvas, 0, 0, clean.canvas.width, clean.canvas.height, box.x, box.y, box.width, box.height);
     const shape = stretch(figure.alpha, figure.width, figure.height, box), person = front.getImageData(0, 0, pw, ph), own = new Float32Array(pw * ph);
     for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) own[y * pw + x] = shape[(y + y0) * WIDTH + x + x0];
     grade(person, { strength: 1.15, saturation: look.saturation, fine: 1.05, clarity: .8, dark: look.dark, light: look.light, middle: .4, passes: passes(hero.scale) }, own);
@@ -373,17 +387,20 @@ export async function makeCover(scene: Scene, words: CoverWords, look: LookName,
 }
 /**
  * Up to three different covers: other words, another look, another layout, and other moments when there are good ones. `scenes` come from
- * cover-scenes.ts, the best first. A hero whose own surroundings are dull stands before a brighter moment of the same video.
+ * cover-scenes.ts, the best first. A hero whose own surroundings are dull, and one that is shown for the second time, stands before another
+ * bright moment of the same video.
  */
 export async function makeCovers(scenes: readonly Found[], facts: CoverFacts, seed: number, options: MakeOptions & { count?: number; texts?: readonly CoverWords[] } = {}): Promise<Cover[]> {
   if (!scenes.length) throw new Error('Для обложки нет ни одного кадра.');
   const count = options.count ?? 3, next = dice(seed + 501), texts = options.texts?.length ? options.texts : coverWords(facts, seed), looks: LookName[] = ['fire', 'ice', 'gold'], turn = Math.floor(next() * 3), crowned = Math.floor(next() * count), out: Cover[] = [], used: LayoutName[] = [];
   const heroes = scenes.flatMap((scene, index) => scene.hero && !scene.scope ? [{ scene, index }] : []), views = scenes.map((scene, index) => ({ scene, index })).sort((a, b) => b.scene.look - a.scene.look), foes = views.filter(v => v.scene.enemy), aims = views.filter(v => v.scene.aimed && v.scene.look > .1);
-  const queue: { scene: Scene; index: number; hero?: number }[] = heroes.slice(0, count).map(({ scene, index }, i) => {
-    // An enemy behind him, or the brightest place where the player himself could be taken out, when that is clearly better than where he stood.
-    const bright = heroes.reduce((a, b) => b.scene.look > a.scene.look ? b : a), back = foes[i] ?? (bright.scene.look > scene.look * 1.5 + .1 ? bright : undefined);
-    return !back || back.index === index ? { scene, index } : { index: back.index, hero: index, scene: { ...back.scene, scope: false, gone: back.scene.hero, hero: { ...scene.hero!, from: { picture: scene.picture, width: scene.width, height: scene.height } } } };
-  });
+  const shown = new Set<number>(), finest = views[0].scene.look;
+  const queue: { scene: Scene; index: number; hero?: number }[] = heroes.length ? Array.from({ length: count }, (_, i) => {
+    const { scene, index } = heroes[i % heroes.length], fresh = i < heroes.length && scene.look > finest * .55;
+    const back = foes[i] ?? (fresh ? undefined : views.find(v => v.index !== index && !shown.has(v.index) && !heroes.slice(0, count).some(o => o.index === v.index && o.scene.look > finest * .55) && v.scene.look > Math.max(.12, finest * .4)));
+    shown.add(back?.index ?? index);
+    return !back || back.index === index ? { scene, index } : { index: back.index, hero: index, scene: { ...back.scene, scope: false, gone: back.scene.hero ?? somebody(back.scene), hero: { ...scene.hero!, from: { picture: scene.picture, width: scene.width, height: scene.height } } } };
+  }) : [];
   const lone = (v: { scene: Found; index: number }) => ({ index: v.index, scene: { ...v.scene, hero: undefined, enemy: v.scene.enemy ?? (v.scene.aimed ? aimAt(v.scene) : undefined), scope: true } });
   // Without a hero the enemy carries the cover, and without both the brightest view.
   if (!queue.length) queue.push(...foes.map(lone), ...aims.filter(a => !a.scene.enemy).map(lone), ...views.filter(v => !v.scene.aimed).map(lone));
@@ -394,5 +411,10 @@ export async function makeCovers(scenes: readonly Found[], facts: CoverFacts, se
   }
   return out;
 }
+/** Where the player stands in a picture out of which nobody has cut him: roughly his back, so that he does not stand there a second time. */
+const somebody = ({ width, height }: Pick<Scene, 'width' | 'height'>): Cut => {
+  const box = { x: Math.round(width * .355), y: Math.round(height * .5), width: Math.round(width * .2), height: height - Math.round(height * .5) }, w = 100, h = 110;
+  return { box, width: w, height: h, mask: Uint8Array.from({ length: w * h }, (_, i) => { const x = i % w, y = Math.floor(i / w); return Math.hypot(x - 50, y - 20) < 15 || Math.abs(x - 50) < 33 && y > 28 ? 255 : 0; }) };
+};
 /** The crosshair right before an elimination as an enemy without an outline: a ring and an arrow show where to look. */
 const aimAt = ({ width, height }: Pick<Scene, 'width' | 'height'>): NonNullable<Scene['enemy']> => { const side = clamp(height * .1, 40, 160); return { x: width / 2 - side / 2, y: height / 2 - side / 2, width: side, height: side }; };

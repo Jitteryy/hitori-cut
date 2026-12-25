@@ -85,6 +85,17 @@ test('a number that cannot be read for a moment loses no shots, a new magazine i
   assert.equal(counter.finish()[0].bursts.length, 0);
 });
 
+test('shots under a title that hides the number are filled in where their count and the beat agree', () => {
+  const at = row(.5, 26, .1), under = (from: number, to: number) => (i: number) => i / 60 > from && i / 60 < to, shotsOf = (p: ReturnType<typeof piece>) => p.bursts.flatMap(b => b.shots);
+  const found = piece(30, at, 3.6, under(1.15, 2.45)), shots = shotsOf(found); assert.ok(found.numbers.includes(-1)); assert.equal(found.bursts.length, 1);
+  assert.deepEqual(shots.map(s => s.left), Array.from(at, (_, i) => 29 - i)); assert.ok(shots.every((s, i) => Math.abs(s.even - at[i]) < .02 && s.confidence > .5), JSON.stringify(shots));
+  // The finger was lifted somewhere under the title. Nobody knows when, so nothing is made up.
+  const paused = [...row(.5, 10, .1), ...row(2.3, 10, .1)], seen = shotsOf(piece(30, paused, 3.6, under(1.15, 2.55))); assert.equal(seen.length, 14); assert.ok(seen.every(s => s.time < 1.15 || s.time > 2.55));
+  // The weapon was put away and another one with a smaller number taken out: it shoots, but not in time with the first one.
+  const counter = createShotCounter([panel], 1 / 60), random = noise(5), first = row(.5, 7, .1), second = row(2.55, 7, .1), fired = (list: number[], t: number) => list.filter(a => a <= t + 1e-6).length; counter.piece(0, 3.6);
+  for (let i = 0; i < 216; i++) { const t = i / 60; counter.add(t, [under(1.15, 2.45)(i) ? Uint8Array.from({ length: DIGITS.width * DIGITS.height * 4 }, () => 120 + 90 * random()) : crop(t < 2 ? 30 - fired(first, t) : 15 - fired(second, t), FULL, random, i)]); }
+  assert.equal(shotsOf(counter.finish()[0]).length, 14);
+});
 test('another weapon in the hand and a place without a counter give no shots', () => {
   const counter = createShotCounter([panel], 1 / 60), random = noise(5); counter.piece(0, 2); for (let i = 0; i < 120; i++) counter.add(i / 60, [crop(i < 60 ? 46 : i < 61 ? 44 : i < 62 ? 42 : 40, FULL, random, i)]);
   assert.equal(counter.finish()[0].bursts.length, 0);

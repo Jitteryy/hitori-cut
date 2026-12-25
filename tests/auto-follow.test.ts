@@ -54,6 +54,14 @@ test('a window that goes aside stays inside the recording, and a damaged way is 
   for (const bad of [null, [], [[1, 0]], [[1, 0], [1, 0]], [[1, 0], [2, MAX_PAN + .01]], [[1, 0], [2, NaN]], [[1], [2]], [[-1, 0], [2, 0]]]) assert.throws(() => parsePan(bad), /сдвиг/);
 });
 
+test('with a name and black bars cut away the way still passes the export', () => {
+  const marks = looks(10, [...steps(16, .4), .3, .2, .1, ...steps(12, 0)]), piece = { start: 10, duration: 3.5 };
+  for (const stays of [1, .941, .766, .756, .7]) for (const side of [1, -1]) {
+    const pan = follow(piece, marks.map(m => ({ ...m, x: (m.x ?? 0) * side, all: m.all?.map(x => x * side) })), [{ result: 12.6 }], stays)!;
+    assert.deepEqual(parsePan(pan), pan); assert.ok(pan[0][1] * side > .15);
+  }
+});
+
 test('the export draws the recording that far to the other side', () => {
   const drawn = (shift: number) => {
     let x = 0;

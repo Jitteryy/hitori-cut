@@ -441,7 +441,8 @@ class Discovery:
 class Network:
     def __init__(self):
         # Bound DNS work even when the OS resolver stalls. Admission is separately budgeted.
-        self.resolver = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='dns')
+        # A lookup cannot be interrupted, so a stuck one must not be the only place.
+        self.resolver = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix='dns')
 
     def close(self):
         self.resolver.shutdown(wait=False, cancel_futures=True)
@@ -454,10 +455,11 @@ class Network:
                 parts = urlsplit(url)
             else:
                 parts = validate_url(url, media=media)
+            lookup = self.resolver.submit(public_addresses, parts.hostname)
             try:
-                addresses = self.resolver.submit(public_addresses, parts.hostname).result(
-                    timeout=min(5, remaining(deadline)))
+                addresses = lookup.result(timeout=min(5, remaining(deadline)))
             except concurrent.futures.TimeoutError:
+                lookup.cancel()
                 raise ImportFailure('Сервер не ответил на запрос DNS.') from None
             conn = None
             for address in addresses:

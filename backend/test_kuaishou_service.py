@@ -355,6 +355,25 @@ class SafetyTests(unittest.TestCase):
                 n.close()
 
 
+class ResolverTests(unittest.TestCase):
+    def test_a_stuck_name_lookup_does_not_hold_the_next_import(self):
+        release = threading.Event()
+        def lookup(host):
+            if host == 'v.kuaishou.com':
+                release.wait(5)
+            raise s.ImportFailure('Нашёлся ' + host)
+        network = s.Network()
+        try:
+            with patch.object(s, 'public_addresses', lookup):
+                with self.assertRaisesRegex(s.ImportFailure, 'DNS'):
+                    network.open('https://v.kuaishou.com/AbCd', False, time.monotonic() + .2)
+                with self.assertRaisesRegex(s.ImportFailure, 'Нашёлся www'):
+                    network.open('https://www.kuaishou.com/short-video/3xsample', False, time.monotonic() + 2)
+        finally:
+            release.set()
+            network.close()
+
+
 class ParserTests(unittest.TestCase):
     def test_json_ranking_and_escaped_urls(self):
         title, streams = s.parse_page(PAGE)

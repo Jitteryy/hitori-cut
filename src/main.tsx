@@ -838,6 +838,7 @@ function App(){
       if(file.size>1024*1024)throw new Error('Проект больше 1 МБ. Выбери JSON, сохранённый в HITORI CUT.');
       const project=parseProject(await file.text());if(controller.signal.aborted)throw new DOMException('Отменено','AbortError');
       if(sources.length&&!window.confirm('Открыть другой проект вместо текущего? Сохрани текущий проект в JSON, если хочешь вернуться к нему.'))return;
+      if(!sources.length&&draftOffer&&!window.confirm('Прошлый монтаж ещё не восстановлен. Открыть этот проект вместо его черновика?'))return;
       connectProject(project);setDraftOffer(null);
     }catch(error){if(controller.signal.aborted)setNotice('Открытие проекта отменено.');else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;if(projectInput.current)projectInput.current.value='';}
   }

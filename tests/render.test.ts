@@ -130,7 +130,7 @@ test('both encoders stop gameplay at the source range; native seeks the original
   const opts = { inputPath: 'rendered', outputPath: 'out', segment: segment({ start: 48.2, duration: .53 }),
     settings: settings({ keepFullVideo: true, videoCuts: true }), frames: 150, contentFrames: 16, hasAudio: true };
   const native = buildNativeClipCommand({ ...opts, originalAudioPath: 'original' });
-  assert.deepEqual(native.slice(0, 10), ['-threads', '1', '-i', 'rendered', '-ss', '48.2', '-t', '0.53', '-i', 'original']);
+  assert.deepEqual(native.slice(0, 12), ['-threads', '1', '-i', 'rendered', '-seek_timestamp', '1', '-ss', '48.2', '-t', '0.53', '-i', 'original']);
   assert.match(option(native, '-filter_complex')!, /\[1:a:0\].*apad,atrim=duration=0.53333333/);
   const software = buildClipCommand(opts);
   assert.equal(option(software, '-ss'), '48.2');
@@ -560,6 +560,31 @@ test('a hard cut is softened where the sound of the piece ends, not in the silen
       assert.ok(loudest(.196, .2) > full * .9, 'the softening is no longer than it has to be');
       assert.ok(loudest(0, .001) < full * .15);
       assert.equal(loudest(.212, .233), 0);
+    }
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+  }
+});
+
+test('the sound of a recording that does not begin at zero is read by the same clock as its picture', async () => {
+  const require = createRequire(import.meta.url), oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) }), log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    const run = (...args: string[]) => { ff.reset(); assert.equal(ff.exec(...args), 0, log.slice(-8).join('\n')); };
+    const picture = ['-f', 'lavfi', '-i', 'color=s=64x64:r=30:d=1'];
+    run(...picture, '-c:v', 'libx264', 'rendered.mp4');
+    // Everything in this recording begins at 0.2 s, and the tone half a second later.
+    run(...picture, '-f', 'lavfi', '-i', "aevalsrc='if(gte(t,0.5),0.5*sin(6283*t),0)':s=48000:d=1", '-c:v', 'libx264', '-c:a', 'pcm_s16le', '-output_ts_offset', '0.2', 'late.mkv');
+    for (const [start, expected] of [[0, .7], [.4, .3]]) {
+      run(...buildNativeClipCommand({ inputPath: 'rendered.mp4', originalAudioPath: 'late.mkv', outputPath: 'piece.mov', segment: segment({ start, duration: .8 }), frames: 24, hasAudio: true,
+        settings: settings({ keepFullVideo: true, videoCuts: true }) }));
+      run('-i', 'piece.mov', '-map', '0:a:0', '-ac', '1', '-f', 'f32le', '-y', 'piece.pcm');
+      const bytes = ff.FS.readFile('piece.pcm'), samples = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      const begins = samples.findIndex(value => Math.abs(value) > .02) / 48000;
+      assert.ok(Math.abs(begins - expected) < .01, `from ${start} the tone begins at ${begins}, not at ${expected}`);
     }
   } finally {
     if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);

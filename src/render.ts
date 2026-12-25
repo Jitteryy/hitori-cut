@@ -280,7 +280,8 @@ export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoB
   const full = settings.keepFullVideo === true;
   const duration = number(frames / settings.fps);
   const args = ['-threads', '1', '-i', inputPath];
-  if (hasAudio && options.originalAudioPath) args.push('-ss', number(options.segment.start), '-t', number(options.segment.duration), '-i', options.originalAudioPath);
+  // The picture was read by the clock of the file. FFmpeg would count from the first packet, and a recording that does not begin at zero would sound too early.
+  if (hasAudio && options.originalAudioPath) args.push('-seek_timestamp', '1', '-ss', number(options.segment.start), '-t', number(options.segment.duration), '-i', options.originalAudioPath);
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push('-filter_complex_threads', '1', '-filter_complex',

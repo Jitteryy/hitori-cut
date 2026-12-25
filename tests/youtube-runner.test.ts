@@ -414,3 +414,11 @@ test('a night without a connection does not end a chain, a connection that never
   const dead = world(clips, { library: async () => { throw new TypeError('network'); }, pause: async ms => { pauses.push(ms); } }); pauses.length = 0;
   assert.equal(await dead.runner.make(CHOICE, 0), false); assert.deepEqual([dead.runner.get().chain, dead.runner.get().problem!.kind], [null, 'offline']); assert.match(dead.runner.get().problem!.text, /поэтому остановил\. Лента не отвечает/); assert.ok(pauses.reduce((a, b) => a + b, 0) >= 45 * 60_000);
 });
+
+test('a clip that breaks the video does not break every video after it', async () => {
+  // Few new clips are left, and one of them cannot be put into a film: new ones come first, so it would be in every film.
+  const ids = Array.from({ length: 30 }, (_, i) => ID(i + 1)), bad = ids[0], found = Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)]));
+  const w = world(found, { render: async (project, files) => { if ([...files.recordings.values()].some(f => f.name.includes(bad))) throw new Error('Запись повреждена.'); return { file: new Blob(['mp4']), seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }; } });
+  writeStock(withFilm(readStock(w.disk), { clips: ids.slice(5), title: 'Раньше', at: 10 }), w.disk);
+  assert.equal(await w.runner.make(CHOICE, 3), true); assert.equal(w.runner.get().past.length, 3); assert.ok(!w.used().slice(-20).includes(bad));
+});

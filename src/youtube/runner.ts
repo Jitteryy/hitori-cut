@@ -175,6 +175,8 @@ export function createFilmRunner(deps: Deps) {
   const listeners = new Set<() => void>();
   /** What one session already has: a second try goes on from where the first one broke. */
   const scans = new Map<string, Scan>(), dated = new Map<string, Scan>(), files = new Map<string, File>(), looked = new Map<string, Names>(), stills = new Map<string, Range[]>(), watched = new Map<string, Watched[]>(), voices = new Map<string, Spoken>();
+  /** Clips of films that broke. One of them may be the reason, so they stand behind all others while the page is open. */
+  const unlucky = new Set<string>();
   const keep = <T,>(map: Map<string, T>, key: string, value: T, most = 48) => { map.set(key, value); if (map.size > most) map.delete(map.keys().next().value!); return value; };
   const set = (patch: Partial<FilmState>) => { state = { ...state, ...patch }; for (const tell of listeners) tell(); };
   const stopped = () => state.film ? 'Остановлено. Прошлое видео на месте.' : 'Остановлено.';
@@ -308,8 +310,8 @@ export function createFilmRunner(deps: Deps) {
     catch (error) { if (signal.aborted) throw error; throw stop('offline', 'Лента не отвечает. Проверь интернет и нажми ещё раз.', 'retry'); }
     const { clips: before } = deps.stock(), memory = deps.memory(), rejected = new Set(deps.feedback().rejected);
     const spoiled = new Set([...deps.aside(), ...rejected, ...avoidedClips({ ...memory, reels: [], used: [] }, deps.now())]);
-    const whole = matches.filter(c => c.duration >= WHOLE.recording && c.duration <= LIMITS.recordingSeconds && c.ratio >= WIDE && !before.has(c.id) && !spoiled.has(c.id)).slice(0, 2), { queue: clips, aside } = lineUp(library, known, before, spoiled, seed);
-    const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips];
+    const whole = matches.filter(c => c.duration >= WHOLE.recording && c.duration <= LIMITS.recordingSeconds && c.ratio >= WIDE && !before.has(c.id) && !spoiled.has(c.id) && !unlucky.has(c.id)).slice(0, 2), { queue: clips, aside } = lineUp(library, known, before, spoiled, seed);
+    const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips.sort((a, b) => Number(unlucky.has(a.clip.id)) - Number(unlucky.has(b.clip.id)))];
     const material: Material[] = [], names = new Map<string, Names>(), again = new Set<string>(), silent: string[] = [], rest = new AbortController(), running = AbortSignal.any([signal, rest.signal]);
     let have = 0, tried = 0, offline = 0, refused = 0, received = false, share = 0;
     type Load = Choosable & { whole?: true; where: string; note: string; progress: number | null; arrival: Promise<{ file?: File; error?: unknown }> };
@@ -472,6 +474,7 @@ export function createFilmRunner(deps: Deps) {
   /** One film of the feed. */
   function one(choice: Choice): Promise<boolean> {
     const work = () => run('feed', async (signal, step, startedAt) => make(await able(choice, signal, (tune, s) => gather(choice, tune, s, step)), signal, step, startedAt));
+    if (state.problem) for (const { clip } of ready?.material ?? []) if (clip) unlucky.add(clip.id);
     ready = null; last = work; voices.clear();
     return work();
   }

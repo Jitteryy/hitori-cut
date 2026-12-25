@@ -96,9 +96,10 @@ export async function enemyIn(still: Still, cutter: Cutter): Promise<Scene['enem
   return { x, y, width: w, height: h, cut };
 }
 
-export type Search = { /** Heroes wanted. */ heroes?: number; /** Looks of the network, the slow part. */ most?: number; signal?: AbortSignal; tell?: (share: number) => void; log?: (what: string) => void };
+export type Search = { /** Heroes wanted. */ heroes?: number; /** Looks of the network, the slow part. */ most?: number; /** Milliseconds after which it stops with what it has: a slow phone needs ten seconds for one look. */ patience?: number; signal?: AbortSignal; tell?: (share: number) => void; log?: (what: string) => void };
 /** The best scenes: heroes first, then enemies, then bright pictures. Never empty when there are frames. */
-export async function scenesOf(stills: readonly Still[], cutter: Cutter | null, make: Make, { heroes = 3, most = 9, signal, tell, log }: Search = {}): Promise<Found[]> {
+export async function scenesOf(stills: readonly Still[], cutter: Cutter | null, make: Make, { heroes = 3, most = 9, patience = 60_000, signal, tell, log }: Search = {}): Promise<Found[]> {
+  const begun = Date.now(), late = (share = 1) => Date.now() - begun > patience * share;
   const reels = new Map([...new Set(stills.map(s => s.reel))].map(reel => [reel, fixedOf(stills.filter(s => s.reel === reel), make)]));
   const seen = stills.map(still => ({ still, ...glance(still, make) })), out: Found[] = [], apart = (a: Still, b: { reel: number; time: number }, seconds: number) => a.reel !== b.reel || Math.abs(a.time - b.time) > seconds;
   const scene = ({ picture, width, height, avoid, reel, time, until }: Still, look: number): Found => ({ picture, width, height, reel, time, hold: 0, look, aimed: until < .8, ...(avoid?.length ? { avoid } : {}), ...(reels.get(reel) ? { fixed: reels.get(reel)! } : {}) });
@@ -107,13 +108,13 @@ export async function scenesOf(stills: readonly Still[], cutter: Cutter | null, 
     const tried: Still[] = [];
     // Different moments first; the neighbours of a moment that was not clean only when nothing else is left.
     for (const round of [6, 1.2]) for (const { still, look, back } of queue) {
-      if (runs >= most || out.length >= heroes || back < .03) break;
+      if (runs >= most || out.length >= heroes || back < .03 || late(out.length ? 1 : 1.5)) break;
       if (tried.includes(still) || tried.some(t => !apart(still, t, round))) continue;
       signal?.throwIfAborted(); tried.push(still); runs++; tell?.(runs / (most + enemies.length));
       const found = await heroIn(still, cutter, make); log?.(`${still.reel}:${still.time.toFixed(1)} back ${back.toFixed(2)} ${typeof found === 'string' ? found : 'hero ' + found.hold.toFixed(2)}`);
       if (typeof found !== 'string') out.push({ ...scene(still, look), ...found });
     }
-    for (const { still, look } of enemies) { signal?.throwIfAborted(); const enemy = await enemyIn(still, cutter); log?.(`${still.reel}:${still.time.toFixed(1)} enemy ${enemy ? 'yes' : 'no'}`); if (enemy) out.push({ ...scene(still, look), enemy }); }
+    for (const { still, look } of enemies) { if (late()) break; signal?.throwIfAborted(); const enemy = await enemyIn(still, cutter); log?.(`${still.reel}:${still.time.toFixed(1)} enemy ${enemy ? 'yes' : 'no'}`); if (enemy) out.push({ ...scene(still, look), enemy }); }
   }
   for (const { still, look } of [...seen].sort((a, b) => b.look - a.look)) if (out.length < 8 && !out.some(o => !apart(still, o, 4))) out.push(scene(still, look));
   // Without the network the crosshair right before an elimination is the best guess at an enemy.

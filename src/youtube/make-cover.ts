@@ -22,7 +22,7 @@ export type CoverMessage = { type: 'step' } | { type: 'done'; covers: { file: Bl
 
 const aborted = () => new DOMException('Обложки остановлены.', 'AbortError');
 /** The whole work may take so long, and so long may pass without a sign of life. A film never waits longer for its covers. */
-const LONGEST = 180_000, QUIET = 60_000;
+const LONGEST = 240_000, QUIET = 60_000;
 
 /**
  * Three different thumbnails of 1280 x 720 for a finished video, JPEG under 2 MB. Runs in a thread of its own that is closed afterwards with

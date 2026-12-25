@@ -204,9 +204,12 @@ def key_frames(url, count, skip=(), budget=CLIP_LIMIT):
         if not samples or not 0 < duration < 3600:
             raise ValueError('no key frames')
         stream, times = [], []
-        for time, offset, size in spread(samples, duration, count):
-            if any(abs(time - seen) < .05 for seen in skip):
-                continue
+        wanted = [sample for sample in spread(samples, duration, count) if not any(abs(sample[0] - seen) < .05 for seen in skip)]
+        # The key frames of a sharp recording may not fit together: then fewer of them are read, still spread over the whole clip.
+        while (total := sum(size for _, _, size in wanted)) > reader.left:
+            keep = min(len(wanted) - 1, int(len(wanted) * reader.left / total))
+            wanted = [wanted[round(i * (len(wanted) - 1) / max(1, keep - 1))] for i in range(keep)]
+        for time, offset, size in wanted:
             data, position = reader.read(offset, size), 0
             frame = [START + unit for unit in units]
             while position + prefix <= len(data):

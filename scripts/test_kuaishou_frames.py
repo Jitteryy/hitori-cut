@@ -148,6 +148,18 @@ class FramesTests(unittest.TestCase):
         with Host(film, broken={3}) as host:
             self.assertEqual(k.key_frames(host.url, 5), whole)
 
+    def test_the_second_look_at_a_sharp_clip_takes_as_many_frames_as_fit(self):
+        # Forty key frames of half a megabyte, one every two seconds.
+        film = movie([b'\x65' + bytes([i]) * 500_000 for i in range(40)], range(40))
+        with Host(film) as host:
+            first = k.key_frames(host.url, 12)[2]
+            asked = len(host.asked)
+            more = k.key_frames(host.url, 24, tuple(first))[2]
+        self.assertLessEqual(sum(size for _, size in host.asked[asked:]), k.CLIP_LIMIT)
+        self.assertEqual((len(first), len(more), set(first) & set(more)), (12, 16, set()))
+        seen = sorted([*first, *more])
+        self.assertTrue(seen[0] < 6 and seen[-1] > 74 and max(b - a for a, b in zip(seen, seen[1:])) <= 6, seen)
+
     def test_byte_budget_is_enforced_before_a_request(self):
         reader = k.Reader('https://cdn.test/a.mp4', limit=100)
         with self.assertRaisesRegex(ValueError, 'byte budget'):

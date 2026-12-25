@@ -94,6 +94,15 @@ test('unseen clips come first, then the best ones repeat openly and the feed nev
   assert.ok(planFeed([],[clip(1)],empty(),new Set([id(1)])).length>5);
   assert.deepEqual(planFeed([],[],empty(),nobody),[]);
 });
+test('the clip that was just watched is not the next one, even when only a few are left',()=>{
+  for(let count=2;count<=8;count++){
+    const clips=Array.from({length:count},(_,i)=>clip(i)),seen=new Set(ids(clips)),feed=planFeed([],clips,empty(),seen);
+    for(let kept=1;kept<=feed.length;kept++){
+      const next=planFeed(feed.slice(0,kept),clips,empty(),seen);
+      for(let i=kept;i<next.length;i++)assert.notEqual(next[i].clip.id,next[i-1].clip.id,`${count} clips, ${kept} kept, place ${i}`);
+    }
+  }
+});
 test('new finds appear right after the current clip without moving it',()=>{
   const old=[clip(1),clip(2)],feed=planFeed([],old,empty(),nobody);
   const fresh=clip(3,{likeness:1,clarity:1,coverage:1}),next=planFeed(feed.slice(0,1),[...old,fresh],empty(),nobody);

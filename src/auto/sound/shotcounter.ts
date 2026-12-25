@@ -25,9 +25,11 @@ const THIN = 3, NARROW = 96, BROAD = 290;
 /** A line is accepted when it is at least so much more yellow than its surroundings, on the average of all looks. Even a panel that is three quarters transparent has 3. */
 const LEAST = 1;
 export function createPanelFinder({ width, height }: Pick<Box, 'width' | 'height'>) {
-  const flat = new Float32Array(width * height), upright = new Float32Array(width * height), yellow = new Int16Array(width * height);
-  let looks = 0;
+  const flat = new Float32Array(width * height), upright = new Float32Array(width * height), yellow = new Int16Array(width * height), w1 = width + 1;
+  let looks = 0, across: Float32Array | undefined, down: Float32Array | undefined;
   return {
+    /** Forgets everything it has seen. */
+    clear(): void { flat.fill(0); upright.fill(0); looks = 0; },
     add(data: Uint8ClampedArray | Uint8Array): void {
       looks++;
       for (let i = 0, p = 0; i < yellow.length; i++, p += 4) yellow[i] = Math.min(data[p], data[p + 1]) - data[p + 2];
@@ -44,9 +46,9 @@ export function createPanelFinder({ width, height }: Pick<Box, 'width' | 'height
     finish(limit = 2): Panel[] {
       if (!looks) return [];
       // Sums from the left and from the top make the mean of any line one subtraction.
-      const w1 = width + 1, across = new Float32Array(w1 * height), down = new Float32Array(width * (height + 1));
-      for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) { across[y * w1 + x + 1] = across[y * w1 + x] + flat[i] / looks; down[i + width] = down[i] + upright[i] / looks; }
-      const row = (y: number, x0: number, x1: number) => (across[y * w1 + x1] - across[y * w1 + x0]) / (x1 - x0), column = (x: number, y0: number, y1: number) => (down[y1 * width + x] - down[y0 * width + x]) / (y1 - y0);
+      const left = across ??= new Float32Array(w1 * height), above = down ??= new Float32Array(width * (height + 1));
+      for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) { left[y * w1 + x + 1] = left[y * w1 + x] + flat[i] / looks; above[i + width] = above[i] + upright[i] / looks; }
+      const row = (y: number, x0: number, x1: number) => (left[y * w1 + x1] - left[y * w1 + x0]) / (x1 - x0), column = (x: number, y0: number, y1: number) => (above[y1 * width + x] - above[y0 * width + x]) / (y1 - y0);
       const found: Panel[] = [];
       for (let y = 1; y < height - 30; y++) for (let x = 1; x < width - NARROW; x++) {
         if (row(y, x, x + NARROW) < LEAST) continue;
@@ -365,17 +367,19 @@ const same = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a
 
 /** The place of the weapon in all pieces of one recording. */
 export function createPanelSearch(width: number, height: number, whole = false) {
-  const box = region(width, height, whole), all = createPanelFinder(box);
-  const own: ReturnType<typeof createPanelFinder>[] = [];
+  const box = region(width, height, whole), all = createPanelFinder(box), one = createPanelFinder(box), own: Panel[] = [];
+  let begun = false;
+  // A finder takes some megabytes, and a long recording has hundreds of pieces: only the places are kept of a piece that is over.
+  const close = () => { own.push(...one.finish(2)); all.merge(one.seen()); one.clear(); };
   return {
     box,
-    piece(): void { own.push(createPanelFinder(box)); },
+    piece(): void { close(); begun = true; },
     /** The region `box`, four bytes a point. */
-    add(data: Uint8ClampedArray | Uint8Array): void { own[own.length - 1]?.add(data); },
+    add(data: Uint8ClampedArray | Uint8Array): void { if (begun) one.add(data); },
     /** At most five places, the clearest first. A match with other settings may have the weapons elsewhere. */
     finish(): Panel[] {
-      for (const f of own) all.merge(f.seen());
-      const found = [...own.flatMap(f => f.finish(2)), ...all.finish(3)].sort((a, b) => b.score - a.score), near = (a: Panel, b: Panel) => Math.abs(a.x - b.x) < 6 && Math.abs(a.y - b.y) < 6 && Math.abs(a.width - b.width) < 8;
+      close();
+      const found = [...own, ...all.finish(3)].sort((a, b) => b.score - a.score), near = (a: Panel, b: Panel) => Math.abs(a.x - b.x) < 6 && Math.abs(a.y - b.y) < 6 && Math.abs(a.width - b.width) < 8;
       return found.filter((p, i) => found.findIndex(q => near(p, q)) === i).slice(0, 5).map(p => ({ ...p, x: p.x + box.x, y: p.y + box.y }));
     },
   };

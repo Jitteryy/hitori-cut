@@ -1,7 +1,6 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import type {AudioRange} from './contracts';
 import {loadWaveform, MAX_COLUMNS, waveformColumns} from './music-waveform';
-import './music-waveform.css';
 
 type Props = {file: File; ranges: readonly AudioRange[]; duration: number};
 
@@ -9,24 +8,21 @@ function createWorker() {
   return new Worker(new URL('./music-waveform.worker.ts', import.meta.url), {type: 'module'});
 }
 
+/** Bars like on the desk of the montage page, in the colour of the track. */
 function draw(canvas: HTMLCanvasElement, peaks: Uint8Array, ranges: readonly AudioRange[], duration: number) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const density = Math.min(2, window.devicePixelRatio || 1);
   const width = canvas.width = Math.min(MAX_COLUMNS, Math.round(canvas.clientWidth * density));
   const height = canvas.height = Math.min(128, Math.round(canvas.clientHeight * density));
-  const {high, mean, end, max} = waveformColumns(peaks, ranges, duration, width);
-  // A fine line denotes scored silence. Fainter outer peaks keep short
-  // transients visible even when most of the track is heavily compressed.
-  ctx.fillStyle = '#ffffff80';
-  ctx.fillRect(0, Math.floor(height / 2), end, 1);
-  if (!max) return;
-  for (const values of [high, mean]) {
-    ctx.fillStyle = values === high ? '#ffffff69' : '#fff';
-    for (let x = 0; x < end; x++) {
-      const size = Math.round(height * values[x] / max);
-      ctx.fillRect(x, Math.floor((height - size) / 2), 1, size);
-    }
+  const {high, end, max} = waveformColumns(peaks, ranges, duration, width);
+  const bar = Math.max(1, Math.round(density * 1.5)), step = bar + Math.max(1, Math.round(density));
+  ctx.fillStyle = getComputedStyle(canvas).color;
+  for (let x = 0; x + bar <= end; x += step) {
+    let peak = 0;
+    for (let i = x; i < Math.min(end, x + step); i++) peak = Math.max(peak, high[i]);
+    const tall = Math.max(density, max ? Math.round(height * peak / max) : 0);
+    ctx.fillRect(x, (height - tall) / 2, bar, tall);
   }
 }
 
@@ -43,10 +39,11 @@ export default function MusicWaveform({file, ranges, duration}: Props) {
     if (!canvas || !peaks) return;
     const paint = () => draw(canvas, peaks, ranges, duration);
     paint();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(paint);
-    observer.observe(canvas);
-    return () => observer.disconnect();
+    // The colour comes with the theme.
+    const size = new ResizeObserver(paint), theme = new MutationObserver(paint);
+    size.observe(canvas);
+    theme.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+    return () => { size.disconnect(); theme.disconnect(); };
   }, [peaks, ranges, duration]);
   return peaks && ranges.length && duration > 0 ? <canvas ref={ref} className="music-waveform" aria-hidden="true"/> : null;
 }

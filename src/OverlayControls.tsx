@@ -3,7 +3,7 @@ import type {EditSettings,Segment} from './contracts';
 import {DEFAULT_KILL_COUNTER,killTimes} from './kill-counter';
 import {DEFAULT_OUTRO,MAX_OUTRO,MIN_OUTRO,OUTRO_LIMITS,OUTRO_STILL,OUTRO_TEXTS,type Outro} from './outro';
 import {openOverlay,overlayKey,planOverlay,type OverlayPainter} from './overlay';
-import './overlay.css';
+import {Slider,Toggle} from './StudioControls';
 
 /** The same drawing as in the saved file: title, kill counter and invitation. */
 export const OverlayPreview=memo(function OverlayPreview({settings,segments,duration,width,height,position,playing,time}:{
@@ -41,13 +41,15 @@ export function OverlayControls({settings,segments,canPreview,onChange,onPreview
   settings:EditSettings;segments:readonly Segment[];canPreview:boolean;onChange:(patch:Partial<EditSettings>)=>void;onPreview:(outro:Outro)=>void;
 }){
   const {outro,killCounter}=settings,marks=useMemo(()=>killTimes(segments).length,[segments]);
-  return <div className="overlay-controls">
-    <label className="overlay-toggle"><input type="checkbox" checked={!!outro} onChange={event=>onChange({outro:event.target.checked?{...DEFAULT_OUTRO}:undefined})}/><span><strong>Призыв в конце</strong><small>Карточка твоего Telegram на последних секундах. Бой под ней идёт дальше.</small></span></label>
-    {outro&&<>
-      <div className="overlay-texts">{OUTRO_TEXTS.map(key=><label key={key}>{labels[key]}<input value={outro[key]} maxLength={OUTRO_LIMITS[key]} onChange={event=>onChange({outro:{...outro,[key]:event.target.value}})}/></label>)}</div>
-      <label className="slider-label">Сколько секунд <span>{outro.seconds.toLocaleString('ru-RU',{maximumFractionDigits:1})} с</span><input type="range" min={MIN_OUTRO} max={MAX_OUTRO} step=".1" value={outro.seconds} onChange={event=>onChange({outro:{...outro,seconds:Number(event.target.value)}})}/></label>
-      <button className="text-button" type="button" disabled={!canPreview} onClick={()=>onPreview(outro)}>Посмотреть концовку</button>
-    </>}
-    {marks>0&&<label className="overlay-toggle"><input type="checkbox" checked={!!killCounter} onChange={event=>onChange({killCounter:event.target.checked?{...DEFAULT_KILL_COUNTER}:undefined})}/><span><strong>Счётчик киллов</strong><small>Отмечено в этом видео: {marks}. Число растёт, когда игра засчитала килл.</small></span></label>}
-  </div>;
+  return <>
+    <section className="overlay-controls">
+      <Toggle name="Призыв в конце" note="Карточка твоего Telegram на последних секундах" on={!!outro} onChange={on=>onChange({outro:on?{...DEFAULT_OUTRO}:undefined})}/>
+      {outro&&<>
+        {OUTRO_TEXTS.map(key=><label className="field" key={key}><span>{labels[key]}</span><input value={outro[key]} maxLength={OUTRO_LIMITS[key]} onChange={event=>onChange({outro:{...outro,[key]:event.target.value}})}/></label>)}
+        <Slider name="Сколько секунд" said={outro.seconds.toLocaleString('ru-RU',{maximumFractionDigits:1})+' с'} min={MIN_OUTRO} max={MAX_OUTRO} step={.1} value={outro.seconds} onChange={seconds=>onChange({outro:{...outro,seconds}})}/>
+        <div><button className="text-button" type="button" disabled={!canPreview} onClick={()=>onPreview(outro)}>Посмотреть концовку</button></div>
+      </>}
+    </section>
+    {marks>0&&<section className="overlay-controls"><Toggle name="Счётчик киллов" note={`Отмечено в видео: ${marks}`} on={!!killCounter} onChange={on=>onChange({killCounter:on?{...DEFAULT_KILL_COUNTER}:undefined})}/></section>}
+  </>;
 }

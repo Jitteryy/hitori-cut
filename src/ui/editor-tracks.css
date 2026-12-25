@@ -1,0 +1,55 @@
+/* The tracks of the editor: the same sizes and colours as the tracks of a finished video in desk.css. */
+.cut-tools{border-top:1px solid var(--edge);background:var(--app);user-select:none;-webkit-user-select:none}
+.cut-bar{display:flex;align-items:center;gap:2px;height:44px;padding:0 10px;border-bottom:1px solid var(--edge)}
+.cut-history,.splice-tools,.cut-controls,.clip-jumps,.cut-zoom{display:flex;flex:none;align-items:center;gap:2px}
+.tool{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 9px;border-radius:var(--r2);color:var(--text-2);font-size:var(--f2);font-weight:550;white-space:nowrap;transition:background var(--quick),color var(--quick)}
+.tool:hover{background:var(--raise);color:var(--text)}.tool:disabled{opacity:.35;pointer-events:none}.tool[aria-pressed=true]{background:var(--signal-soft);color:var(--text)}.tool[data-marked=true]{color:var(--signal-text)}
+.cut-feedback{flex:1;min-width:0;padding:0 12px;overflow:hidden;color:var(--text-3);font-size:var(--f2);text-overflow:ellipsis;white-space:nowrap}
+.splice-range[aria-pressed=true] span{display:none}
+.cut-exact{margin-right:4px}.cut-exact input:not([type=range],[type=checkbox],[type=radio],[type=file],[type=color]){width:66px;min-height:28px;padding:4px 8px;font:450 11.5px/1 var(--mono);font-stretch:85%;appearance:textfield}.cut-exact input::-webkit-inner-spin-button{display:none}
+.cut-scale{justify-content:center;min-width:34px;padding:0 4px;font:500 11px/1 var(--mono);font-stretch:85%}
+.cut-remarks{position:relative;flex:none}.cut-remarks>summary .glyph{color:var(--warn)}.cut-remarks>summary[data-error],.cut-remarks>summary[data-error] .glyph{color:var(--bad)}
+.cut-remarks>div{position:absolute;right:0;bottom:calc(100% + 12px);z-index:12;display:grid;gap:var(--s3);justify-items:start;width:330px;padding:14px 16px;border-radius:var(--r3);background:var(--panel);box-shadow:var(--pop);font-size:13px;line-height:1.45;user-select:text;animation:rise var(--quick) var(--ease)}.cut-remarks>div:focus{outline:none}
+
+.cut-editor{--names:112px;position:relative;padding:0 14px 14px 0}
+.cut-editor::before{content:'';position:absolute;left:var(--names);top:0;bottom:0;border-left:1px solid var(--edge)}
+.cut-lane{display:grid;grid-template-columns:var(--names) minmax(0,1fr);margin:3px 0}.cut-lane:first-child{margin:0}
+.cut-ruler{cursor:ew-resize;touch-action:none}
+.cut-lane-heading{display:flex;align-items:center;justify-content:space-between;min-width:0;padding:0 8px 0 var(--s4)}
+.cut-lane-name{display:flex;align-items:center;gap:8px;min-width:0;height:100%;color:var(--text-2);font-size:var(--f2);transition:color var(--quick)}.cut-lane-name>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cut-lane-name .glyph{color:var(--text-3)}
+button.cut-lane-name:hover{color:var(--text)}.cut-music-lane .cut-lane-name .glyph{color:var(--t-voice-line)}.cut-lane[data-kind=music] .cut-lane-name .glyph{color:var(--t-music-line)}
+.cut-detach{width:28px;height:28px}
+.cut-track{position:relative;border-radius:4px;cursor:crosshair;touch-action:none}.cut-track[data-scrub]{cursor:pointer}.cut-track[aria-disabled=true]{cursor:default}
+.cut-track:focus-visible{outline-offset:1px}
+.cut-rail{position:relative;display:flex;height:58px;overflow:hidden;border-radius:4px;box-shadow:inset 0 0 0 1px var(--edge)}.cut-music-lane .cut-rail{height:46px}
+.cut-piece{position:relative;flex:none;min-width:0;overflow:hidden;border-radius:4px;background:var(--t-video)}
+.cut-piece+.cut-piece{border-left:2px solid var(--app)}.cut-piece[data-selected] .piece b{left:15px;right:15px}
+.cut-tiles{display:flex;height:100%}.cut-tiles i{flex:1 1 0;min-width:0;background:center/cover no-repeat}
+.cut-hold{display:grid;flex:none;place-items:center;overflow:hidden;color:var(--text-3);font-size:11px;white-space:nowrap}
+.cut-sound-piece{position:relative;flex:none;min-width:0;overflow:hidden;border-radius:4px;background:var(--t-voice);color:var(--t-voice-line);box-shadow:0 0 0 1px var(--app)}
+.cut-sound-piece span{position:absolute;left:7px;right:7px;top:3px;overflow:hidden;font-size:10.5px;font-weight:550;line-height:13px;text-overflow:ellipsis;white-space:nowrap}
+.music-waveform{position:absolute;left:0;top:18px;width:100%;height:24px;color:var(--t-voice-line);pointer-events:none}
+.cut-track>.lane{margin:0}.cut-track>.lane[data-kind=music]{height:26px;background:none;box-shadow:inset 0 0 0 1px var(--edge)}.lane[data-kind=music] .block b{background:var(--t-music);color:var(--t-music-line);line-height:26px}
+
+.clip-border{position:absolute;top:0;bottom:0;border-radius:4px;box-shadow:inset 0 0 0 2px var(--signal);pointer-events:none}
+.clip-edge{position:absolute;top:0;bottom:0;z-index:1;width:10px;border-radius:4px 0 0 4px;background:var(--signal);cursor:ew-resize;touch-action:none}.clip-edge.edge-right{border-radius:0 4px 4px 0;transform:translateX(-100%)}
+.clip-edge::before{content:'';position:absolute;inset:0 -7px}.clip-edge::after{content:'';position:absolute;left:4px;top:50%;width:2px;height:16px;border-radius:1px;background:var(--app);transform:translateY(-50%)}
+.cut-selection{position:absolute;top:0;bottom:0;border-radius:4px;background:color-mix(in srgb,var(--signal) 28%,transparent);box-shadow:inset 0 0 0 1.5px var(--signal);cursor:grab}.cut-selection:active{cursor:grabbing}
+.cut-selection i{position:absolute;top:0;bottom:0;width:min(16px,50%);cursor:ew-resize}.cut-selection i:first-child{left:0}.cut-selection i:last-child{right:0}.cut-selection i::before{content:'';position:absolute;top:0;bottom:0;left:0;width:6px;border-radius:4px 0 0 4px;background:var(--signal)}.cut-selection i:last-child::before{left:auto;right:0;border-radius:0 4px 4px 0}
+.cut-pin{position:absolute;top:0;bottom:0;width:13px;margin-left:-6.5px;cursor:ew-resize}.cut-pin::before{content:'';position:absolute;left:5.5px;top:0;bottom:0;width:2px;background:var(--signal)}
+.cut-heads{position:absolute;left:var(--names);right:14px;top:0;bottom:12px;z-index:3;overflow:visible;pointer-events:none}
+
+/* Where the enlarged part lies in the whole video. The room for it is always there. */
+.cut-overview{position:absolute;left:calc(var(--names) - 18px);right:0;bottom:1px;display:flex;align-items:center;gap:4px;height:12px}
+.cut-overview button{display:grid;place-items:center;width:14px;height:12px;color:var(--text-3)}.cut-overview button:hover{color:var(--text)}.cut-overview button:disabled{opacity:.3}.cut-overview button:first-child .glyph{transform:rotate(90deg)}.cut-overview button:last-child .glyph{transform:rotate(-90deg)}
+.cut-pan{flex:1;padding:4px 0;cursor:pointer;touch-action:none}.cut-pan>div{position:relative;height:4px;border-radius:2px;background:var(--raise)}.cut-pan span,.cut-pan b,.cut-pan i{position:absolute;top:0;bottom:0;border-radius:2px}.cut-pan span{background:var(--edge-strong)}.cut-pan:hover span{background:var(--text-3)}.cut-pan b{background:var(--signal);opacity:.45}.cut-pan i{width:2px;margin-left:-1px;background:var(--signal)}
+
+@media(max-width:1320px){.splice-tools .tool:nth-child(n+3) span,.splice-range span{display:none}}
+@media(max-width:1100px){.cut-remarks>summary span{display:none}}
+@media(max-height:760px) and (min-width:861px){.cut-rail{height:46px}.cut-music-lane .cut-rail{height:38px}.music-waveform{height:16px}}
+@media(max-width:860px){
+  .cut-bar{flex-wrap:wrap;height:auto;padding:6px 8px;row-gap:2px}.cut-bar .cut-rule{display:none}.cut-bar .tool>span{display:none}.cut-bar .tool{height:38px;min-width:38px;padding:0 9px;justify-content:center}
+  .cut-controls{flex-wrap:wrap;order:1;width:100%;gap:0}.cut-controls .tool,.cut-bar .cut-controls .tool{min-width:36px}.cut-exact{margin-right:2px}.cut-exact input:not([type=range],[type=checkbox],[type=radio],[type=file],[type=color]){width:56px}.cut-feedback{order:2;flex:0 0 100%;padding:2px 8px 4px;white-space:normal}.cut-feedback:empty{display:none}.cut-zoom{margin-left:auto}.cut-bar>.icon-button{display:none}
+  .cut-remarks>div{right:auto;left:0;width:min(330px,calc(100vw - 24px));position:fixed;left:12px;bottom:calc(72px + env(safe-area-inset-bottom))}
+  .cut-editor{--names:40px;padding-right:10px}.cut-heads{right:10px}.cut-ruler span:nth-child(even){color:transparent}.cut-lane-heading{padding:0 0 0 12px}.cut-lane-name>span,.cut-detach{display:none}
+}

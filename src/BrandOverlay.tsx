@@ -1,7 +1,7 @@
 import type {EditSettings} from './contracts';
 import {BRAND_LOGO_PATH,DEFAULT_LOGO_OPACITY,brandGeometry,logoOpacity} from './branding';
 import {getOutputDimensions} from './render';
-import './branding.css';
+import {Slider,Toggle} from './StudioControls';
 
 type Props={settings:EditSettings};
 export function BrandPreview({settings}:Props){
@@ -11,5 +11,8 @@ export function BrandPreview({settings}:Props){
 }
 export function BrandControls({settings,onChange}:Props&{onChange:(patch:Partial<EditSettings>)=>void}){
   const alpha=logoOpacity(settings.logoOpacity);
-  return <div className="brand-controls"><label className="brand-enable"><input type="checkbox" checked={alpha>0} onChange={event=>onChange({logoOpacity:event.target.checked?DEFAULT_LOGO_OPACITY:0})}/><span><strong>Логотип hsoftt</strong><small>Telegram · {settings.format==='vertical'?'маленький, справа чуть выше низа':'справа внизу'} · на всём видео</small></span></label>{alpha>0&&<label className="slider-label">Заметность логотипа <span>{Math.round(alpha*100)}%</span><input type="range" min="0" max="1" step=".05" value={alpha} onChange={event=>onChange({logoOpacity:Number(event.target.value)})}/></label>}</div>;
+  return <section className="brand-controls">
+    <Toggle name="Логотип hsoftt" note={settings.format==='vertical'?'Справа, чуть выше низа, на всём видео':'Справа внизу, на всём видео'} on={alpha>0} onChange={on=>onChange({logoOpacity:on?DEFAULT_LOGO_OPACITY:0})}/>
+    {alpha>0&&<Slider name="Заметность логотипа" said={Math.round(alpha*100)+'%'} min={0} max={1} step={.05} value={alpha} onChange={logoOpacity=>onChange({logoOpacity})}/>}
+  </section>;
 }

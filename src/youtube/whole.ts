@@ -385,8 +385,10 @@ export function layOutWhole(outline: Outline, material: readonly Material[], spo
   const told = film.pieces.flatMap(({ from, to, speed }) => {
     const pieces = speed > 1 && options.whole.recorded ? Math.max(1, Math.round((to - from) / STEP)) : 1, edge = (i: number) => i === pieces ? to : from + (to - from) * i / pieces, { material: { id }, offset } = partOf(from);
     return Array.from({ length: pieces }, (_, i): Omit<Shot, 'id'> => { const own = film.kills.filter(k => k >= edge(i) && k < edge(i + 1)).map(k => k - offset); return { sourceId: id, from: Math.max(0, edge(i) - offset), to: edge(i + 1) - offset, speed, sound: 1, ...(own.length ? { kills: own } : {}) }; });
-  }).map((shot, i): Shot => ({ id: `shot-${i + 1}`, ...shot }));
-  const { parts } = film, many = parts.length > 1, killsIn = (i: number) => film.kills.filter(k => k >= parts[i].offset && k < (parts[i + 1]?.offset ?? Infinity)).length, cuts = parts.map((p, i) => i ? filmTime(film, p.offset) + ahead : 0);
+  }), shots = [...(teaser ? [{ sourceId: partOf(teaser.start).material.id, from: teaser.start - partOf(teaser.start).offset, to: teaser.end - partOf(teaser.start).offset, speed: 1, sound: 1 }] : []), ...told].map((shot, i): Shot => ({ id: `shot-${i + 1}`, ...shot }));
+  const { parts } = film, many = parts.length > 1, clocks = clocksOf(film), killsIn = (i: number) => clocks[i].length, cuts = parts.map((p, i) => i ? filmTime(film, p.offset) + ahead : 0);
+  const names = matchNames(clocks, seedOf(outline.title)), chapters: Chapter[] = many ? cuts.map((at, i) => ({ at, title: names[i] }))
+    : [{ at: 0, title: 'Захожу с читами' }, ...fightNames(film.kills).map(({ at, title }) => ({ at: Math.max(0, filmTime(film, at) - BEFORE), title }))];
   const large = median(parts.map(({ material: { scan } }) => Math.min(scan.width, scan.height))) >= 900, fluent = median(parts.map(({ material: { scan } }) => scan.fps)) > 45, bye = placed[placed.length - 1];
   return {
     version: 1, width: large ? 1920 : 1280, height: large ? 1080 : 720, fps: fluent ? 60 : 30, shots, narration,

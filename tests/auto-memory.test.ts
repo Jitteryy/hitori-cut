@@ -133,6 +133,12 @@ test('narrations take turns: the one that was silent longest speaks, and the nex
   for(const round of [0,4,8])assert.equal(new Set(heard.slice(round,round+4)).size,4,'all of them before one returns');
   assert.ok(heard.every((v,i)=>v!==heard[i-1]));
   const name=(i:number)=>voices.find(v=>v.soundId===heard[i])!.name.split(' / ');assert.ok(name(1).every((part,i)=>part!==name(0)[i]),'another speaker with another text follows');
+  // Three speakers with the same five texts: nobody hears a text or a speaker twice in a row.
+  const many=[1,2,3].flatMap(s=>[1,2,3,4,5].map(t=>voice(`${s*7%10}${t*3%10}`,{name:`Энергичный ${s} / Текст ${t}`}))),said:{voice?:string}[]=[];
+  for(let i=0;i<45;i++)said.push({voice:voiceTurns(many,said)[0].soundId});
+  const spoken=said.map(r=>many.find(v=>v.soundId===r.voice)!.name.split(' / '));
+  for(const part of [0,1])assert.deepEqual(spoken.flatMap((s,i)=>i&&s[part]===spoken[i-1][part]?[i]:[]),[],`part ${part}`);
+  assert.equal(new Set(spoken.slice(0,15).map(String)).size,15);
   assert.equal(voiceTurns(voices,told,new Set([heard[8]!]))[0].soundId,heard[9],'one that fits nothing waits');
   assert.deepEqual(voiceTurns([voice('a',{off:true}),voice('b')],[{voice:id('b')}]).map(v=>v.soundId),[id('b')]);
   assert.equal(voiceTurns([voice('a',{off:true})],[]).length,1,'there is always one');assert.deepEqual(voiceTurns([],[]),[]);

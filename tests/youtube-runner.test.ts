@@ -376,7 +376,7 @@ test('an endless chain is stopped by one press, and what is finished stays', asy
 
 test('every film gets a folder with four files, and only the newest copies stay in the browser', async () => {
   const saved: { inside: string; names: string[] }[] = [], dropped: string[] = [], covers: string[] = [];
-  const w = world(plenty(60), { cover: async ({ title, recordings, seed }) => { assert.ok(recordings.size); covers.push(`${title} ${seed}`); return new Blob(['jpeg']); }, save: async (files, inside) => { saved.push({ inside, names: files.map(f => f.name) }); return `Готовое/${inside}`; }, drop: async id => { dropped.push(id); } });
+  const w = world(plenty(60), { cover: async ({ title, recordings, seed }) => { assert.ok(recordings.size); covers.push(`${title} ${seed}`); return [new Blob(['jpeg'])]; }, save: async (files, inside) => { saved.push({ inside, names: files.map(f => f.name) }); return `Готовое/${inside}`; }, drop: async id => { dropped.push(id); } });
   assert.equal(await w.runner.make(CHOICE, 5), true); const { film, past } = w.runner.get();
   assert.equal(saved.length, 5); assert.equal(new Set(saved.map(s => s.inside)).size, 5); for (const { inside, names } of saved) assert.deepEqual(names, [`${inside}.mp4`, 'Обложка.jpg', 'Название, описание, теги.txt', 'Субтитры.srt']);
   assert.deepEqual([dropped.length, past.filter(p => p.video).length, past.every(p => p.folder)], [5 - COPIES, COPIES, true]); assert.equal(film!.folder, `Готовое/${saved[4].inside}`); assert.ok(film!.cover);
@@ -393,6 +393,6 @@ test('a cover that fails and a folder that is gone do not cost the film', async 
 });
 
 test('the files of a film carry its title, and the text opens in any editor', async () => {
-  const files = filesOf({ title: 'Я тут БОГ | Метро Рояль', file: new Blob(['mp4']), description: 'Описание', tags: 'метро', subtitles: '' }); assert.deepEqual(files.map(f => f.name), ['Я тут БОГ.mp4', 'Название, описание, теги.txt']);
+  const files = filesOf({ title: 'Я тут БОГ | Метро Рояль', file: new Blob(['mp4']), covers: [], description: 'Описание', tags: 'метро', subtitles: '' }); assert.deepEqual(files.map(f => f.name), ['Я тут БОГ.mp4', 'Название, описание, теги.txt']);
   const text = Buffer.from(await files[1].blob.arrayBuffer()).toString('utf8'); assert.ok(text.startsWith('\ufeff')); assert.match(text, /Я тут БОГ \| Метро Рояль/); assert.match(text, /Описание/); assert.match(text, /метро/);
 });

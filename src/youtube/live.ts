@@ -12,7 +12,7 @@ import { loadSound } from '../sound-library';
 import { deleteVideo, saveVideo } from '../video-archive';
 import { lookCloser } from './closer';
 import { keepCover } from './cover-store';
-import { plainCover } from './cover-plain';
+import { filmCovers } from './film-cover';
 import { addAside, readAside, readPast, readStock, writePast, writeStock } from './keep';
 import { loadMatches } from './matches';
 import { isSiteTune, loadSiteTune, SITE_TUNES, tuneFor } from './music-library';
@@ -49,7 +49,7 @@ export const filmRunner = createFilmRunner({
   library: freshClips, matches: loadMatches, known: fetchFacts, feedback: loadFeedback, download: downloadClip,
   seconds: async (file, signal) => (await getVideoMetadata(file, signal)).duration,
   scan: scanVideo, stills: findStills, closer: lookCloser, inspect: (file, pieces, signal) => inspectPieces(file, pieces, signal, true), watch: readCounter, speak, tune,
-  trouble: filmTrouble, render: renderYouTube, verify: checkFilm, cover: plainCover, keepCover,
+  trouble: filmTrouble, render: renderYouTube, verify: checkFilm, cover: filmCovers, keepCover,
   archive: saveVideo, drop: deleteVideo, save: async (files, inside) => await saveFolder.state() ? saveFolder.save(files, inside) : null,
   readPast, writePast, aside: readAside, putAside: id => addAside(id),
   url: blob => URL.createObjectURL(blob), revoke: url => URL.revokeObjectURL(url),

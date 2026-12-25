@@ -100,7 +100,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
   function again(lines:Line[]){start(()=>runner.again(lines,choice));}
   const shown=old??film,recent=[...past].reverse(),said=trouble||(working?'':problem?.text??notice);
   const pages={...shown&&{video:'Готово',texts:'Тексты'},...film&&!old&&film.ready.choice.narrator&&{words:'Диктор'},order:'Настройки'},at=page in pages?page:'order';
-  const seconds=old?old.record.seconds:film?film.seconds:WHOLE.film,bundle=():Ready[]=>old?old.file?filesOf({...old.record,file:old.file,cover:old.cover?.blob}):[]:film?filesOf({...film,cover:film.cover?.blob}):[];
+  const seconds=old?old.record.seconds:film?film.seconds:WHOLE.film,bundle=():Ready[]=>old?old.file?filesOf({...old.record,file:old.file,covers:old.cover?[old.cover.blob]:[]}):[]:film?filesOf({...film,covers:film.cover?[film.cover.blob,...film.spare]:[]}):[];
   const go=<button type="button" className="btn solid tall auto-go" disabled={busy} title="Сам возьму катки, озвучу, соберу и нарисую обложку" onClick={()=>void make()}><Icon name="star"/>{series===1?shown?'Сделать ещё видео':'Сделать видео':series?`Сделать ${series} видео`:'Делать без остановки'}</button>;
   const own=<button type="button" className="btn plain" disabled={busy} title={`До ${LIMITS.recordings} файлов, можно целые катки`} onClick={()=>picker.current?.click()}><Icon name="file"/>Из своих записей</button>;
   const watching=!!old&&working;

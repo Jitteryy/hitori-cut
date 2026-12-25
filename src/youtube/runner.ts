@@ -46,14 +46,14 @@ export type Film = {
   project: YouTubeProject; ready: Ready; outline: Outline;
   /** Phrases that found no place in the end. */ unspoken: string[];
   description: string; chapters: string; subtitles: string; tags: string;
-  /** The picture people see before they press play. */ cover?: Cover; /** Another one is being drawn. */ drawing?: boolean; coverProblem?: string; covers: number;
+  /** The picture people see before they press play. */ cover?: Cover; /** The other covers of the same drawing, they lie in the folder as well. */ spare: readonly Blob[]; /** Another one is being drawn. */ drawing?: boolean; coverProblem?: string; covers: number;
   /** The clean shots of the game. Null when it sounds as it was recorded. */ shots: { count: number; by: ShotsFound['by'] } | null;
   /** What the person should know: skipped recordings, a shorter video. */ notes: string[];
   saved: boolean; saveProblem?: string; /** Where all its files lie in the person's folder. */ folder?: string; folderProblem?: string; took: number;
 };
 export type FilmState = { job: Job | null; chain: Chain | null; film: Film | null; problem: Problem | null; notice: string; past: PastFilm[] };
 /** Everything a cover can be drawn from. `seed` is another one for every cover of the same film. */
-export type CoverOrder = { project: YouTubeProject; recordings: ReadonlyMap<string, File>; title: string; facts: Outline['facts']; seed: number };
+export type CoverOrder = { project: YouTubeProject; film: Blob; seconds: number; recordings: ReadonlyMap<string, File>; title: string; facts: Outline['facts']; /** One match from the first to the last minute. */ whole: boolean; /** The cheat is seen in every recording. */ sight: boolean; seed: number };
 
 export type Deps = {
   kit(): Kit;
@@ -86,8 +86,8 @@ export type Deps = {
   trouble?(project: Pick<YouTubeProject, 'width' | 'height' | 'fps'>): Promise<string | null>;
   render(project: YouTubeProject, files: RenderFiles, options: { signal: AbortSignal; onProgress: Progress }): Promise<Rendered>;
   verify(file: Blob, wanted: Promised, signal: AbortSignal): Promise<void>;
-  /** A JPEG of 1280x720. The film is kept when it fails. */
-  cover?(order: CoverOrder, signal: AbortSignal): Promise<Blob>;
+  /** Pictures of 1280x720, the best first. The film is kept when it fails. */
+  cover?(order: CoverOrder, signal: AbortSignal): Promise<readonly Blob[]>;
   /** Remembers the cover for the list of finished videos. */
   keepCover?(id: string, cover: Blob): Promise<void>;
   archive(blob: Blob, name: string, duration: number): Promise<{ id: string }>;
@@ -119,7 +119,7 @@ const HEAVY = 20 * 60;
 /** So many failures in a row end a chain. */
 const GIVE_UP = 3;
 /** A cover that takes longer is not worth waiting for. */
-const DRAWING = 90_000;
+const DRAWING = 210_000;
 
 type Step = (stage: Stage, note: string, progress?: number | null) => void;
 class Stop extends Error { constructor(readonly problem: Problem) { super(problem.text); } }
@@ -433,12 +433,13 @@ export function createFilmRunner(deps: Deps) {
     // From here on the video is finished: a late stop must not throw it away.
     saving = true;
     const say = (note: string) => { if (state.job) set({ job: { ...state.job, note, progress: null, saving: true } }); };
-    let cover: Blob | undefined = former?.cover?.blob, coverProblem: string | undefined;
-    if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { cover = await draw({ project, recordings, title: outline.title, facts: outline.facts, seed: plan.seed }); } catch (error) { coverProblem = messageOf(error); } }
+    const picture = { project, film: made.file, seconds: made.seconds, recordings, title: outline.title, facts: outline.facts, ...told(project, used) };
+    let [cover, ...spare]: readonly Blob[] = former?.cover ? [former.cover.blob, ...former.spare] : [], coverProblem: string | undefined;
+    if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed }); } catch (error) { coverProblem = messageOf(error); } }
     const placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project) }, title = outline.title;
     let video: string | undefined, saveProblem: string | undefined, folder: string | undefined, folderProblem: string | undefined;
     say('Видео готово, сохраняю');
-    try { folder = await deps.save?.(filesOf({ title, file: made.file, cover, ...texts }), title.split(' | ')[0].slice(0, 90)) ?? undefined; } catch (error) { folderProblem = messageOf(error); }
+    try { folder = await deps.save?.(filesOf({ title, file: made.file, covers: cover ? [cover, ...spare] : [], ...texts }), title.split(' | ')[0].slice(0, 90)) ?? undefined; } catch (error) { folderProblem = messageOf(error); }
     if (folder) await thin();
     if (made.file.size > ARCHIVE_LIMIT) saveProblem = 'файл больше 1 ГБ';
     else try { video = (await deps.archive(made.file, name, made.seconds)).id; } catch (error) { saveProblem = messageOf(error); }
@@ -450,11 +451,11 @@ export function createFilmRunner(deps: Deps) {
     const past: PastFilm = { id, at: now, title, name, seconds: made.seconds, ...(video ? { video } : {}), ...(folder ? { folder } : {}), ...(options.outro ? { invite: options.outro.heading } : {}), ...texts, said: project.narration.map(l => l.id) };
     set({ past: recent([...state.past.filter(p => p.id !== former?.id), past]) });
     deps.writePast(state.past); files.clear();
-    return { id, url: deps.url(made.file), file: made.file, name, title, seconds: made.seconds, width: made.width, height: made.height, fps: made.fps, project, ready: plan, outline, unspoken: choice.narrator ? outline.lines.filter(l => !placed.has(l.id)).map(l => l.id) : [], ...texts, ...(cover ? { cover: { blob: cover, url: deps.url(cover) } } : {}), ...(coverProblem ? { coverProblem } : {}), covers: 1,
+    return { id, url: deps.url(made.file), file: made.file, name, title, seconds: made.seconds, width: made.width, height: made.height, fps: made.fps, project, ready: plan, outline, unspoken: choice.narrator ? outline.lines.filter(l => !placed.has(l.id)).map(l => l.id) : [], ...texts, ...(cover ? { cover: { blob: cover, url: deps.url(cover) } } : {}), ...(coverProblem ? { coverProblem } : {}), spare, covers: 1,
       shots: clean && { count: clean.found.shots.length, by: clean.found.by }, notes, saved: !!video, saveProblem, folder, folderProblem, took: (deps.now() - startedAt) / 1000 };
   }
   /** A cover may take its time, but not all of it. */
-  function draw(order: CoverOrder): Promise<Blob> {
+  function draw(order: CoverOrder): Promise<readonly Blob[]> {
     const late = AbortSignal.timeout(DRAWING);
     return orStopped(late, deps.cover!(order, late)).catch(error => { throw late.aborted ? new Error('Обложка рисовалась слишком долго.') : error; });
   }
@@ -530,10 +531,13 @@ export function createFilmRunner(deps: Deps) {
       if (!film || film.drawing || !deps.cover) return false;
       change({ drawing: true });
       try {
-        const cover = await draw({ project: film.project, recordings: new Map(film.ready.material.map(m => [m.id, m.file])), title: film.title, facts: film.outline.facts, seed: film.ready.seed + film.covers * 101 });
+        const shown = new Set(film.project.shots.map(s => s.sourceId)), used = film.ready.material.filter(m => shown.has(m.id));
+        // The ones that were drawn together with the first come before a new drawing.
+        const [cover, ...spare] = film.spare.length ? film.spare : await draw({ project: film.project, film: film.file, seconds: film.seconds, recordings: new Map(used.map(m => [m.id, m.file])), title: film.title, facts: film.outline.facts, ...told(film.project, used), seed: film.ready.seed + film.covers * 101 });
+        if (!cover) throw new Error('Обложка не нарисовалась.');
         if (state.film?.id !== film.id) return false;
         const old = state.film.cover;
-        change({ cover: { blob: cover, url: deps.url(cover) }, covers: film.covers + 1, drawing: false, coverProblem: undefined }); if (old) deps.revoke(old.url);
+        change({ cover: { blob: cover, url: deps.url(cover) }, spare, covers: film.covers + 1, drawing: false, coverProblem: undefined }); if (old) deps.revoke(old.url);
         await deps.keepCover?.(film.id, cover).catch(() => {});
         return true;
       } catch (error) { change({ drawing: false, coverProblem: messageOf(error) }); return false; }
@@ -562,9 +566,11 @@ export function createFilmRunner(deps: Deps) {
 }
 export type FilmRunner = ReturnType<typeof createFilmRunner>;
 
+/** What a cover may say about the recordings of a film. */
+const told = (project: YouTubeProject, used: readonly Material[]): Pick<CoverOrder, 'whole' | 'sight'> => ({ whole: !!project.whole && used.length === 1 && used[0].scan.duration >= WHOLE.recording, sight: used.length > 0 && used.every(m => m.clip || m.sight) });
 /** The files of one film, as they lie in its folder or are downloaded one by one. */
-export const filesOf = ({ title, file, cover, description, tags, subtitles }: { title: string; file: Blob; cover?: Blob; description: string; tags?: string; subtitles: string }): Finished[] => [
-  { name: `${title.split(' | ')[0].slice(0, 90)}.mp4`, blob: file }, ...(cover ? [{ name: 'Обложка.jpg', blob: cover }] : []),
+export const filesOf = ({ title, file, covers, description, tags, subtitles }: { title: string; file: Blob; covers: readonly Blob[]; description: string; tags?: string; subtitles: string }): Finished[] => [
+  { name: `${title.split(' | ')[0].slice(0, 90)}.mp4`, blob: file }, ...covers.map((blob, i) => ({ name: i ? `Обложка ${i + 1}.jpg` : 'Обложка.jpg', blob })),
   { name: 'Название, описание, теги.txt', blob: new Blob(['\ufeff' + textFile({ title, description, tags })], { type: 'text/plain' }) }, ...(subtitles ? [{ name: 'Субтитры.srt', blob: new Blob(['\ufeff' + subtitles], { type: 'application/x-subrip' }) }] : []),
 ];
 

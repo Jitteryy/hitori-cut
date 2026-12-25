@@ -275,6 +275,19 @@ test('a long file may take more than five minutes as long as it keeps coming',as
     assert.equal((await downloadClip(clip,new AbortController().signal,()=>{})).size,bytes.length);
   }finally{globalThis.fetch=original;}
 });
+test('the internet that goes away in the middle of a clip is not taken for a clip that stands still',async context=>{
+  const original=globalThis.fetch,settle=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
+  let calls=0,error:unknown;context.mock.timers.enable({apis:['setTimeout','setInterval']});
+  try{
+    globalThis.fetch=async()=>{
+      if(calls++)throw new TypeError('Failed to fetch');
+      return new Response(new ReadableStream({start(stream){stream.enqueue(new Uint8Array(8));},pull(stream){stream.error(new TypeError('network error'));}}),{headers:{'Content-Length':'24'}});
+    };
+    void downloadClip(clip,new AbortController().signal,()=>{}).catch(reason=>{error=reason;});
+    for(let ms=0;ms<16_000&&!error;ms+=250){await settle();context.mock.timers.tick(250);}
+    await settle();assert.ok(error instanceof TypeError,String(error));assert.ok(calls>5,'it was tried again');
+  }finally{globalThis.fetch=original;context.mock.timers.reset();}
+});
 test('a damaged or missing public copy is reported instead of being imported',async()=>{
   const original=globalThis.fetch,restore=fakeVideoElement(21);
   try{

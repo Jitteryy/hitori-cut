@@ -142,8 +142,8 @@ export async function readInParts(url:string,response:Response,total:number,sign
   // A TypeError means the network: whoever asked for the clip must not take it for a bad one.
   const settle=()=>{if(!first&&!busy)fail(cause instanceof TypeError?cause:new Error('Kuaishou не отдал файл целиком. Попробуй ещё раз.'));};
   async function help(){
-    // With the default pauses 15 seconds of trying, and 6 when the part is refused.
-    for(let faults=0;faults<7&&able&&!running.aborted;){
+    // With the default pauses 11.5 seconds of trying: `downloadClip` takes 15 seconds of silence for a bad clip, a lost network must be told before.
+    for(let faults=0;faults<6&&able&&!running.aborted;){
       const i=parts.lastIndexOf(FREE),from=i*part,to=Math.min(total,from+part),still=new AbortController();let at=from,timer:ReturnType<typeof setTimeout>|undefined;
       if(i<0)return;
       parts[i]=TAKEN;
@@ -171,7 +171,7 @@ export async function readInParts(url:string,response:Response,total:number,sign
         if(able)cause=error;
         if(parts[i]===TAKEN)parts[i]=FREE;
         still.abort(new Error('Часть не дошла.'));
-        if(++faults<7&&able)await delay(rest*Math.min(8,2**(faults-1)),running).catch(()=>{});
+        if(++faults<6&&able)await delay(rest*Math.min(8,2**(faults-1)),running).catch(()=>{});
       }finally{clearTimeout(timer);}
     }
   }

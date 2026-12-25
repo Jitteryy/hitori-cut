@@ -96,7 +96,18 @@ test('one reading ahead holds for all pieces that go on', async () => {
   const asked: number[] = [], shown = async (_: string, time: number) => { asked.push(time); return Math.floor(time * 60 + 1e-6) / 60; }, places = place({ shots: [shot(10.01, 12), shot(12, 14), shot(14, 14, { hold: 1 }), shot(14, 15), shot(15, 16, { speed: .5 }), shot(30, 31), shot(20.002, 21, { sourceId: 'b' })], fps: 60 });
   const leads = await leadsOf(places, 60, shown, id => id === 'a' ? 1 / 60 : 1 / 30);
   const first = steady(10, 10.01, 1 / 60, 1 / 60); near(leads.slice(0, 4), [first, first, first, first]); near([asked[0], asked[1]], [10.01, 15 + first]); assert.equal(asked.length, 4);
-  near(leads.slice(4), [steady(Math.floor((15 + first) * 60) / 60, 15, .5 / 60, 1 / 60), steady(30, 30, 1 / 60, 1 / 60), steady(20, 20.002, 1 / 60, 1 / 30)]);
+  // In slow motion every frame is seen twice: the reading stands in the later half of one already and stays there.
+  near(leads.slice(4), [steady(Math.floor((15 + first) * 60) / 60, 15, .5 / 60, 1 / 60) + .5 / 60, steady(30, 30, 1 / 60, 1 / 60), steady(20, 20.002, 1 / 60, 1 / 30)]);
+});
+
+test('however often the speed changes, the picture stays within a frame of the sound', async () => {
+  for (const other of [1.6, 2.35, .5]) for (const rate of [30, 60]) {
+    let at = 10.004, joints = 0; const shots = Array.from({ length: 150 }, (_, i) => { const from = at; at += 1.1 + i * 7 % 13 * .0731; return shot(from, at, { speed: i % 2 ? other : 1 }); }), shown = async (_: string, time: number) => Math.floor(time * rate + 1e-6) / rate;
+    const places = place({ shots, fps: 60 }), leads = await leadsOf(places, 60, shown, () => 1 / rate), frame = (i: number, time: number) => Math.floor((time + leads[i]) * rate + 1e-6);
+    assert.ok(Math.max(...leads.map(Math.abs)) < 1 / rate + 1e-6, `${other} at ${rate}: ${Math.max(...leads.map(l => Math.abs(l) * rate)).toFixed(1)} frames`);
+    // And it hardly ever jumps at a joint: the next piece goes on with the frame that comes after the last one.
+    for (let i = 1; i < shots.length; i++) if (Math.abs(frame(i, shots[i].from) - frame(i - 1, shots[i].from)) > 0) joints++; assert.ok(joints < 25, `${other} at ${rate}: ${joints} jumps`);
+  }
 });
 
 test('at another speed a shot stands where that speed shows it', () => {

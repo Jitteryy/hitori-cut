@@ -177,7 +177,7 @@ export function reelName(title: string, now: number, kind = 'Автомонта�
 
 export function createRunner(deps: Deps) {
   let state: AutoState = { job: null, reel: null, problem: null, notice: '', memory: deps.readMemory(), series: null };
-  let current: AbortController | null = null, serial = 0, spare: Material[] = [];
+  let current: AbortController | null = null, serial = 0, spare: Material[] = [], keeping: { url: string; done: Promise<void> } | null = null;
   /** The running series, the clips under the hand at the moment, the narration of this attempt, and those that could not be used since the last finished reel. */
   let whole: AbortController | null = null, inWork: string[] = [], speaker = '';
   /** The video of the running job is ready and checked, it is only being put away. */
@@ -270,6 +270,12 @@ export function createRunner(deps: Deps) {
     const result = plan(found), scan = result ? undefined : asCounted(found.scan, facts), twin = scan && { ...found, scan }, second = twin && plan(twin);
     return second ? { found: twin, result: second } : { found, result };
   }
+
+  /** The length of a finished video. When it does not open, the advice for recordings of the person would lead nowhere. */
+  const measured = async (blob: Blob, name: string, signal: AbortSignal): Promise<number> => {
+    try { return (await deps.verify(new File([blob], name, { type: 'video/mp4' }), signal)).duration; }
+    catch (error) { if (signal.aborted) throw error; throw new Error('Готовое видео не открылось. Такой файл не выдаю, попробуй ещё раз.'); }
+  };
 
   /** What somebody laid over the pieces of this edit. */
   async function look(material: readonly Material[], edit: AutoEdit, signal: AbortSignal): Promise<Names> {
@@ -391,8 +397,8 @@ export function createRunner(deps: Deps) {
     });
     signal.throwIfAborted();
     step('save', 'Проверяю готовый файл');
-    const name = reelName(title, deps.now()), check = await deps.verify(new File([output.blob], name, { type: 'video/mp4' }), signal);
-    checkLength(check.duration, length);
+    const name = reelName(title, deps.now());
+    checkLength(await measured(output.blob, name, signal), length);
     signal.throwIfAborted();
     // From here on the video is finished: a late stop must not throw it away.
     finished = true;
@@ -777,7 +783,7 @@ export function createRunner(deps: Deps) {
         const blob = await deps.swap(reel.blob, heard.parts.made.mix, plan.seconds, signal, value => step('render', 'Меняю звук в ролике', value));
         signal.throwIfAborted();
         step('save', 'Проверяю готовый файл');
-        checkLength((await deps.verify(new File([blob], reel.name, { type: 'video/mp4' }), signal)).duration, plan.seconds);
+        checkLength(await measured(blob, reel.name, signal), plan.seconds);
         signal.throwIfAborted();
         finished = true;
         step('save', reel.folder ? 'Обновляю файл в твоей папке' : 'Обновляю копию в «Моих видео»');
@@ -805,9 +811,13 @@ export function createRunner(deps: Deps) {
       const reel = state.reel;
       // Its new sound is being put away right now, and the old one is not wanted beside it.
       if (!reel || reel.saved || finished && state.job?.mode === 'sound') return;
-      const kept = await store(reel);
-      // By now there may be another reel, or this one with another sound.
-      if (state.reel?.url === reel.url) set({ reel: { ...state.reel, ...kept } });
+      // A second click waits for the first one instead of saving another copy.
+      if (keeping?.url !== reel.url) keeping = { url: reel.url, done: store(reel).then(kept => {
+        if (keeping?.url === reel.url) keeping = null;
+        // By now there may be another reel, or this one with another sound.
+        if (state.reel?.url === reel.url) set({ reel: { ...state.reel, ...kept } });
+      }) };
+      await keeping.done;
     },
     /** The person has the file or does not need it: the next reel may take its place. */
     release(): void { if (state.reel) set({ reel: { ...state.reel, taken: true }, problem: state.problem?.kind === 'unsaved' ? null : state.problem }); },

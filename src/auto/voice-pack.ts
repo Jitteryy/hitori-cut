@@ -16,6 +16,8 @@ export type Speaker = { soundId: string; name: string; words: readonly SubtitleW
 
 const short = (seconds: number) => Math.round(seconds * 1000) / 1000;
 const rows = (words: readonly SubtitleWord[]): Row[] => words.map(w => [short(w.start), short(w.end), w.text, ...(w.accent ? [1] as const : [])] as Row);
+/** The same for whoever reads them: a file keeps the times only to a thousandth of a second. */
+export const sameWords = (a: readonly SubtitleWord[], b: readonly SubtitleWord[]): boolean => JSON.stringify(rows(a)) === JSON.stringify(rows(b));
 /** An earlier version could move a very short word into the one before it. Such words are moved apart, or the whole narration would lose its corrections. */
 export function apart(words: unknown): unknown {
   let end = 0;

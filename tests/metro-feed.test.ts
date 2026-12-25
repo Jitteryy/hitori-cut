@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {moveReview,recordImported,undoSkip,type Feedback} from '../src/discovery';
+import {loadReferences,moveReview,recordImported,undoSkip,type Feedback} from '../src/discovery';
 import {appeal,bestClips,bringBack,clipsIn,fetchLibrary,learnTaste,parseLibrary,planFeed,rankClips,replan,since,type Clip,type Feed,type Slot} from '../src/metro-feed';
 import refused from '../src/metro-refused.json';
 const empty=():Feedback=>({approved:[],rejected:[]}),nobody=new Set<string>();
@@ -32,6 +32,10 @@ test('a clip taken out by hand stays out, even when an old list still has it',()
   const [first]=Object.keys(refused);
   assert.match(first,/^3x[a-z0-9]{13}$/);
   assert.deepEqual(ids(parseLibrary(library([item(1,{id:first}),item(2)])).clips),[id(2)]);
+});
+test('one damaged style costs only itself, not the whole feed',()=>{
+  const {clips}=parseLibrary(library([item(1,{v:'fwAAA'}),item(2,{v:'fwAA='}),item(3)]));
+  assert.deepEqual(clips.map(c=>[c.id,c.style]),[[id(1),[]],[id(2),[]],[id(3),[1,0,0]]]);
 });
 test('the library is requested without cookies or a referrer and an error is not an empty feed',async t=>{
   const seen:RequestInit[]=[];let status=200;
@@ -163,4 +167,11 @@ test('the personal top has ten clips, two per author at most, and refills after 
 test('the last search is described in plain words',()=>{
   const now=1800000000;
   assert.deepEqual([since(now,now),since(now-300,now),since(now-7200,now),since(now-259200,now)],['только что','5 минут назад','2 часа назад','3 дня назад']);
+});
+test('a clip that came by a short link does not free another one with the same title',t=>{
+  const own=globalThis as {localStorage?:unknown},before=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),data=new Map<string,string>();
+  t.after(()=>{if(before)Object.defineProperty(globalThis,'localStorage',before);else delete own.localStorage;});
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}}});
+  recordImported('https://www.kuaishou.com/short-video/'+id(1),'地铁逃生');recordImported('https://v.kuaishou.com/short','地铁逃生');recordImported('https://v.kuaishou.com/short','地铁逃生');
+  assert.deepEqual(loadReferences().map(r=>r.id),[id(1),'']);
 });

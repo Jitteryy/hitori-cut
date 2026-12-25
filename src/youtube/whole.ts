@@ -240,9 +240,9 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
   const places = !linked ? [] : many && total > WHOLE.film - 60 ? [.33, .68] : [.48];
   let free = START;
   const put = (line: Line | null, role: Say['role'], rank: number, extra: Partial<Say> = {}): number => { if (!line) return 0; says.push({ ...line, role, rank, ...extra }); return long(line); };
-  const theme = (): Theme[] => { const open = WAY.filter(t => !used.slice(-2).includes(t)).map(t => ({ t, order: random() * (t === 'cheat' || t === 'boast' ? .75 : 1) + used.filter(u => u === t).length * .22 })).sort((a, b) => a.order - b.order).map(o => o.t); return open; };
-  /** Talk until a second of the film. */
-  const fill = (until: number, first?: Theme[]) => {
+  const theme = (loud: boolean): Theme[] => { const open = WAY.filter(t => !used.slice(-2).includes(t) && !(loud && t === 'calm')).map(t => ({ t, order: random() * (t === 'cheat' || t === 'boast' ? .75 : 1) + used.filter(u => u === t).length * .22 })).sort((a, b) => a.order - b.order).map(o => o.t); return open; };
+  /** Talk until a second of the film. `loud`: there is shooting, so nobody calls it a quiet minute. */
+  const fill = (until: number, first?: Theme[], loud = false) => {
     let opening = first;
     for (;;) {
       const room = until - free - 2 * LEAST;
@@ -253,7 +253,7 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
       else if (places.length && at > total * places[0]) { line = teller.say(['channel'], { room }); if (line) { places.shift(); role = 'channel'; rank = 5; } }
       if (!line && window && random() < .75) { line = teller.say(['loot'], { room }); if (line) { looted.set(window, at); role = 'loot'; rank = 2; extra = { during: window }; } }
       if (!line) {
-        const open = theme();
+        const open = theme(loud);
         // Near the end of the free time the length decides, so more themes are asked at once.
         for (const themes of [...room < CLOSE ? [open.slice(0, 4)] : [], ...open.map(t => [t])]) { line = teller.say(themes, { room, close: room < CLOSE }); if (line) { used.push(line.id.replace(/-\d+$/, '')); break; } }
       }
@@ -285,7 +285,7 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
     fight.hits.forEach((hit, k) => {
       const at = filmTime(film, hit.at), next = fight.hits[k + 1], then = steps[i + 1];
       // A shooting that goes on and on, or a long way to the next kill of one fight.
-      if (at - free > LONG) fill(Math.min(at - HUSH, finale), k % 2 && at - free >= 5.5 || !fight.hits.slice(k).some(h => h.kill) ? undefined : ['duel']);
+      if (at - free > LONG) fill(Math.min(at - HUSH, finale), k % 2 && at - free >= 5.5 || !fight.hits.slice(k).some(h => h.kill) ? undefined : ['duel'], true);
       if (at < free + .05) return;
       const space = Math.min(next ? filmTime(film, next.at) - at - .3 : Infinity, finale - at), themes: Theme[] = !hit.kill ? ['knock'] : hit.run > 1 ? ['more'] : hit.run ? ['multi'] : hit.number && countOf(hit.number) && random() < .55 ? [countOf(hit.number)!] : ['kill'];
       // Words about the last hit of a recording end with it. Where no line is short enough the shortest one runs over: better than a kill without a word.
@@ -296,7 +296,7 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
     });
     // A shooting that hits nobody is no reason to be silent.
     const over = filmTime(film, Math.max(before, fight.last)), next = steps[i + 1], wild = fight.last - before > LEAD, soon = next?.fight && next.fight.hits.some(h => h.kill) && next.at - fight.last < 150;
-    if (!won && over - free > LONG) fill(Math.min(over, finale));
+    if (!won && over - free > LONG) fill(Math.min(over, finale), undefined, true);
     free = Math.max(free, won ? 0 : over + .3);
     const more = Math.min(next ? next.fight ? nearEnd(film, next.fight) : filmTime(film, next.at) : total - 8, finale) - free;
     if (more > 3 && !(won && wild) && (won || random() < .85)) { const said = put(teller.say(won ? ['quiet'] : soon ? ['duel'] : ['shots'], { room: more - 2 * LEAST, close: more < CLOSE }), 'after', 2); if (said) free += AFTER + said; }

@@ -65,16 +65,16 @@ test('long videos skip full audio decode and degrade to explicit fallback outsid
 });
 
 // DOM/media doubles exercise caps and cleanup without launching a browser.
-function fakeMedia(duration: number) {
+function fakeMedia(duration: number, { width = 640, answer = 'loadedmetadata' } = {}) {
   const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const createUrl = URL.createObjectURL;
   const revokeUrl = URL.revokeObjectURL;
   const counts = { seeks: 0, created: 0, revoked: 0, paused: 0 };
   class Media extends EventTarget {
     src = ''; preload = ''; muted = false; playsInline = false;
-    duration = duration; videoWidth = 640; videoHeight = 360;
+    duration = duration; videoWidth = width; videoHeight = width && 360;
     private time = 0;
-    load() { if (this.src) queueMicrotask(() => this.dispatchEvent(new Event('loadedmetadata'))); }
+    load() { if (this.src) queueMicrotask(() => this.dispatchEvent(new Event(answer))); }
     pause() { counts.paused++; }
     removeAttribute() { this.src = ''; }
     set currentTime(value: number) { this.time = value; counts.seeks++; queueMicrotask(() => this.dispatchEvent(new Event('seeked'))); }
@@ -107,6 +107,31 @@ test('motion uses at most 60 seeks and releases owned media URLs', async () => {
     assert.deepEqual(info, { duration: 300, width: 640, height: 360 });
     assert.equal(mock.counts.created, mock.counts.revoked);
   } finally { mock.restore(); }
+});
+
+test('a file the browser cannot show is refused in Russian, with what to do about it', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const refused: [string, Parameters<typeof fakeMedia>, RegExp][] = [
+    ['only sound, or a picture in HEVC', [8, { width: 0 }], /картинки.*MP4 с H\.264/],
+    ['a browser recorder and a broken off OBS write no length', [Infinity], /длин.*MP4 с H\.264/],
+    ['no video at all, or half of one', [8, { answer: 'error' }], /не смог открыть.*ещё раз.*MP4 с H\.264/],
+    ['no answer in time', [8, { answer: 'waiting' }], /не дождался.*ещё раз/],
+  ];
+  for (const [what, media, words] of refused) {
+    const mock = fakeMedia(...media);
+    try {
+      const work = assert.rejects(getVideoMetadata({} as File), (error: Error) => {
+        assert.match(error.message, words, what);
+        // It is shown after the name of the file, after another sentence and alone.
+        assert.match(error.message, /^[А-ЯЁ].*\.$/, what);
+        assert.doesNotMatch(error.message, /[a-z]{4,}/i, what);
+        return true;
+      });
+      if (media[1]?.answer === 'waiting') t.mock.timers.tick(12_000);
+      await work;
+      assert.equal(mock.counts.created, mock.counts.revoked);
+    } finally { mock.restore(); }
+  }
 });
 
 test('aborting motion releases media rather than returning fallback success', async () => {

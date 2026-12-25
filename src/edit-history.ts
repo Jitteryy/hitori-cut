@@ -7,22 +7,34 @@ import type { EditSettings, Segment } from './contracts';
 export type EditSnapshot = { segments: Segment[]; settings: EditSettings; sourceOrder?:string[] };
 
 /** False when pieces of several recordings alternate, as in an automatic edit. */
-function grouped(sources:readonly {id:string}[],segments:readonly Segment[]){
+export function grouped(sources:readonly {id:string}[],segments:readonly Segment[]){
   const order=sources.flatMap(source=>segments.filter(clip=>clip.sourceId===source.id));
   return order.length===segments.length&&order.every((clip,i)=>clip===segments[i]);
 }
-/** Pieces after the list of recordings changed. An arrangement made on purpose keeps its order, new footage goes last. */
-export function joinSources<T extends {id:string}>(before:readonly T[],next:readonly T[],segments:readonly Segment[],fresh:(source:T)=>readonly Segment[]):Segment[]{
-  const known=(id:string)=>before.some(source=>source.id===id),taken=new Set(segments.map(clip=>clip.id));
-  // A recording that comes back brings its old names, and an edit in between may have given them to other pieces.
-  const added=(source:T)=>fresh(source).map(clip=>{
+/** Pieces after the list of recordings changed. An arrangement made on purpose keeps its order, new footage goes last.
+ * `was` is such an arrangement from before a recording was taken out: its pieces go back behind the footage they followed.
+ * What is on the track keeps its id. A piece that comes in gets a free one if a cut made meanwhile has taken its own. */
+export function joinSources<T extends {id:string}>(before:readonly T[],next:readonly T[],segments:readonly Segment[],fresh:(source:T)=>readonly Segment[],was?:readonly Segment[]):Segment[]{
+  const known=(id:string)=>before.some(source=>source.id===id),used=new Set(segments.map(clip=>clip.id));
+  const enter=(clip:Segment)=>{
     let id=clip.id;
-    for(let n=2;taken.has(id);n++)id=`${clip.id}-${n}`;
-    taken.add(id);
+    for(let n=1;used.has(id);n++)id=`back-${n}`;
+    used.add(id);
     return id===clip.id?clip:{...clip,id};
-  });
-  if(grouped(before,segments))return next.flatMap(source=>known(source.id)?segments.filter(clip=>clip.sourceId===source.id):added(source));
-  return [...segments.filter(clip=>next.some(source=>source.id===clip.sourceId)),...next.filter(source=>!known(source.id)).flatMap(added)];
+  };
+  if(was){
+    const track=segments.slice();
+    let at=0;
+    for(const clip of was){
+      if(!known(clip.sourceId))track.splice(at++,0,enter(clip));
+      // What it followed may be split, trimmed or gone by now: the last piece that still shows this footage counts.
+      else track.forEach((other,i)=>{if(i>=at&&other.sourceId===clip.sourceId&&Math.min(other.start+other.duration,clip.start+clip.duration)-Math.max(other.start,clip.start)>1e-6)at=i+1;});
+    }
+    return track;
+  }
+  const come=(source:T)=>fresh(source).map(enter);
+  if(grouped(before,segments))return next.flatMap(source=>known(source.id)?segments.filter(clip=>clip.sourceId===source.id):come(source));
+  return [...segments.filter(clip=>next.some(source=>source.id===clip.sourceId)),...next.filter(source=>!known(source.id)).flatMap(come)];
 }
 
 /** A montage without one recording. When no piece of the others is left they show whole: an empty track can be neither edited nor saved. */

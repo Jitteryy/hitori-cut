@@ -23,8 +23,10 @@ function previewLink(value:unknown){
 }
 function direction(value:unknown){
   if(typeof value!=='string'||!/^[A-Za-z0-9+/]{4,256}={0,2}$/.test(value))return [];
-  const raw=[...atob(value)].map(c=>c.charCodeAt(0)<<24>>24),length=Math.hypot(...raw);
-  return length?raw.map(v=>v/length):[];
+  try{
+    const raw=[...atob(value)].map(c=>c.charCodeAt(0)<<24>>24),length=Math.hypot(...raw);
+    return length?raw.map(v=>v/length):[];
+  }catch{return [];}
 }
 export function parseLibrary(value:unknown,longest=600):Library{
   const {version,updated,checked,rounds,items}=object(value);

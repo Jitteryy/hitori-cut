@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   nativeEncodeVideo, nativeFrameCount, nativeFrameLead, nativeFrameTiming, nativeVideoBitrate,
-  validateNativeGeometry, NativeVideoParts, NATIVE_OUTPUT_LIMIT, nativeDrawRect, drawNativeFrame,NATIVE_RENDER_INPUT_LIMIT,
+  validateNativeGeometry, NativeVideoParts, NATIVE_OUTPUT_LIMIT, nativeDrawRect, drawNativeFrame,NATIVE_RENDER_INPUT_LIMIT, sourceLengthIssue, wholePart,
 } from '../src/native-video-quality.ts';
 
 const options = { width: 1728, height: 1080, duration: 105, fps: 60 as const };
@@ -25,6 +25,24 @@ test('editor cut offsets and final-frame hold are bounded before querying native
     await assert.rejects(nativeEncodeVideo(file, { ...opts, cut: { ...cut, ...patch } }), /границы/);
   }
   await assert.rejects(nativeEncodeVideo(file, { ...options, cut }), /границы/);
+});
+
+test('a recording that broke off is named with its whole part, and the whole part can still be made', () => {
+  const issue = sourceLengthIssue('match.mp4', 7.74, 20, 20)!;
+  assert.match(issue, /«match\.mp4» оборвана/);
+  assert.match(issue, /из 20,0 с целы только первые 7,7 с/);
+  assert.doesNotMatch(issue, /301/);
+  assert.equal(sourceLengthIssue('match.mp4', 7.74, 20, 7.5), null);
+  assert.equal(sourceLengthIssue('match.mp4', 19.9, 20, 20), null);
+  for (const [actual, stated] of [[302, 302], [NaN, 20], [30, 20]]) assert.match(sourceLengthIssue('match.mp4', actual, stated, stated)!, /301/);
+});
+
+test('the whole part of a broken-off recording is found in a few looks', async () => {
+  let looks = 0;
+  const whole = await wholePart(20, async time => { looks++; return time <= 7.72; });
+  assert.ok(whole <= 7.72 && whole > 7.66, String(whole));
+  assert.ok(looks < 12);
+  assert.equal(await wholePart(20, async () => false), 0);
 });
 
 test('explicit framing alone enables 720/1080 vertical/landscape geometry and 30/48/60fps', async () => {

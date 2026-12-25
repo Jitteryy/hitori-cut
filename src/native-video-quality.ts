@@ -55,6 +55,24 @@ const STALL_MS = 45_000;
 const FPS = 60;
 const abortError = () => new DOMException('Конвертация видео отменена.', 'AbortError');
 
+/** A recording that broke off still states the length it was meant to have. A piece that ends before the break can be made all the same. */
+export function sourceLengthIssue(name: string, actual: number, stated: number, end: number): string | null {
+  if (!Number.isFinite(actual) || actual > MAX_SECONDS || actual - stated > 0.25) return 'Длительность исходника изменилась или превышает 301 секунду.';
+  if (stated - actual <= 0.25 || end <= actual) return null;
+  const seconds = (value: number) => `${(Math.floor(value * 10) / 10).toFixed(1).replace('.', ',')} с`;
+  return `Запись «${name}» оборвана: из ${seconds(stated)} целы только первые ${seconds(actual)}. Вырежи всё после этого места и собери ещё раз.`;
+}
+
+/** The last moment that is still in the file, to a twentieth of a second. */
+export async function wholePart(stated: number, readable: (time: number) => Promise<boolean>): Promise<number> {
+  let whole = 0, broken = stated;
+  while (broken - whole > 0.05) {
+    const middle = (whole + broken) / 2;
+    if (await readable(middle)) whole = middle; else broken = middle;
+  }
+  return whole;
+}
+
 function validateFPS(fps: number): void {
   if (!isOutputFps(fps)) throw new Error('Ожидается 30, 48 или 60 fps.');
 }
@@ -313,9 +331,12 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     const audioConfig = audio ? await wait(audio.getDecoderConfig()) : null;
     if (audio && !audioConfig) return null;
     const actualDuration = await wait(input.computeDuration(sourceAudio ? [video, sourceAudio] : [video]));
-    if (!Number.isFinite(actualDuration) || actualDuration > MAX_SECONDS || Math.abs(actualDuration - (cut?.sourceDuration ?? options.duration)) > 0.25) {
-      throw new Error('Длительность исходника изменилась или превышает 301 секунду.');
-    }
+    const statedDuration = cut?.sourceDuration ?? options.duration, tracks = [video, ...(sourceAudio ? [sourceAudio] : [])].map(track => new mb.EncodedPacketSink(track));
+    // Behind the break nothing can be looked up, and the length of the whole file reads as nothing.
+    const wholeDuration = statedDuration - actualDuration > 0.25 ? Math.max(actualDuration, await wholePart(statedDuration, async time =>
+      (await Promise.all(tracks.map(sink => wait(sink.getPacket(time, { metadataOnly: true }))))).every(Boolean))) : actualDuration;
+    const lengthIssue = sourceLengthIssue(file.name, wholeDuration, statedDuration, (cut?.start ?? 0) + options.duration);
+    if (lengthIssue) throw new Error(lengthIssue);
     const displayWidth = await wait(video.getDisplayWidth());
     const displayHeight = await wait(video.getDisplayHeight());
     if (!options.framing && Math.abs(displayWidth / displayHeight / (options.width / options.height) - 1) > 1 / 540) {

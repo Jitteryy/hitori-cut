@@ -113,9 +113,8 @@ export function planFeed(shown:Slot[],clips:Clip[],feedback:Feedback,seen:Readon
   for(const clip of rankClips(open.filter(c=>!seen.has(c.id)&&!used.has(c.id)),taste))queue.push({key:clip.id,clip,again:false});
   const target=shown.length+ahead,repeats=open.length?rankClips(open,taste):[];
   for(let round=1;queue.length<target&&repeats.length;round++){
-    const recent=new Set(queue.slice(-Math.min(6,repeats.length-1)).map(slot=>slot.clip.id));
-    const start=repeats.length>6?repeats.filter(c=>!recent.has(c.id)):repeats;
-    for(const clip of start)queue.push({key:`${clip.id}:${queue.length}`,clip,again:true});
+    const recent=new Set(repeats.length>1?queue.slice(-Math.min(6,repeats.length-1)).map(slot=>slot.clip.id):[]);
+    for(const clip of repeats.filter(c=>!recent.has(c.id)))queue.push({key:`${clip.id}:${queue.length}`,clip,again:true});
   }
   return queue;
 }

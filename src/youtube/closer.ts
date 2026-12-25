@@ -42,8 +42,8 @@ function typical(samples: readonly Sample[], e: Pick<FightEvent, 'result' | 'end
   const lines = samples.flatMap(({ time, plates: p }) => time > e.result - .001 && time < e.end + .001 && p.text && p.sign && p.badge ? [p] : []), votes = lines.map(a => lines.reduce((sum, b) => sum + sameText(a.text, b.text), 0));
   return lines[votes.indexOf(Math.max(...votes))] ?? null;
 }
-/** The game takes a line away for about a quarter of a second before it writes the next one; a flash or a passing sign hides it for less. */
-const HOLE = 6, NEAR = .6;
+/** The game takes a line away for about a quarter of a second before it writes the next one; a flash or a passing sign hides it for less. In seconds: a recording with few frames has fewer readings in that time. */
+const HOLE = .2, NEAR = .6;
 /** Names of one length look that much alike, the same name after a hole a little more. */
 const TWINS = .92;
 /**
@@ -57,7 +57,7 @@ function parted(samples: readonly Sample[]): Sample[][] {
     if (!dark(i)) continue;
     const start = i;
     while (dark(i)) i++;
-    if (start === from || i - start < HOLE || i >= samples.length || samples.slice(start - 1, i + 1).some(s => !s.plates.reward)) continue;
+    if (start === from || i >= samples.length || samples[i].time - samples[start].time < HOLE - .005 || samples.slice(start - 1, i + 1).some(s => !s.plates.reward)) continue;
     const one = typical(samples, { result: samples[start].time - NEAR, end: samples[start].time }), two = typical(samples, { result: samples[i].time, end: samples[i].time + NEAR });
     if (one && two && sameText(one.text, two.text) < TWINS) { out.push(samples.slice(from, start)); from = i; }
   }

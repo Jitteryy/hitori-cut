@@ -55,6 +55,15 @@ function validId(id: string): void {
   if (typeof id !== 'string' || !id || id.length > 128) throw new Error('Некорректный идентификатор трека.');
 }
 
+const TYPES = new Map([['mp3', 'audio/mpeg'], ['wav', 'audio/wav'], ['m4a', 'audio/mp4'], ['ogg', 'audio/ogg'], ['opus', 'audio/ogg'], ['aac', 'audio/aac'], ['flac', 'audio/flac']]);
+/**
+ * The audio type of a saved file, browsers name the same file differently:
+ * its own without parameters, one by its name, or plain bytes, which a player still recognises.
+ */
+export function soundType(type: string, fileName: string): string {
+  return /^audio\/[\w.-]+(?=\s*(?:;|$))/i.exec(type)?.[0] ?? TYPES.get(/\.([a-z0-9]+)$/i.exec(fileName)?.[1].toLowerCase() ?? '') ?? 'application/octet-stream';
+}
+
 /** The factory allows isolated databases and deterministic hashing in storage tests. */
 export function createSoundLibrary(options: SoundLibraryOptions = {}) {
   let database: IDBDatabase | undefined;
@@ -209,7 +218,7 @@ export function createSoundLibrary(options: SoundLibraryOptions = {}) {
           try {
             if (!(bytes.result instanceof Blob)) throw new Error('Файл трека отсутствует или повреждён. Удалите трек и добавьте его заново.');
             if (typeof File === 'undefined') throw new Error('Загрузка аудиотеки недоступна: браузер не поддерживает File.');
-            result(new File([bytes.result], sound.fileName, { type: sound.type, lastModified: sound.createdAt }));
+            result(new File([bytes.result], sound.fileName, { type: soundType(sound.type, sound.fileName), lastModified: sound.createdAt }));
           } catch (error) { fail(error); }
         };
       };

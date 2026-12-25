@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import {
   DEFAULT_SIMPLE_AUDIO, normalizeSimpleAudioSettings, parseSimpleAudioProbe, buildSimpleAudioFilter,
   parseSimpleAudioPeak, simpleAudioSafetyGain, validateSimpleAudioRemux, validateSimpleAudioPair, validateSimpleAudioVideo, buildSimpleAudioRemuxArgs, mixSimpleAudio,
@@ -40,7 +41,7 @@ test('probe reads native video/audio metadata, never output decoder metadata', (
 test('whole 105-second source is linearly mixed without montage trimming, loops, normalization, or dynamics', () => {
   const filter = buildSimpleAudioFilter({ duration: 105.04, originalChannels: 2, addedChannels: 2, sampleRate: 48000, settings: { addedStart: 7.25 } });
   assert.match(filter, /\[0:a:0\]atrim=start=0\.000000:duration=105\.040000/);
-  assert.match(filter, /\[1:a:0\]atrim=start=7\.250000:duration=105\.040000,asetpts=PTS-STARTPTS/);
+  assert.match(filter, /\[1:a:0\]atrim=start=7\.250000:duration=105\.040000,asetpts=PTS-7\.250000\/TB/);
   assert.match(filter, /volume=0\.2:precision=float/); assert.match(filter, /volume=0\.8:precision=float/);
   assert.match(filter, /amix=inputs=2:duration=longest:dropout_transition=0:normalize=0/);
   assert.match(filter, /apad,atrim=duration=105\.040000/);
@@ -50,9 +51,34 @@ test('whole 105-second source is linearly mixed without montage trimming, loops,
 
 test('own sound starts at video zero after seeking; short sound pads, long sound trims', () => {
   const filter = buildSimpleAudioFilter({ duration: 5, originalChannels: 0, addedChannels: 1, sampleRate: 44100, settings: { addedStart: 9 }, soundSeeked: true });
-  assert.match(filter, /^\[1:a:0\]atrim=start=0\.000000:duration=5\.000000,asetpts=PTS-STARTPTS/);
+  assert.match(filter, /^\[1:a:0\]atrim=start=0\.000000:duration=5\.000000,asetpts=PTS-0\.000000\/TB/);
   assert.match(filter, /apad,atrim=duration=5\.000000/);
   assert.doesNotMatch(filter, /amix|pan=|adelay|aloop/);
+});
+
+test('sound that begins later than its picture keeps its own time when only the volume changes', async () => {
+  const require = createRequire(import.meta.url), oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) }), log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    const run = (...args: string[]) => { ff.reset(); assert.equal(ff.exec(...args), 0, log.slice(-8).join('\n')); };
+    run('-f', 'lavfi', '-i', 'color=s=64x64:r=10:d=2', '-itsoffset', '0.48', '-f', 'lavfi', '-i', 'sine=440:r=48000:d=1', '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-c:a', 'aac', 'late.mp4');
+    run('-f', 'lavfi', '-i', 'sine=660:r=48000:d=2', '-c:a', 'pcm_s16le', 'own.wav');
+    /** The first moment that is loud enough to be the tone. */
+    const begins = (settings: { originalVolume: number; addedVolume: number }) => {
+      run('-i', 'late.mp4', '-i', 'own.wav', '-filter_complex', buildSimpleAudioFilter({ duration: 2, originalChannels: 1, addedChannels: 1, sampleRate: 48000, settings }), '-map', '[mixed]', '-c:a', 'pcm_f32le', '-f', 'f32le', '-y', 'mix.pcm');
+      const bytes = ff.FS.readFile('mix.pcm'), samples = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      assert.ok(Math.abs(samples.length / 48000 - 2) < .001);
+      return samples.findIndex(value => Math.abs(value) > .02) / 48000;
+    };
+    const late = begins({ originalVolume: 1, addedVolume: 0 });
+    assert.ok(Math.abs(late - .48) < .03, `begins at ${late}`);
+    assert.ok(begins({ originalVolume: 0, addedVolume: 1 }) < .01);
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+  }
 });
 
 test('mono is preserved unless stereo requires explicit duplicate-channel upmix; never multichannel downmix', () => {

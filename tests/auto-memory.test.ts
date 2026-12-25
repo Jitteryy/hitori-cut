@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {EMPTY_KIT,KitProblem,openKit,parseWordsFile,readKit,sortSetupFiles,speechLevel,voiceName,voiceTurns,withVoice,wordsFile,writeKit,type VoiceKit} from '../src/auto/kit';
-import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,failedClips,forgetRatings,lastUses,linkedClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
+import {changedKit,changedWord,EMPTY_KIT,KitProblem,openKit,parseWordsFile,readKit,sortSetupFiles,speechLevel,voiceName,voiceTurns,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from '../src/auto/kit';
+import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,failedClips,forgetRatings,joinMemory,lastUses,linkedClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
 import {BATCH,shortlist} from '../src/auto/pick';
 import {DEFAULT_TASTE} from '../src/auto/plan';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
 import {sameFights} from '../src/auto/reposts';
-import {BUILT_IN_PHRASES} from '../src/auto/titles';
+import {BUILT_IN_PHRASES,parsePhrases} from '../src/auto/titles';
 import type {Feedback} from '../src/discovery';
+import {readPast,readStock} from '../src/youtube/keep';
 import type {Clip} from '../src/metro-feed';
 
 const store=(initial:Record<string,string>={})=>{const data=new Map(Object.entries(initial));return {data,getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}};};
@@ -21,6 +22,15 @@ test('history survives a restart, a damaged note starts over, and a full disk do
   assert.deepEqual(readMemory(store({'hitori-cut:auto-memory:v1':'{"reels":[{"id":5}],"unsuitable":"no"}'})),empty);
   assert.deepEqual(readMemory(store({'hitori-cut:auto-memory:v1':'broken'})),empty);
   assert.equal(writeMemory(memory,{getItem:()=>null,setItem:()=>{throw new Error('full');}}),false);
+});
+test('two tabs share one history: nothing of either is lost, and of a reel that both know the first one counts',()=>{
+  const a=addUnsuitable(addReel(addReel(empty,reel('1',{at:1,complaints:['gaps']})),reel('3',{at:3})),{id:'x',at:5,why:'busy'}),b=addUsed(addUnsuitable(addReel(addReel(empty,reel('1',{at:1})),reel('2',{at:2})),{id:'x',at:9,why:'file'}),['used']);
+  const both=joinMemory(a,b);
+  assert.deepEqual(both.reels.map(r=>[r.id,r.complaints]),[['1',['gaps']],['2',[]],['3',[]]],'in the order in which they were made');assert.deepEqual(both.unsuitable,[{id:'x',at:9,why:'file'}],'the later word about a clip');assert.deepEqual(both.used,['used']);
+  assert.deepEqual(joinMemory(b,a).reels[0].complaints,[]);assert.deepEqual(joinMemory(a,a),a);
+  // The oldest records give way as always, and their clips stay used.
+  const many=(from:number)=>Array.from({length:100},(_,i)=>reel('r'+(from+i),{at:from+i})).reduce(addReel,empty),full=joinMemory(many(100),many(1));
+  assert.equal(full.reels.length,150);assert.equal(usedClips(full).size,199);assert.equal(full.reels.at(-1)!.id,'r199');
 });
 test('clips refused for their fights by older rules get another chance, the others stay refused',()=>{
   const disk=store({'hitori-cut:auto-memory:v1':JSON.stringify({unsuitable:[{id:'mistaken',at:5,why:'fights'},{id:'unreadable',at:6,why:'codec'}]})}),memory=readMemory(disk);
@@ -81,9 +91,24 @@ test('complaints move plain numbers, are explained in words and can be put back'
   assert.equal(rulesFrom(none).look,DEFAULT_TASTE.look);assert.equal(rulesFrom(none,true,2).look,2);assert.equal(rulesFrom({...none,gaps:1},true,2).look,.9);assert.equal(rulesFrom({...none,gaps:1},true,.6).look,.6);
   assert.equal(readKit({getItem:()=>JSON.stringify({look:1.8}),setItem(){}}).look,1.8);assert.equal(readKit({getItem:()=>JSON.stringify({look:9}),setItem(){}}).look,DEFAULT_TASTE.look);
   assert.equal(rulesFrom({...none,effects:1}).punch,false);assert.equal(rulesFrom({...none,effects:2}).accents,false);assert.equal(rulesFrom(none,false).punch,false);
-  assert.deepEqual(countRatings(forgetRatings(memory,3000)),none);
+  assert.deepEqual(countRatings(forgetRatings(memory)),none);
 });
 
+test('a complaint counts from the first one, also about a reel made before the ratings were reset',()=>{
+  // A doubtful kill has .74, a confirmed one at least .8.
+  assert.ok(rulesFrom({...none,kills:1}).minConfidence>.74);assert.ok(rulesFrom({...none,kills:1}).minConfidence<=.8);assert.equal(rulesFrom({...none,kills:1}).knocks,true);
+  const disk=store(),before=toggleComplaint(addReel(empty,reel('1')),'1','gaps'),reset=forgetRatings(before);
+  assert.deepEqual(countRatings(reset),none);const again=toggleComplaint(reset,'1','kills');assert.deepEqual(countRatings(again),{...none,kills:1});
+  writeMemory(again,disk);assert.deepEqual(countRatings(readMemory(disk)),{...none,kills:1});
+  // What an earlier version had reset stays reset.
+  const old=readMemory(store({'hitori-cut:auto-memory:v1':JSON.stringify({reels:[reel('1',{complaints:['gaps']}),reel('2',{at:5000,complaints:['kills']})],forgiven:3000})}));assert.deepEqual(countRatings(old),{...none,kills:1});
+});
+test('long titles are cut before a mark in braces, never inside it',()=>{
+  const long='Очень длинная надпись для начала ролика, которая кончается {киллы}',kept=parsePhrases(long)[0];
+  assert.ok(kept.length<=60);assert.doesNotMatch(kept,/[{}]/);assert.equal(kept,'Очень длинная надпись для начала ролика, которая кончается');
+  assert.equal(parsePhrases('{киллы} и ещё сорок знаков после них, чтобы строка стала длинной')[0].startsWith('{киллы} и ещё'),true);
+  assert.equal(readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({phrases:[long]})})).phrases[0],kept);
+});
 const id=(c:string)=>'sound-'+c.repeat(64),voice=(c:string,extra:Partial<VoiceKit>={}):VoiceKit=>({soundId:id(c),name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня',accent:true}],...extra});
 test('the setup is kept, bad parts are dropped and a new voice does not erase the corrected words of the old one',()=>{
   const disk=store();
@@ -97,6 +122,23 @@ test('the setup is kept, bad parts are dropped and a new voice does not erase th
   writeKit(renamed,disk);assert.deepEqual(readKit(disk).voices.map(v=>v.off),[true,undefined]);
   const damaged=readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[{soundId:'../x'},voice('c')],music:{soundId:'no'},logoOpacity:7,phrases:[1,'']})}));
   assert.deepEqual([damaged.voices.length,damaged.tunes,damaged.music,damaged.logoOpacity],[1,[],{on:true,volume:1},EMPTY_KIT.logoOpacity]);assert.ok(damaged.phrases.length>5);
+});
+test('a setting changes only itself: narrations and tunes that came in meanwhile stay',()=>{
+  const before:Kit={...EMPTY_KIT,voices:[voice('a'),voice('b')],tunes:[{soundId:id('1'),name:'Первая'}]},now:Kit={...before,voices:[voice('a',{words:[{start:.1,end:.5,text:'исправлено'}]}),voice('b'),voice('c')],tunes:[...before.tunes,{soundId:id('2'),name:'Вторая'}],look:2};
+  const louder=changedKit(before,{...before,music:{on:true,volume:1.5}},now);
+  assert.deepEqual(louder,{...now,music:{on:true,volume:1.5}});
+  // One narration is switched off, one is taken off the list, one is new on the page.
+  const edited=changedKit(before,{...before,voices:[voice('a',{off:true}),voice('d')],tunes:[{soundId:id('3'),name:'Третья'},...before.tunes]},now);
+  assert.deepEqual(edited.voices.map(v=>[v.soundId.at(-1),v.off]),[['a',true],['d',undefined],['c',undefined]]);assert.deepEqual(edited.tunes.map(t=>t.soundId.at(-1)),['3','1','2'],'the chosen tune is the current one');assert.equal(edited.look,2);assert.equal(edited.voices[0].words[0].text,'исправлено');
+  assert.deepEqual(changedKit(before,before,now),now);
+});
+test('a word that is moved never runs into its neighbours, and a narration saved with such words comes back',()=>{
+  const words=[{start:1,end:1.5,text:'раз'},{start:1.5,end:1.52,text:'и'},{start:1.52,end:2,text:'два'}],whole=(list:typeof words)=>list.every((w,i)=>w.end>w.start&&w.start>=(list[i-1]?.end??0));
+  for(const patch of [{text:'но'},{start:1.2},{start:9},{end:1.4},{end:5},{start:0,end:0}])for(const at of [0,1,2])assert.ok(whole(changedWord(words,at,patch,2.1) as typeof words),JSON.stringify([at,patch]));
+  assert.deepEqual(changedWord(words,1,{text:'но'},2.1)[1],{start:1.5,end:1.52,text:'но'},'another text does not move it');assert.deepEqual(changedWord(words,0,{end:1.3},2.1)[0],{start:1,end:1.3,text:'раз'});assert.ok(!('accent' in changedWord(words,0,{accent:undefined},2.1)[0]));
+  // An earlier version could save this, and then the whole narration was gone after a restart.
+  const [back]=readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({turns:true,voices:[voice('a',{words:[{start:1,end:1.5,text:'раз'},{start:1.48,end:1.52,text:'и'},{start:1.52,end:2,text:'два'}]})]})})).voices;
+  assert.deepEqual(back?.words.map(w=>[w.start,w.end,w.text]),[[1,1.5,'раз'],[1.5,1.52,'и'],[1.52,2,'два']]);
 });
 test('an untouched list of titles grows with the site, a changed one stays as it was typed',()=>{
   const read=(phrases:string[])=>readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[voice('a')],phrases})})).phrases;
@@ -175,4 +217,11 @@ test('previews are ranked before anything is downloaded, without copies, used an
   assert.equal(pick(Array.from({length:8},(_,i)=>clip('s'+i,{author:'one'}))).length,3,'one author does not fill the list');
   assert.equal(pick(Array.from({length:30},(_,i)=>clip('m'+i))).length,BATCH);
   assert.deepEqual(pick([clip('soft',{clarity:.7}),clip('sharp',{clarity:.96})],[],feedback,{...none,quality:3}),['sharp']);
+});
+
+test('only complete notes are read',()=>{
+  const odd={toString:1},store=(value:unknown)=>({getItem:()=>JSON.stringify(value),setItem:()=>{}}),film={id:'f1',at:5,title:'Фильм',name:'f.mp4',seconds:600,description:'',chapters:'',subtitles:''};
+  assert.deepEqual(readMemory(store({unsuitable:[{id:'a',at:1,why:odd},{id:'b',at:1,why:'codec'}]})).unsuitable.map(u=>u.id),['b']);
+  assert.deepEqual(readPast(store([{...film,at:odd},{...film,seconds:odd},film])).map(f=>f.at),[5]);
+  const stock=readStock(store({clips:[['a',odd],['b',3]],pace:odd}));assert.deepEqual([[...stock.clips],stock.voice.pace],[[['b',3]],1]);
 });

@@ -216,7 +216,14 @@ export type ClipCommandOptions = {
   edges?: { start: boolean; end: boolean };
 };
 
+/** Sound that begins later than its picture waits in silence for its own time instead of moving to the start. */
+const ON_TIME = 'aresample=48000:async=1:first_pts=0';
+
+/** A player puts a mono sound on both sides as loud as it is, FFmpeg's own conversion makes it 3 dB quieter. The mono sound is copied here; stereo stays as it is, more channels are mixed down as before. */
+const STEREO = 'channel_layouts=stereo|mono,pan=stereo|FL=FL+FC|FR=FR+FC';
+
 const EDGE_SECONDS = .01;
+/** `seconds` is where the sound itself ends: the last picture may last a little longer, in silence. */
 function edgeFades(edges: ClipCommandOptions['edges'], seconds: number): string {
   if (!edges || seconds < EDGE_SECONDS * 4) return '';
   return (edges.start ? `,afade=t=in:st=0:d=${EDGE_SECONDS}` : '') + (edges.end ? `,afade=t=out:st=${number(seconds - EDGE_SECONDS)}:d=${EDGE_SECONDS}` : '');
@@ -232,8 +239,8 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
   if(opacity>0)args.push('-loop','1','-framerate',String(settings.fps),'-i',options.logoPath!);
   const full = settings.keepFullVideo === true;
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
-  const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]aresample=48000,` +
-    `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`;
+  const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]${ON_TIME},` +
+    `aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Math.min(Number(pcmEnd), segment.duration))}[a]`;
   let video=buildVideoFilter(settings,frames,options.contentFrames,options.sourceRatio===undefined?undefined:{sourceRatio:options.sourceRatio,from:segment.start,punch:segment.punch});
   // Without the graphics card the light of the scene is still corrected.
   if(segment.grade)video=video.replace(/format=yuv420p,setsar=1\[v\]$/,`format=yuv420p,${gradeLut(segment.grade)},setsar=1[v]`);
@@ -273,12 +280,13 @@ export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoB
   const full = settings.keepFullVideo === true;
   const duration = number(frames / settings.fps);
   const args = ['-threads', '1', '-i', inputPath];
-  if (hasAudio && options.originalAudioPath) args.push('-ss', number(options.segment.start), '-t', number(options.segment.duration), '-i', options.originalAudioPath);
+  // The picture was read by the clock of the file. FFmpeg would count from the first packet, and a recording that does not begin at zero would sound too early.
+  if (hasAudio && options.originalAudioPath) args.push('-seek_timestamp', '1', '-ss', number(options.segment.start), '-t', number(options.segment.duration), '-i', options.originalAudioPath);
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push('-filter_complex_threads', '1', '-filter_complex',
-    `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]aresample=48000,aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,` +
-    `asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`,
+    `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]${ON_TIME},aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},` +
+    `apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Math.min(Number(pcmEnd), options.segment.duration))}[a]`,
     '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2',
     '-t', duration, '-map_metadata', '-1', outputPath);
   return args;
@@ -289,10 +297,11 @@ export function buildConcatManifest(clipCount: number, durations?: readonly numb
   if (durations && (durations.length !== clipCount || durations.some(value => !Number.isFinite(value) || value <= 0))) {
     throw new Error('Invalid concat durations.');
   }
-  // Explicit frame-derived durations avoid accumulating the Matroska muxer's
-  // millisecond-rounded duration estimates across many cuts.
+  // QuickTime pieces keep the exact clock of a frame. Matroska rounds it to whole milliseconds,
+  // and frames of the finished file lasted 16 or 17 ms by turns.
+  // Explicit frame-derived durations keep the joints exact across many cuts.
   // Only generated names, never names or paths from a user file.
-  return Array.from({ length: clipCount }, (_, i) => `file 'clip-${i}.mkv'` +
+  return Array.from({ length: clipCount }, (_, i) => `file 'clip-${i}.mov'` +
     (durations ? `\nduration ${number(durations[i])}` : '')).join('\n') + '\n';
 }
 
@@ -318,7 +327,7 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers
   const mixInputs = ['[game]'];
   let audio = `[0:a:0]volume=${number(settings.gameVolume)},${settings.keepFullVideo ? 'apad,' : ''}atrim=duration=${end},asetpts=PTS-STARTPTS[game]`;
   if (musicPath) {
-    audio += ';[1:a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,';
+    audio += `;[1:a:0]aresample=48000,aformat=${STEREO},asetpts=PTS-STARTPTS,`;
     if (ranges?.length) {
       const labels = ranges.map((_, i) => `[r${i}]`);
       if (ranges.length > 1) audio += `asplit=${ranges.length}${labels.join('')};`;
@@ -336,7 +345,7 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers
     const delay = Math.round(layer.start * 48000);
     const length = Math.round(outputDuration * 48000) - delay;
     args.push('-t', end, '-i', layer.path);
-    audio += `;[${1 + Number(!!musicPath) + i}:a:0]aresample=48000,aformat=sample_fmts=flt:channel_layouts=stereo,` +
+    audio += `;[${1 + Number(!!musicPath) + i}:a:0]aresample=48000,aformat=sample_fmts=flt:${STEREO},` +
       `atrim=end_sample=${length},asetpts=N/SR/TB,volume=${number(layer.volume)}[tone${i}]`;
     // Stream silence instead of buffering up to five minutes of samples in adelay.
     if (delay) audio += `;anullsrc=r=48000:cl=stereo,atrim=end_sample=${delay},aformat=sample_fmts=flt[gap${i}];` +
@@ -363,9 +372,11 @@ export function buildSoundCommand({ videoPath, soundPath, outputPath, duration }
     '-c:a', 'aac', '-b:a', duration <= 60 ? '256k' : '192k', '-ar', '48000', '-ac', '2', '-t', end, '-movflags', '+faststart', '-use_editlist', '1', '-map_metadata', '-1', outputPath];
 }
 
-/** core 0.12.10 exposes a wrapper ffprobe API but cannot execute it. */
+/** core 0.12.10 exposes a wrapper ffprobe API but cannot execute it.
+ * Nothing is decoded: this core has no AV1 decoder, and the cover of a song may be damaged. A file without
+ * sound leaves the map empty, FFmpeg then takes the picture by itself; -c copy keeps it from decoding that. */
 export function buildAudioProbeCommand(path: string): string[] {
-  return ['-hide_banner', '-loglevel', 'info', '-threads', '1', '-i', path, '-t', '0', '-f', 'null', '-'];
+  return ['-hide_banner', '-loglevel', 'info', '-threads', '1', '-i', path, '-map', '0:a:0?', '-c', 'copy', '-t', '0', '-f', 'null', '-'];
 }
 
 export function isAudioStreamLog(message: string): boolean {
@@ -435,35 +446,46 @@ async function exclusive<T>(signal: AbortSignal | undefined, work: (job: Job) =>
   }
 }
 
+/** A server may never answer. The waiting ends when the work is stopped, or after three minutes. */
+export async function answered<T>(work: Promise<T>, signal: AbortSignal, limitMs = 180_000): Promise<T> {
+  let limit: ReturnType<typeof setTimeout> | undefined, stop = () => {};
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      stop = () => reject(abortError());
+      signal.addEventListener('abort', stop, { once: true });
+      if (signal.aborted) stop();
+      limit = setTimeout(() => reject(new Error('no answer in 3 minutes')), limitMs);
+    })]);
+  } finally { clearTimeout(limit); signal.removeEventListener('abort', stop); }
+}
+
 async function loadEncoder(job: Job): Promise<FFmpeg> {
   checkJob(job);
   if (encoder?.loaded) return encoder;
-  const { FFmpeg } = await import('@ffmpeg/ffmpeg');
+  const { signal } = job.controller;
+  const unavailable = (error: unknown) => { checkJob(job); return new Error(`Could not load the local video encoder. Check that ffmpeg assets are cached/available. ${String(error)}`); };
+  const { FFmpeg } = await answered(import('@ffmpeg/ffmpeg'), signal).catch(error => { throw unavailable(error); });
   checkJob(job);
   const ff = new FFmpeg();
   encoder = ff;
   const asset = (path: string) => new URL(`${import.meta.env.BASE_URL}ffmpeg/${path}`, location.origin).href;
-  // A worker whose file is missing never answers, so the files are asked for first and the start has a limit.
-  let limit: ReturnType<typeof setTimeout> | undefined;
   try {
+    // A worker whose file is missing never answers, so the files are asked for first.
     for (const path of ['ffmpeg/worker.js', 'core/ffmpeg-core.js']) {
-      const answer = await fetch(asset(path));
+      const answer = await answered(fetch(asset(path), { signal }), signal);
       if (!answer.ok || /text\/html/i.test(answer.headers.get('content-type') ?? '')) throw new Error(`${path}: ${answer.status}`);
-      await answer.arrayBuffer();
+      await answered(answer.arrayBuffer(), signal);
     }
     checkJob(job);
-    await Promise.race([ff.load({
+    await answered(ff.load({
       classWorkerURL: asset('ffmpeg/worker.js'),
       coreURL: asset('core/ffmpeg-core.js'),
       wasmURL: asset('core/ffmpeg-core.wasm'),
-    }), new Promise<never>((_, reject) => { limit = setTimeout(() => reject(new Error('no answer in 3 minutes')), 180_000); })]);
+    }), signal);
   } catch (error) {
     if (encoder === ff) encoder = null;
     try { ff.terminate(); } catch { /* it never started */ }
-    checkJob(job);
-    throw new Error(`Could not load the local video encoder. Check that ffmpeg assets are cached/available. ${String(error)}`);
-  } finally {
-    clearTimeout(limit);
+    throw unavailable(error);
   }
   checkJob(job);
   return ff;
@@ -478,27 +500,39 @@ export async function warmEncoder(onProgress?: ProgressCallback, signal?: AbortS
   });
 }
 
-async function execChecked(ff: FFmpeg, args: string[], job: Job, duration: number,
-  onProgress: (fraction: number) => void, timeoutMs = 8 * 60 * 1000): Promise<number | null> {
+/** Without the encoder of the browser a second of video takes up to twenty seconds of work, so a long recording gets all the time
+ * it needs. Only an encoder that has said nothing at all for this long is taken for a stuck one. */
+const SILENT_MS = 8 * 60 * 1000;
+
+export async function execChecked(ff: Pick<FFmpeg, 'on' | 'off' | 'exec' | 'terminate'>, args: string[], job: Job, duration: number,
+  onProgress: (fraction: number) => void): Promise<number | null> {
   checkJob(job);
   const logs: string[] = [];
-  let size: number | null = null;
+  let size: number | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+  let stuck: (error: Error) => void = () => {};
+  const silence = new Promise<never>((_, reject) => { stuck = reject; });
+  // The worker is stopped too: it would not answer the cleaning up either, and the reason would never be shown.
+  const alive = () => { clearTimeout(timer); timer = setTimeout(() => { stuck(new Error('Локальный кодировщик не отвечает более 8 минут.')); ff.terminate(); }, SILENT_MS); };
   const log = ({ message }: LogEvent) => {
+    alive();
     const match = /Lsize=\s*(\d+)\s*(kB|KiB)/.exec(message);
     if (match) size = Number(match[1]) * 1024;
     logs.push(message); if (logs.length > 12) logs.shift();
   };
   const progress = ({ time }: ProgressEvent) => {
+    alive();
     if (Number.isFinite(time)) onProgress(Math.min(0.99, Math.max(0, time / 1_000_000 / duration)));
   };
   ff.on('log', log);
   ff.on('progress', progress);
+  alive();
   try {
-    const status = await ff.exec(args, timeoutMs);
+    const status = await Promise.race([ff.exec(args), silence]);
     checkJob(job);
-    if (status !== 0) throw new Error(`Video encoder failed (exit ${status}, possibly the encoding deadline). ${logs.slice(-6).join('\n')}`);
+    if (status !== 0) throw new Error(`Video encoder failed (exit ${status}). ${logs.slice(-6).join('\n')}`);
     return size;
   } finally {
+    clearTimeout(timer);
     ff.off('log', log);
     ff.off('progress', progress);
   }
@@ -680,7 +714,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         sum + clip.contentFrames / request.settings.fps, 0)) : undefined;
       const introText=request.settings.introTitle?.look==='heavy'?'':activeIntroText(request.settings.introTitle);
       const over=planOverlay(request.settings,request.segments,plan.duration);
-      if(over){overlay=await openOverlay(over,plan.width,plan.height,job.controller.signal);checkJob(job);}
+      if(over){overlay=await answered(openOverlay(over,plan.width,plan.height,job.controller.signal),job.controller.signal);checkJob(job);}
       const introPath=`${root}/intro-title.png`;
       async function prepareIntroLayer(firstFrame:number):Promise<IntroLayer>{
         if(!files.has(introPath)){
@@ -696,14 +730,13 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       for (let i = 0; i < plan.clips.length; i++) {
         checkJob(job);
         const clip = plan.clips[i];
-        const nativeCut = edited || clip.frames > clip.contentFrames;
         let input = await mountInput(clip.source.file);
         let hasAudio = false;
         if (request.settings.gameVolume > 0) {
           if (!audioBySource.has(clip.source.id)) audioBySource.set(clip.source.id, await probeAudio(input));
           hasAudio = audioBySource.get(clip.source.id)!;
         }
-        const output = `${root}/clip-${i}.mkv`;
+        const output = `${root}/clip-${i}.mov`;
         files.add(output);
         const message = edited ? `Обрабатываю фрагмент ${i + 1}/${plan.clips.length}…` : full ? `Обрабатываю запись целиком ${i + 1}/${plan.clips.length}…`
           : `Rendering cut ${i + 1}/${plan.clips.length}…`;
@@ -718,7 +751,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           native = await nativeEncodeVideo(clip.source.file, {
             width: plan.width, height: plan.height, duration: clip.segment.duration, fps: request.settings.fps,
             framing: { fit: request.settings.fit, cropX: request.settings.cropX, shape: request.settings.pictureShape, cutTop: request.settings.cutTop, cutBottom: request.settings.cutBottom }, videoBitrate, punch: clip.segment.punch, pan: clip.segment.pan, clarity, grade: clip.segment.grade,
-            cut: nativeCut ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
+            cut: { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames },
             logoOpacity:request.settings.logoOpacity, logoY:request.settings.logoY, subtitles: request.subtitles, firstOutputFrame: outputFrame,
             introText, introY: request.settings.introTitle?.y, captions: request.settings.captions, overlay,
             signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
@@ -727,7 +760,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         }
         if (native) {
           await releaseInput();
-          input = await mountInput(native, nativeCut && hasAudio ? clip.source.file : undefined);
+          input = await mountInput(native, hasAudio ? clip.source.file : undefined);
         }
         const logoPath=`${root}/hsoftt.png`;
         if(!native&&logoOpacity(request.settings.logoOpacity)>0&&!files.has(logoPath)){
@@ -748,7 +781,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         const options = { subtitleLayer, overlayLayer, introLayer, inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
           sourceRatio: clip.source.width / clip.source.height, edges: edited ? soundEdges(plan.clips, i) : undefined,
-          originalAudioPath: nativeCut && native && hasAudio ? `${inputDir}/original` : undefined };
+          originalAudioPath: native && hasAudio ? `${inputDir}/original` : undefined };
         const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
           job, clip.duration, fraction => onClipProgress(native ? 0.9 + fraction * 0.1 : fraction));
         await releaseInput();
@@ -796,7 +829,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       }
       // Delete intermediates before transferring final bytes out of WASM.
       await releaseInput();
-      for (let i = 0; i < plan.clips.length; i++) await remove(`${root}/clip-${i}.mkv`);
+      for (let i = 0; i < plan.clips.length; i++) await remove(`${root}/clip-${i}.mov`);
       const data = await ff.readFile(output);
       checkJob(job);
       if (!(data instanceof Uint8Array) || data.byteLength === 0) throw new Error('The encoder produced an empty MP4.');

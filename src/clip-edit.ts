@@ -14,7 +14,8 @@ export function continuousFootage(segments:readonly Segment[]):Segment[]{
   for(const piece of segments){
     const prev=result.at(-1);
     if(prev&&prev.sourceId===piece.sourceId&&Math.abs(prev.start+prev.duration-piece.start)<1e-10&&prev.punch?.at===piece.punch?.at&&prev.punch?.scale===piece.punch?.scale&&prev.pan===piece.pan&&sameGrade(prev.grade,piece.grade)){
-      result[result.length-1]={...prev,duration:piece.start+piece.duration-prev.start};
+      const kills=[...new Set([...prev.kills??[],...piece.kills??[]])].sort((a,b)=>a-b);
+      result[result.length-1]={...prev,duration:piece.start+piece.duration-prev.start,...(kills.length?{kills}:{})};
     }else result.push(piece);
   }
   return result;

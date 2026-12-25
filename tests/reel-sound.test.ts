@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { ReelShot } from '../src/auto/sound/contracts';
 import { playShots, type GunClass, type GunKit } from '../src/auto/sound/gunshots';
-import { checkVoice, produce, shotTrack } from '../src/auto/sound/produce';
+import { checkVoice, mended, produce, shotTrack } from '../src/auto/sound/produce';
 import { RATE, rifle, song, speech } from './fixtures/made-up-sound';
 
 const SECONDS = 6, voice = speech(5.6), tune = song(40, 135, 14.2222);
@@ -31,6 +31,15 @@ test('a narration that lost, moved or changed a sample is not handed out', () =>
   const [left, right] = voice.sound, copy = () => [left.slice(), right.slice()] as const, spoil = (change: (s: readonly [Float32Array, Float32Array]) => void) => { const s = copy(); change(s); return s; };
   checkVoice(voice.sound, copy(), 1);
   for (const broken of [spoil(s => { s[0][50000] += .01; }), spoil(s => s[1].fill(0, 100000, 101000)), spoil(s => s[0].copyWithin(1, 0)), [left.subarray(0, 200000), right.subarray(0, 200000)] as const]) assert.throws(() => checkVoice(voice.sound, broken, 1), /не целиком/);
+});
+test('a few broken samples in a file neither stop the reel nor silence the voice nor hide the drop', () => {
+  const spoiled = (sound: readonly [Float32Array, Float32Array], ...bad: number[]) => { const out = [sound[0].slice(), sound[1].slice()] as const; for (const [i, value] of bad.entries()) for (const c of [0, 1] as const) out[c][60_001 + i * 7000] = value; return out; };
+  for (const [spoken, played] of [[[NaN, -Infinity], [Infinity]], [[5000], [NaN, -9000]]]) {
+    const made = produce({ ...parts, voice: spoiled(voice.sound, ...spoken), tune: spoiled(tune, ...played) });
+    assert.ok(Math.abs(made.report.loudness - usual.report.loudness) < .3, `${spoken}: ${made.report.loudness}`); assert.equal(made.musicStart, usual.musicStart);
+    for (const track of [made.mix, made.voice, made.music!]) assert.ok(track.every(side => side.every(Number.isFinite)));
+  }
+  assert.equal(mended(voice.sound), voice.sound, 'a whole sound is not touched');
 });
 test('the drop of the tune falls on the first kill, and the same tune is not measured twice', () => {
   assert.ok(Math.abs(usual.musicStart! + 1.4 - 14.2222) < .04, `${usual.musicStart}`);

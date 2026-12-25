@@ -276,23 +276,26 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
       fill(begin); free = begin + put(line, 'next', 7, { on: tape });
       return;
     }
-    const won = fight.hits.length > 0, limit = Math.min(nearEnd(film, fight), finale), room = Math.min(limit - free - LEAST, limit - filmTime(film, fight.from) + 2);
+    // Whoever is only knocked down is still there.
+    const won = fight.hits.some(h => h.kill), limit = Math.min(nearEnd(film, fight), finale), room = Math.min(limit - free - LEAST, limit - filmTime(film, fight.from) + 2);
     const near = room > 1 ? teller.say([won ? 'before' : 'tense'], { room }) : null;
     fill(near ? limit - long(near) : limit);
     if (near) { put(near, 'near', 3, { on: fight.first }); free = limit; }
     let before = fight.first;
     fight.hits.forEach((hit, k) => {
-      const at = filmTime(film, hit.at), next = fight.hits[k + 1];
+      const at = filmTime(film, hit.at), next = fight.hits[k + 1], then = steps[i + 1];
       // A shooting that goes on and on, or a long way to the next kill of one fight.
-      if (at - free > LONG) fill(Math.min(at - HUSH, finale), at - free < 5.5 ? ['duel', 'quiet'] : k % 2 ? undefined : ['duel']);
+      if (at - free > LONG) fill(Math.min(at - HUSH, finale), k % 2 && at - free >= 5.5 || !fight.hits.slice(k).some(h => h.kill) ? undefined : ['duel']);
       if (at < free + .05) return;
-      const space = Math.min(next ? filmTime(film, next.at) - at - .3 : Infinity, finale - at), themes: Theme[] = !hit.kill ? ['knock'] : hit.run > 1 ? ['more', 'multi'] : hit.run ? ['multi'] : hit.number && countOf(hit.number) && random() < .55 ? [countOf(hit.number)!] : ['kill'];
-      const said = put(teller.say(themes, { room: space }) ?? (hit.kill ? teller.say(['kill'], { room: space }) : null), 'call', 8, { on: hit.at });
+      const space = Math.min(next ? filmTime(film, next.at) - at - .3 : Infinity, finale - at), themes: Theme[] = !hit.kill ? ['knock'] : hit.run > 1 ? ['more'] : hit.run ? ['multi'] : hit.number && countOf(hit.number) && random() < .55 ? [countOf(hit.number)!] : ['kill'];
+      // Words about the last hit of a recording end with it. Where no line is short enough the shortest one runs over: better than a kill without a word.
+      const cut = !next && then && !then.fight ? filmTime(film, then.at) - at : Infinity, room = Math.min(space, cut), plain: Theme[] = [hit.kill ? 'kill' : 'knock'];
+      const said = put(teller.say(themes, { room }) ?? (hit.kill ? teller.say(plain, { room }) : null) ?? (cut < space ? teller.say(plain, { room: space, short: true }) : null), 'call', 8, { on: hit.at });
       if (said) free = at + said;
       before = hit.at;
     });
     // A shooting that hits nobody is no reason to be silent.
-    const over = filmTime(film, Math.max(before, fight.last)), next = steps[i + 1], wild = fight.last - before > LEAD, soon = next?.fight && next.fight.hits.length > 0 && next.at - fight.last < 150;
+    const over = filmTime(film, Math.max(before, fight.last)), next = steps[i + 1], wild = fight.last - before > LEAD, soon = next?.fight && next.fight.hits.some(h => h.kill) && next.at - fight.last < 150;
     if (!won && over - free > LONG) fill(Math.min(over, finale));
     free = Math.max(free, won ? 0 : over + .3);
     const more = Math.min(next ? next.fight ? nearEnd(film, next.fight) : filmTime(film, next.at) : total - 8, finale) - free;
@@ -394,7 +397,7 @@ export function layOutWhole(outline: Outline, material: readonly Material[], spo
   }), shots = [...(teaser ? [{ sourceId: partOf(teaser.start).material.id, from: teaser.start - partOf(teaser.start).offset, to: teaser.end - partOf(teaser.start).offset, speed: 1, sound: 1 }] : []), ...told].map((shot, i): Shot => ({ id: `shot-${i + 1}`, ...shot }));
   const { parts } = film, many = parts.length > 1, clocks = clocksOf(film), killsIn = (i: number) => clocks[i].length, cuts = parts.map((p, i) => i ? filmTime(film, p.offset) + ahead : 0);
   const names = matchNames(clocks, seedOf(outline.title)), chapters: Chapter[] = many ? cuts.map((at, i) => ({ at, title: names[i] }))
-    : [{ at: 0, title: 'Захожу с читами' }, ...fightNames(film.kills).map(({ at, title }) => ({ at: Math.max(0, filmTime(film, at) - BEFORE), title }))];
+    : [{ at: 0, title: 'Захожу в Метро' }, ...fightNames(film.kills).map(({ at, title }) => ({ at: Math.max(0, filmTime(film, at) - BEFORE), title }))];
   const large = median(parts.map(({ material: { scan } }) => Math.min(scan.width, scan.height))) >= 900, fluent = median(parts.map(({ material: { scan } }) => scan.fps)) > 45, bye = placed[placed.length - 1];
   return {
     version: 1, width: large ? 1920 : 1280, height: large ? 1080 : 720, fps: fluent ? 60 : 30, shots, narration,

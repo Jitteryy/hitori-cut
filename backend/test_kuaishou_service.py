@@ -355,6 +355,25 @@ class SafetyTests(unittest.TestCase):
                 n.close()
 
 
+class ResolverTests(unittest.TestCase):
+    def test_a_stuck_name_lookup_does_not_hold_the_next_import(self):
+        release = threading.Event()
+        def lookup(host):
+            if host == 'v.kuaishou.com':
+                release.wait(5)
+            raise s.ImportFailure('Нашёлся ' + host)
+        network = s.Network()
+        try:
+            with patch.object(s, 'public_addresses', lookup):
+                with self.assertRaisesRegex(s.ImportFailure, 'DNS'):
+                    network.open('https://v.kuaishou.com/AbCd', False, time.monotonic() + .2)
+                with self.assertRaisesRegex(s.ImportFailure, 'Нашёлся www'):
+                    network.open('https://www.kuaishou.com/short-video/3xsample', False, time.monotonic() + 2)
+        finally:
+            release.set()
+            network.close()
+
+
 class ParserTests(unittest.TestCase):
     def test_json_ranking_and_escaped_urls(self):
         title, streams = s.parse_page(PAGE)
@@ -492,6 +511,17 @@ class ParserTests(unittest.TestCase):
         with patch.object(s, 'JSON_PARSE_BUDGET', len(page.encode())):
             with self.assertRaises(s.ImportFailure):
                 s.parse_page(page)
+
+    def test_a_script_too_large_to_read_never_gives_a_foreign_video(self):
+        main = {'photo': {'photoId': 'primary', 'mainMvUrls': [{'url': 'https://v1.kwaicdn.com/main.mp4'}], 'note': 'x' * 400}}
+        page = '<script>window.__STATE__=' + json.dumps(main) + '</script><i>"https://v1.kwaicdn.com/foreign.mp4"</i>'
+        self.assertEqual([item['url'] for item in s.parse_page(page)[1]], ['https://v1.kwaicdn.com/main.mp4'])
+        code = '<script>' + 'run();' * 100 + '</script><i>"https://v1.kwaicdn.com/only.mp4"</i>'
+        with patch.object(s, 'JSON_PARSE_BUDGET', 200):
+            with self.assertRaises(s.ImportFailure):
+                s.parse_page(page)
+            # A large script without videos hides nothing.
+            self.assertEqual([item['url'] for item in s.parse_page(code)[1]], ['https://v1.kwaicdn.com/only.mp4'])
 
     def test_video_resource_primary_ambiguity_and_empty_codec_fail_closed(self):
         def photo(identity):
@@ -771,6 +801,51 @@ class StoreTests(unittest.TestCase):
             release.set()
             self.store.queue.join()
 
+    def test_cancelled_jobs_give_their_place_in_the_queue_back(self):
+        entered, release = threading.Event(), threading.Event()
+        def block(*args):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return PAGE
+        self.net.page = block
+        try:
+            with patch.object(s, 'CACHE_LIMIT', 10 * s.MEDIA_LIMIT):
+                self.store.submit(URL, 'first')
+                self.assertTrue(entered.wait(2))
+                for _ in range(3):
+                    self.assertTrue(self.store.delete(self.store.submit(URL, 'second')['id']))
+                self.assertEqual(self.store.submit(URL, 'third')['state'], 'queued')
+        finally:
+            release.set()
+            self.store.queue.join()
+
+    def test_free_space_is_counted_for_every_pending_job(self):
+        entered, release = threading.Event(), threading.Event()
+        def block(*args):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return PAGE
+        self.net.page = block
+        try:
+            with patch.object(s.shutil, 'disk_usage', return_value=Mock(free=2 * s.MEDIA_LIMIT)):
+                self.store.submit(URL, 'first')
+                self.assertTrue(entered.wait(2))
+                with self.assertRaisesRegex(s.AdmissionFailure, 'места'):
+                    self.store.submit(URL, 'second')
+        finally:
+            release.set()
+            self.store.queue.join()
+
+    def test_a_late_failure_can_still_be_read(self):
+        def late(*args):
+            self.now[0] += s.TTL + 1
+            raise s.ImportFailure('Источник не ответил.')
+        self.net.page = late
+        job = self.ready()
+        self.assertIsNotNone(job)
+        self.assertEqual((job['state'], job['error']), ('error', 'Источник не ответил.'))
+        self.assertEqual(job['expiresAt'], int((self.now[0] + s.TTL) * 1000))
+
     def test_delete_active_cannot_publish(self):
         entered, release = threading.Event(), threading.Event()
         def block(*args):
@@ -925,15 +1000,23 @@ class HTTPTests(unittest.TestCase):
             status, _, body = self.request('GET', route, headers={'X-Forwarded-For': forwarded_ip})
             self.assertEqual(status, 200)
             self.assertEqual(body, MP4)
+            # The reader needs a moment to finish.
+            stop = time.monotonic() + 2
+            while self.store.jobs[job['id']]['_readers'] and time.monotonic() < stop:
+                time.sleep(.01)
         for _ in range(3):
             self.assertEqual(self.request('GET', route)[0], 404)
         self.assertEqual(self.request('DELETE', '/v1/jobs/' + job['id'])[0], 204)
         self.assertEqual(cached_files(self.store), [])
 
     def test_cors_exact_and_host_protection(self):
+        self.assertLessEqual({'https://jitteryy.github.io', 'https://hitori-cut.pages.dev'}, s.ORIGINS)
         for origin in s.ORIGINS:
-            self.assertEqual(self.request('GET', '/health', headers={'Origin': origin})[0], 200)
+            status, headers, _ = self.request('GET', '/health', headers={'Origin': origin})
+            self.assertEqual((status, headers['Access-Control-Allow-Origin']), (200, origin))
         for origin in ('https://evil.test', 'null', 'https://jitteryy.github.io.evil.test',
+                       'https://other.pages.dev', 'https://hitori-cut.pages.dev.evil.test',
+                       'https://trial.hitori-cut.pages.dev', 'http://hitori-cut.pages.dev',
                        'http://localhost:5173', 'http://localhost:8789/'):
             status, headers, _ = self.request('GET', '/health', headers={'Origin': origin})
             self.assertEqual(status, 403)

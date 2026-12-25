@@ -89,7 +89,14 @@ test('linked draft is metadata-only, accepts reordered footage, rejects stale re
   const draft=store.readDraft()!;
   assert.equal(draft.linked!.unchanged,false);assert.equal(relinkDraft(saved,draft)?.position,.5);
   assert.equal(await relinkDraft(saved,draft)!.videos[0].text(),'green');
-  assert.equal(relinkDraft(saved,{...draft,soundId:'another'}),null);
+  // Another sound by now costs nobody the videos, only the sound itself has to be found elsewhere.
+  const named=(musicName:string|null)=>({...draft.project,musicName});
+  const other=relinkDraft(saved,{...draft,soundId:'another',project:named('other.wav')})!;
+  assert.deepEqual(other.videos.map(file=>file.name),['green.mp4','blue.mp4']);assert.equal(other.music,null);assert.equal(other.project.musicName,'other.wav');
+  assert.equal(relinkDraft(saved,{...draft,project:named('renamed.wav')})!.music,saved.music,'a new name in the library leaves it the same sound');
+  assert.equal(relinkDraft(saved,{...draft,soundId:null,project:named(null)})!.music,null);
+  const bare={...saved,music:{...saved.music!,id:null}};
+  assert.equal(relinkDraft(bare,{...draft,soundId:null})!.music,bare.music);assert.equal(relinkDraft(bare,{...draft,soundId:null,project:named('other.wav')})!.music,null,'without an id only the name tells sounds apart');
   assert.equal(relinkDraft(saved,{...draft,linked:{...draft.linked!,revision:crypto.randomUUID()}}),null);
   draft.project.sources[0].size++;assert.equal(relinkDraft(saved,draft),null);
   store.writeDraft(input.json,null,{id:'file:///private.mp4',revision:entry.revision,unchanged:true,position:0});

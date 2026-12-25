@@ -54,7 +54,7 @@ export class VoicePcmBuffer {
   }
 }
 
-export type VoiceRecording = {wav:ArrayBuffer;duration:number;sampleRate:number};
+export type VoiceRecording = {wav:ArrayBuffer;duration:number;sampleRate:number;/** The microphone broke off before anybody pressed stop. */ cut?:true};
 export type VoiceCaptureEnvironment = {
   getUserMedia:()=>Promise<MediaStream>;
   createContext:()=>AudioContext;
@@ -81,6 +81,7 @@ export function voiceErrorMessage(error:unknown):string {
 export class VoiceCapture {
   private live=true;
   private stopping=false;
+  private cut=false;
   private context:AudioContext|null=null;
   private stream:MediaStream|null=null;
   private source:MediaStreamAudioSourceNode|null=null;
@@ -124,13 +125,13 @@ export class VoiceCapture {
             this.options.onProgress(this.pcm!.duration,peak);
             if(this.pcm!.full)this.finish();
           }else if(data?.type==='done')this.finish();
-        }catch(error){this.fail(error);}
+        }catch(error){this.broke(error);}
       };
-      node.onprocessorerror=()=>this.fail(new Error('Не удалось обработать звук микрофона. Попробуй записать снова.'));
+      node.onprocessorerror=()=>this.broke(new Error('Не удалось обработать звук микрофона. Попробуй записать снова.'));
       const source=context.createMediaStreamSource(stream);this.source=source;
       const silent=context.createGain();this.silent=silent;silent.gain.value=0;
       source.connect(node);node.connect(silent);silent.connect(context.destination);
-      for(const track of stream.getTracks())track.onended=()=>{if(!this.stopping)this.fail(new Error('Микрофон отключён. Подключи его и запиши снова.'));};
+      for(const track of stream.getTracks())track.onended=()=>this.broke(new Error('Микрофон отключён. Подключи его и запиши снова.'));
       this.cutoff=setTimeout(()=>this.stop(),VOICE_MAX_SECONDS*1000);
       this.options.onStarted();
     }catch(error){this.fail(error);}
@@ -154,10 +155,16 @@ export class VoiceCapture {
     if(!this.live)return;
     try{
       const pcm=this.pcm!;
-      const recording={wav:pcm.encodeWav(),duration:pcm.duration,sampleRate:pcm.sampleRate};
+      const recording:VoiceRecording={wav:pcm.encodeWav(),duration:pcm.duration,sampleRate:pcm.sampleRate,...(this.cut?{cut:true}:{})};
       this.live=false;this.cleanup();pcm.clear();this.pcm=null;
       this.options.onComplete(recording);
     }catch(error){this.fail(error);}
+  }
+  /** The recording cannot go on. What has been said until now is handed out as after a stop, only an empty one is an error. */
+  private broke(error:unknown):void {
+    if(!this.live||this.stopping)return;
+    if(!this.pcm?.frames){this.fail(error);return;}
+    this.cut=true;this.stop();
   }
   private fail(error:unknown):void {
     if(!this.live)return;

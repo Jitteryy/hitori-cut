@@ -69,7 +69,7 @@ const FULL = 'На диске кончилось место. Освободи е
 
 /**
  * Makes one MP4 from the original files. Works in its own thread, so the page stays quick and stopping is immediate.
- * The file can be read until the page is closed or the next video of this page is finished.
+ * The file can be read until the page is closed or lets go of it.
  */
 export async function renderYouTube(project: YouTubeProject, files: RenderFiles, { signal, onProgress }: { signal: AbortSignal; onProgress: Progress }): Promise<Rendered> {
   const check = () => { if (signal.aborted) throw abortError(); };
@@ -80,7 +80,7 @@ export async function renderYouTube(project: YouTubeProject, files: RenderFiles,
   if (trouble) throw new StoryProblem(trouble);
   const guns = files.fire && await orStopped(signal, loadGuns());
   await orStopped(signal, cleanOldFilms());
-  const earlier = [...holds.keys()], handle = await newFile(sizeOf(project, lengthOf(project)));
+  const handle = await newFile(sizeOf(project, lengthOf(project)));
   // Otherwise the screen goes dark in the middle of a long job and the laptop falls asleep.
   const awake = await navigator.wakeLock?.request('screen').catch(() => undefined);
   try {
@@ -91,7 +91,6 @@ export async function renderYouTube(project: YouTubeProject, files: RenderFiles,
     if (!done.size) throw new Error('Файл получился пустым. Попробуй ещё раз.');
     // In the memory after all: the prepared file is not needed.
     if (file && handle) void forget(handle.name);
-    earlier.forEach(name => void forget(name));
     onProgress(1, 'Видео готово');
     return { file: done, seconds, width: project.width, height: project.height, fps: project.fps };
   } catch (error) { if (handle) void forget(handle.name); throw error; } finally { void awake?.release().catch(() => {}); }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {loadFeedback,loadReferences,moveReview,recordImported,rememberWatched,saveFeedback,undoSkip,watchedIds,type Feedback} from '../src/discovery';
+import {changeFeedback,loadFeedback,loadReferences,moveReview,queueOf,recordImported,rememberWatched,saveFeedback,undoSkip,watchedIds,type Feedback} from '../src/discovery';
 const make=(id:string,title:string,author?:string)=>({id,url:`https://www.kuaishou.com/short-video/${id}`,title,author});
 const a=make('3xsample01','PUBGM 地铁逃生 击杀集锦','A'),b=make('3xsample02','PUBGM 地铁逃生 击杀集锦','B');
 const empty=():Feedback=>({approved:[],rejected:[],later:[]});
@@ -40,6 +40,24 @@ test('later, refused, fresh and approved are exclusive; undo touches only the re
   const approved=moveReview(later,a,'approved');
   assert.deepEqual([approved.approved,approved.later],[[a],[b.id]]);
   assert.equal(moveReview(approved,a,'skipped'),approved);
+});
+test('a vote is added to what another tab has stored meanwhile',()=>withStorage(()=>{
+  saveFeedback(moveReview(loadFeedback(),a,'later'));
+  const {votes,stored}=changeFeedback(now=>moveReview(now,b,'skipped'));
+  assert.deepEqual([votes.later,votes.rejected,stored],[[a.id],[b.id],true]);assert.deepEqual(loadFeedback(),votes);
+}));
+test('votes that the browser refuses to store add up in this tab',()=>{
+  Object.defineProperty(globalThis,'localStorage',{value:{getItem:()=>null,setItem:()=>{throw new Error('quota');}},configurable:true});
+  try{
+    const first=changeFeedback(now=>moveReview(now,a,'later'));assert.equal(first.stored,false);
+    assert.deepEqual(changeFeedback(now=>moveReview(now,b,'later'),first.votes).votes.later,[a.id,b.id]);
+  }finally{Reflect.deleteProperty(globalThis,'localStorage');}
+});
+test('a decision can be taken back from every list',()=>{
+  for(const from of ['fresh','later','skipped'] as const){
+    const before=moveReview(empty(),a,from),after=moveReview(before,a,from==='later'?'skipped':'later');
+    assert.equal(queueOf(before,a.id),from);assert.deepEqual(moveReview(after,a,queueOf(before,a.id)),before);
+  }
 });
 test('imports and watched clips are remembered once, newest last, without media',()=>withStorage(store=>{
   rememberWatched(a.id);rememberWatched(b.id);rememberWatched(a.id);

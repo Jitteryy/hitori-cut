@@ -99,6 +99,9 @@ def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=we
             return 'done', evidence
         except m.BROKEN:
             return 'failed', None
+        except Exception as error:
+            print(card['id'], 'failed:', repr(error)[:200])
+            return 'failed', None
     left, looked, found = [], 0, 0
     with ThreadPoolExecutor(WORKERS) as workers:
         for card, (outcome, evidence) in zip(todo, workers.map(work, todo)):
@@ -114,7 +117,7 @@ def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=we
             if evidence:
                 items[key] = m.entry(card, evidence, now)
                 found += 1
-    for key in m.vanished([*items.values()], alive):
+    for key in m.vanished([*items.values()], alive, now):
         del items[key]
         checked.pop(key[2:], None)
     waiting = {card['id'] for card in left}

@@ -130,7 +130,7 @@ test('both encoders stop gameplay at the source range; native seeks the original
   const opts = { inputPath: 'rendered', outputPath: 'out', segment: segment({ start: 48.2, duration: .53 }),
     settings: settings({ keepFullVideo: true, videoCuts: true }), frames: 150, contentFrames: 16, hasAudio: true };
   const native = buildNativeClipCommand({ ...opts, originalAudioPath: 'original' });
-  assert.deepEqual(native.slice(0, 10), ['-threads', '1', '-i', 'rendered', '-ss', '48.2', '-t', '0.53', '-i', 'original']);
+  assert.deepEqual(native.slice(0, 12), ['-threads', '1', '-i', 'rendered', '-seek_timestamp', '1', '-ss', '48.2', '-t', '0.53', '-i', 'original']);
   assert.match(option(native, '-filter_complex')!, /\[1:a:0\].*apad,atrim=duration=0.53333333/);
   const software = buildClipCommand(opts);
   assert.equal(option(software, '-ss'), '48.2');
@@ -245,6 +245,43 @@ test('audio inspection uses a successful zero-duration null transcode, not ffpro
   assert.equal(option(args, '-loglevel'), 'info');
   assert.equal(args.at(-1), '-');
   assert.ok(args.includes('-hide_banner'));
+});
+
+test('shipped FFmpeg core inspects the sound without decoding the picture or the cover of a song', async () => {
+  const require = createRequire(import.meta.url);
+  const oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) });
+    let log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    const run = (...args: string[]): number => { log = []; ff.reset(); return ff.exec(...args); };
+    const picture = ['-f', 'lavfi', '-i', 'color=blue:s=64x64:r=10:d=0.5'], tone = ['-f', 'lavfi', '-i', 'sine=440:d=0.5'];
+    assert.equal(run(...picture, ...tone, '-c:v', 'libx264', '-c:a', 'aac', 'video.mp4'), 0, log.slice(-8).join('\n'));
+    assert.equal(run(...picture, '-c:v', 'libx264', 'silent.mp4'), 0, log.slice(-8).join('\n'));
+    assert.equal(run(...tone, '-c:a', 'libmp3lame', '-id3v2_version', '0', 'song.mp3'), 0, log.slice(-8).join('\n'));
+    // This core cannot decode AV1. A track that is only called AV1 shows whether anybody tries.
+    for (const name of ['video.mp4', 'silent.mp4']) {
+      const bytes = Buffer.from(ff.FS.readFile(name));
+      bytes.write('av01', bytes.indexOf('avc1', bytes.indexOf('stsd')), 'latin1');
+      bytes.write('free', bytes.indexOf('avcC'), 'latin1');
+      ff.FS.writeFile(`av1-${name}`, bytes);
+    }
+    // An error page was saved where the cover should be. Browsers play such a song.
+    const cover = Buffer.from('\0image/jpeg\0\x03\0<html>Not Found</html>', 'latin1');
+    ff.FS.writeFile('cover.mp3', Buffer.concat([Buffer.from(`ID3\x03\0\0\0\0\0${String.fromCharCode(cover.length + 10)}APIC\0\0\0${String.fromCharCode(cover.length)}\0\0`, 'latin1'),
+      cover, Buffer.from(ff.FS.readFile('song.mp3'))]));
+    for (const [name, sound] of [['video.mp4', true], ['silent.mp4', false], ['av1-video.mp4', true], ['av1-silent.mp4', false], ['song.mp3', true], ['cover.mp3', true]] as const) {
+      assert.equal(run(...buildAudioProbeCommand(name)), 0, `${name}\n${log.slice(-8).join('\n')}`);
+      assert.equal(log.some(isAudioStreamLog), sound, name);
+      assert.ok(log.some(line => parseProbeDuration(line) !== null), name);
+    }
+    ff.FS.writeFile('broken.mp4', Buffer.from('not a recording'));
+    assert.notEqual(run(...buildAudioProbeCommand('broken.mp4')), 0);
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+  }
 });
 
 test('audio stream metadata is recognized with language and stream-ID variants', () => {
@@ -391,7 +428,7 @@ test('crop uses user horizontal position at left, center and right', () => {
 });
 
 test('clip command seeks and decodes only selected input range, encodes high quality H264', () => {
-  const args = buildClipCommand({ inputPath: '/render/input/input', outputPath: '/render/clip-0.mkv',
+  const args = buildClipCommand({ inputPath: '/render/input/input', outputPath: '/render/clip-0.mov',
     segment: segment({ start: 107.25, duration: 2.5 }), settings: settings({ fps: 60 }), frames: 150, hasAudio: true });
   assert.equal(option(args, '-ss'), '107.25');
   assert.equal(option(args, '-t'), '2.5');
@@ -407,7 +444,7 @@ test('clip command seeks and decodes only selected input range, encodes high qua
   assert.equal(option(args, '-ar'), '48000');
   assert.equal(option(args, '-ac'), '2');
   assert.match(option(args, '-filter_complex')!, /\[0:a:0\].*apad,atrim=duration=2.5\[a\]/);
-  assert.equal(args.at(-1), '/render/clip-0.mkv');
+  assert.equal(args.at(-1), '/render/clip-0.mov');
 });
 
 test('silent sources have a real stereo silence track, no optional-audio filter references', () => {
@@ -420,10 +457,10 @@ test('silent sources have a real stereo silence track, no optional-audio filter 
 });
 
 test('concat manifest has only safe internal names in cut order', () => {
-  assert.equal(buildConcatManifest(3), "file 'clip-0.mkv'\nfile 'clip-1.mkv'\nfile 'clip-2.mkv'\n");
+  assert.equal(buildConcatManifest(3), "file 'clip-0.mov'\nfile 'clip-1.mov'\nfile 'clip-2.mov'\n");
   for (const count of [0, -1, 1.5, 121, NaN]) assert.throws(() => buildConcatManifest(count));
   assert.equal(buildConcatManifest(2, [0.4, 13 / 30]),
-    "file 'clip-0.mkv'\nduration 0.4\nfile 'clip-1.mkv'\nduration 0.43333333\n");
+    "file 'clip-0.mov'\nduration 0.4\nfile 'clip-1.mov'\nduration 0.43333333\n");
   assert.throws(() => buildConcatManifest(2, [1]));
   assert.throws(() => buildConcatManifest(1, [NaN]));
 });
@@ -486,4 +523,71 @@ test('another sound for a finished video copies the picture and takes nothing of
   assert.equal(option(args, '-b:a'), '256k');
   assert.equal(args[args.length - 1], '/resound.mp4');
   assert.throws(() => buildSoundCommand({ videoPath: 'a', soundPath: 'b', outputPath: 'c', duration: NaN }));
+});
+
+test('sound that begins later than its picture keeps its own time in both encoders', () => {
+  const opts = { inputPath: 'rendered', outputPath: 'out', segment: segment({ start: 0, duration: 2 }), settings: settings({ keepFullVideo: true }), frames: 120, hasAudio: true };
+  for (const args of [buildClipCommand(opts), buildNativeClipCommand({ ...opts, originalAudioPath: 'original' })]) {
+    const sound = option(args, '-filter_complex')!.split(';').at(-1)!;
+    assert.match(sound, /^\[[01]:a:0\]aresample=48000:async=1:first_pts=0,/);
+    assert.doesNotMatch(sound, /asetpts/);
+  }
+});
+
+test('pieces are kept in QuickTime: its clock holds a sixtieth of a second exactly, Matroska rounds it to milliseconds', () => {
+  assert.equal(buildConcatManifest(2, [1 / 60, .5]), "file 'clip-0.mov'\nduration 0.01666667\nfile 'clip-1.mov'\nduration 0.5\n");
+});
+
+test('a hard cut is softened where the sound of the piece ends, not in the silence up to the next frame', async () => {
+  const require = createRequire(import.meta.url), oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) }), log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    const run = (...args: string[]) => { ff.reset(); assert.equal(ff.exec(...args), 0, log.slice(-8).join('\n')); };
+    run('-f', 'lavfi', '-i', 'color=s=64x64:r=30:d=1', '-f', 'lavfi', '-i', 'sine=1000:r=48000:d=1', '-c:v', 'libx264', '-c:a', 'pcm_s16le', 'original.mov');
+    // 0.211 s are 6.33 frames: the seventh frame lasts 22 ms longer than the sound.
+    const options = { inputPath: 'original.mov', outputPath: 'piece.mov', segment: segment({ start: .3, duration: .211 }), frames: 7, hasAudio: true,
+      settings: settings({ keepFullVideo: true, videoCuts: true, fit: 'contain' }), edges: { start: true, end: true } };
+    for (const args of [buildClipCommand(options), buildNativeClipCommand({ ...options, originalAudioPath: 'original.mov' })]) {
+      run(...args);
+      run('-i', 'piece.mov', '-map', '0:a:0', '-ac', '1', '-f', 'f32le', '-y', 'piece.pcm');
+      const bytes = ff.FS.readFile('piece.pcm'), samples = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      const loudest = (from: number, to: number) => samples.slice(Math.round(from * 48000), Math.round(to * 48000)).reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+      const full = loudest(.05, .15);
+      assert.ok(full > .05);
+      assert.ok(loudest(.209, .211) < full * .25, `ends at ${(loudest(.209, .211) / full).toFixed(2)} of its loudness`);
+      assert.ok(loudest(.196, .2) > full * .9, 'the softening is no longer than it has to be');
+      assert.ok(loudest(0, .001) < full * .15);
+      assert.equal(loudest(.212, .233), 0);
+    }
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+  }
+});
+
+test('the sound of a recording that does not begin at zero is read by the same clock as its picture', async () => {
+  const require = createRequire(import.meta.url), oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) }), log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    const run = (...args: string[]) => { ff.reset(); assert.equal(ff.exec(...args), 0, log.slice(-8).join('\n')); };
+    const picture = ['-f', 'lavfi', '-i', 'color=s=64x64:r=30:d=1'];
+    run(...picture, '-c:v', 'libx264', 'rendered.mp4');
+    // Everything in this recording begins at 0.2 s, and the tone half a second later.
+    run(...picture, '-f', 'lavfi', '-i', "aevalsrc='if(gte(t,0.5),0.5*sin(6283*t),0)':s=48000:d=1", '-c:v', 'libx264', '-c:a', 'pcm_s16le', '-output_ts_offset', '0.2', 'late.mkv');
+    for (const [start, expected] of [[0, .7], [.4, .3]]) {
+      run(...buildNativeClipCommand({ inputPath: 'rendered.mp4', originalAudioPath: 'late.mkv', outputPath: 'piece.mov', segment: segment({ start, duration: .8 }), frames: 24, hasAudio: true,
+        settings: settings({ keepFullVideo: true, videoCuts: true }) }));
+      run('-i', 'piece.mov', '-map', '0:a:0', '-ac', '1', '-f', 'f32le', '-y', 'piece.pcm');
+      const bytes = ff.FS.readFile('piece.pcm'), samples = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      const begins = samples.findIndex(value => Math.abs(value) > .02) / 48000;
+      assert.ok(Math.abs(begins - expected) < .01, `from ${start} the tone begins at ${begins}, not at ${expected}`);
+    }
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+  }
 });

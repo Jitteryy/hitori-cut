@@ -13,6 +13,7 @@ const LOOK_ROWS = 16, CROP_ROWS = 6, MARK_ROWS = 6;
 const HEARD = .06;
 
 onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string }>) => {
+  post({ type: 'progress', progress: 0 });
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: 8 * 1024 * 1024 }) });
   try {
     if (!await input.canRead()) return post({ type: 'problem', kind: 'damaged' });
@@ -56,9 +57,10 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
     };
     const begun = sound ? HEARD : 0;
     let frames = 0, nextLook = 0, nextRead = 0, nextMark = 0, told = 0, first = -1, last = 0;
-    for await (const sample of new VideoSampleSink(video).samples()) {
+    // A recording cut without writing it anew still holds what was cut off, before zero. No player shows it.
+    for await (const sample of new VideoSampleSink(video).samples(0)) {
       try {
-        const time = sample.timestamp;
+        const time = Math.max(0, sample.timestamp);
         if (first < 0) first = time;
         frames++; last = time;
         if (time < nextLook - .004 && time < nextRead - .004 && time < nextMark - .004) continue;
@@ -104,16 +106,17 @@ async function listen(input: Input, duration: number): Promise<Loudness | null> 
   if (!track || !await track.canDecode()) return null;
   let meter: ReturnType<typeof createLoudness> | undefined, told = performance.now();
   try {
-    for await (const sample of new AudioSampleSink(track).samples()) {
+    for await (const sample of new AudioSampleSink(track).samples(0)) {
       try {
+        const early = Math.min(sample.numberOfFrames, Math.max(0, Math.round(-sample.timestamp * sample.sampleRate)));
         meter ??= createLoudness(sample.sampleRate);
-        meter.skip(Math.min(duration, sample.timestamp));
+        meter.skip(Math.min(duration, Math.max(0, sample.timestamp)));
         const mono = new Float32Array(sample.numberOfFrames), plane = new Float32Array(sample.numberOfFrames), channels = Math.min(2, sample.numberOfChannels);
         for (let c = 0; c < channels; c++) {
           sample.copyTo(plane, { planeIndex: c, format: 'f32-planar' });
           for (let i = 0; i < mono.length; i++) mono[i] += plane[i] / channels;
         }
-        meter.add(mono);
+        meter.add(mono.subarray(early));
         const now = performance.now();
         if (now - told > 800) { told = now; post({ type: 'progress', progress: HEARD * Math.min(1, sample.timestamp / duration) }); }
       } finally { sample.close(); }

@@ -36,7 +36,7 @@ test('chapters follow the rules of YouTube or are left out', () => {
 test('the description is honest: real numbers, the synthetic voice, links but no names of strangers', () => {
   const material = [{ id: 'a', name: 'a.mp4', scan: { events: [], duration: 900 }, clip: { url: 'https://www.kuaishou.com/short-video/abc', author: 'Чужой канал' } }, { id: 'b', name: 'b.mp4', scan: { events: [] }, clip: { url: 'https://www.kuaishou.com/short-video/unused' } }] as unknown as Material[];
   const text = description(project({ whole: true, chapters: [{ at: 0, title: 'Начало катки' }, { at: 5, title: 'Первый килл' }], narration: [{ id: 'a', spoken: 'а', shown: 'а', style: 'calm', at: 0, seconds: 1 }] }), material);
-  assert.match(text, /целая катка по порядку, 2 килла/); assert.match(text, /Киллы по времени:\n00:00 Начало катки\n00:05 Первый килл/); assert.match(text, /синтезирован/); assert.match(text, /kuaishou\.com\/short-video\/abc/); assert.match(text, /https:\/\/t\.me\/hsoftt/); assert.doesNotMatch(text, /Чужой канал|unused|Музыка/);
+  assert.match(text, /целая катка по порядку, 2 килла/); assert.match(text, /Киллы по времени:\n00:00 Начало катки\n00:05 Первый килл/); assert.match(text, /синтезирован/); assert.match(text, /kuaishou\.com\/short-video\/abc/); assert.doesNotMatch(text, /Чужой канал|unused|Музыка/);
   const plain = description(project({ outro: null, shots: [shot(120, { sourceId: 'x' })] }), material); assert.doesNotMatch(plain, /синтезирован|t\.me|kuaishou|\d килл/); assert.doesNotMatch(text + plain, /без бан|не банят|безопасн|гарант/i);
   const file = textFile({ title: 'Т', description: text, tags: 'метро' }); assert.ok(file.startsWith('НАЗВАНИЕ\r\nТ\r\n\r\nОПИСАНИЕ\r\n')); assert.match(file, /ТЕГИ\r\nметро/); assert.doesNotMatch(textFile({ title: 'Т', description: 'о' }), /ТЕГИ/);
 });
@@ -69,15 +69,23 @@ test('the cover does not repeat its title: beside a story a number, beside a num
     const seen = words('Крысы, выходите. Я вас ВИЖУ | Метро Рояль с читами'); assert.ok(seen.every(t => !/ВИЖУ/.test(t)), seen.join()); assert.match(seen[0], /\d/);
   }
 });
-test('below the video: the link in the first line, other words every time, everything within the limits', () => {
+test('below the video: what is shown in the first line, other words every time, everything within the limits', () => {
   const material = Array.from({ length: 16 }, (_, i) => ({ id: `m${i}`, scan: { events: [], duration: 90 }, clip: { url: `https://www.kuaishou.com/short-video/${i}` } })) as unknown as Material[], film = project({ shots: material.map(m => shot(40, { sourceId: m.id, kills: [5, 9] })), title: 'Т', chapters: material.map((_, i) => ({ at: i * 40, title: `Г${i}` })) });
   const texts = Array.from({ length: 60 }, (_, turn) => description(film, material, 'Песня <автор>', turn)), comments = texts.map((_, turn) => firstComment(film, material, turn));
-  for (const [i, text] of texts.entries()) { const [first, second] = text.split('\n'); assert.match(first, /https:\/\/t\.me\/hsoftt$/); assert.ok(first.length <= 80 && second.length <= 120, second); assert.match(second, /Метро Рояль/); assert.match(second, /16 каток, 32 килла за 11 минут/); assert.ok(text.length <= 5000); assert.doesNotMatch(text, PROMISE); if (i) assert.notEqual(first, texts[i - 1].split('\n')[0]); }
+  for (const [i, text] of texts.entries()) { const [first] = text.split('\n'); assert.ok(first.length <= 120, first); assert.match(first, /Метро Рояль/); assert.match(first, /16 каток, 32 килла за 11 минут/); assert.ok(text.length <= 5000); assert.doesNotMatch(text, PROMISE); if (i) assert.notEqual(first, texts[i - 1].split('\n')[0]); }
   assert.equal(new Set(texts).size, 60);
   for (const [i, text] of comments.entries()) { assert.match(text, /^.+ https:\/\/t\.me\/hsoftt\n\n.+👇$/); assert.doesNotMatch(text, PROMISE); assert.ok(!texts[i].includes(text.split('\n\n')[1].replace(' Пиши ниже 👇', '')), 'another question than below the video'); if (i) assert.notEqual(text, comments[i - 1]); }
   assert.doesNotMatch(firstComment(project({ outro: null }), material), /t\.me|undefined/);
   for (const cards of [[], [{ kind: 'chapter' as const, at: 1, seconds: 1, text: 'Катка 2' }]]) { const tags = tagsOf({ cards }, material).split(', '); assert.equal(new Set(tags).size, tags.length); assert.ok(tags.reduce((n, t) => n + t.length + (t.includes(' ') ? 3 : 1), 0) <= 500); }
   assert.match(textFile({ title: 'Т', description: 'о', comment: 'Привет' }), /ПЕРВЫЙ КОММЕНТАРИЙ \(закрепи его\)\r\nПривет/);
+});
+test('no description speaks of cheats or leads to their channel', () => {
+  const cheats = /чит|cheat|t\.me|telegram|телеграм|hsoft|testflight|root|сквозь/i, feed = (i: number) => ({ id: `m${i}`, scan: { events: [], duration: 900 }, clip: { url: `https://www.kuaishou.com/short-video/${i}` } }), own = (i: number) => ({ id: `m${i}`, scan: { events: [], duration: 90 } });
+  for (const [many, one] of [[7, feed], [7, own], [1, feed], [1, own]] as const) for (let turn = 0; turn < 120; turn++) {
+    const material = Array.from({ length: many }, (_, i) => one(i)) as unknown as Material[], kills = [[], [5], [5, 9], [5, 9, 20, 24, 26, 31], [5, 9, 11]], names = many > 1 ? matchNames(material.map((_, i) => kills[(i + turn) % kills.length]), turn) : ['Захожу в Метро', ...fightNames([5, 9, 40]).map(f => f.title)];
+    const film = project({ shots: material.map((m, i) => shot(60, { sourceId: m.id, kills: kills[(i + turn) % kills.length] })), chapters: names.map((title, i) => ({ at: i * 60, title })), narration: turn % 2 ? [{ id: 'a', spoken: 'а', shown: 'а', style: 'calm', at: 0, seconds: 1 }] : [], outro: turn % 3 ? DEFAULT_OUTRO : null }), text = description(film, material, 'Песня, автор', turn);
+    assert.doesNotMatch(text, cheats); assert.doesNotMatch(chapterList(film), cheats); assert.match(text, /^[^\n]*Метро Рояль/); if (many > 1) assert.ok(names.every(n => text.includes(n)), text);
+  }
 });
 test('chapters say what happens there, every number in them is true, and no name comes twice', () => {
   const clocks = [[4, 20], [5, 7, 9.5, 40], [1], [], [3, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300], [9, 30, 60, 90, 120], [8, 50], [8, 50], [2, 40]];

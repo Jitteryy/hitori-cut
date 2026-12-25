@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {listSounds,loadSound,saveSound,SOUND_LIBRARY_LIMITS} from './sound-library';
 import {readSoundDuration} from './sound-metadata';
 import {createSoundBackup,readSoundBackup} from './sound-backup';
+import {savingOrder} from './local-sound-pack';
 import {sizeLabel} from './project';
 import {Glyph} from './ui/Glyph';
 
@@ -30,7 +31,7 @@ export default function SoundBackup({disabled,onBusyChange}:Props){
       setStatus('Проверяю формат и контрольные суммы. Пока ничего не меняется…');
       const tracks=await readSoundBackup(file,{signal:abort.signal,onProgress:(done,total)=>{if(mounted.current)setStatus(`Проверяю файлы в копии: ${done} / ${total}`);}});check(abort.signal);
       const existing=await listSounds();check(abort.signal);const ids=new Set(existing.map(sound=>sound.id)),seen=new Set<string>();
-      const fresh=tracks.filter(track=>{const id='sound-'+track.entry.sha256;if(ids.has(id)||seen.has(id)){duplicates++;return false;}seen.add(id);return true;});
+      const fresh=savingOrder(tracks.filter(track=>{const id='sound-'+track.entry.sha256;if(ids.has(id)||seen.has(id)){duplicates++;return false;}seen.add(id);return true;}));
       if(existing.length+fresh.length>SOUND_LIBRARY_LIMITS.tracks||existing.reduce((sum,sound)=>sum+sound.size,0)+fresh.reduce((sum,track)=>sum+track.file.size,0)>SOUND_LIBRARY_LIMITS.totalBytes)throw new Error('Все новые звуки не помещаются в библиотеку (100 звуков / 500 МиБ). Сначала освободи место. Ничего не восстановлено.');
       const durations:number[]=[];
       for(let i=0;i<fresh.length;i++){

@@ -1,5 +1,6 @@
 import { cloneSoundLayers } from './project';
 import { cloneAudioRanges } from './audio-timeline';
+import { fullVideoSegments, validateEditedVideo } from './full-video';
 import type { EditSettings, Segment } from './contracts';
 
 /** Editing decisions only: source Files, media bytes and object URLs never belong here. */
@@ -12,9 +13,16 @@ function grouped(sources:readonly {id:string}[],segments:readonly Segment[]){
 }
 /** Pieces after the list of recordings changed. An arrangement made on purpose keeps its order, new footage goes last. */
 export function joinSources<T extends {id:string}>(before:readonly T[],next:readonly T[],segments:readonly Segment[],fresh:(source:T)=>readonly Segment[]):Segment[]{
-  const known=(id:string)=>before.some(source=>source.id===id);
-  if(grouped(before,segments))return next.flatMap(source=>known(source.id)?segments.filter(clip=>clip.sourceId===source.id):fresh(source));
-  return [...segments.filter(clip=>next.some(source=>source.id===clip.sourceId)),...next.filter(source=>!known(source.id)).flatMap(fresh)];
+  const known=(id:string)=>before.some(source=>source.id===id),taken=new Set(segments.map(clip=>clip.id));
+  // A recording that comes back brings its old names, and an edit in between may have given them to other pieces.
+  const added=(source:T)=>fresh(source).map(clip=>{
+    let id=clip.id;
+    for(let n=2;taken.has(id);n++)id=`${clip.id}-${n}`;
+    taken.add(id);
+    return id===clip.id?clip:{...clip,id};
+  });
+  if(grouped(before,segments))return next.flatMap(source=>known(source.id)?segments.filter(clip=>clip.sourceId===source.id):added(source));
+  return [...segments.filter(clip=>next.some(source=>source.id===clip.sourceId)),...next.filter(source=>!known(source.id)).flatMap(added)];
 }
 
 /** Move a recording with all its retained fragments, never reconstruct removed footage. */
@@ -66,41 +74,134 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
   };
 }
 
+/** Path of the only number or text that differs, null when anything else or more than one does. A missing one counts: a cut of 0 is not saved. */
+function onlyField(a:unknown,b:unknown,path=''):string|null{
+  if(!a||!b||typeof a!=='object'||typeof b!=='object')return [a,b].every(v=>v===undefined||typeof v==='number'||typeof v==='string')?path:null;
+  const [x,y]=[a,b] as Record<string,unknown>[],keys=Object.keys({...x,...y}).filter(key=>JSON.stringify(x[key])!==JSON.stringify(y[key]));
+  return keys.length===1?onlyField(x[keys[0]],y[keys[0]],path+'/'+keys[0]):null;
+}
+/** What sliders and text fields change. Pieces, cuts of the sound and corrected words always keep a step of their own. */
+const FIELD=/^\/settings\/(?!musicRanges|voiceSubtitles)/;
+
+/** What the steps stand beside: the recordings on the desk and the main sound. */
+export type EditDesk = { recordings: readonly { id: string; duration: number }[]; sound: string | null };
+/** `made` is the step as it was made and still knows recordings that have left. `shown` fits the desk, null when it cannot.
+ * A number as `sound` counts the times without a main sound: each is one of its own. */
+type Step = { made: EditSnapshot; sound: string | number; shown: EditSnapshot | null; look: string };
+
+/** What the person sees of a step. Two steps in a row with the same look would be a dead press of undo. */
+function lookOf(shown: EditSnapshot, recordings: EditDesk['recordings']): string {
+  const whole = shown.settings.keepFullVideo && !shown.settings.videoCuts && shown.sourceOrder && recordings.length;
+  const segments = whole ? shown.sourceOrder!.flatMap(id => recordings.filter(r => r.id === id).map(r => ({ sourceId: id, start: 0, duration: r.duration }))) : shown.segments;
+  return JSON.stringify({ ...shown, segments }, (key, value) => ['id', 'score', 'reason', 'videoCuts'].includes(key) || key === 'soundLayers' && !value?.length ? undefined : value);
+}
+/** The part of the settings that belongs to the main sound. */
+const mixOf = ({ musicStart, musicRanges, musicVolume, bpm, voiceSubtitles }: EditSettings) => ({ musicStart, musicRanges, musicVolume, bpm, voiceSubtitles });
+
 /** limit counts retained snapshots, including the current one. All boundaries copy. */
 export function createEditHistory(initial: EditSnapshot, limit = 40) {
   if (!Number.isSafeInteger(limit) || limit < 1) {
     throw new Error('Лимит истории должен быть положительным целым числом.');
   }
-  let snapshots = [cloneSnapshot(initial)];
+  let desk: EditDesk = { recordings: [], sound: null }, main: Step['sound'] = 0, silent = 0;
+  /** Start, cuts, volume and words of the present main sound as it came: steps made with another sound show these. */
+  let mix = mixOf(cloneSnapshot(initial).settings);
+  /** Pieces that a returning recording brings to the steps made while it was away. */
+  const brought = new Map<string, Segment[]>();
+  const stepOf = (shown: EditSnapshot): Step => ({ made: shown, sound: main, shown, look: lookOf(shown, desk.recordings) });
+  let steps = [stepOf(cloneSnapshot(initial))];
   let cursor = 0;
+  /** The step that a drag or a typed text is still filling: its press and its field. */
+  let open: string | null = null;
+
+  /** The same step beside the recordings and the sound that are here now. */
+  function refit({ made, sound }: Step): Step {
+    const { recordings } = desk, before = made.sourceOrder ?? recordings.map(r => r.id), order = before.slice();
+    // Behind everything that stands before it on the desk, also where the step had another order.
+    recordings.forEach(({ id }, i) => { if (!order.includes(id)) order.splice(Math.max(-1, ...recordings.slice(0, i).map(r => order.indexOf(r.id))) + 1, 0, id); });
+    if (made.settings.videoCuts && order.length > before.length) {
+      const list = (ids: string[]) => ids.map(id => ({ id }));
+      made = { ...made, segments: joinSources(list(before), list(order), made.segments, ({ id }) => brought.get(id) ?? fullVideoSegments(recordings.filter(r => r.id === id))) };
+    }
+    made = { ...made, sourceOrder: order };
+    // A step made without a sound takes the first one that comes for its own.
+    if (typeof sound === 'number' && typeof main === 'string') { made = { ...made, settings: { ...made.settings, ...mix } }; sound = main; }
+    const here = (id: string) => recordings.some(r => r.id === id), segments = made.segments.filter(clip => here(clip.sourceId)), settings = { ...made.settings };
+    // Nothing left of a cut montage: the other recordings show whole, as an empty track cannot be edited.
+    if (settings.videoCuts && !segments.length) settings.videoCuts = false;
+    if (sound !== main) Object.assign(settings, mix);
+    if (settings.soundLayers) settings.soundLayers = settings.soundLayers.filter(layer => layer.soundId !== main);
+    const shown = settings.videoCuts && validateEditedVideo(recordings, segments, 3010) ? null : cloneSnapshot({ segments, settings, sourceOrder: order.filter(here) });
+    return { made, sound, shown, look: shown ? lookOf(shown, recordings) : '' };
+  }
+  /** The nearest step that looks different from the present one. */
+  function nearest(step: -1 | 1): number {
+    for (let i = cursor + step; steps[i]; i += step) if (steps[i].shown && steps[i].look !== steps[cursor].look) return i;
+    return -1;
+  }
+  /** Puts a step behind the present one and stands on it. */
+  function insert(step: Step): void { steps.splice(++cursor, 0, step); if (steps.length > limit) { steps.shift(); cursor--; } }
+  function reset(snapshot: EditSnapshot, next: EditDesk = desk): void {
+    desk = next; main = next.sound ?? ++silent; mix = mixOf(cloneSnapshot(snapshot).settings); brought.clear();
+    steps = [stepOf(cloneSnapshot(snapshot))];
+    cursor = 0;
+    open = null;
+  }
 
   return {
     current(): EditSnapshot {
-      return cloneSnapshot(snapshots[cursor]);
+      return cloneSnapshot(steps[cursor].shown!);
     },
-    push(snapshot: EditSnapshot): boolean {
-      const next = cloneSnapshot(snapshot);
+    /** `press` numbers the presses of the mouse or a finger. The same field changed again within one press
+     * (a slider being dragged, a text being typed) stays one step; the state before it is the step before. */
+    push(snapshot: EditSnapshot, press?: number): boolean {
+      const next = cloneSnapshot(snapshot), now = steps[cursor].shown;
       // Explicit field copies give a stable order even if callers build objects differently.
-      if (JSON.stringify(next) === JSON.stringify(snapshots[cursor])) return false;
-      snapshots = snapshots.slice(0, cursor + 1);
-      snapshots.push(next);
-      if (snapshots.length > limit) snapshots.splice(0, snapshots.length - limit);
-      cursor = snapshots.length - 1;
+      if (JSON.stringify(next) === JSON.stringify(now)) return false;
+      const field = press === undefined ? null : onlyField(now, next);
+      const step = field && FIELD.test(field) ? press + field : null, same = step !== null && step === open;
+      open = step;
+      if (same) {
+        steps[cursor] = stepOf(next);
+        // Moved there and back: a step without a change would be a dead press of undo.
+        if (cursor && JSON.stringify(next) === JSON.stringify(steps[cursor - 1].shown)) { steps.pop(); cursor--; open = null; }
+        return true;
+      }
+      steps = steps.slice(0, cursor + 1);
+      insert(stepOf(next));
       return true;
     },
+    /** A recording came or left, or the main sound is another one. The earlier steps stay and take the new desk over;
+     * the change itself is no step, it has its own way back. The first recording begins a new montage. */
+    move(snapshot: EditSnapshot, next: EditDesk): void {
+      if (!desk.recordings.length && next.recordings.some(r => !brought.has(r.id))) { reset(snapshot, next); return; }
+      if (next.sound === null ? typeof main === 'string' : next.sound !== main) { main = next.sound ?? ++silent; mix = mixOf(cloneSnapshot(snapshot).settings); }
+      desk = next; open = null;
+      // Undone steps stay to be redone: undo pressed to get the recording back has taken an edit away instead.
+      steps = steps.map(refit); brought.clear();
+      const live = stepOf(cloneSnapshot(snapshot)), now = steps[cursor];
+      if (now.look === live.look) steps[cursor] = { ...now, shown: live.shown }; else insert(live);
+    },
+    /** Said before `move`: the removed recording comes back with the pieces it had. */
+    returning(id: string, pieces: readonly Segment[]): void { brought.set(id, pieces.map(clip => ({ ...clip }))); },
     undo(): EditSnapshot | null {
-      if (cursor === 0) return null;
-      return cloneSnapshot(snapshots[--cursor]);
+      open = null;
+      const at = nearest(-1);
+      if (at < 0) return null;
+      cursor = at;
+      return cloneSnapshot(steps[cursor].shown!);
     },
     redo(): EditSnapshot | null {
-      if (cursor === snapshots.length - 1) return null;
-      return cloneSnapshot(snapshots[++cursor]);
+      open = null;
+      const at = nearest(1);
+      if (at < 0) return null;
+      cursor = at;
+      // Steps that look alike on this desk count as one. Stand on the last of them: a new edit then keeps them all.
+      for (let i = at + 1; steps[i] && (!steps[i].shown || steps[i].look === steps[at].look); i++) if (steps[i].shown) cursor = i;
+      return cloneSnapshot(steps[cursor].shown!);
     },
-    reset(snapshot: EditSnapshot): void {
-      snapshots = [cloneSnapshot(snapshot)];
-      cursor = 0;
-    },
-    canUndo(): boolean { return cursor > 0; },
-    canRedo(): boolean { return cursor < snapshots.length - 1; },
+    reset,
+    canUndo(): boolean { return nearest(-1) >= 0; },
+    canRedo(): boolean { return nearest(1) >= 0; },
   };
 }

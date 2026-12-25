@@ -39,7 +39,7 @@ FILE_TRANSFER_TIME = 480
 REDIRECT_LIMIT = 5
 USER_AGENT = ('Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) '
               'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1')
-ORIGINS = frozenset(['https://jitteryy.github.io'] + [
+ORIGINS = frozenset(['https://jitteryy.github.io', 'https://hitori-cut.pages.dev'] + [
     f'http://{host}:{port}' for host in ('127.0.0.1', 'localhost')
     for port in (8789, 5178, 5180)])
 SHARE_HOSTS = frozenset(('www.kuaishou.com', 'v.kuaishou.com', 'm.gifshow.com',
@@ -441,7 +441,8 @@ class Discovery:
 class Network:
     def __init__(self):
         # Bound DNS work even when the OS resolver stalls. Admission is separately budgeted.
-        self.resolver = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='dns')
+        # A lookup cannot be interrupted, so a stuck one must not be the only place.
+        self.resolver = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix='dns')
 
     def close(self):
         self.resolver.shutdown(wait=False, cancel_futures=True)
@@ -454,10 +455,11 @@ class Network:
                 parts = urlsplit(url)
             else:
                 parts = validate_url(url, media=media)
+            lookup = self.resolver.submit(public_addresses, parts.hostname)
             try:
-                addresses = self.resolver.submit(public_addresses, parts.hostname).result(
-                    timeout=min(5, remaining(deadline)))
+                addresses = lookup.result(timeout=min(5, remaining(deadline)))
             except concurrent.futures.TimeoutError:
+                lookup.cancel()
                 raise ImportFailure('Сервер не ответил на запрос DNS.') from None
             conn = None
             for address in addresses:
@@ -755,8 +757,10 @@ def parse_page(source):
     decoder = json.JSONDecoder()
     roots = list(parser.metadata)
     json_budget = JSON_PARSE_BUDGET
+    unread = False
     for script in parser.scripts:
         if len(script.encode('utf-8')) > json_budget:
+            unread = unread or '.mp4' in script
             continue
         # JSON scripts and assignments such as window.__APOLLO_STATE__ = {...}.
         # raw_decode is only attempted at top-level container starts, not every nested brace.
@@ -776,6 +780,9 @@ def parse_page(source):
             except (ValueError, RecursionError):
                 position = start + 1
     roots, primary_scope, blocked_branches, json_budget = primary_media_scopes(roots, json_budget)
+    # The requested video may be in the part that was left unread. Any other one of the page would be foreign.
+    if unread and not primary_scope:
+        raise ImportFailure('Слишком сложная страница видео.')
     candidates = {}
     visited = 0
     stack = [(root, {}) for root in roots]
@@ -890,7 +897,7 @@ class Store:
         self.clock = clock
         self.lock = threading.RLock()
         self.jobs = {}
-        self.queue = queue.Queue(maxsize=2)
+        self.queue = queue.Queue()  # submit() bounds the waiting jobs; cancelled ones do not count.
         self.active = None
         self.stopped = threading.Event()
         self.salt = secrets.token_bytes(32)
@@ -938,9 +945,12 @@ class Store:
                            for job in self.jobs.values())
             if reserved + MEDIA_LIMIT > CACHE_LIMIT:
                 raise AdmissionFailure('Кэш занят. Удалите предыдущий импорт или подождите.', 503)
-            if self.queue.full():
+            if sum(job['state'] == 'queued' and key != self.active for key, job in self.jobs.items()) >= 2:
                 raise AdmissionFailure('Очередь заполнена. Попробуйте позже.', 503)
-            if shutil.disk_usage(self.root).free < MEDIA_LIMIT + 64 * 1024 * 1024:
+            # The jobs ahead have not written their files yet, or only a part of them.
+            ahead = sum(MEDIA_LIMIT - job.get('bytes', 0) for job in self.jobs.values()
+                        if job['state'] in ('queued', 'resolving', 'downloading'))
+            if shutil.disk_usage(self.root).free < ahead + MEDIA_LIMIT + 64 * 1024 * 1024:
                 raise AdmissionFailure('Недостаточно места для безопасного импорта.', 503)
             job_id = secrets.token_hex(24)
             job = {'id': job_id, 'state': 'queued', 'progress': 0,
@@ -1087,7 +1097,10 @@ class Store:
                         self._unlink(job)
                         if not job['_cancel'].is_set():
                             message = str(exc) if isinstance(exc, ImportFailure) else 'Не удалось импортировать публичное видео.'
-                            job.update(state='error', progress=0, message=message, error=message)
+                            # The page needs time to read the reason, however long the import took.
+                            expiry = self.clock() + TTL
+                            job.update(state='error', progress=0, message=message, error=message,
+                                       expiresAt=int(expiry * 1000), _expires=expiry)
                             job.pop('bytes', None)
             finally:
                 with self.lock:

@@ -39,12 +39,14 @@ function browserStore(): FolderStore {
   };
 }
 
-/** Windows refuses these characters, and a name that ends with a dot or a space. */
-export const fileName = (name: string): string => name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '') || 'Видео';
+/** Windows refuses these characters, and a name that ends with a dot or a space. The browser also refuses signs without a width, like the one that joins emoji, and a dot in front. */
+export const fileName = (name: string): string => name.replace(/\p{Cf}+/gu, '').replace(/[\\/:*?"<>|~\p{Cc}\p{Cs}\p{Noncharacter_Code_Point}]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || 'Видео';
 /** `Ролик.mp4`, then `Ролик (2).mp4`. */
 export const numbered = (name: string, n: number): string => n < 2 ? name : /\.[^.]+$/.test(name) ? name.replace(/(\.[^.]+)$/, ` (${n})$1`) : `${name} (${n})`;
 
-export function createSaveFolder(store: FolderStore = browserStore(), notes: Notes | undefined = globalThis.localStorage) {
+/** Even to look at it is an error where the person forbids sites to keep anything. */
+const siteNotes = (): Notes | undefined => { try { return globalThis.localStorage; } catch { return undefined; } };
+export function createSaveFolder(store: FolderStore = browserStore(), notes: Notes | undefined = siteNotes()) {
   /** What is being written right now. If the computer goes off in the middle, the next visit knows which halves are ours. */
   const note = (value: { root: string; inside?: string; files: string[] } | null) => { try { if (value) notes?.setItem(WRITING, JSON.stringify(value)); else notes?.removeItem(WRITING); } catch { /* Then a half file stays. */ } };
   const allowed = async (handle: Handle) => (await handle.queryPermission?.({ mode: 'readwrite' }) ?? 'granted') === 'granted';
@@ -94,6 +96,7 @@ export function createSaveFolder(store: FolderStore = browserStore(), notes: Not
       const root = await read();
       if (!root) throw new Error('Папка для готовых видео не выбрана.');
       if (!await allowed(root)) throw new Error(`Браузер просит ещё раз разрешить папку «${root.name}».`);
+      let made: string | undefined;
       try {
         let folder: FileSystemDirectoryHandle = root, path = root.name, video: FileSystemFileHandle | undefined;
         const written: string[] = [];
@@ -103,21 +106,24 @@ export function createSaveFolder(store: FolderStore = browserStore(), notes: Not
           // A folder with this name may hold an earlier video.
           for (; n < 1000; n++) { try { await root.getDirectoryHandle(numbered(wanted, n)); } catch (error) { if ((error as Error)?.name === 'NotFoundError') break; if ((error as Error)?.name !== 'TypeMismatchError') throw error; } }
           folder = await root.getDirectoryHandle(numbered(wanted, n), { create: true });
-          path += '/' + numbered(wanted, n);
+          made = numbered(wanted, n); path += '/' + made;
         }
         for (const file of files) {
           const wanted = fileName(file.name);
           let n = 1;
           while (await taken(folder, numbered(wanted, n))) n++;
           written.push(numbered(wanted, n)); note({ root: root.name, ...(folder === root ? {} : { inside: folder.name }), files: written });
-          const place = await folder.getFileHandle(numbered(wanted, n), { create: true }), out = await place.createWritable();
+          const place = await folder.getFileHandle(numbered(wanted, n), { create: true });
+          let out: FileSystemWritableFileStream | undefined;
           video ??= place;
-          try { await out.write(file.blob); await out.close(); }
-          catch (error) { await out.abort().catch(() => {}); await folder.removeEntry(numbered(wanted, n)).catch(() => {}); throw error; }
+          try { out = await place.createWritable(); await out.write(file.blob); await out.close(); }
+          catch (error) { await out?.abort().catch(() => {}); await folder.removeEntry(numbered(wanted, n)).catch(() => {}); throw error; }
         }
         note(null);
         return { path, video };
       } catch (error) {
+        // Refused by the browser as long as a whole file is in it.
+        if (made) await root.removeEntry(made).catch(() => {});
         note(null);
         const name = (error as Error)?.name;
         throw new Error(name === 'QuotaExceededError' ? 'На диске не хватает места.' : name === 'NotFoundError' ? `Папки «${root.name}» больше нет. Выбери другую.` : `В папку «${root.name}» не записалось. Выбери её ещё раз.`, { cause: error });

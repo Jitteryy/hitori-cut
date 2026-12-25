@@ -35,3 +35,12 @@ test('invalid source spans, cuts outside output, and removing everything fail ex
   }
   for (const [start,end] of [[0,8], [1,1], [-1,2], [7,9], [NaN,2]]) assert.throws(() => cutAudioRange(kept,start,end));
 });
+test('many cuts in a row never push the sound past its end or refuse a cut at an old seam', () => {
+  const pauses = [[1.3, 2.2], [2.6, 2.9], [3.8, 4.7], [7, 7.5], [10.3, 11.2], [13.1, 13.9], [14.8, 15.7], [16.1, 16.8], [17.4, 17.6], [18.7, 19.2], [20.7, 21.1], [22.8, 23.3], [25.7, 26], [27.7, 28.1], [29.6, 30.2], [32.3, 33.2], [35.7, 36.1]];
+  const left = pauses.reduce((ranges, [from, to]) => cutAudioRange(ranges, from, to), audioRanges(282.3, 0));
+  assert.equal(left.length, pauses.length + 1); assert.deepEqual(audioRanges(282.3, 0, left), left);
+  assert.ok(Math.abs(audioLength(left) - (282.3 - pauses.reduce((sum, [from, to]) => sum + to - from, 0))) < 1e-6);
+  // Every seam can be cut again from both sides, and no crumb stays behind.
+  let at = 0; for (const { duration } of left.slice(0, -1)) { at += duration; for (const [from, to] of [[at - .2, at], [at, at + .2]]) assert.ok(cutAudioRange(left, from, to).every(range => range.duration > 1e-3), `${from}`); }
+  assert.throws(() => audioRanges(282.3, 0, [{ start: 282, duration: .301 }]), /Звуковые фрагменты/);
+});

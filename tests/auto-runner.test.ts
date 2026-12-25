@@ -44,7 +44,7 @@ function world(scans:Record<string,Scan|ScanProblem>,change:Partial<Deps>={}){
     url:()=>'blob:'+(++urls),revoke:u=>{revoked.push(u);},now:()=>clock+=10,...change,
   };
   const runner=createRunner(deps),memory=():Memory=>readMemory(disk);
-  return {runner,log,revoked,used,memory,sounds,archived};
+  return {runner,log,revoked,used,memory,sounds,archived,disk};
 }
 const never=(signal?:AbortSignal)=>new Promise<never>((_,reject)=>signal?.addEventListener('abort',()=>reject(new DOMException('stop','AbortError')),{once:true}));
 
@@ -208,6 +208,22 @@ test('with nothing new in the feed the used clips give another edit, but only on
   // Without earlier reels there is nothing to offer.
   const none=world({});await none.runner.auto();assert.equal(none.runner.get().problem?.offer,undefined);
 });
+const spread=(n:number)=>Object.fromEntries(Array.from({length:n},(_,i)=>['3x'+String.fromCharCode(97+i).repeat(13),scan(Array.from({length:8},(_,k)=>Math.round((4+k*(5.3+i*.17)+((k*7+i*3)%5)*.37)*100)/100))]));
+test('used clips whose files are gone do not stand in the way of the others',async()=>{
+  const scans=spread(7),ids=Object.keys(scans),gone=new Set(ids.slice(0,4)),asked:string[]=[],w=world(scans,{download:async c=>{asked.push(c.id);if(gone.has(c.id))throw new Error('Файла больше нет.');return file(c.id);}});
+  w.runner.markUsed(ids.map(i=>'https://www.kuaishou.com/short-video/'+i).join(' '));
+  assert.equal(await w.runner.again(),false);assert.equal(w.runner.get().problem?.kind,'download');assert.deepEqual(asked,ids.slice(0,4));
+  assert.equal(await w.runner.again(),true,'the next press goes on behind them');assert.deepEqual(asked.slice(4),[ids[4]]);
+  // Without a connection nothing is held against the clips.
+  const offline=world(scans,{download:async()=>{throw new TypeError('network');}});offline.runner.markUsed(ids.map(i=>'https://www.kuaishou.com/short-video/'+i).join(' '));
+  assert.equal(await offline.runner.again(),false);assert.deepEqual(offline.memory().unsuitable,[]);
+});
+test('of the used clips of one author every one gets its turn, not only the best three',async()=>{
+  const scans=spread(6),ids=Object.keys(scans),w=world(scans,{library:async()=>ids.map((id,i)=>clip(id,{author:'один',clarity:1-i*.02}))});
+  w.runner.markUsed(ids.map(i=>'https://www.kuaishou.com/short-video/'+i).join(' '));
+  for(const _ of ids)assert.equal(await w.runner.again(),true);
+  assert.deepEqual(w.memory().reels.map(r=>r.clips[0]).sort(),ids);
+});
 test('a remake uses other moments of the same recording and ends with an honest answer',async()=>{
   const w=world({mine:scan(RICH)});await w.runner.edit([{file:file('mine')}]);
   const signatures=[w.runner.get().reel!.edit.signature];
@@ -248,6 +264,52 @@ test('a full archive does not lose the finished video, and it can be saved later
   assert.equal(w.runner.get().reel?.saved,false);assert.equal(w.runner.get().reel?.saveProblem,'Нет места.');
   full=false;await w.runner.keep();assert.equal(w.runner.get().reel?.saved,true);assert.equal(w.memory().reels[0].video,'video-late');
   await w.runner.keep();assert.equal(w.memory().reels.length,1);
+});
+test('the only copy of a reel does not give way to the next one until the person has it or lets it go',async()=>{
+  let full=true;const saves:string[]=[],w=world({good:scan(RICH),next:scan([5,9,15,21,30,37,44,50]),last:scan([3,8,17,24,31,39,45,52])},{archive:async(_b,name)=>{if(full)throw new Error('Архив заполнен.');saves.push(name);return {id:'video-'+saves.length};}});
+  assert.equal(await w.runner.auto(),true);const kept=w.runner.get().reel!;w.log.length=0;
+  const presses:Record<string,()=>Promise<unknown>>={auto:()=>w.runner.auto(),series:()=>w.runner.series(3),again:()=>w.runner.again(),remake:()=>w.runner.remake(),edit:()=>w.runner.edit([{file:file('next')}])};
+  for(const [name,press] of Object.entries(presses)){
+    assert.ok(!await press(),name);const {problem,reel,job}=w.runner.get();
+    assert.deepEqual([problem?.kind,problem?.offer,reel?.url,job],['unsaved','drop',kept.url,null],name);assert.match(problem!.text,/не сохранился.*Архив заполнен.*Скачай/);assert.doesNotMatch(problem!.text,/Три раза/);
+  }
+  assert.deepEqual([w.revoked,w.log,w.memory().reels.length],[[],[],1],'nothing was begun and nothing thrown away');
+  // Another sound is still the same reel.
+  assert.equal(await w.runner.resound({volumes:{music:.5}}),true);assert.equal(w.runner.get().reel!.saved,false);
+  // As soon as there is room, the press saves it by itself and goes on.
+  full=false;assert.equal(await w.runner.auto(),true);
+  assert.deepEqual(saves,[kept.name,w.runner.get().reel!.name]);assert.deepEqual(w.memory().reels.map(r=>r.video),['video-1','video-2']);
+  // Downloaded or not needed: no question any more. Another sound of it was not downloaded yet.
+  full=true;assert.equal(await w.runner.auto(),true);assert.equal(w.runner.get().reel!.saved,false);assert.equal(await w.runner.remake(),false);
+  w.runner.release();assert.equal(w.runner.get().problem,null);
+  assert.equal(await w.runner.resound({volumes:{music:.4}}),true);assert.equal(await w.runner.remake(),false);assert.equal(w.runner.get().problem?.kind,'unsaved');
+  w.runner.release();assert.equal(await w.runner.remake(),true);
+});
+test('an unsaved reel goes into the folder that was chosen since',async()=>{
+  let chosen=false;const placed:[string,string][]=[],w=world({good:scan(RICH),next:scan([5,9,15,21,30,37,44,50])},{archive:async()=>{throw new Error('Архив заполнен.');},deliver:async(_b,name,text)=>{if(!chosen)return null;placed.push([name,text]);return {path:'Готовое'};}});
+  await w.runner.auto();const kept=w.runner.get().reel!;assert.equal(kept.folder,undefined);
+  chosen=true;await w.runner.keep();
+  assert.equal(w.runner.get().reel!.folder,'Готовое');assert.equal(w.memory().reels[0].folder,'Готовое');assert.equal(placed[0][0],kept.name);assert.match(placed[0][1],new RegExp('^Название:\\n'+kept.title.replace(/[^а-яё ]/gi,'.')));
+  await w.runner.keep();assert.equal(placed.length,1,'it lies there already');
+  assert.equal(await w.runner.auto(),true,'in the folder it is safe');assert.equal(placed.length,2);
+});
+test('two open tabs keep one history: no reel is lost and no clip comes twice',async()=>{
+  let clock=1_798_000_000_000;const now=()=>clock+=10,scans={one:scan(RICH),two:scan([5,9,15,21,30,37,44,50]),three:scan([3,8,17,24,31,39,45,52])};
+  const a=world(scans,{now}),b=world(scans,{now,readMemory:()=>readMemory(a.disk),writeMemory:(m:Memory)=>writeMemory(m,a.disk)});
+  await a.runner.auto();const {id}=a.runner.get().reel!;
+  await b.runner.auto();assert.deepEqual(a.memory().reels.map(r=>r.clips[0]),['one','two'],'the second tab knows what the first one took');
+  a.runner.rate(id,'effects');assert.equal(a.memory().reels.length,2);assert.equal(a.runner.get().memory.reels.length,2);
+  b.runner.markUsed('https://www.kuaishou.com/short-video/3x'+'a'.repeat(13));assert.deepEqual(a.memory().reels[0].complaints,['effects'],'a stale copy does not take the complaint back');
+  await a.runner.auto();assert.deepEqual([a.memory().reels.map(r=>r.clips[0]),a.memory().used.length],[['one','two','three'],1]);
+});
+test('a history that the browser does not write is still good for this visit, and the page says so',async()=>{
+  let refuse=true;const w=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50]),three:scan([3,8,17,24,31,39,45,52])},{writeMemory:m=>!refuse&&writeMemory(m,w.disk)});
+  assert.equal(await w.runner.auto(),true);assert.match(w.runner.get().notice,/не записал историю роликов/);assert.equal(w.memory().reels.length,0);
+  assert.equal(await w.runner.auto(),true);assert.deepEqual(w.runner.get().memory.reels.map(r=>r.clips[0]),['one','two'],'the clip is not taken again');
+  w.runner.dismiss();w.runner.rate(w.runner.get().reel!.id,'gaps');assert.match(w.runner.get().notice,/не записал/);assert.deepEqual(w.runner.get().memory.reels.map(r=>r.complaints),[[],['gaps']]);
+  // With storage again everything of this visit is written.
+  refuse=false;assert.equal(await w.runner.auto(),true);assert.equal(w.runner.get().notice,'');assert.deepEqual(w.memory().reels.map(r=>[r.clips[0],r.complaints.length]),[['one',0],['two',1],['three',0]]);
+  refuse=true;const more=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50])},{writeMemory:()=>false});await more.runner.series(2);assert.match(more.runner.get().notice,/не записал историю/,'after a series too');
 });
 test('ratings change the next edit at once and can be forgotten',async()=>{
   const w=world({good:scan(RICH)});await w.runner.auto();const {id}=w.runner.get().reel!;

@@ -205,3 +205,161 @@ test('settings and segment order are undoable changes', () => {
   assert.deepEqual(history.undo(), reordered);
   assert.deepEqual(history.undo(), settingsEdit);
 });
+
+const footage = [{ id: 'a', duration: 20 }, { id: 'b', duration: 12 }, { id: 'c', duration: 8 }];
+const piece = (sourceId: string, start: number, duration: number, id = `${sourceId}-${start}`): EditSnapshot['segments'][number] => ({ id, sourceId, start, duration, score: 0, reason: 'fallback' });
+const montage = (segments: EditSnapshot['segments'], order: string[], patch: Partial<EditSnapshot['settings']> = {}): EditSnapshot =>
+  ({ segments, sourceOrder: order, settings: { ...DEFAULT_SETTINGS, videoCuts: true, ...patch } });
+const seen = (snapshot: EditSnapshot | null) => snapshot && snapshot.segments.map(clip => `${clip.sourceId}:${clip.start}+${clip.duration}`).join(' ');
+const on = (count: number, sound: string | null = null) => ({ recordings: footage.slice(0, count), sound });
+
+test('cuts made before another recording came can still be taken back, with the new recording in place', () => {
+  const history = createEditHistory(montage([], []));
+  const whole = { ...montage([], ['a']), settings: { ...DEFAULT_SETTINGS } };
+  history.move(whole, on(1));
+  assert.equal(history.canUndo(), false, 'the first recording begins the montage');
+  history.push(montage([piece('a', 0, 5), piece('a', 9, 11)], ['a']));
+  history.push(montage([piece('a', 0, 5), piece('a', 9, 4)], ['a']));
+  history.move(montage([piece('a', 0, 5), piece('a', 9, 4), piece('b', 0, 12, 'full-b')], ['a', 'b']), on(2));
+  assert.equal(history.canUndo(), true);assert.equal(history.canRedo(), false);
+  const back = history.undo()!;
+  assert.equal(seen(back), 'a:0+5 a:9+11 b:0+12');assert.deepEqual(back.sourceOrder, ['a', 'b']);
+  assert.equal(validateEditedVideo(footage.slice(0, 2), back.segments), null);
+  const first = history.undo()!;
+  assert.equal(first.settings.videoCuts, undefined, 'the uncut montage shows every recording whole');assert.deepEqual(first.sourceOrder, ['a', 'b']);
+  assert.equal(history.undo(), null);
+  assert.equal(seen(history.redo()), 'a:0+5 a:9+11 b:0+12');assert.equal(seen(history.redo()), 'a:0+5 a:9+4 b:0+12');assert.equal(history.redo(), null);
+});
+
+test('a removed recording leaves the cuts in the others to take back, and brings its own back when it returns', () => {
+  const both = ['a', 'b'], steps = [[piece('a', 0, 20), piece('b', 0, 12)], [piece('a', 0, 9), piece('b', 0, 12)], [piece('a', 0, 9), piece('b', 0, 6)], [piece('a', 0, 9), piece('b', 2, 4)]];
+  const history = createEditHistory(montage(steps[0], both));
+  history.reset(montage(steps[0], both), on(2));
+  for (const step of steps.slice(1)) history.push(montage(step, both));
+  history.move(montage([piece('a', 0, 9)], ['a']), on(1));
+  assert.equal(seen(history.undo()), 'a:0+20', 'steps that only cut the removed recording are no dead presses');
+  assert.equal(history.canUndo(), false);
+  assert.equal(seen(history.redo()), 'a:0+9');assert.equal(history.canRedo(), false);
+  history.push(montage([piece('a', 1, 8)], ['a']));
+  history.returning('b', [piece('b', 2, 4)]);
+  history.move(montage([piece('a', 1, 8), piece('b', 2, 4)], both), on(2));
+  assert.equal(seen(history.undo()), 'a:0+9 b:2+4', 'nobody put the whole recording back');
+  // Its own cuts are here again, each a step.
+  for (const step of steps.slice(0, -1).reverse()) assert.equal(seen(history.undo()), seen(montage(step, both)));
+  assert.equal(history.undo(), null);
+});
+
+test('a montage left without a piece by a removed recording shows the others whole, not an empty track', () => {
+  const both = ['a', 'b'], history = createEditHistory(montage([], []));
+  history.reset(montage([piece('a', 0, 20), piece('b', 0, 12)], both), on(2));
+  history.push(montage([piece('a', 0, 9), piece('b', 0, 12)], both));
+  history.push(montage([piece('b', 0, 12)], both));
+  history.push(montage([piece('b', 0, 5)], both));
+  history.move({ ...montage([], ['a']), settings: { ...DEFAULT_SETTINGS, videoCuts: false } }, on(1));
+  const back = history.undo()!;
+  assert.equal(seen(back), 'a:0+9');assert.equal(seen(history.undo()), 'a:0+20');assert.equal(history.undo(), null);history.redo();
+  assert.equal(history.redo()!.settings.videoCuts, false);
+});
+
+test('another main sound keeps the cuts of the picture to take back and never gets the cuts of the sound before it', () => {
+  const words = { soundId: 'sound-' + '1'.repeat(64), words: [{ start: 0, end: 1, text: 'раз' }] }, one = 'sound-' + '1'.repeat(64), two = 'sound-' + '2'.repeat(64);
+  const picture = [[piece('a', 0, 20)], [piece('a', 0, 10)]], cut = [{ start: 3, duration: 4 }], layer = { soundId: two, name: 'Бит', start: 1, volume: .3 };
+  const history = createEditHistory(montage([], []));
+  history.reset(montage(picture[0], ['a'], { voiceSubtitles: words }), on(1, one));
+  history.push(montage(picture[0], ['a'], { voiceSubtitles: words, musicRanges: cut }));
+  history.push(montage(picture[0], ['a'], { voiceSubtitles: words, musicRanges: cut, soundLayers: [layer] }));
+  history.push(montage(picture[1], ['a'], { voiceSubtitles: words, musicRanges: cut, soundLayers: [layer] }));
+  // The layer becomes the main sound.
+  history.move(montage(picture[1], ['a'], { musicStart: 2, soundLayers: [] }), on(1, two));
+  const back = history.undo()!;
+  assert.equal(seen(back), 'a:0+20');assert.deepEqual([back.settings.musicStart, back.settings.musicRanges, back.settings.voiceSubtitles, back.settings.soundLayers], [2, undefined, undefined, []]);
+  const first = history.undo();
+  assert.equal(first?.settings.soundLayers, undefined, 'the step before the layer');assert.equal(first?.settings.musicRanges, undefined);
+  assert.equal(history.undo(), null, 'a cut of the other sound is no dead press');
+  history.redo();history.redo();
+  history.move(montage(picture[1], ['a'], { voiceSubtitles: words, musicRanges: cut, soundLayers: [] }), on(1, one));
+  const steps = [];for (let step = history.undo(); step; step = history.undo()) steps.push([seen(step), step.settings.musicRanges?.length ?? 0, step.settings.soundLayers?.length ?? 0]);
+  assert.deepEqual(steps, [['a:0+10', 1, 1], ['a:0+20', 1, 1], ['a:0+20', 1, 0], ['a:0+20', 0, 0]], 'the sound that is back has its cuts to take back too');
+});
+
+test('a cut undone while a recording was away can be redone when it is back', () => {
+  const both = ['a', 'b'], whole = [piece('a', 0, 20), piece('b', 0, 12)], history = createEditHistory(montage([], []));
+  history.reset(montage(whole, both), on(2));
+  history.push(montage([piece('a', 0, 9), piece('b', 0, 12)], both));
+  history.move(montage([piece('a', 0, 9)], ['a']), on(1));
+  assert.equal(seen(history.undo()), 'a:0+20', 'the removal is no step, the press takes the cut');
+  history.returning('b', [piece('b', 0, 12)]);history.move(montage(whole, both), on(2));
+  assert.equal(seen(history.redo()), 'a:0+9 b:0+12');assert.equal(history.redo(), null);
+  // Volumes that came together with a recording are a step of their own, before the undone cut.
+  history.undo();history.move(montage([...whole, piece('c', 0, 8)], ['a', 'b', 'c'], { gameVolume: 1 }), on(3));
+  assert.equal(history.undo()!.settings.gameVolume, DEFAULT_SETTINGS.gameVolume);assert.equal(history.redo()!.settings.gameVolume, 1);
+  assert.equal(seen(history.redo()), 'a:0+9 b:0+12 c:0+8');
+});
+
+test('without a main sound neither its cuts nor its volume come back, and it finds both again', () => {
+  const one = 'sound-' + '1'.repeat(64), cut = [{ start: 3, duration: 4 }], whole = [piece('a', 0, 20)], short = [piece('a', 0, 9)], history = createEditHistory(montage([], []));
+  // A project opened before its sound keeps the cuts for it.
+  history.reset(montage(whole, ['a'], { musicRanges: cut }), on(1));
+  history.move(montage(whole, ['a'], { musicRanges: cut }), on(1, one));
+  history.push(montage(whole, ['a'], { musicRanges: cut, musicVolume: .5 }));history.push(montage(short, ['a'], { musicRanges: cut, musicVolume: .5 }));
+  history.move(montage(short, ['a'], { musicVolume: .5 }), on(1));
+  const back = history.undo()!;
+  assert.equal(seen(back), 'a:0+20');assert.equal(back.settings.musicRanges, undefined);assert.equal(history.undo(), null, 'the volume of a sound that is not there is a dead press');
+  history.move(montage(whole, ['a'], { musicRanges: cut, musicVolume: .5 }), on(1, one));
+  assert.equal(seen(history.redo()), 'a:0+9');history.undo();
+  const first = history.undo()!;assert.equal(first.settings.musicVolume, DEFAULT_SETTINGS.musicVolume);assert.deepEqual(first.settings.musicRanges, cut);
+});
+
+test('a new recording stands last in the steps before a swap as well', () => {
+  const history = createEditHistory(montage([], [])), [a, b, c] = footage;
+  history.reset(montage([piece('a', 0, 20), piece('b', 0, 12)], ['a', 'b']), on(2));
+  history.push(montage([piece('b', 0, 12), piece('a', 0, 20)], ['b', 'a']));
+  history.move(montage([piece('b', 0, 12), piece('a', 0, 20), piece('c', 0, 8)], ['b', 'a', 'c']), { recordings: [b, a, c], sound: null });
+  const back = history.undo()!;
+  assert.deepEqual(back.sourceOrder, ['a', 'b', 'c']);assert.equal(seen(back), 'a:0+20 b:0+12 c:0+8');
+});
+
+test('a step that cannot stand beside the new recording is passed over', () => {
+  const many = Array.from({ length: 100 }, (_, i) => piece('a', i / 5, .2, 'p' + i)), history = createEditHistory(montage([], []));
+  history.reset(montage([piece('a', 0, 20)], ['a']), on(1));
+  history.push(montage(many, ['a']));history.push(montage(many.slice(0, 50), ['a']));
+  history.move(montage([...many.slice(0, 50), piece('b', 0, 12, 'full-b')], ['a', 'b']), on(2));
+  const back = history.undo()!;
+  assert.equal(seen(back), 'a:0+20 b:0+12');assert.equal(history.redo()!.segments.length, 51);
+});
+
+test('one drag of a slider is one undo step and never pushes earlier cuts out of the history', () => {
+  const history = createEditHistory(snapshot());
+  history.push(snapshot(1), 1); // the cut
+  const volume = (value: number, press: number) => { const next = snapshot(1); next.settings.gameVolume = value; history.push(next, press); };
+  for (let percent = 21; percent <= 90; percent++) volume(percent / 100, 2);
+  volume(.5, 3); volume(.6, 3); // the same slider taken once more
+  assert.equal(history.undo()!.settings.gameVolume, .9);
+  volume(.7, 3); volume(.8, 3); // Ctrl+Z with the button still held, then the hand goes on
+  assert.equal(history.undo()!.settings.gameVolume, .9);
+  assert.deepEqual(history.undo(), snapshot(1)); // before the drag, not somewhere in it
+  assert.equal(history.redo()!.settings.gameVolume, .9);
+  history.undo();
+  volume(.4, 4); volume(.2, 4); // there and back leaves no step that does nothing
+  assert.deepEqual(history.undo(), snapshot());
+  assert.equal(history.canUndo(), false);
+});
+
+test('only one number or text joins a step: cuts, switches, presets and another field stay apart', () => {
+  const history = createEditHistory(snapshot());
+  // Everything within one press, as with the keyboard alone.
+  const set = (patch: Partial<EditSnapshot['settings']>) => { const now = history.current(); history.push({ ...now, settings: { ...now.settings, ...patch } }, 1); };
+  const title = (text: string, enabled = true) => set({ introTitle: { enabled, text } });
+  const states = [history.current()], step = () => states.push(history.current());
+  title(''); step();
+  title('Р'); title('Ра'); title('Раз'); step();
+  title('Раз', false); step();
+  set({ musicVolume: .5 }); set({ musicVolume: .4 }); step();
+  set({ gameVolume: .5 }); set({ gameVolume: .4 }); step();
+  set({ format: 'landscape', fit: 'contain' }); step();
+  for (const duration of [30, 20, 10]) { set({ musicRanges: [{ start: 0, duration }] }); step(); }
+  for (const start of [3, 4]) { const now = history.current(); now.segments[0].start = start; history.push(now, 1); step(); }
+  for (const state of states.slice(0, -1).reverse()) assert.deepEqual(history.undo(), state);
+  assert.equal(history.undo(), null);
+  for (const state of states.slice(1)) assert.deepEqual(history.redo(), state);
+});

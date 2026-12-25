@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSPropertie
 import {Ability,useLack} from './Ability';
 import ArchiveFrame from './ArchiveFrame';
 import {runner} from './auto/live';
-import {MAX_LOOK,MIN_LOOK,openKit,readKit,useVoice,voiceCandidates,voiceTurns,writeKit,type Kit,type VoiceKit} from './auto/kit';
+import {changedKit,MAX_LOOK,MIN_LOOK,openKit,readKit,useVoice,voiceCandidates,voiceTurns,writeKit,type Kit,type VoiceKit} from './auto/kit';
 import {DEFAULT_INVITE,DEFAULT_POST,MAX_POST,parseHeadings,postText,type InviteTexts} from './auto/invite';
 import {countRatings,usedClips,type Complaint,type ReelRecord} from './auto/memory';
 import {describeRules} from './auto/ratings';
@@ -64,7 +64,8 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
   useEffect(()=>()=>{if(past)URL.revokeObjectURL(past.url);},[past]);
   // Whoever watches an earlier reel of a series is not interrupted by the next one.
   useEffect(()=>{if(reel&&!(series&&series.total!==1))setPast(null);},[reel?.id]);
-  function change(next:Kit,note=''){try{writeKit(next);setKit(next);setTrouble(note);}catch(error){setTrouble(messageOf(error));}}
+  /** `before` is what the wish was built on. */
+  function change(wanted:Kit,note='',before=kit){try{const next=changedKit(before,wanted);writeKit(next);setKit(next);setTrouble(note);}catch(error){setTrouble(messageOf(error));}}
   // While only the sound is made again, the reel stays on the screen.
   const busy=!!job||blocked||opening,work=job?.mode==='sound'?null:job;
   function start(task:()=>Promise<boolean>){if(busy)return;setTrouble('');setPast(null);setPage('reel');void task();}
@@ -111,7 +112,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
     <h1 className="sr-only" id="auto-title">Автомонтаж</h1>
     <input ref={picker} type="file" accept="video/*,.mkv" multiple hidden onChange={e=>pick(e.target.files)}/>
     {shown&&(past||!work)&&<InBar side="right">{reel&&!past&&(reel.saved||reel.folder)&&<p className="bar-note"><Glyph name="check" size={15}/><span>{series&&series.made.length>1?`Готово роликов: ${series.made.length}`:`${reel.draft?'Черновик собран':'Собрано'} за ${elapsedLabel(reel.seconds*1000)}`}, {reel.folder?`${series&&series.made.length>1?'лежат':'лежит'} в папке «${reel.folder}»`:`${series&&series.made.length>1?'копии':'копия'} в «Моих видео»`}</span></p>}
-      <a className={`btn auto-download${kept?'':' solid'}`} href={sounding&&!past?undefined:shown.url} aria-disabled={sounding&&!past||undefined} role="link" download={shown.name}><Icon name="down"/>Скачать MP4</a></InBar>}
+      <a className={`btn auto-download${kept?'':' solid'}`} href={sounding&&!past?undefined:shown.url} aria-disabled={sounding&&!past||undefined} role="link" download={shown.name} onClick={()=>{if(!past&&!sounding)runner.release();}}><Icon name="down"/>Скачать MP4</a></InBar>}
     <aside className="bin" aria-label="Готовые ролики">
       {shown&&!work&&<div className="bin-make auto-actions">{keys}<div className="bin-more">{howMany}<FolderChoice/></div></div>}
       <div className="bin-title"><h2>Готовые ролики</h2>{going&&going.total!==1?<span>{going.made.length}{going.total?` из ${going.total}`:' в этот раз'}</span>:recent.length>0&&<span>{recent.length}</span>}</div>
@@ -121,7 +122,8 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
       {work&&!past?<Working/>:shown?<Monitor id={past?past.record.id:reel!.id} url={shown.url} label="Готовый ролик" marks={past?[]:reel!.parts.plan.kills} onVideo={setVideo}>{work&&<StillWorking onBack={()=>setPast(null)}/>}</Monitor>:
         <div className="start"><h2>{count===1?'Новый ролик':'Новые ролики'}</h2><p>Найду в ленте свежий бой с читами, оставлю одни киллы и положу сверху твою озвучку, выстрелы, музыку и субтитры.</p><Ability lack={lack}/><div className="start-keys auto-actions">{keys}</div><div className="start-more">{howMany}<FolderChoice/></div></div>}
       {!!said&&(!work||trouble)&&<div className="stage-note" role={trouble||problem?'alert':'status'}><p className={trouble||problem?'auto-problem':'auto-note'}>{said}</p><div>
-        {!trouble&&problem?.offer&&<button type="button" className="btn solid" disabled={busy} onClick={()=>start(problem.offer==='again'?runner.again:runner.draft)}>{problem.offer==='again'?'Собрать из прошлых роликов':'Собрать черновик по звуку'}</button>}
+        {!trouble&&(problem?.offer==='drop'?<button type="button" className="btn" disabled={busy} onClick={runner.release}>Он не нужен</button>
+          :problem?.offer&&<button type="button" className="btn solid" disabled={busy} onClick={()=>start(problem.offer==='again'?runner.again:runner.draft)}>{problem.offer==='again'?'Собрать из прошлых роликов':'Собрать черновик по звуку'}</button>)}
         {!trouble&&problem?.rest&&<button type="button" className="btn" disabled={busy} onClick={()=>start(()=>runner.auto(true))}>Взять новый как есть</button>}
         <button type="button" className="text-button" onClick={()=>{setTrouble('');runner.dismiss();}}>Понятно</button></div></div>}
     </div>
@@ -133,7 +135,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
           {lostTunes&&!lostTunes.silent&&<section><p className="auto-note" role="status">{lostTunes.text}</p></section>}
           {blocked&&!work&&<section><p className="auto-note">Сейчас занят редактор. Кнопки включатся, когда он закончит.</p></section>}
           {past?<Past record={past.record} post={postText(kit.post,past.record.title,past.record.invite)} onBack={reel?()=>setPast(null):undefined}/>
-            :reel&&!work?<Finished reel={reel} post={postText(kit.post,reel.title,reel.invite)} busy={busy} onEdit={()=>void edit()} rate={memory.reels.find(r=>r.id===reel.id)?.complaints??[]} rules={describeRules(countRatings(memory))}/>:<Coming kit={kit} voice={voice} many={turns.length} onSound={()=>setPage('sound')}/>}
+            :reel&&!work?<Finished reel={reel} post={postText(kit.post,reel.title,reel.invite)} busy={busy} onEdit={()=>void edit()} rate={memory.reels.find(r=>r.id===reel.id)?.complaints??[]} rules={describeRules(countRatings(memory),kit.look)}/>:<Coming kit={kit} voice={voice} many={turns.length} onSound={()=>setPage('sound')}/>}
         </>}
         {page==='sound'&&<Sound kit={kit} voice={voice} busy={blocked||opening} reel={past||work?null:reel} job={job} blocked={blocked||opening} work={adding} onChange={change}/>}
         {page==='settings'&&<Settings kit={kit} busy={blocked||opening} onChange={change}/>}
@@ -248,9 +250,9 @@ function Setup({kit,lost,lack,blocked,dropped,onReady}:{kit:Kit;lost:string;lack
 }
 
 /** Everything that is heard. With a finished reel the volumes change that reel and stay for the next ones. */
-function Sound({kit,voice,busy,reel,job,blocked,work,onChange}:{kit:Kit;voice:VoiceKit;busy:boolean;reel:Reel|null;job:Job|null;blocked:boolean;work:ReturnType<typeof useSoundWork>;onChange:(kit:Kit)=>void}){
+function Sound({kit,voice,busy,reel,job,blocked,work,onChange}:{kit:Kit;voice:VoiceKit;busy:boolean;reel:Reel|null;job:Job|null;blocked:boolean;work:ReturnType<typeof useSoundWork>;onChange:(kit:Kit,note?:string,before?:Kit)=>void}){
   return <>
-    {reel?.sound?<ReelSound sound={reel.sound} job={job} kit={kit} disabled={blocked||!!job&&job.mode!=='sound'} onKit={onChange}/>:<fieldset disabled={busy}><SoundSettings kit={kit} onKit={onChange}/></fieldset>}
+    {reel?.sound?<ReelSound sound={reel.sound} job={job} kit={kit} disabled={blocked||!!job&&job.mode!=='sound'} onKit={next=>onChange(next,'',readKit())}/>:<fieldset disabled={busy}><SoundSettings kit={kit} onKit={onChange}/></fieldset>}
     <Voices kit={kit} next={voice.soundId} heard={reel?.voice.soundId} busy={busy} work={work} onKit={onChange}/>
   </>;
 }

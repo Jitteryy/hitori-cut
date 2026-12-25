@@ -28,7 +28,7 @@ export type Names = {
 };
 export type Bars = Pick<Borders, 'top' | 'bottom'>;
 export const CLEAN: Names = { cut: 0, left: false };
-export type NamesMessage = { names: Names; problem?: undefined } | { names?: undefined; problem: string };
+export type NamesMessage = { names: Names; problem?: undefined } | { names?: undefined; problem: string } | { /** Only a sign of life. */ progress: number; names?: undefined; problem?: undefined };
 /** Nobody else is advertised, and enough of the picture is left. Otherwise another recording is better. */
 export const nameless = (names?: Names): boolean => !names || !names.left && names.cut <= GOOD;
 /** The visible middle of the recording, small. */

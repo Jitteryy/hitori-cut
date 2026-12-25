@@ -7,7 +7,7 @@ export const BATCH = 10, BATCHES = 3;
  * The small adapter to the feed. The search service has already checked moving frames of every clip here;
  * this only decides which originals are worth downloading first. It reads the votes and never changes them.
  */
-export function shortlist(clips: readonly Clip[], feedback: Feedback, avoid: ReadonlySet<string>, rules: Rules, length: number, poor: ReadonlySet<string> = new Set(), limit = BATCH): Clip[] {
+export function shortlist(clips: readonly Clip[], feedback: Feedback, avoid: ReadonlySet<string>, rules: Rules, length: number, poor: ReadonlySet<string> = new Set(), limit = BATCH, /** So many clips of one author. */ each = 3): Clip[] {
   const all = [...clips], hidden = hiddenClips(feedback), taste = learnTaste(all, feedback), newest = Math.max(1, ...all.map(c => c.added));
   const value = (c: Clip) => {
     // A reel needs several fights: about one checked moment for every three seconds of voice.
@@ -25,6 +25,6 @@ export function shortlist(clips: readonly Clip[], feedback: Feedback, avoid: Rea
     seen.add(copy);
     const n = authors.get(c.author ?? c.id) ?? 0;
     authors.set(c.author ?? c.id, n + 1);
-    return n < 3;
+    return n < each;
   }).slice(0, limit).map(({ c }) => c);
 }

@@ -33,6 +33,10 @@ test('a clip taken out by hand stays out, even when an old list still has it',()
   assert.match(first,/^3x[a-z0-9]{13}$/);
   assert.deepEqual(ids(parseLibrary(library([item(1,{id:first}),item(2)])).clips),[id(2)]);
 });
+test('one damaged style costs only itself, not the whole feed',()=>{
+  const {clips}=parseLibrary(library([item(1,{v:'fwAAA'}),item(2,{v:'fwAA='}),item(3)]));
+  assert.deepEqual(clips.map(c=>[c.id,c.style]),[[id(1),[]],[id(2),[]],[id(3),[1,0,0]]]);
+});
 test('the library is requested without cookies or a referrer and an error is not an empty feed',async t=>{
   const seen:RequestInit[]=[];let status=200;
   t.mock.method(globalThis,'fetch',async(url:string,init:RequestInit)=>{

@@ -45,7 +45,7 @@ export const confirmed = (e: Pick<FightEvent, 'kind' | 'confidence'>): boolean =
 export const grounded = (edit: AutoEdit): boolean => edit.eliminations + edit.knocks >= 2 && edit.guesses <= edit.scenes.length / 2;
 
 /** A pause longer than this is only worth watching when the next enemy is in sight before he falls. */
-const UNSEEN = { pause: 1.2, sight: .5 };
+const PAUSE = 1.2;
 const TOGETHER = 3, LONGEST = 7, FRESH = 1, LEAD = .7, TAIL = .45, PUNCH = 1.07;
 /** Kept free at every border: a piece grows by up to one output frame when its length is rounded. */
 const EDGE = .04;
@@ -75,7 +75,7 @@ export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scen
     if (!usable(event)) continue;
     const group = groups[groups.length - 1], before = group?.[group.length - 1];
     // Nobody waits in front of an empty wall for a line of text.
-    const pause = before ? event.result - before.result : 0, empty = !taste.whole && pause > UNSEEN.pause && (event.seen ?? Infinity) < UNSEEN.sight;
+    const pause = before ? event.result - before.result : 0, empty = !taste.whole && pause > PAUSE && (event.seen ?? Infinity) < SEEN;
     if (before && all[i - 1] === before && pause <= TOGETHER && !empty && shotOf(before.result) === shotOf(event.result)) group.push(event);
     else groups.push([event]);
   }

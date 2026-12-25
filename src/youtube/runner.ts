@@ -121,7 +121,7 @@ const GIVE_UP = 3;
 /** A router that starts anew or a source that refuses for a while must not end a night of work: so long a chain waits before every new try, almost an hour in all. */
 const AWAY = [30, 60, 120, 300, 600, 600, 600, 600].map(seconds => seconds * 1000);
 /** A cover that takes longer is not worth waiting for. */
-const DRAWING = 210_000;
+const DRAWING = 270_000;
 /** The check opens a few frames. A decoder that says nothing for so long never will. */
 const CHECKING = 120_000;
 
@@ -453,7 +453,7 @@ export function createFilmRunner(deps: Deps) {
     const picture = { project, film: made.file, seconds: made.seconds, recordings, title: outline.title, facts: outline.facts, ...told(project, used) };
     let [cover, ...spare]: readonly Blob[] = former?.cover ? [former.cover.blob, ...former.spare] : [], coverProblem: string | undefined;
     if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed }); } catch (error) { coverProblem = messageOf(error); } }
-    const placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project) }, title = outline.title;
+    const placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
     let video: string | undefined, saveProblem: string | undefined, folder: string | undefined, folderProblem: string | undefined;
     say('Видео готово, сохраняю');
     try { folder = await deps.save?.(filesOf({ title, file: made.file, covers: cover ? [cover, ...spare] : [], ...texts }), title.split(' | ')[0].slice(0, 90)) ?? undefined; } catch (error) { folderProblem = messageOf(error); }
@@ -510,7 +510,8 @@ export function createFilmRunner(deps: Deps) {
           continue;
         }
         const why = state.problem, away = why?.kind === 'offline' || why?.kind === 'download';
-        if (why && ['busy', 'codec', 'music'].includes(why.kind)) { end({}); return made > 0; }
+        // Another try would only meet the same.
+        if (why && ['busy', 'codec', 'music', 'empty'].includes(why.kind)) { end({}); return made > 0; }
         if (away ? lost >= AWAY.length : ++failed >= GIVE_UP) { end({ problem: { kind: why?.kind ?? 'render', text: `${away ? 'Почти час ничего не скачивается' : 'Три раза подряд не вышло'}, поэтому остановил.${made ? ` Готово: ${count()}.` : ''} ${why?.text ?? ''}`.trim(), offers: [] } }); return made > 0; }
         await (deps.pause ?? wait)(away ? AWAY[lost++] : 2_000, signal);
         if (signal.aborted) { end({ notice: made ? `Остановлено. Готово: ${count()}.` : 'Остановлено.', problem: null }); return made > 0; }

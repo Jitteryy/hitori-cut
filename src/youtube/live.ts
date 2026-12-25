@@ -16,6 +16,7 @@ import { filmCovers } from './film-cover';
 import { addAside, readAside, readPast, readStock, writePast, writeStock } from './keep';
 import { loadMatches } from './matches';
 import { isSiteTune, loadSiteTune, SITE_TUNES, tuneFor } from './music-library';
+import { isRecorded } from './narrator';
 import { filmTrouble, renderYouTube } from './render';
 import { createFilmRunner, type Tune } from './runner';
 import { speak } from './speech';
@@ -48,7 +49,7 @@ export const filmRunner = createFilmRunner({
   kit: readKit, memory: () => runner.get().memory, note: runner.note, stock: readStock, writeStock,
   library: freshClips, matches: loadMatches, known: fetchFacts, feedback: loadFeedback, download: downloadClip,
   seconds: async (file, signal) => (await getVideoMetadata(file, signal)).duration,
-  scan: scanVideo, stills: findStills, closer: lookCloser, inspect: (file, pieces, signal) => inspectPieces(file, pieces, signal, true), watch: readCounter, speak, tune,
+  scan: scanVideo, stills: findStills, closer: lookCloser, inspect: (file, pieces, signal) => inspectPieces(file, pieces, signal, true), watch: readCounter, speak, says: isRecorded, tune,
   trouble: filmTrouble, render: renderYouTube, verify: checkFilm, cover: filmCovers, keepCover,
   archive: saveVideo, drop: deleteVideo, save: async (files, inside) => await saveFolder.state() ? saveFolder.save(files, inside) : null,
   readPast, writePast, aside: readAside, putAside: id => addAside(id),

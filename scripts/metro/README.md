@@ -25,6 +25,18 @@ The rule was applied to 19 375 clips that the real search had found and that nev
 
 The library started with 53 clips that were all confirmed by eye. Everything after that is added by the network alone.
 
+On 25 December 2026 a wide search asked 14 099 questions, none of them among the 12 000 the library remembered, and brought 5 788 clips the library had not seen:
+
+- the rule accepted 11. All 11 show a cheat in Metro Royale;
+- 6 of the 11 were left out by eye: names of foreign cheat shops or bots over the whole picture, or a cheat menu that covers it. The network does not know what an advert is, so clips added by the network alone can carry one;
+- the first half of the questions brought 4 111 new clips and the second half 1 571, so this search is close to its end.
+
+## Whole matches
+
+`scripts/metro_matches.py` looks for recordings of 8 to 40 minutes. The rule is the one above and four more conditions: a cheat on at least a quarter of the frames, in at least five of eight equal parts of the recording, the game on at least 70 % of the frames, and a picture at least 1.2 times as wide as it is high.
+
+Of the 187 recordings of that length found on 25 December 2026 none passed. The clearest one reached .58 where .9 is needed, and it is PUBG for the computer. People who show a cheat post short clips; the longest one in the library lasts 4 minutes and 20 seconds. An original of 12 to 18 minutes weighs 115 to 489 MB.
+
 ## Limits
 
 - Thin lines on a distant enemy can be lost at 800 × 448. A clip without two clear frames is rejected.

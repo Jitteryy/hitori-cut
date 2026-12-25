@@ -711,7 +711,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           (completed + clip.duration * fraction) / plan.duration, message);
         let native: File | null = null;
         if (full && clip.source.file.size <= NATIVE_RENDER_INPUT_LIMIT) {
-          clarity ??= openClarity();
+          if (clarity === undefined) clarity = openClarity(); // One answer for the whole video: null means that this browser has none.
           // Null alone permits software fallback. Codec/data/timeout failures must
           // remain visible rather than silently restarting an expensive encode.
           native = await nativeEncodeVideo(clip.source.file, {

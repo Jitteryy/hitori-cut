@@ -37,11 +37,17 @@ export function countLight(data: Uint8ClampedArray, counts: Uint32Array): void {
   for (let i = 0; i < data.length; i += 4) counts[(data[i] * 54 + data[i + 1] * 183 + data[i + 2] * 19) >> 8]++;
 }
 
-/** The same in the words of CSS, close enough for a preview and for the blurred fill. */
+/** The brightness that a point gets, without what depends on its surroundings. */
+export function graded({ black, white, gamma }: Grade, v: number): number {
+  const t = Math.min(1, Math.max(0, (v - black) / (white - black))) ** gamma;
+  return t + CURVE * (t * t * (3 - 2 * t) - t);
+}
+/** The same in the words of CSS for a preview, the blurred fill and a browser without the graphics card: the straight line that lies closest to the curve. Black stays black. */
 export function gradeFilter(grade: Grade | undefined): string {
   if (!grade) return '';
-  const { black, white, gamma } = grade, contrast = 1 + 2 * black / (white - black), lift = .25 ** (gamma - 1);
-  return `brightness(${short(lift / ((white - black) * contrast))}) contrast(${short(contrast * (1 + CURVE * .4))}) saturate(${COLOUR})`;
+  const points = Array.from({ length: 17 }, (_, i) => .05 + i * .05).map(v => [v, graded(grade, v)] as const), mean = (of: (p: readonly [number, number]) => number) => points.reduce((sum, p) => sum + of(p), 0) / points.length;
+  const v = mean(p => p[0]), t = mean(p => p[1]), slope = mean(p => (p[0] - v) * (p[1] - t)) / mean(p => (p[0] - v) ** 2), rise = Math.min(0, t - slope * v), steep = rise ? slope : mean(p => p[0] * p[1]) / mean(p => p[0] ** 2), contrast = 1 - 2 * rise;
+  return `brightness(${short(steep / contrast)}) contrast(${short(contrast)}) saturate(${COLOUR})`;
 }
 /** The same for FFmpeg: a table for the brightness of ordinary video, 16..235, and a little more colour. */
 export function gradeLut({ black, white, gamma }: Grade): string {

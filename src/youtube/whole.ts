@@ -70,11 +70,15 @@ function faded(light: readonly number[], dies: (seconds: number) => boolean): nu
   while (n < FADE && light[n] < usual) n++;
   return n && n < FADE && !dies(n * LIGHT_STEP) ? n * LIGHT_STEP : 0;
 }
+/** A change of the whole picture this early ends the clip's own cover. */
+const COVER = .5;
 /** What is left of a recording without its loading pictures, black moments and empty ends. */
 function shown({ scan, still = [] }: Material): Range[] {
   const own = scan.events.filter(e => e.own).map(e => e.result), full = Math.floor(scan.duration / LIGHT_STEP), rest = scan.duration - full * LIGHT_STEP;
   const into = faded(scan.light, s => own.some(t => t < s + 1)), out = faded(scan.light.slice(0, full).reverse(), s => own.some(t => t > scan.duration - rest - s - .4));
-  let left: Range[] = [{ start: into, end: scan.duration - (out ? rest + out : .05) }];
+  // Some clips open on their own cover: a few frames with a big title, then the whole picture changes.
+  const cover = scan.jumps.filter(j => j < COVER).pop();
+  let left: Range[] = [{ start: Math.max(into, cover === undefined ? 0 : cover + .04), end: scan.duration - (out ? rest + out : .05) }];
   const dark: Range[] = scan.light.flatMap((level, i) => level < 10 ? [{ start: i * LIGHT_STEP, end: (i + 1) * LIGHT_STEP }] : []);
   // A still picture is found to half a second; where the whole picture changes at once is known to the frame.
   const near = (time: number, back: number, on: number) => scan.jumps.filter(j => j > time - back && j < time + on);
@@ -102,6 +106,19 @@ function fightsOf({ scan, fired }: Material, pieces: readonly Range[]): { fights
   return { fights, results: results.map(e => ({ at: e.result, kill: confirmed(e) })), doubts };
 }
 
+/** Nobody waits much longer than `most` seconds for the next hit in a film of several clips. So much stays behind a hit and before the next one. */
+const CALM = { most: 35, after: 15, before: 10 };
+/** The middles of the longest stretches without a hit, the longest first and only as many as the film can spare. */
+function dull(left: readonly Range[], sections: readonly (Range & { hits: readonly number[] })[]): Range[] {
+  const quiet = sections.flatMap(({ start, end, hits }) => {
+    const all = [start - CALM.after, ...hits, end + CALM.before];
+    return all.slice(1).flatMap((to, i) => to - all[i] > CALM.most ? [{ start: all[i] + CALM.after, end: to - CALM.before }] : []);
+  }).sort((a, b) => b.end - b.start - (a.end - a.start)), out: Range[] = [];
+  let spare = length(left) - WHOLE.film - 10;
+  for (const { start, end } of quiet) if (spare > 8) { const to = Math.min(end, start + spare); out.push({ start, end: to }); spare -= to - start; }
+  return out;
+}
+
 /** The whole picture: every piece of the recordings with its speed and its place in the film. */
 export function filmOf(given: Material | readonly Material[]): Film {
   const all = [given].flat() as Material[], parts: Film['parts'] = [], left: Range[] = [], fights: Fight[] = [], results: { at: number; kill: boolean }[] = [], doubts: number[] = [], windows: Range[] = [];
@@ -113,6 +130,10 @@ export function filmOf(given: Material | readonly Material[]): Film {
     parts.push({ material, offset: on }); left.push(...own.map(laid)); windows.push(...(material.scan.loot ?? []).map(laid));
     fights.push(...found.fights.map(f => ({ ...f, from: f.from + on, to: f.to + on, first: f.first + on, last: f.last + on })));
     results.push(...found.results.map(r => ({ ...r, at: r.at + on }))); doubts.push(...found.doubts.map(d => d + on));
+  }
+  if (parts.length > 1) {
+    const sections = parts.map(({ material, offset }) => { const inside = (time: number) => time >= offset && time < offset + material.scan.duration, own = left.filter(r => inside(r.start)); return { start: own[0].start, end: own[own.length - 1].end, hits: results.map(r => r.at).filter(inside) }; });
+    for (const { start, end } of dull(left, sections)) left.splice(0, left.length, ...carve(left, start, end));
   }
   let number = 0, run = 0, latest = -Infinity;
   for (const { at, kill } of results) {
@@ -298,7 +319,7 @@ export function outlineWhole(material: readonly Material[], options: StoryOption
   if (long) throw new StoryProblem(`Запись «${long.name}» длиннее ${LIMITS.recordingSeconds / 60} минут. Обрежь её или раздели на части.`);
   const film = filmOf(material), known = proven(film.parts.map(p => p.material));
   if (film.seconds < LIMITS.minimum) throw new StoryProblem(`${material.length > 1 ? 'В записях' : `В записи «${material[0].name}»`} меньше ${LIMITS.minimum} секунд игры. Возьми запись целой катки.`);
-  const teller = createBragger(seed, options.whole.before, !known.whole, options.whole.voice), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
+  const teller = createBragger(seed, options.whole.before, !known.whole, options.whole.voice, !known.sight), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
   return {
     title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length, ...known }, seed, options.whole.titles), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
     facts: { eliminations: film.kills.length, knocks: film.knocks, recordings: film.parts.length, seconds: film.seconds },

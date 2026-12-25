@@ -80,6 +80,15 @@ test('a film whose lines are all recorded never starts the model', async () => {
     const tune = await loadSiteTune(SITE_TUNES[0].id); assert.equal(tune.size, statSync(new URL(`../public/music/${SITE_TUNES[0].file}`, import.meta.url)).size);
   } finally { Object.assign(page, before); }
 });
+test('a tune that never comes is given up, and a stop ends the waiting at once', async t => {
+  const page = globalThis as unknown as Record<string, unknown>, before = { document: page.document, fetch: page.fetch }, real = AbortSignal.timeout.bind(AbortSignal), asked: number[] = [];
+  Object.assign(page, { document: { baseURI: 'https://example.org/' }, fetch: (_: URL, { signal }: { signal: AbortSignal }) => new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason))) });
+  let limit = 20; t.mock.method(AbortSignal, 'timeout', (ms: number) => { asked.push(ms); return real(limit); }); const awake = setInterval(() => {}, 1000);
+  try {
+    await assert.rejects(loadSiteTune(SITE_TUNES[0].id, new AbortController().signal), { name: 'TimeoutError' }); assert.deepEqual(asked, [20_000]);
+    limit = 60_000; const stop = new AbortController(), waiting = loadSiteTune(SITE_TUNES[0].id, stop.signal); stop.abort(); await assert.rejects(waiting, { name: 'AbortError' });
+  } finally { clearInterval(awake); Object.assign(page, before); }
+});
 test('the free tunes are there, light, as long as they say, and their authors are named', () => {
   const notice = readFileSync(new URL('../public/licenses/music-CC0.txt', import.meta.url), 'utf8'); let size = 0;
   assert.ok(SITE_TUNES.length >= 6 && new Set(SITE_TUNES.map(t => t.id)).size === SITE_TUNES.length); assert.ok(SITE_TUNES.some(t => t.mood === 'road') && SITE_TUNES.some(t => t.mood === 'fight'));

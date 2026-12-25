@@ -214,10 +214,10 @@ test('a second try goes on where the first one broke', async () => {
 test('changed words are spoken anew, the others are not, and the old file is let go', async () => {
   const said: Line[][] = [], w = world({ one: match('one', 1), two: match('two', 2) }, { speak: async lines => { said.push([...lines]); return lines.filter(l => l.spoken).map(l => ({ id: l.id, rate: 1000, pcm: new Float32Array(Math.round(estimate(l.spoken) * 1000)) })); } });
   await w.runner.files([file('one'), file('two')], CHOICE);
-  const first = w.runner.get().film!, lines = first.outline.lines.map((l, i) => i === 1 ? { ...l, spoken: 'Прив+ет, это мой текст.', shown: 'Привет, это мой текст.' } : i === 2 ? { ...l, spoken: '', shown: '' } : l);
+  const first = w.runner.get().film!, lines = first.outline.lines.map((l, i) => i === 1 ? { ...l, spoken: 'Прив+ет, это мой текст.', shown: 'Привет, это мой текст.' } : i === 2 ? { ...l, spoken: '', shown: '' } : l), before = said.length;
   assert.equal(await w.runner.again(lines), true);
   const film = w.runner.get().film!;
-  assert.deepEqual(said[1].filter(l => l.spoken).map(l => l.spoken), ['Прив+ет, это мой текст.']); assert.equal(w.log.filter(l => l.startsWith('scan')).length, 2);
+  assert.deepEqual(said.slice(before).flat().filter(l => l.spoken).map(l => l.spoken), ['Прив+ет, это мой текст.']); assert.equal(w.log.filter(l => l.startsWith('scan')).length, 2);
   assert.match(film.subtitles, /Привет, это мой текст\./); assert.ok(film.unspoken.includes(lines[2].id)); assert.equal(film.title, first.title); assert.notEqual(film.id, first.id);
   assert.deepEqual(w.revoked, [first.url]); assert.deepEqual(w.runner.get().past.map(p => p.id), [film.id], 'the same video is remembered once');
 });
@@ -366,6 +366,7 @@ test('several films are made one after another, each of other clips, and the pag
 test('a film that fails is tried again and then replaced, three in a row end the chain with the reason', async () => {
   let fails = 2; const w = world(plenty(), { render: async project => { if (fails-- > 0) throw new Error('Видеокарта отвалилась.'); return { file: new Blob(['mp4']), seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }; } });
   assert.equal(await w.runner.make(CHOICE, 2), true); assert.equal(w.runner.get().past.length, 2); assert.equal(w.runner.get().problem, null); assert.equal(w.log.filter(l => l === 'pause').length, 2);
+  const empty = world({ [ID(1)]: match(ID(1), 1) }); assert.equal(await empty.runner.make(CHOICE, 0), false); assert.deepEqual([empty.runner.get().chain, empty.runner.get().problem!.kind, empty.log.includes('pause')], [null, 'empty', false], 'nothing would change with another try');
   const broken = world(plenty(), { render: async () => { throw new Error('Видеокарта отвалилась.'); } });
   assert.equal(await broken.runner.make(CHOICE, 0), false); assert.deepEqual([broken.runner.get().chain, broken.runner.get().job], [null, null]); assert.match(broken.runner.get().problem!.text, /^Три раза подряд не вышло, поэтому остановил\. Видеокарта отвалилась\.$/);
 });

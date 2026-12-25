@@ -71,6 +71,9 @@ export function glance(still: Still, make: Make): Glance {
 export function stands(figure: Figure, { width, height }: Pick<Still, 'width' | 'height'>): number {
   const kx = figure.box.width / figure.width, ky = figure.box.height / figure.height, left = (figure.box.x + figure.left * kx) / width, right = (figure.box.x + figure.right * kx) / width, top = (figure.box.y + figure.top * ky) / height, bottom = (figure.box.y + figure.bottom * ky) / height, wide = (right - left) * width, tall = (bottom - top) * height, middle = (left + right) / 2;
   if (top < .36 || top > .68 || bottom < FLOOR - .05 || middle < .3 || middle > .6 || right - left > .27 || wide > tall * 1.35 || wide < tall * .32) return 0;
+  // The game never lets the player stand in front of his own crosshair: what covers the middle of the picture is a rock or a wall that the network took along.
+  let middling = 0; for (const u of [.485, .5, .515]) for (const v of [.46, .485, .51]) { const x = Math.floor((u * width - figure.box.x) / kx), y = Math.floor((v * height - figure.box.y) / ky); if (x >= 0 && y >= 0 && x < figure.width && y < figure.height && figure.alpha[y * figure.width + x] > .5) middling++; }
+  if (middling > 4) return 0;
   // A notice that lies across his back leaves a slit in the cut-out.
   let slit = 0, body = 0; for (let x = figure.left; x < figure.right; x++) { let from = -1, to = -1, fill = 0; for (let y = figure.top; y < figure.bottom; y++) if (figure.alpha[y * figure.width + x] > .5) { if (from < 0) from = y; to = y; fill++; } if (from >= 0) { slit += to - from + 1 - fill; body += fill; } }
   return ((smooth(.68, .56, top) + smooth(1.3, .95, wide / tall)) / 2) * (1 - smooth(.03, .1, slit / Math.max(1, body)));
@@ -87,37 +90,30 @@ export async function heroIn(still: Still, cutter: Cutter, make: Make): Promise<
   const hold = place * (1 - smooth(.015, .05, written)) * (.2 + .8 * crispness(over, inside)) * smooth(.04, .15, n ? light / n : 0);
   return hold > .12 ? { hero: { ...cut }, hold } : 'unclean';
 }
-/** The enemy at the crosshair right before he falls. Far away he is a few pixels, then he is better not shown at all. */
-export async function enemyIn(still: Still, cutter: Cutter): Promise<Scene['enemy'] | null> {
-  const { width, height } = still, side = Math.round(height * .34), box = { x: Math.round(width / 2 - side / 2), y: Math.round(height * .5 - side / 2), width: side, height: side }, cut = await cutter.cut(still.picture, box);
-  const figure = cut && cleanCut(cut); if (!cut || !figure || typeof figure === 'string') return null;
-  const kx = side / figure.width, ky = side / figure.height, w = (figure.right - figure.left) * kx, h = (figure.bottom - figure.top) * ky, x = box.x + figure.left * kx, y = box.y + figure.top * ky, rim = side * .03;
-  if (h < height * .075 || h < w * 1.15 || x < box.x + rim || y < box.y + rim || x + w > box.x + side - rim || y + h > box.y + side - rim || Math.abs(x + w / 2 - width / 2) > side * .3) return null;
-  return { x, y, width: w, height: h, cut };
-}
-
 export type Search = { /** Heroes wanted. */ heroes?: number; /** Looks of the network, the slow part. */ most?: number; /** Milliseconds after which it stops with what it has: a slow phone needs ten seconds for one look. */ patience?: number; signal?: AbortSignal; tell?: (share: number) => void; log?: (what: string) => void };
-/** The best scenes: heroes first, then enemies, then bright pictures. Never empty when there are frames. */
+/**
+ * The best scenes: heroes first, then bright pictures. Never empty when there are frames. Enemies are not looked for: they are a few pixels
+ * high, and the network takes the trunk of a palm for one. Without a hero the crosshair right before an elimination says where he was.
+ */
 export async function scenesOf(stills: readonly Still[], cutter: Cutter | null, make: Make, { heroes = 3, most = 9, patience = 60_000, signal, tell, log }: Search = {}): Promise<Found[]> {
   const begun = Date.now(), late = (share = 1) => Date.now() - begun > patience * share;
   const reels = new Map([...new Set(stills.map(s => s.reel))].map(reel => [reel, fixedOf(stills.filter(s => s.reel === reel), make)]));
   const seen = stills.map(still => ({ still, ...glance(still, make) })), out: Found[] = [], apart = (a: Still, b: { reel: number; time: number }, seconds: number) => a.reel !== b.reel || Math.abs(a.time - b.time) > seconds;
   const scene = ({ picture, width, height, avoid, reel, time, until }: Still, look: number): Found => ({ picture, width, height, reel, time, hold: 0, look, aimed: until < .8, ...(avoid?.length ? { avoid } : {}), ...(reels.get(reel) ? { fixed: reels.get(reel)! } : {}) });
   if (cutter) {
-    const queue = [...seen].sort((a, b) => b.back - a.back), enemies = seen.filter(s => s.still.until < .8 && s.look > .15).sort((a, b) => b.look - a.look).slice(0, 2); let runs = 0;
+    const queue = [...seen].sort((a, b) => b.back - a.back); let runs = 0;
     const tried: Still[] = [];
     // Different moments first; the neighbours of a moment that was not clean only when nothing else is left.
     for (const round of [6, 1.2]) for (const { still, look, back } of queue) {
       if (runs >= most || out.length >= heroes || back < .03 || late(out.length ? 1 : 1.5)) break;
       if (tried.includes(still) || tried.some(t => !apart(still, t, round))) continue;
-      signal?.throwIfAborted(); tried.push(still); runs++; tell?.(runs / (most + enemies.length));
+      signal?.throwIfAborted(); tried.push(still); runs++; tell?.(runs / most);
       const found = await heroIn(still, cutter, make); log?.(`${still.reel}:${still.time.toFixed(1)} back ${back.toFixed(2)} ${typeof found === 'string' ? found : 'hero ' + found.hold.toFixed(2)}`);
       if (typeof found !== 'string') out.push({ ...scene(still, look), ...found });
     }
-    for (const { still, look } of enemies) { if (late()) break; signal?.throwIfAborted(); const enemy = await enemyIn(still, cutter); log?.(`${still.reel}:${still.time.toFixed(1)} enemy ${enemy ? 'yes' : 'no'}`); if (enemy) out.push({ ...scene(still, look), enemy }); }
   }
   for (const { still, look } of [...seen].sort((a, b) => b.look - a.look)) if (out.length < 8 && !out.some(o => !apart(still, o, 4))) out.push(scene(still, look));
   // Without the network the crosshair right before an elimination is the best guess at an enemy.
   for (const { still, look } of seen.filter(s => s.still.until < .8).sort((a, b) => b.look - a.look).slice(0, 3)) if (!out.some(o => o.reel === still.reel && o.time === still.time)) out.push(scene(still, look));
-  return out.sort((a, b) => b.hold - a.hold || Number(!!b.enemy) - Number(!!a.enemy) || b.look - a.look);
+  return out.sort((a, b) => b.hold - a.hold || b.look - a.look);
 }

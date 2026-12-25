@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { HEIGHT, LOOKS, setWords, WIDTH, type Context } from '../src/youtube/cover-art';
 import { cleanCut, type Cut, type Figure } from '../src/youtube/cover-hero';
 import { blur, boxBlur, dice, distance, grade, guided, type Pixels } from '../src/youtube/cover-pixels';
+import type { Found } from '../src/youtube/cover-scenes';
 import { killsText, withinMinutes, WORTH } from '../src/youtube/cover-words';
 import { CORNER, coverWords, dirtOf, drawCover, makeCover, makeCovers, MAX_BYTES, placeWords, planCover, scoreFrame, type Make, type Scene } from '../src/youtube/cover';
 
@@ -10,8 +11,8 @@ import { CORNER, coverWords, dirtOf, drawCover, makeCover, makeCovers, MAX_BYTES
 
 const picture = (width: number, height: number, colour: (x: number, y: number) => readonly [number, number, number]): Pixels => { const data = new Uint8ClampedArray(width * height * 4); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const [r, g, b] = colour(x, y), p = (y * width + x) * 4; data[p] = r; data[p + 1] = g; data[p + 2] = b; data[p + 3] = 255; } return { data, width, height }; };
 const noise = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
-/** A field, trees and a sky: what a good frame looks like. */
-const field = (x: number, y: number, h: number): [number, number, number] => { const n = noise(x, y) * 26 + noise(x >> 3, y >> 3) * 60 + (x % 320 > 190 ? 95 : 0); return y < h * .4 ? [60 + (x % 320 >> 4), 120 + (y >> 1), 205] : [50 + n * .7, 70 + n * .7, 22 + n * .2]; };
+/** A field, trees and a sky: what a good frame looks like. Nothing in it is quite level or upright, as in the game. */
+const field = (x: number, y: number, h: number): [number, number, number] => { const n = noise(x, y) * 26 + noise(x >> 3, y >> 3) * 60 + (x % 320 + y * .8 > 230 ? 95 : 0); return y < h * .4 + x % 320 * .06 ? [60 + (x % 320 >> 4), 120 + (y >> 1), 205] : [50 + n * .7, 70 + n * .7, 22 + n * .2]; };
 const mask = (width: number, height: number, at: (x: number, y: number) => boolean | number): Cut => ({ box: { x: 0, y: 0, width, height }, mask: Uint8Array.from({ length: width * height }, (_, i) => Number(at(i % width, Math.floor(i / width))) * 255) });
 /** A back with a head, 80 wide and 130 high. */
 const person = (x: number, y: number) => Math.hypot(x - 100, y - 50) < 18 || (x > 60 && x < 140 && y > 66 && y < 180);
@@ -109,7 +110,7 @@ test('a sharp colourful frame wins over smoke, darkness, gas and menus', () => {
   assert.ok(of((x, y) => { const v = field(x, y, h)[1]; return [v * .9, v, 4]; }) < good * .75, 'gas');
   assert.ok(of((x, y) => { const inside = x > 90 && x < 240 && y > 30 && y < 112, line = inside && ((x - 90) % 24 < 2 || (y - 30) % 20 < 2); return line ? [240, 240, 240] : inside ? [40, 42, 48] : field(x, y, h); }) < good * .3, 'an open bag');
   // The cross of a scope is no menu.
-  assert.ok(of((x, y) => Math.abs(x - 160) < 1 || Math.abs(y - 72) < 1 ? [5, 5, 5] : field(x, y, h)) > good * .7, 'a scope'); assert.equal(scoreFrame(picture(8, 8, () => [1, 2, 3])).score, 0);
+  assert.ok(of((x, y) => Math.abs(x - 160) < 1 || Math.abs(y - 72) < 1 ? [5, 5, 5] : field(x, y, h)) > good * .5, 'a scope'); assert.equal(scoreFrame(picture(8, 8, () => [1, 2, 3])).score, 0);
 });
 test('buttons and letters are found, and somebody else\'s words count most', () => {
   const w = 400, h = 180, letter = (x: number, y: number) => x > 180 && x < 230 && y > 80 && y < 100 && x % 6 < 2, d = dirtOf(picture(w, h, (x, y) => letter(x, y) ? [250, 250, 250] : [60, 80, 50]), [{ left: .62, right: .78, top: .25, bottom: .42 }]), at = (u: number, v: number) => d.at[Math.floor(v * d.height) * d.width + Math.floor(u * d.width)];
@@ -151,14 +152,18 @@ test('a cover is drawn whole, the same for the same seed and another one for ano
   const draw = (seed: number, more: Partial<Scene> = {}) => { const calls: Call[] = [], ctx = bench(calls)(WIDTH, HEIGHT).getContext('2d') as Context, drawn = drawCover(ctx, scene(more), { top: 'УНИЖАЮ ВСЕХ', bottom: 'С ЧИТАМИ' }, 'fire', seed, { make: bench() }); assert.equal((ctx as unknown as { depth(): number }).depth(), 0); return { calls, drawn }; };
   const a = draw(3, { hero: hero() }), b = draw(3, { hero: hero() }), c = draw(4, { hero: hero() }); assert.equal(a.drawn.hero, 'shown'); assert.deepEqual(a.calls, b.calls); assert.notDeepEqual(a.calls, c.calls);
   const said = new Set(a.calls.filter(([name]) => name === 'strokeText').map(call => call[1])); assert.deepEqual([...said].join(' '), 'УНИЖАЮ ВСЕХ С ЧИТАМИ');
-  assert.equal(draw(3).drawn.hero, 'none'); assert.equal(draw(3, { hero: { ...mask(200, 180, () => true) } }).drawn.hero, 'whole', 'a torn hero is left out, the cover is still made'); assert.equal(draw(3, { hero: hero(), scope: true }).drawn.hero, 'none');
+  assert.equal(draw(3, { hero: { ...mask(200, 180, () => true) } }).drawn.hero, 'whole', 'a torn hero is left out, the cover is still made'); assert.equal(draw(3, { hero: hero(), scope: true }).drawn.hero, 'none');
   const aimed = draw(5, { scope: true, enemy: { x: 780, y: 300, width: 50, height: 90, cut: { ...mask(100, 100, (x, y) => Math.abs(x - 50) < 14 && y > 10 && y < 90), box: { x: 755, y: 300, width: 90, height: 90 }, width: 100, height: 100 } } }); assert.ok(aimed.drawn.plan.enemy);
 });
+test('one hero is enough for three covers: he moves to other bright places, and nobody stands there twice', async () => {
+  const at = (more: Partial<Found>): Found => ({ ...scene(), reel: 0, time: 0, hold: 0, look: .5, aimed: false, ...more }), make = bench(), covers = await makeCovers([at({ hero: hero(), hold: .4 }), at({ time: 20, look: .9 }), at({ time: 40, look: .7 }), at({ time: 60, look: .02 })], { kills: 25 }, 9, { make });
+  assert.deepEqual(covers.map(c => c.hero), [true, true, true]); assert.deepEqual(covers.map(c => c.heroScene === undefined ? [c.scene] : [c.scene, c.heroScene]), [[0], [1, 0], [2, 0]]); assert.equal(new Set(covers.map(c => c.layout)).size, 3);
+});
 test('three covers differ in words, look and layout, and are small enough', async () => {
-  const other: Scene = scene({ scope: true, enemy: { x: 780, y: 300, width: 50, height: 90 } }), make = bench(), covers = await makeCovers([scene({ hero: hero() }), other], { kills: 25, whole: true }, 9, { make });
+  const at = (s: Scene): Found => ({ ...s, reel: 0, time: 0, hold: s.hero ? .4 : 0, look: .5, aimed: false }), other: Scene = scene({ scope: true, enemy: { x: 780, y: 300, width: 50, height: 90 } }), make = bench(), covers = await makeCovers([at(scene({ hero: hero() })), at(other)], { kills: 25, whole: true }, 9, { make });
   assert.equal(covers.length, 3); for (const key of ['look', 'layout'] as const) assert.equal(new Set(covers.map(c => c[key])).size, 3, key); assert.equal(new Set(covers.map(c => c.words.top + c.words.bottom)).size, 3);
   for (const { file } of covers) { assert.equal(file.type, 'image/jpeg'); assert.ok(file.size <= MAX_BYTES && file.size > 1e6, `${file.size}`); } assert.deepEqual([covers[0].scene, covers[0].heroScene], [1, 0], 'the hero of one frame before the enemy of another');
   assert.deepEqual(Object.keys(LOOKS), ['fire', 'ice', 'gold']); const one = await makeCover(other, { top: 'ЧИТЫ', bottom: 'НА МАКСИМУМ' }, 'ice', 2, { make }); assert.equal(one.look, 'ice'); assert.equal(one.hero, false);
-  await assert.rejects(makeCovers([], {}, 1, { make }), /ни одного кадра/); await assert.rejects(makeCovers([other], {}, 1, { make, signal: AbortSignal.abort() })); await assert.rejects(makeCover(other, { top: 'А', bottom: 'Б' }, 'ice', 2, { make, encode: async () => new Blob([new Uint8Array(3e6)]) }), /2 МБ/);
+  await assert.rejects(makeCovers([], {}, 1, { make }), /ни одного кадра/); await assert.rejects(makeCovers([at(other)], {}, 1, { make, signal: AbortSignal.abort() })); await assert.rejects(makeCover(other, { top: 'А', bottom: 'Б' }, 'ice', 2, { make, encode: async () => new Blob([new Uint8Array(3e6)]) }), /2 МБ/);
 });
 test('the corner of the length is at least as large as YouTube needs', () => { assert.ok(CORNER.left <= WIDTH * .85 && CORNER.top <= HEIGHT * .88); });

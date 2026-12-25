@@ -54,7 +54,7 @@
 .inspector h2{font-size:17px;line-height:1.3}.inspector h3{font-size:var(--f2);font-weight:600;letter-spacing:0;color:var(--text-2)}
 .inspector p{color:var(--text-2);font-size:13px;line-height:1.5}.inspector small{color:var(--text-3);font-size:12px;line-height:1.45}
 .facts{display:grid;gap:7px;font-size:13px}.facts li,.facts>div{display:flex;justify-content:space-between;gap:var(--s4)}.facts span:first-child,.facts dt{color:var(--text-3);flex:none}.facts span:last-child,.facts dd{text-align:right}
-.pair{display:flex;gap:var(--s2)}.pair>.btn{flex:1}.pair:empty{display:none}
+.pair{display:flex;gap:var(--s2)}.pair>.btn{flex:1}
 .post{padding:11px 12px;border-radius:var(--r2);background:var(--panel);color:var(--text-2);white-space:pre-wrap;user-select:text}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .good-line{display:flex;align-items:center;gap:7px;color:var(--text-2);font-size:var(--f2)}.good-line .glyph{color:var(--good)}
@@ -81,7 +81,7 @@
 .film-words-go{display:grid;gap:8px}.film-words ol{padding:var(--s4);display:grid;gap:10px}.film-words li label{display:grid;grid-template-columns:38px minmax(0,1fr);gap:8px;align-items:start}.film-words li label>span{padding-top:9px;color:var(--text-3);font-size:12px}.film-words textarea{field-sizing:content;resize:none;font-size:13px}.film-words li[data-changed] textarea{box-shadow:inset 0 0 0 1.5px var(--signal)}.film-words li small{padding-left:46px}
 .film .post{max-height:calc(12.5lh + 22px);overflow:auto}
 .film-order .film-sound{margin-top:var(--s1)}
-.film .start-more{display:grid;gap:var(--s4);width:min(300px,100%);margin-top:var(--s3);padding-top:var(--s4);border-top:1px solid var(--edge);text-align:left}.film .bin-more{display:grid;gap:var(--s3);padding-top:var(--s2)}
+.film .start-more{display:grid;gap:var(--s4);width:min(300px,100%);margin-top:var(--s3);padding-top:var(--s4);border-top:1px solid color-mix(in srgb,var(--text) 12%,transparent);text-align:left}.film .bin-more{display:grid;gap:var(--s3);padding-top:var(--s2)}
 .film :is(.start-more,.bin-more) p{color:var(--text-3);font-size:12px;line-height:1.45}.film .bin-more .field{gap:5px;font-size:12.5px}
 .film-cover{display:grid;gap:var(--s3)}.film-cover img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:var(--r2);background:var(--raise);transition:opacity .2s}.film-cover img[data-drawing]{opacity:.35}
 .film-cover-none{display:grid;place-items:center;aspect-ratio:16/9;padding:var(--s4);border-radius:var(--r2);background:var(--panel);text-align:center}

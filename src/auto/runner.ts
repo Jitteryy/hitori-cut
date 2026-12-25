@@ -2,7 +2,7 @@ import type { EditSettings, ExportRequest, ExportResult, OutputFps, VideoSource 
 import type { Feedback } from '../discovery';
 import type { Clip } from '../metro-feed';
 import { serializeProject, sourceKey } from '../project';
-import { exportRequest, keepsCounting, lit, markKills, outputFps, reelSeconds, reelSettings, soundPlan, withTracks, type Voice } from './assemble';
+import { exportRequest, followed, keepsCounting, lit, markKills, outputFps, reelSeconds, reelSettings, soundPlan, withTracks, type Voice } from './assemble';
 import { accentInvitation, steadyWords } from './captions';
 import { chooseHeading, inviteSeconds, postText } from './invite';
 import { KitProblem, kitVolumes, voiceTurns, type Kit, type KitFiles, type VoiceKit } from './kit';
@@ -331,11 +331,11 @@ export function createRunner(deps: Deps) {
     const heard = await soundOf({ ...soundPlan(edit, sources, new Map(used.map(m => [m.source.id, m.scan])), fps), voice: opened.voiceFile, seconds: length, words: words.map(({ start, end }) => ({ start, end })) },
       opened.tune ?? null, kitVolumes(kit), null, voice.soundId, laid, signal, step);
     // The words and the mark keep away from the rounds, and where these stand is only known now.
-    const settings = laid(heard.parts.made.found?.rounds);
+    const settings = laid(heard.parts.made.found?.rounds), framed = followed(edit, new Map(used.map(m => [m.source.id, m.scan])), settings);
     step('render', 'Собираю видео', 0);
     signal.throwIfAborted();
     const output = await deps.render({
-      ...exportRequest(edit, sources, settings, voice, heard.parts.made.mix, length), signal,
+      ...exportRequest(framed, sources, settings, voice, heard.parts.made.mix, length), signal,
       onProgress: ({ progress }) => step('render', 'Собираю видео', Math.min(1, Math.max(0, progress))),
     });
     signal.throwIfAborted();
@@ -356,7 +356,7 @@ export function createRunner(deps: Deps) {
     }));
     return {
       id, url: deps.url(output.blob), blob: output.blob, name, title, invite, width: output.width, height: output.height, fps, duration: output.duration,
-      edit, ...heard, names, material: used, voice: opened.voice, made: [...made, edit], draft, saved: !!video, saveProblem, folder, folderProblem, seconds: (deps.now() - startedAt) / 1000,
+      edit: framed, ...heard, names, material: used, voice: opened.voice, made: [...made, framed], draft, saved: !!video, saveProblem, folder, folderProblem, seconds: (deps.now() - startedAt) / 1000,
     };
   }
 

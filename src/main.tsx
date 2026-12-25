@@ -57,7 +57,7 @@ import './ui/feed.css';
 import './ui/archive.css';
 import './ui/editor.css';
 import {continuousFootage,type ClipEdit} from './clip-edit';
-import {pictureClip,pictureStyle,punchScale} from './picture';
+import {panCrop,panShift,pictureClip,pictureRatio,pictureStyle,punchScale} from './picture';
 
 type Source = VideoSource & {thumbnail?:string};
 type Result = {url:string;name:string;size:number;duration:number;width:number;height:number;fps:number;hasLogo:boolean;archiveIssue?:string};
@@ -746,17 +746,23 @@ function App(){
       setProjectBusy(false);abortRef.current=null;
     }
   }
-  // The push into the picture follows the same clock and the same formula as both exporters.
-  const punch=full&&!pending?playback[previewIndex]?.punch:undefined;
+  // The push into the picture and the way after an enemy follow the same clock and the same formula as the export.
+  const {punch,pan}=full&&!pending&&playback[previewIndex]||{punch:undefined,pan:undefined};
   useLayoutEffect(()=>{
-    const layers=[videoRef.current,bridgeRef.current];let frame=0,shown=NaN;
+    const layers=[videoRef.current,bridgeRef.current];let frame=0,shown=NaN,aside=0;
     const apply=(zoom:number)=>{
       if(zoom===shown)return;shown=zoom;
       for(const layer of layers)if(layer){layer.style.transform=zoom>1?`scale(${zoom})`:'';layer.style.clipPath=pictureClip(zoom,settings.cutTop,settings.cutBottom);}
     };
-    const tick=()=>{const p=previewPosition(playback,positionRef.current,settings.fps);apply(p?.index===previewIndex?punchScale(punch,p.sourceTime):1);if(punch&&previewing)frame=requestAnimationFrame(tick);};
-    tick();return()=>cancelAnimationFrame(frame);
-  },[punch,playback,previewIndex,previewing,previewClock,activeSource?.url,settings.fps,settings.cutTop,settings.cutBottom]);
+    const go=(shift:number)=>{
+      if(shift===aside||!activeSource)return;aside=shift;
+      const seen=activeSource.width/(activeSource.height*(1-(settings.cutTop??0)-(settings.cutBottom??0))),out=outputShape.width/outputShape.height;
+      const x=panCrop(settings.cropX,shift,seen,settings.fit==='crop'?out:pictureRatio(outputShape.width,outputShape.height,seen,1,settings.pictureShape));
+      for(const layer of layers)if(layer)layer.style.objectPosition=`${x*100}% ${layer.style.objectPosition.split(' ')[1]??'center'}`;
+    };
+    const tick=()=>{const p=previewPosition(playback,positionRef.current,settings.fps),here=p?.index===previewIndex;apply(here?punchScale(punch,p.sourceTime):1);go(here?panShift(pan,p.sourceTime):0);if((punch||pan)&&previewing)frame=requestAnimationFrame(tick);};
+    tick();return()=>{cancelAnimationFrame(frame);go(0);};
+  },[punch,pan,playback,previewIndex,previewing,previewClock,activeSource?.url,settings.fps,settings.fit,settings.cropX,settings.pictureShape,settings.cutTop,settings.cutBottom]);
   // Without a window the element keeps its plain fit, as before.
   const picture=activeSource&&full&&(settings.fit==='blur'&&settings.pictureShape!==undefined||punch||settings.cutTop||settings.cutBottom)
     ?pictureStyle(outputShape.width,outputShape.height,activeSource.width,activeSource.height,settings.fit,settings.cropX,settings.pictureShape,settings.cutTop,settings.cutBottom)

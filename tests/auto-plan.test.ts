@@ -8,7 +8,7 @@ import {chooseLook} from '../src/auto/layout';
 import {confirmed,DEFAULT_TASTE,differs,DRAFT_TASTES,familiar,findScenes,grounded,planEdits,shortage,type Footage} from '../src/auto/plan';
 import type {Scan} from '../src/auto/scan';
 import {validateEditedVideo} from '../src/full-video';
-import {BUILT_IN_PHRASES,chooseTitle,isBuiltIn,parsePhrases,phraseFits,plural,titleLines,type Observed} from '../src/auto/titles';
+import {BUILT_IN_PHRASES,chooseTitle,isBuiltIn,MAX_PHRASES,parsePhrases,phraseFits,plural,titleLines,type Observed} from '../src/auto/titles';
 import {PUNCH_SECONDS,pictureStyle,pictureWindow,punchScale} from '../src/picture';
 import {parseProject,serializeProject,sourceKey} from '../src/project';
 import {buildFinalCommand,buildVideoFilter,validateExportRequest} from '../src/render';
@@ -225,7 +225,8 @@ test('the title says what is most special about the edit',()=>{
 test('the list of titles from the first version gives way to the present one, an edited list stays',()=>{
   assert.equal(isBuiltIn(BUILT_IN_PHRASES),true);assert.equal(isBuiltIn(BUILT_IN_PHRASES.slice(0,22)),true);
   assert.equal(isBuiltIn(BUILT_IN_PHRASES.slice(0,9)),false,'the person removed some lines');assert.equal(isBuiltIn([...BUILT_IN_PHRASES.slice(0,21),'Моя строка тут']),false);
-  assert.ok(BUILT_IN_PHRASES.length>=45);assert.equal(new Set(BUILT_IN_PHRASES).size,BUILT_IN_PHRASES.length);
+  assert.equal(isBuiltIn(['Конечная, всем выйти из метро',...BUILT_IN_PHRASES.slice(0,55)]),true,'the list of the version before');
+  assert.ok(BUILT_IN_PHRASES.length>=70&&BUILT_IN_PHRASES.length<=MAX_PHRASES);assert.equal(new Set(BUILT_IN_PHRASES).size,BUILT_IN_PHRASES.length);
 });
 test('the person\'s own list is cleaned, and an empty one returns the original',()=>{
   assert.deepEqual(parsePhrases('  Раз два три \n\nраз два три\nДругая   строка '),['Раз два три','Другая строка']);

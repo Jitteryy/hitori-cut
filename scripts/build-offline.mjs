@@ -11,12 +11,15 @@ const base='/hitori-cut/';
 // The recorded narrator, the free music and the network of the covers are over twenty megabytes and serve only the long video: they are kept when they are used for the first time.
 const LATER=['narrator/','music/','models/cutout-'];
 const list=[[base,sums.get('index.html')],...[...sums].filter(([url])=>!LATER.some(folder=>url.startsWith(folder))).map(([url,sum])=>[base+url,sum])];
-const sw=`const CACHE=${JSON.stringify(version)}, LATER='hitori-cut-later', FOLDERS=${JSON.stringify(LATER.map(folder=>base+folder))}, FILES=${JSON.stringify(list)};
+const sw=`const CACHE=${JSON.stringify(version)}, LATER='hitori-cut-later', FOLDERS=${JSON.stringify(LATER.map(folder=>base+folder))}, FILES=${JSON.stringify(list)}, PAGE=${JSON.stringify([base,base+'index.html'])};
 const others=async()=>(await caches.keys()).filter(key=>/^hitori-cut-[0-9a-f]{14}$/.test(key)&&key!==CACHE);
-const same=async(file,sum)=>!!file&&btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))))===sum;
+// A file that the disk cannot read any more is not the same: it is loaded again.
+const same=async(file,sum)=>{try{return !!file&&btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))))===sum;}catch{return false;}};
 // The worker answers from its own copy first, so an earlier copy is only asked for files that the own one does not have.
 // These stay as long as a tab is open that was open when the copy was replaced; the rest goes. Never take a file from an open editing session here.
 async function tidy(){
+  // A copy that is being saved right now looks like an earlier one. Its own turn follows.
+  if(self.registration.installing)return;
   const files=await (await caches.open(CACHE)).keys(),open=(await self.clients.matchAll({type:'window',includeUncontrolled:true})).map(tab=>tab.id);
   for(const key of await others()){
     const copy=await caches.open(key),note=await copy.match('tabs'),tabs=note?await note.json():open;
@@ -30,8 +33,10 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE),earlier=await Promise.all((await others()).reverse().map(key=>caches.open(key)));let done=0;await cache.delete('tabs');
   for(const [url,sum] of FILES){
     if(!await same(await cache.match(url),sum)){
-      let file;for(const copy of earlier)if(await same(await copy.match(url),sum)){file=await copy.match(url);break;}
+      let file,from;for(const copy of earlier)if(await same(await copy.match(url),sum)){file=await copy.match(url);from=copy;break;}
       file??=await fetch(new Request(url,{cache:'reload'}));if(!file.ok)throw new Error('Offline asset failed');await cache.put(url,file);
+      // The file moves instead of being doubled: a nearly full disk has no room for a second copy, and then no update would ever go through. The worker of the open tabs looks for files in all copies, only for the page itself in its own.
+      if(from&&!PAGE.includes(url))await from.delete(url);
     }
     done++;const clients=await self.clients.matchAll({includeUncontrolled:true});clients.forEach(client=>client.postMessage({type:'offline-progress',done,total:FILES.length}));
   }

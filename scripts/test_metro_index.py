@@ -158,7 +158,7 @@ class LibraryTests(unittest.TestCase):
             library, state = run([], library, state, alive=lambda item: item['id'] != card(1)['id'], now=NOW + hour * 3600)
         self.assertEqual([item['id'] for item in library['items']], [card(2)['id']])
         with patch.object(m.http.client.HTTPSConnection, 'request', side_effect=OSError()):
-            self.assertTrue(m.still_public(library['items'][0]))
+            self.assertIsNone(m.still_public(library['items'][0]), 'no answer says nothing')
 
     def test_a_server_that_refuses_once_takes_no_clip_away(self):
         def refuse(item):
@@ -177,8 +177,27 @@ class LibraryTests(unittest.TestCase):
 
     def test_servers_that_refuse_the_runner_do_not_empty_the_library(self):
         library, state = run([card(i) for i in range(1, 11)])
-        again, _ = run([], library, state, alive=lambda item: False)
-        self.assertEqual(len(again['items']), 10)
+        for hour in range(1, 4):
+            library, state = run([], library, state, alive=lambda item: False, now=NOW + hour * 7200)
+        self.assertEqual([len(library['items']), sum('g' in item for item in library['items'])], [10, 0])
+
+    def test_an_outage_is_recognised_in_a_short_list_with_marks_too(self):
+        rows = [{'id': card(i)['id']} | ({'g': NOW} if i < 2 else {}) for i in range(5)]
+        self.assertFalse(m.vanished(rows, lambda item: False, NOW + 7200))
+        self.assertEqual(['g' in row for row in rows], [True, True, False, False, False])
+
+    def test_only_a_clear_answer_changes_what_is_known_of_a_clip(self):
+        rows = [{'id': card(i)['id']} for i in range(40)]
+        rows[0]['g'] = rows[1]['g'] = NOW
+        # Everybody else is refused, the first clip is served and the second one gets no answer.
+        self.assertFalse(m.vanished(rows, lambda item: {rows[0]['id']: True, rows[1]['id']: None}.get(item['id'], False), NOW + 7200))
+        self.assertEqual([i for i, row in enumerate(rows) if 'g' in row], [1])
+        # A line that fails for most of them hides how many of the others were refused.
+        self.assertFalse(m.vanished(rows, lambda item: False if item['id'] in {row['id'] for row in rows[1:12]} else None, NOW + 14400))
+        for status, public in (206, True), (200, True), (403, False), (404, False), (410, False), (429, None), (503, None):
+            with patch.object(m.http.client, 'HTTPSConnection') as connection:
+                connection.return_value.getresponse.return_value.status = status
+                self.assertIs(m.still_public({'p': 'https://cdn.kwimgs.com/upic/1.mp4'}), public, status)
 
     def test_a_deleted_clip_may_come_back_under_a_new_address(self):
         library, state = run([card(1), card(2)])

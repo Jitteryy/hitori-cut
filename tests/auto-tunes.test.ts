@@ -114,7 +114,8 @@ test('a wrong choice of the narration is explained and saves nothing',async()=>{
   await assert.rejects(addSetup([file('voice 4с.mp3')],go,quiet),/от 6 до 60 секунд\. Эта длится 4/);
   await assert.rejects(addSetup([file('one 118с.mp3'),file('two 90с.mp3')],go,quiet),/только музыка.*нужна озвучка/);
   await assert.rejects(addSetup([file('сломан.hitori-sounds')],go,quiet),/«сломан.hitori-sounds» не открылся/);
-  await assert.rejects(addSetup([file('clip.mp4'),file('a.json')],go,quiet),/Здесь нет озвучки/);
+  await assert.rejects(addSetup([file('clip.mp4'),file('a.json')],go,quiet),/Здесь нет озвучки.*видео.*«Свой файл»/,'whoever brings a video first learns where it goes');
+  await assert.rejects(addSetup([file('a.json')],go,quiet),/Здесь нет озвучки\. Нужен файл/);
   assert.deepEqual([await listSounds(),readKit()],[[],EMPTY_KIT]);
 });
 test('a narration a little too long is refused with its real length',async()=>{

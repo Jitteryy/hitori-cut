@@ -8,6 +8,8 @@ const MUSIC_AUDIO_LIMIT = 180;
 const METADATA_TIMEOUT = 12_000;
 const SEEK_TIMEOUT = 4_000;
 const DECODE_TIMEOUT = 20_000;
+/** Shown to the person as they are: after the name of the file, after another sentence, or alone. */
+const NO_ANSWER = 'Браузер не дождался этого файла. Закрой тяжёлые вкладки и попробуй ещё раз.';
 
 function aborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw new DOMException('Analysis cancelled', 'AbortError');
@@ -22,7 +24,7 @@ function bounded<T>(promise: Promise<T>, timeout: number, signal?: AbortSignal):
       callback();
     };
     const cancel = () => finish(() => reject(new DOMException('Analysis cancelled', 'AbortError')));
-    const timer = setTimeout(() => finish(() => reject(new Error('Media operation timed out'))), timeout);
+    const timer = setTimeout(() => finish(() => reject(new Error(NO_ANSWER))), timeout);
     signal?.addEventListener('abort', cancel, { once: true });
     promise.then(value => finish(() => resolve(value)), error => finish(() => reject(error)));
   });
@@ -38,9 +40,9 @@ function waitMedia(media: HTMLMediaElement, event: string, timeout: number, sign
       signal?.removeEventListener('abort', cancel);
     };
     const ready = () => { cleanup(); resolve(); };
-    const error = () => { cleanup(); reject(new Error('This media cannot be decoded by this browser')); };
+    const error = () => { cleanup(); reject(new Error('Браузер не смог открыть этот файл. Скопируй его ещё раз или пересохрани в MP4 с H.264.')); };
     const cancel = () => { cleanup(); reject(new DOMException('Analysis cancelled', 'AbortError')); };
-    const timer = setTimeout(() => { cleanup(); reject(new Error('Media operation timed out')); }, timeout);
+    const timer = setTimeout(() => { cleanup(); reject(new Error(NO_ANSWER)); }, timeout);
     media.addEventListener(event, ready, { once: true });
     media.addEventListener('error', error, { once: true });
     signal?.addEventListener('abort', cancel, { once: true });
@@ -62,14 +64,14 @@ async function metadata(file: File, kind: 'audio' | 'video', signal?: AbortSigna
   try {
     media.preload = 'metadata';
     await waitMedia(media, 'loadedmetadata', METADATA_TIMEOUT, signal, () => { media.src = url; media.load(); });
-    if (!Number.isFinite(media.duration) || media.duration <= 0) throw new Error('Media has no finite duration');
+    if (!Number.isFinite(media.duration) || media.duration <= 0) throw new Error('В этом файле не записана длина видео. Пересохрани его в MP4 с H.264.');
     return { duration: media.duration, width: kind === 'video' ? (media as HTMLVideoElement).videoWidth : 0, height: kind === 'video' ? (media as HTMLVideoElement).videoHeight : 0 };
   } finally { release(media, url); }
 }
 
 export async function getVideoMetadata(file: File, signal?: AbortSignal): Promise<{ duration: number; width: number; height: number }> {
   const result = await metadata(file, 'video', signal);
-  if (!result.width || !result.height) throw new Error('The file has no playable video track');
+  if (!result.width || !result.height) throw new Error('Браузер не видит в этом файле картинки. Если это видео, пересохрани его в MP4 с H.264.');
   return result;
 }
 

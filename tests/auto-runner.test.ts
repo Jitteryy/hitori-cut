@@ -258,6 +258,13 @@ test('a failed or wrong export is not a success',async()=>{
     assert.equal(w.runner.get().problem?.kind,'render');assert.match(w.runner.get().problem!.text,/[а-яё]/i);assert.equal(w.runner.get().reel,null);assert.deepEqual(w.memory().reels,[]);assert.deepEqual(w.used,[]);
   }
 });
+test('a finished reel that does not open is no fault of the recording, so nobody is sent to save it in another format',async()=>{
+  let closed=true;const w=world({good:scan(RICH)},{verify:async()=>{if(closed)throw new Error('Браузер не смог открыть этот файл. Пересохрани его в MP4 с H.264.');return {duration:LENGTH,width:1080,height:1920};}});
+  const said=()=>{const text=w.runner.get().problem!.text;assert.match(text,/Готовое видео/);assert.doesNotMatch(text,/H\.264/);};
+  assert.equal(await w.runner.auto(),false);said();
+  closed=false;await w.runner.edit([{file:file('good')}]);closed=true;
+  assert.equal(await w.runner.resound({volumes:{music:.5}}),false);said();
+});
 test('a full archive does not lose the finished video, and it can be saved later',async()=>{
   let full=true;const w=world({good:scan(RICH)},{archive:async()=>{if(full)throw new Error('Нет места.');return {id:'video-late'};}});
   assert.equal(await w.runner.auto(),true);
@@ -310,6 +317,11 @@ test('a history that the browser does not write is still good for this visit, an
   // With storage again everything of this visit is written.
   refuse=false;assert.equal(await w.runner.auto(),true);assert.equal(w.runner.get().notice,'');assert.deepEqual(w.memory().reels.map(r=>[r.clips[0],r.complaints.length]),[['one',0],['two',1],['three',0]]);
   refuse=true;const more=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50])},{writeMemory:()=>false});await more.runner.series(2);assert.match(more.runner.get().notice,/не записал историю/,'after a series too');
+});
+test('two quick clicks save the finished video once',async()=>{
+  let full=true,copies=0;const w=world({good:scan(RICH)},{archive:async()=>{if(full)throw new Error('Нет места.');await new Promise(resolve=>setImmediate(resolve));return {id:'video-'+ ++copies};}});
+  await w.runner.auto();full=false;await Promise.all([w.runner.keep(),w.runner.keep()]);
+  assert.equal(copies,1);assert.equal(w.runner.get().reel?.saved,true);assert.equal(w.memory().reels[0].video,'video-1');
 });
 test('ratings change the next edit at once and can be forgotten',async()=>{
   const w=world({good:scan(RICH)});await w.runner.auto();const {id}=w.runner.get().reel!;

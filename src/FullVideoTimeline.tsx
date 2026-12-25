@@ -129,7 +129,7 @@ function CutEditor({activeEditor,onClipEdit,fps,revision,sources,segments,total,
   function activate(t:Track){
     if(t!==target){clearMarks();setTarget(t);}
   }
-  const tools=useClipTools({activeEditor,onClipEdit,fps,sources,segments,head,locked,video:target==='video',hasMarks:a!==null||b!==null,clear:clearMarks,seek,position,from,to,
+  const tools=useClipTools({activeEditor,onClipEdit,fps,sources,segments,head,locked,video:target==='video',hasMarks:a!==null||b!==null,ownSound:lengths.music>0,clear:clearMarks,seek,position,from,to,
     focus:()=>rails.current.video?.focus({preventScroll:true})});
   function nudge(delta:number){
     seek(clamp(Math.round((head+delta)*1e9)/1e9,0,output));

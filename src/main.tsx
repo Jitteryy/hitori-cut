@@ -10,10 +10,11 @@ import KuaishouPanel from './KuaishouPanel';
 import SoundLibrary from './SoundLibrary';
 import EditorSoundMixer from './EditorSoundLayers';
 import type {SavedSound} from './sound-library';
-import {createEditHistory,joinSources,reorderSources} from './edit-history';
-import {previewPosition,stepFrame} from './preview-position';
+import {createEditHistory,grouped,joinSources,reorderSources} from './edit-history';
+import {createSections} from './sections';
+import {previewPosition,stepFrame,reached} from './preview-position';
 import {useMonitorTools} from './MonitorTools';
-import {dropAside,putAside,readDraft,writeDraft,removeDraft} from './draft';
+import {dropAside,openingOver,putAside,readDraft,writeDraft,removeDraft} from './draft';
 import type {EditorDraft} from './draft';
 import {applyPreset,strongOpening,inspectMontage} from './montage-tools';
 import {coversPieces,findSavedSound,findSavedSource,projectSources,reconcileProjectSources} from './relink';
@@ -30,7 +31,7 @@ import {IntroTitleControls,IntroTitlePreview} from './IntroTitleControls';
 import {OverlayControls,OverlayPreview} from './OverlayControls';
 import {activeIntroText} from './intro-title';
 import {EditorNotes,EditorStart,FinishedVideo,OpeningReview,TaskProgressPanel} from './EditorStatus';
-import {exportFileName,isLivePreviewPatch} from './editor-ui';
+import {exportFileName,giveOut,isLivePreviewPatch,mayBeRecording,recordingProblem,refusedText} from './editor-ui';
 import {createSourceUrlPool,prepareSourcePreview} from './source-urls';
 import SoundBackup from './SoundBackup';
 import VideoArchive from './VideoArchive';
@@ -64,9 +65,6 @@ import {panCrop,panShift,pictureClip,pictureRatio,pictureStyle,punchScale} from 
 type Source = VideoSource & {thumbnail?:string};
 type Result = {url:string;name:string;size:number;duration:number;width:number;height:number;fps:number;hasLogo:boolean;archiveIssue?:string};
 type StudioTab=Page;
-const tabHash:Record<StudioTab,string>={auto:'',edit:'#editor',import:'#feed',videos:'#videos'};
-/** Old links to the feed stay valid. */
-const tabOf=(hash:string)=>(Object.keys(tabHash) as StudioTab[]).find(tab=>tabHash[tab]===hash)??(hash==='#kuaishou'?'import':'auto');
 const reasonNames={audio:'Пик звука',motion:'Движение',manual:'Твоя отметка',fallback:'Черновой выбор'};
 const messageOf=(error:unknown)=>error instanceof Error?error.message:String(error);
 const clamp=(value:number,min:number,max:number)=>Math.min(max,Math.max(min,value));
@@ -97,7 +95,7 @@ async function waitForMedia(media:HTMLMediaElement,eventName:string,ready:()=>bo
 }
 
 function App(){
-  const [tab,setTab]=useState<StudioTab>(()=>tabOf(location.hash));
+  const [sections]=useState(()=>createSections(history,location)),[tab,setTab]=useState<StudioTab>(sections.first);
   const autoJob=useAuto().job,filmJob=useFilm().job;
   const [archiveBusy,setArchiveBusy]=useState(false);
   const [shelf,setShelf]=useState<ShelfMode|null>(null),[projectBusy,setProjectBusy]=useState(false);
@@ -107,7 +105,7 @@ function App(){
   const [libraryBusy,setLibraryBusy]=useState(false);
   const [selectedSoundId,setSelectedSoundId]=useState<string|null>(null);
   const [sources,setSources]=useState<Source[]>([]);
-  const [removedSource,setRemovedSource]=useState<{source:Source;index:number;kept:Segment[];edited:boolean}|null>(null);
+  const [removedSource,setRemovedSource]=useState<{source:Source;index:number;kept:Segment[];/** The whole track, when recordings alternated on it. */was?:Segment[];edited:boolean}|null>(null);
   const [music,setMusic]=useState<MusicSource|null>(null);
   const [detached,setDetached]=useState<{track:MusicSource;id:string|null;mix:Pick<EditSettings,'musicStart'|'musicRanges'|'bpm'|'musicVolume'|'voiceSubtitles'>}|null>(null);
   const [settings,setSettings]=useState<EditSettings>({...DEFAULT_SETTINGS});
@@ -172,10 +170,11 @@ function App(){
   function changeTab(next:StudioTab){
     if(busy)return;
     stopPreview();document.querySelector<HTMLVideoElement>('#montage-output video')?.pause();
-    setTab(next);history.replaceState(null,'',location.pathname+location.search+tabHash[next]);
+    setTab(next);sections.open(next);
     window.scrollTo({top:0,behavior:'instant'});
   }
-  useEffect(()=>{const navigate=()=>{if(busy){history.replaceState(null,'',location.pathname+location.search+tabHash[tab]);return;}const next=tabOf(location.hash);if(next!==tab)changeTab(next);};window.addEventListener('hashchange',navigate);return()=>window.removeEventListener('hashchange',navigate);},[busy,tab]);
+  // An open dialog keeps the section as a job does: hidden together with it, it would still hold the whole page.
+  useEffect(()=>{const navigate=()=>{const next=sections.moved(tab,busy||!!document.querySelector('dialog[open]'));if(next!==tab)changeTab(next);};window.addEventListener('hashchange',navigate);return()=>window.removeEventListener('hashchange',navigate);});
   const full=settings.keepFullVideo===true;
   const edited=full&&settings.videoCuts===true;
   const timeline=useMemo(()=>full&&!edited?fullVideoSegments(sources):segments,[full,edited,sources,segments]);
@@ -350,7 +349,7 @@ function App(){
   useEffect(()=>{
     const hasFiles=(event:DragEvent)=>Array.from(event.dataTransfer?.types||[]).includes('Files');
     const over=(event:DragEvent)=>{if(hasFiles(event))event.preventDefault();};
-    const drop=(event:DragEvent)=>{if(!hasFiles(event))return;const handled=event.defaultPrevented;event.preventDefault();if(handled||busy)return;const files=Array.from(event.dataTransfer?.files||[]);if(tab==='videos'||tab==='auto')return;if(tab==='edit'&&files.length===1&&/\.json$/i.test(files[0].name)){void loadProject(files[0]);return;}if(tab==='edit'&&files.length&&files.every(file=>file.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)))void addFiles(files);else setNotice('Сюда можно перетащить видео. Звук добавь на вкладке «Звуки», он останется в списке.');};
+    const drop=(event:DragEvent)=>{if(!hasFiles(event))return;const handled=event.defaultPrevented;event.preventDefault();if(handled||busy)return;const files=Array.from(event.dataTransfer?.files||[]);if(tab==='videos'||tab==='auto')return;if(tab==='edit'&&files.length===1&&/\.json$/i.test(files[0].name)){void loadProject(files[0]);return;}if(tab==='edit'&&files.length&&files.every(file=>!file.size||mayBeRecording(file)))void addFiles(files);else setNotice('Сюда можно перетащить видео. Звук добавь на вкладке «Звуки», он останется в списке.');};
     window.addEventListener('dragover',over);window.addEventListener('drop',drop);return()=>{window.removeEventListener('dragover',over);window.removeEventListener('drop',drop);};
   });
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;abortRef.current?.abort();sourceUrls.clear();cancelEncoder();};},[sourceUrls]);
@@ -358,35 +357,33 @@ function App(){
   useEffect(()=>announce('editor',()=>job==='export'),[job]);
   useEffect(()=>{if(!('serviceWorker' in navigator))return;navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL).then(reg=>setOffline(Boolean(reg?.active))).catch(()=>{});const listener=(event:MessageEvent)=>{if(event.data?.type==='offline-progress')setOfflineMessage(event.data.done===event.data.total?'Офлайн-копия готова. Для новых ссылок Kuaishou всё равно нужен интернет.':`Сохраняю приложение: ${event.data.done} из ${event.data.total} файлов`);};navigator.serviceWorker.addEventListener('message',listener);return()=>navigator.serviceWorker.removeEventListener('message',listener);},[]);
 
-  function applyConnectedSources(accepted:Source[],returning?:{id:string;kept:Segment[]}){
+  function applyConnectedSources(accepted:Source[],returning?:{id:string;kept:Segment[];was?:Segment[]}){
     const recovery=pending?reconcileProjectSources(accepted,pending):null,next=recovery?.sources||accepted;
     setSources(next);
     if(recovery?.issue)setError(recovery.issue);
     if(recovery?.complete){historyReset.current=true;setSegments(pending!.segments);setPending(null);setNotice('Исходники проекта подключены. Монтаж восстановлен.');}
-    else if(!pending&&edited){setSegments(current=>joinSources(sources,next,current,s=>returning?.id===s.id?returning.kept:fullVideoSegments([s])));}
+    else if(!pending&&edited){setSegments(current=>joinSources(sources,next,current,s=>returning?.id===s.id?returning.kept:fullVideoSegments([s]),returning?.was));}
     return next;
   }
   async function addFiles(files:FileList|File[]|null){
     if(!files||job!==null||libraryBusy)return;
     stopPreview();setError('');setNotice('');setJob('upload');
     const controller=new AbortController();abortRef.current=controller;
-    const accepted=[...sources],failures:string[]=[];
+    const accepted=[...sources],failures:[string,string][]=[];
     const incoming=Array.from(files);
     setProgress({progress:0,message:'Проверяю видео…'});
     try{
       for(let index=0;index<incoming.length;index++){
         if(controller.signal.aborted)break;
         const file=incoming[index];let id=sourceKey(file);
-        if(accepted.length>=10){failures.push('Можно добавить максимум 10 записей.');break;}
+        if(accepted.length>=10){failures.push(['','Можно добавить максимум 10 записей.']);break;}
         if(accepted.some(source=>source.id===id))continue;
-        if(file.size>1.5*1024**3){failures.push(`${file.name}: больше 1,5 ГБ. Нужен файл меньшего размера, без сокращения длительности.`);continue;}
-        if(!file.size||(!file.type.startsWith('video/')&&!/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name))){failures.push(`${file.name}: нужен видеофайл.`);continue;}
+        const problem=recordingProblem(file);if(problem){failures.push([file.name,problem]);continue;}
         setProgress({progress:index/incoming.length,message:`Читаю ${file.name}`});
         let url:string|undefined;
         try{
-          const meta=await getVideoMetadata(file,controller.signal);
-          if(meta.duration>301)throw new Error('запись длиннее 5 минут; полная обработка такой длительности пока не поддерживается. Видео не обрезано.');
-          if(meta.duration<.2)throw new Error('запись слишком короткая.');
+          const meta=await getVideoMetadata(file,controller.signal),unfit=recordingProblem(file,meta.duration);
+          if(unfit)throw new Error(unfit);
           if(controller.signal.aborted||!mounted.current)break;
           const restored=pending?findSavedSource(pending.sources,file,id,meta.duration,new Set(accepted.map(source=>source.id))):undefined;
           if(restored)id=restored.id;
@@ -396,16 +393,16 @@ function App(){
           const image=prepared.image;
           accepted.push({id,file,url,name:file.name,...meta,candidates:restored?.candidates||[],analyzed:Boolean(restored?.candidates.length),audioAvailable:null,thumbnail:image});
           url=undefined;
-        }catch(error){if(url)sourceUrls.revoke(url);if(controller.signal.aborted||!mounted.current)break;failures.push(`${file.name}: ${messageOf(error)}`);}
+        }catch(error){if(url)sourceUrls.revoke(url);if(controller.signal.aborted||!mounted.current)break;failures.push([file.name,messageOf(error)]);}
       }
       if(!mounted.current)return;
       if(accepted.length===sources.length){
-        if(failures.length)setError(failures.join(' '));
+        if(failures.length)setError(refusedText(failures));
         else if(incoming.length&&!controller.signal.aborted)setNotice('Эти записи уже в проекте.');
         return false;
       }
       const connected=applyConnectedSources(accepted);if(!selectedId&&connected.length)setSelectedId(connected[0].id);
-      invalidate();if(failures.length)setError(failures.join(' '));
+      invalidate();if(failures.length)setError(refusedText(failures));
       if(!sources.length&&tab==='edit')window.scrollTo({top:0,behavior:'instant'});
       return !controller.signal.aborted&&incoming.every(file=>connected.some(s=>s.file===file||s.id===sourceKey(file)));
     }finally{if(mounted.current){setJob(null);abortRef.current=null;if(fileInput.current)fileInput.current.value='';}}
@@ -424,14 +421,14 @@ function App(){
     if(sources.some(s=>s.id===sourceKey(file)))throw new Error('Эта запись уже в проекте. Открой вкладку «Видео».');
     if(!await addFiles([file]))throw new Error('Не удалось подключить запись. Проверь формат и длительность видео.');
     if(full)commandPreview(total,false);
-    setSelectedId(sourceKey(file));setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
+    setSelectedId(sourceKey(file));setTab('edit');sections.open('edit');
     window.scrollTo({top:0,behavior:'instant'});
   }
-  function removeSource(id:string){if(busy)return;stopPreview();const index=sources.findIndex(item=>item.id===id),source=sources[index];if(!source)return;sourceUrls.revoke(source.url);setRemovedSource({source:{...source,url:''},index,kept:timeline.filter(c=>c.sourceId===id),edited});setSources(items=>items.filter(item=>item.id!==id));setSegments(items=>items.filter(item=>item.sourceId!==id));if(!pending&&sources.length===1){setSettings(current=>({...current,videoCuts:false}));setActiveProject(null);}if(selectedId===id)setSelectedId(sources.find(item=>item.id!==id)?.id||null);invalidate();}
+  function removeSource(id:string){if(busy)return;stopPreview();const index=sources.findIndex(item=>item.id===id),source=sources[index];if(!source)return;sourceUrls.revoke(source.url);setRemovedSource({source:{...source,url:''},index,kept:timeline.filter(c=>c.sourceId===id),was:grouped(sources,timeline)?undefined:timeline,edited});setSources(items=>items.filter(item=>item.id!==id));setSegments(items=>items.filter(item=>item.sourceId!==id));if(!pending&&sources.length===1){setSettings(current=>({...current,videoCuts:false}));setActiveProject(null);}if(selectedId===id)setSelectedId(sources.find(item=>item.id!==id)?.id||null);invalidate();}
   function restoreRemovedSource(){
     if(busy||!removedSource||sources.length>=10||sources.some(source=>source.id===removedSource.source.id))return;
     const restored={...removedSource.source,url:sourceUrls.create(removedSource.source.file)},next=[...sources];next.splice(Math.min(removedSource.index,next.length),0,restored);
-    stopPreview();invalidate();editHistory.returning(restored.id,removedSource.kept);applyConnectedSources(next,{id:restored.id,kept:removedSource.kept});if(!pending&&!edited&&removedSource.edited){setSegments(next.flatMap(s=>s.id===restored.id?removedSource.kept:fullVideoSegments([s])));setSettings(current=>({...current,videoCuts:true}));}setSelectedId(restored.id);setRemovedSource(null);if(!pending)setNotice('Видео возвращено.');
+    stopPreview();invalidate();editHistory.returning(restored.id,removedSource.kept);applyConnectedSources(next,{id:restored.id,kept:removedSource.kept,was:removedSource.was});if(!pending&&!edited&&removedSource.edited){setSegments(next.flatMap(s=>s.id===restored.id?removedSource.kept:fullVideoSegments([s])));setSettings(current=>({...current,videoCuts:true}));}setSelectedId(restored.id);setRemovedSource(null);if(!pending)setNotice('Видео возвращено.');
   }
   function useSavedSound(file:File,sound:SavedSound){
     if(job!==null||importBusy)return;attachSound(file,sound);
@@ -543,15 +540,15 @@ function App(){
     controller.signal.throwIfAborted();
     const output=await exportVideo({sources:videos,segments:clips,music,soundLayers,subtitles:subtitleWords,settings:options,signal:controller.signal,onProgress:setProgress});
     if(controller.signal.aborted)return;
-    const name=exportFileName(videos.map(source=>source.name),options);
-    setProgress({progress:1,message:'Сохраняю в «Мои видео»…'});
-    let archiveIssue:string|undefined;
-    try{await saveVideo(output.blob,name,output.duration);}catch(error){archiveIssue=messageOf(error);}
-    if(!mounted.current||controller.signal.aborted)return;
-    const url=sourceUrls.create(output.blob);
+    const name=exportFileName(videos.map(source=>source.name),options),url=sourceUrls.create(output.blob);
+    const archiveIssue=await giveOut(()=>{
+      const link=document.createElement('a');
+      link.href=url;link.download=name;link.click();
+      setProgress({progress:1,message:'Файл уже в загрузках, кладу копию в «Мои видео»…'});
+    },()=>saveVideo(output.blob,name,output.duration));
+    // No look at the signal here: the file is out, a stop that comes only now changes nothing.
+    if(!mounted.current)return;
     setResult({url,name,size:output.blob.size,duration:output.duration,width:output.width,height:output.height,fps:options.fps,hasLogo:(options.logoOpacity||0)>0,archiveIssue});
-    const link=document.createElement('a');
-    link.href=url;link.download=name;link.click();
     setNotice(archiveIssue?'MP4 готов, но копия в «Мои видео» не сохранилась.':'MP4 готов и добавлен в «Мои видео».');
     requestAnimationFrame(()=>document.getElementById('montage-output')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'}));
   }
@@ -571,7 +568,7 @@ function App(){
     if(busy||pending||!timeline.length)return;
     if(!fromStart&&playingRef.current){stopPreview();return;}
     setError('');setSelectedSegment(null);
-    commandPreview(fromStart||positionRef.current>=outputTotal?0:positionRef.current,true,endAt);
+    commandPreview(fromStart||reached(positionRef.current,outputTotal)?0:positionRef.current,true,endAt);
     if(fromStart)videoRef.current?.closest('.preview-stage')?.scrollIntoView({block:'nearest'});
   }
   const voiceMaster=useRef(false),lastPaint=useRef(0);
@@ -607,14 +604,14 @@ function App(){
             await waitForMedia(audio,'seeked',()=>!audio.seeking,signal,()=>{audio.currentTime=sourceTime;});
           if(!live())return;
           await audio.play();if(live())tick();
-        }catch{if(live()){audio.pause();voiceMaster.current=false;setNotice('Браузер не включил музыку в предпросмотре. Экспорт всё равно использует её.');if(positionRef.current>=total)stopPreview();}}
+        }catch{if(live()){audio.pause();voiceMaster.current=false;setNotice('Браузер не включил музыку в предпросмотре. Экспорт всё равно использует её.');if(reached(positionRef.current,total))stopPreview();}}
       };
       const tick=()=>{
         if(!live())return;
         const range=musicEdit.ranges[index];
         const local=audio.ended?range.duration:clamp(audio.currentTime-range.start,0,range.duration);
         const pos=Math.max(positionRef.current,offset+local);
-        if(pos>=previewEnd){commandPreview(previewEnd,false);return;}
+        if(reached(pos,previewEnd)){commandPreview(previewEnd,false);return;}
         sampleOutput(pos);
         if(local>=range.duration){
           offset+=range.duration;index++;
@@ -649,8 +646,8 @@ function App(){
       if(!voiceMaster.current){
         const pos=brakeUntil===null?point.offset+video.currentTime-segment.start:point.end-Math.max(0,brakeUntil-performance.now())/1000;
         const next=clamp(pos,positionRef.current,point.end);
-        if(next>=previewEnd){commandPreview(previewEnd,false);return;}
-        if(next>=total&&total<outputTotal){commandPreview(next,false);return;}
+        if(reached(next,previewEnd)){commandPreview(previewEnd,false);return;}
+        if(reached(next,total)&&total<outputTotal){commandPreview(next,false);return;}
         sampleOutput(next);
       }else if(brakeUntil===null){
         const drift=target()!.sourceTime-video.currentTime;
@@ -811,7 +808,7 @@ function App(){
     try{cover=await thumbnail(url,new AbortController().signal);}finally{sourceUrls.revoke(url);}
     const info=await saveLocalProject({...reel,cover});
     if(!await openSnapshot(info,undefined,!pending))return;
-    setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
+    setTab('edit');sections.open('edit');
     setNotice(`Ролик открыт как проект «${info.name}». Двигай склейки, меняй слова и надпись, потом нажми «Скачать MP4».${before?` Прошлый монтаж сохранён как «${before.name}».`:''}`);
   }
   function connectProject(project:Project){
@@ -834,7 +831,7 @@ function App(){
   function answerDraft(){if(draftAside.current){try{dropAside();}catch{/* It is offered once more, nothing is lost. */}}draftAside.current=false;setDraftOffer(null);}
   async function restoreDraft(){
     if(!draftOffer||busy)return;
-    if(sources.length&&!window.confirm('Заменить текущий монтаж сохранённым черновиком? Несохранённые изменения будут потеряны.'))return;
+    if((sources.length||pending)&&!window.confirm('Заменить текущий монтаж сохранённым черновиком? Несохранённые изменения будут потеряны.'))return;
     if(draftOffer.linked){
       try{if(await openSnapshot(draftOffer.linked,draftOffer))return;}
       catch(error){if(!window.confirm(`${messageOf(error)}\nОткрыть только настройки и подключить файлы вручную?`))return;}
@@ -856,9 +853,10 @@ function App(){
     try{
       if(file.size>1024*1024)throw new Error('Проект больше 1 МБ. Выбери JSON, сохранённый в HITORI CUT.');
       const project=parseProject(await file.text());if(controller.signal.aborted)throw new DOMException('Отменено','AbortError');
-      if(sources.length&&!window.confirm('Открыть другой проект вместо текущего? Сохрани текущий проект в JSON, если хочешь вернуться к нему.'))return;
-      if(draftOffer&&!draftAside.current)putAside();draftAside.current=false;
-      connectProject(project);setDraftOffer(null);
+      const {ask,answered}=openingOver({sources:sources.length,waiting:!!pending},draftOffer,project);
+      if(ask&&!window.confirm('Открыть другой проект вместо текущего? Сохрани текущий проект в JSON, если хочешь вернуться к нему.'))return;
+      // An unanswered card stays: the autosave puts its montage aside before it keeps this one.
+      connectProject(project);if(draftOffer&&answered)answerDraft();
     }catch(error){if(controller.signal.aborted)setNotice('Открытие проекта отменено.');else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;if(projectInput.current)projectInput.current.value='';}
   }
 
@@ -903,11 +901,11 @@ function App(){
             commandPreview(offset+(at<0?0:reviewAt-timeline[index].start),false);
           }else if(full)commandPreview(total+reviewAt,false);
           else setSelectedId(sourceKey(files[0]));
-          setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
+          setTab('edit');sections.open('edit');
           requestAnimationFrame(()=>document.querySelector('#edit-panel .preview-panel')?.scrollIntoView({block:'start'}));
           return;
         }
-        setDetached(null);if(separate){stopPreview();invalidate();restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);}}/></div>
+        setDetached(null);if(separate){stopPreview();invalidate();restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');sections.open('edit');}}/></div>
       <div id="edit-panel" role="tabpanel" aria-labelledby="tab-edit" hidden={tab!=='edit'}
         onDragOver={event=>{if(!busy&&event.dataTransfer.types.includes('Files'))setDragging(true);}} onDragLeave={event=>{if(!(event.relatedTarget instanceof Node&&event.currentTarget.contains(event.relatedTarget)))setDragging(false);}} onDrop={()=>setDragging(false)}>
       {tab==='edit'&&!starting&&<>
@@ -915,7 +913,7 @@ function App(){
         <InBar side="right">
           {result&&seenResult===result&&<button type="button" className="btn plain result-again" onClick={()=>{stopPreview();/* after the effect that puts it away */setTimeout(()=>setSeenResult(null));}}><Glyph name="check-circle-fill"/><span>MP4 готов</span></button>}
           <button type="button" className="btn plain desk-key" disabled={busy} title="Открыть проект" aria-label="Открыть проект" onClick={()=>showProjects('open')}><Glyph name="folder-open"/><span>Открыть</span></button>
-          <button type="button" className="btn plain desk-key" disabled={busy||!sources.length} title="Сохранить проект (Ctrl+S)" aria-label="Сохранить проект" onClick={()=>showProjects('save')}><Glyph name="floppy-disk"/><span>Сохранить</span></button>
+          <button type="button" className="btn plain desk-key" disabled={busy||!sources.length&&!pending} title="Сохранить проект (Ctrl+S)" aria-label="Сохранить проект" onClick={()=>showProjects('save')}><Glyph name="floppy-disk"/><span>Сохранить</span></button>
           <button type="button" className="btn plain desk-key" disabled={busy||!sources.length||!!pending} title="Собрать из этих записей готовый ролик с твоей озвучкой. Этот монтаж не изменится" aria-label="Автомонтаж" onClick={()=>startAuto(sources.map(s=>({file:s.file})))}><Glyph name="lightning"/><span>Автомонтаж</span></button>
           {result?<a className="btn solid" href={result.url} download={result.name}><Glyph name="download-simple"/>Скачать MP4</a>:<button type="button" className="btn solid" disabled={busy||!valid} title={valid||busy?'Скачать MP4 (Ctrl+Enter)':checks.find(check=>check.kind==='error')?.message} onClick={()=>void doExport()}><Glyph name="download-simple"/>{job==='export'?`Собираю, ${Math.round(clamp(progress.progress,0,1)*100)}%`:'Скачать MP4'}</button>}
         </InBar>

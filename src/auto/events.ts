@@ -297,10 +297,12 @@ export function readNotices(samples: readonly Sample[], cuts: readonly number[] 
   // The recording belongs to whoever appears most; the personal counter weighs more than a plain line.
   // Names decide, because the squad number changes from match to match.
   const weight = (n: Notice) => n.counter ? 2 : 1, named = kept.filter(n => n.name && n.kind !== 'unclear');
-  const support = (n: Notice) => named.reduce((sum, other) => sum + (sameText(n.name, other.name) >= SAME_NAME ? weight(other) : 0), 0);
-  const player = named.map(n => ({ n, votes: support(n) })).sort((a, b) => b.votes - a.votes)[0];
-  const known = player && player.votes >= 3 ? player.n : null;
-  const badge = commonest(kept.filter(n => n.badge).flatMap(n => n.counter ? [n.badge!, n.badge!] : [n.badge!]));
+  const under = (n: Notice) => named.filter(other => sameText(n.name, other.name) >= SAME_NAME);
+  // A mate may write more lines, but the game pays the player: a name whose kills were rewarded again and again goes before every other one. A mate who finishes a knocked enemy brings a reward once.
+  const names = named.map(n => { const all = under(n), paid = all.filter(o => o.credited).length; return { n, paid: paid > 1 && paid >= all.filter(o => o.kind === 'elimination' && !o.credited).length, votes: all.reduce((sum, o) => sum + weight(o), 0) }; });
+  const player = names.sort((a, b) => Number(b.paid) - Number(a.paid) || b.votes - a.votes)[0];
+  const known = player && (player.paid || player.votes >= 3) ? player.n : null, his = known ? under(known) : kept;
+  const badge = commonest((his.some(n => n.badge) ? his : kept).filter(n => n.badge).flatMap(n => n.counter ? [n.badge!, n.badge!] : [n.badge!]));
   // Twice rewarded under another number: that one was the player's as well. A mate who finishes a knocked enemy does it once.
   const numbers = new Set(kept.flatMap(n => n.badge && kept.filter(k => k.credited && k.badge === n.badge).length > 1 ? [n.badge] : []));
   for (const n of kept) {

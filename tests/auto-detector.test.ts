@@ -130,6 +130,10 @@ test('a reward for loot that still stands there does not date the kill that come
   // Somebody's white flash hid the reward as well: the line may have been there all the time.
   assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[9.1,9.5,loot],[9.7,10,loot],[10,12.5,kill(3)]]))),[['elimination',3,true],['elimination',9.1,true]]);
 });
+test('a kill of a squad mate under the reward for loot stays his',()=>{
+  const loot=readPlates(draw({reward:true})),his=readPlates(draw({reward:true,killer:4,victim:6,badge:BLUE,sign:'dead'}));
+  for(const long of [.6,1.5,2.9])assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[8,9,kill(3)],[14-long,14,loot],[14,16,his],[19,21,kill(5)]]))).filter(([kind])=>kind!=='unclear'),[['elimination',3,true],['elimination',8,true],['elimination',14,false],['elimination',19,true]],`loot ${long} s before`);
+});
 test('letters in another row are not the line of the game',()=>{
   const stray=(lower:number)=>readPlates(draw({killer:7,victim:9,badge:NONE,lower})),events=(lower:number)=>brief(observe(timeline(20,[[3,5,kill(2)],[8,9.5,stray(lower)],[13,15,kill(3)]])));
   assert.ok(stray(34).notice);assert.equal(stray(34).badge,null);

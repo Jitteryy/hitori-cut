@@ -51,6 +51,8 @@ type Episode = {
   blind: boolean;
   /** The reward was there a moment before the line could be read. */
   early?: boolean;
+  /** A reward without a line of its own. */
+  loot?: boolean;
   /** Pieces of one line that were put together. */
   parts?: readonly Episode[];
 };
@@ -114,7 +116,7 @@ export function noticeEpisodes(samples: readonly Sample[]): Episode[] {
     } else if (notice && forLoot(samples, i, open)) {
       // Another reward has taken its place by now, or a squad mate wrote this line. A red counter that comes with it is seen by the readings before.
       const { counters }: Episode = open;
-      open = begin(i); open.counters.push(...counters.slice(-3));
+      open.loot = true; open = begin(i); open.counters.push(...counters.slice(-3));
     } else if (!changed && turned(samples, i, open)) open = begin(i); // The knocked enemy was finished: only the sign is another one.
     else {
       const next = samples.slice(i + 1, i + 4).find(s => s.plates.text)?.plates.text;
@@ -274,7 +276,7 @@ export function readNotices(samples: readonly Sample[], cuts: readonly number[] 
     if (!kind || read === 1 && !reward) continue;
     if (kind === 'unclear') {
       // The line under this reward came a moment later.
-      if (followed && next.rewards && (e.seen - 1) * step < .8) { if (next.lines.length && next.rewardAt === next.from) { next.rewardAt = e.rewardAt; next.early = true; } continue; }
+      if (followed && !e.loot && next.rewards && (e.seen - 1) * step < .8) { if (next.lines.length && next.rewardAt === next.from) { next.rewardAt = e.rewardAt; next.early = true; } continue; }
       if (e.still > 1) continue;
     }
     // Already on screen when the shot begins: the result belongs to footage that was cut off.

@@ -8,7 +8,7 @@ import type { Placed } from '../save-folder';
 import { exportRequest, followed, keepsCounting, lit, markKills, outputFps, reelSeconds, reelSettings, soundPlan, withTracks, type Voice } from './assemble';
 import { accentInvitation, steadyWords } from './captions';
 import { chooseHeading, inviteSeconds, postText } from './invite';
-import { KitProblem, kitVolumes, voiceTurns, type Kit, type KitFiles, type VoiceKit } from './kit';
+import { KitProblem, kitVolumes, speaking, voiceTurns, type Kit, type KitFiles, type VoiceKit } from './kit';
 import { asCounted, withSight, type Facts } from './known';
 import { addReel, addUnsuitable, addUsed, alreadyUsed, avoidedClips, countRatings, failedClips, forgetRatings, joinMemory, lastUses, linkedClips, poorClips, toggleComplaint, usedClips, type Complaint, type Memory, type Unsuitable } from './memory';
 import { BATCH, BATCHES, shortlist } from './pick';
@@ -227,7 +227,8 @@ export function createRunner(deps: Deps) {
 
   /** The next narration in turn, or the very one that is asked for. */
   async function begin(voice?: VoiceKit) {
-    const kit = deps.kit(), opened = await deps.open(kit, voice ? [voice] : voiceTurns(kit.voices, state.memory.reels, unfit)), rules = rulesFrom(countRatings(state.memory), kit.effects, kit.look);
+    // What a series set aside waits only as long as that series runs.
+    const kit = deps.kit(), opened = await deps.open(kit, voice ? [voice] : voiceTurns(kit.voices, state.memory.reels, whole ? unfit : undefined)), rules = rulesFrom(countRatings(state.memory), kit.effects, kit.look);
     speaker = opened.voice.soundId;
     return { kit, opened, rules };
   }
@@ -456,7 +457,7 @@ export function createRunner(deps: Deps) {
       try { [library, known] = await Promise.all([deps.library(signal), known.size ? known : deps.known?.(signal) ?? known]); }
       catch (error) { if (signal.aborted) throw error; if (tried.size) return null; throw new Stop(SILENT); }
       if (known.size) step('search', 'Сравниваю ролики ленты по киллам');
-      ({ queue, poor } = await compare(shortlist(library, deps.feedback(), new Set([...avoidedClips(state.memory, deps.now()), ...tried]), rules, length, poorClips(state.memory), Infinity), known, setup, signal));
+      ({ queue, poor } = await compare(shortlist(library, deps.feedback(), new Set([...avoidedClips(state.memory, deps.now(), length), ...tried]), rules, length, poorClips(state.memory), Infinity), known, setup, signal));
       // Every clip that is left would lead the viewers to somebody else or looks soft. Another edit of a clear one serves better, but a used clip is only taken when the person says so.
       if (!any && !tried.size && queue.length && queue.every(q => q.level < 2) && (await earlier(library, known, setup, signal)).some(e => e.level >= 2))
         throw new Stop({ kind: 'empty', offer: 'again', rest: true, text: 'Чистые новые ролики кончились: в оставшихся видна чужая надпись или слабая картинка. Новые сайт ищет сам, загляни позже. А пока могу собрать другой монтаж из лучших прошлых, сначала возьму киллы, которых ещё не было.' });
@@ -509,7 +510,7 @@ export function createRunner(deps: Deps) {
           if (!better(ahead?.next ?? queue[0], good[0])) break;
         } else {
           count.fights++; short.push(found);
-          if (!plans([found], opened.voice, rulesFrom({ kills: 0, gaps: 0, quality: 0, effects: 0 }), 1).length) note({ id: clip.id, at: deps.now(), why: 'fights' });
+          if (!plans([found], opened.voice, rulesFrom({ kills: 0, gaps: 0, quality: 0, effects: 0 }), 1).length) note({ id: clip.id, at: deps.now(), why: 'fights', length });
         }
       }
     } finally { rest.abort(); }
@@ -608,7 +609,9 @@ export function createRunner(deps: Deps) {
         const ms = AWAY[lost++]; say(awayNote(kind, deps.now() + ms)); await wait(ms, mine.signal); continue;
       }
       unfit.add(speaker);
-      if (++misses >= MAX_MISSES) { last = { ...first, offer: undefined, rest: undefined, text: `${made.length ? `Собрано: ${made.length}. ` : ''}Три раза подряд не вышло, поэтому остановился. ${first.text}` }; break; }
+      // Where the clips are too short for one narration, a shorter one may still fit: each of them is tried before the series gives up.
+      const untried = (kind === 'fights' || kind === 'empty') && speaking(deps.kit().voices).some(v => !unfit.has(v.soundId));
+      if (++misses >= MAX_MISSES && !untried) { last = { ...first, offer: undefined, rest: undefined, text: `${made.length ? `Собрано: ${made.length}. ` : ''}${misses > MAX_MISSES ? `${misses} ${plural(misses, 'раз', 'раза', 'раз')}` : 'Три раза'} подряд не вышло, поэтому остановился. ${first.text}` }; break; }
     }
     if (whole !== mine) return made.length;
     whole = null;

@@ -15,7 +15,7 @@ export type ReelRecord = {
   complaints: Complaint[];
 };
 /** 'file' is one bad download, 'busy' means that nothing could be downloaded at that time, 'poor' is a clip only for the lack of a clearer one. */
-export type Unsuitable = { id: string; at: number; why: 'fights' | 'codec' | 'file' | 'busy' | 'poor' };
+export type Unsuitable = { id: string; at: number; why: 'fights' | 'codec' | 'file' | 'busy' | 'poor'; /** It had too few fights for a reel of so many seconds. A shorter one may still come out of it. */ length?: number };
 export type Memory = {
   reels: ReelRecord[]; unsuitable: Unsuitable[];
   /** Clips of videos that were made elsewhere, for example in another browser. The person gave their links. */
@@ -27,7 +27,9 @@ export type MemoryStore = Pick<Storage, 'getItem' | 'setItem'>;
 const KEY = 'hitori-cut:auto-memory:v1', MAX_REELS = 150, MAX_UNSUITABLE = 400, MAX_USED = 2000;
 const LASTS: Record<Unsuitable['why'], number> = { fights: Infinity, codec: Infinity, file: 86_400_000, busy: 600_000, poor: 0 };
 /** Raise it when clips are refused by other rules: whatever was refused for its fights before gets another chance. */
-const REFUSALS = 2;
+const REFUSALS = 3;
+/** So much shorter a reel has to be before a refused clip is worth another download. */
+const SHORTER = .85;
 const COMPLAINTS: readonly Complaint[] = ['kills', 'gaps', 'quality', 'effects'];
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.slice(0, max) : '';
 const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
@@ -45,7 +47,7 @@ export function readMemory(store: MemoryStore | undefined = globalThis.localStor
       ...(Array.isArray(r.shown) ? { shown: (r.shown as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) } : {}),
       complaints: COMPLAINTS.filter(c => Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
     }] : []),
-    unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && Object.hasOwn(LASTS, String(r.why)) && (r.why !== 'fights' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'] }] : []),
+    unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && Object.hasOwn(LASTS, String(r.why)) && (r.why !== 'fights' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'], ...(time(r.length) ? { length: time(r.length) } : {}) }] : []),
     used: (rows(raw.used, MAX_USED) as unknown[]).filter((id): id is string => typeof id === 'string' && /^3x[a-z0-9]{13}$/.test(id)),
     forgiven: time(raw.forgiven),
   };
@@ -85,9 +87,9 @@ export function lastUses(memory: Memory): Map<string, number> {
   memory.reels.forEach((r, i) => { for (const id of r.clips) last.set(id, i); });
   return last;
 }
-/** Used clips never come back by themselves. A failed download may be tried again later. */
-export function avoidedClips(memory: Memory, now = Date.now()): Set<string> {
-  return new Set([...usedClips(memory).keys(), ...memory.unsuitable.filter(u => now - u.at < LASTS[u.why]).map(u => u.id)]);
+/** Used clips never come back by themselves. A failed download may be tried again later, and a clip with few fights for a reel that is `length` seconds long, when that is clearly shorter. */
+export function avoidedClips(memory: Memory, now = Date.now(), length = Infinity): Set<string> {
+  return new Set([...usedClips(memory).keys(), ...memory.unsuitable.filter(u => now - u.at < LASTS[u.why] && !(u.length && length < u.length * SHORTER)).map(u => u.id)]);
 }
 /** Clips that could not be read, downloaded or rendered a short time ago. */
 export const failedClips = (memory: Memory, now = Date.now()): Set<string> => new Set(memory.unsuitable.filter(u => (u.why === 'codec' || u.why === 'file' || u.why === 'busy') && now - u.at < LASTS[u.why]).map(u => u.id));

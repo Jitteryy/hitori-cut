@@ -103,6 +103,24 @@ test('three failures in a row end the series with the reason, a dead connection 
   assert.equal(await lost.runner.series(5),0);assert.deepEqual([lost.runner.get().problem?.kind,lost.runner.get().problem?.text],['setup','Озвучек больше нет'],'without narrations no second attempt is made');
   const taken=world(fights(3),{occupied:()=>'Сейчас собирается видео для YouTube.'});assert.equal(await taken.runner.series(3),0);assert.match(taken.runner.get().problem!.text,/YouTube/);
 });
+const LONG={...kitOf('a').voices[0],duration:58,words:[{start:.1,end:57,text:'долго'}]};
+test('a clip that is too short for a long narration still serves a shorter one',async()=>{
+  const kit=kitOf('a'),[short]=kit.voices,w=world(fights(3),{},kit);kit.voices=[{...LONG,soundId:id('0')}];
+  assert.equal(await w.runner.auto(),false);assert.equal(w.runner.get().problem?.kind,'fights');assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why,Math.round(u.length!)]).sort(),[['clip0','fights',58],['clip1','fights',58],['clip2','fights',58]]);
+  assert.equal(await w.runner.auto(),false);assert.equal(w.runner.get().problem?.kind,'empty','the long one does not try them again');
+  kit.voices=[short];assert.equal(await w.runner.auto(),true);assert.match(w.reels()[0].clips[0],/^clip/);
+});
+test('narrations that are too long for the feed do not end a series before the ones that fit',async()=>{
+  const w=world(fights(3),{},{...EMPTY_KIT,voices:[...'01234'].map(c=>({...LONG,soundId:id(c),name:'долгая '+c})).concat(kitOf('f').voices)});
+  assert.equal(await w.runner.series(2),2);assert.deepEqual(w.reels().map(r=>r.voice),[id('f'),id('f')]);assert.equal(w.runner.get().problem,null);
+  // When every narration is too long it still ends, and says how often it was tried.
+  const none=world(fights(3),{},{...EMPTY_KIT,voices:[...'01234'].map(c=>({...LONG,soundId:id(c),name:'долгая '+c}))});
+  assert.equal(await none.runner.series(0),0);assert.match(none.runner.get().problem!.text,/^5 раз подряд не вышло/);
+});
+test('a narration that a failed series set aside speaks again when its turn comes',async()=>{
+  let broken=true;const w=world(fights(8),{render:async()=>{if(broken)throw new Error('Не хватило памяти.');return {blob:new Blob(['mp4']),fileName:'x',width:1080,height:1920,duration:LENGTH} as unknown as ExportResult;}},kitOf('abcd'));
+  assert.equal(await w.runner.series(2),0);broken=false;assert.equal(await w.runner.auto(),true);assert.equal(w.reels()[0].voice,id('a'));
+});
 test('a reel is never lost: without any copy the series waits for the person',async()=>{
   const full={archive:async()=>{throw new Error('Архив заполнен.');}};
   const nowhere=world(fights(4),{...full,deliver:async()=>null});

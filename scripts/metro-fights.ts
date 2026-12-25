@@ -32,7 +32,8 @@ function read(args: readonly string[], size: number, take: (piece: Uint8Array, i
       }
     });
     child.on('error', error => { clearTimeout(timer); reject(error); });
-    child.on('close', code => { clearTimeout(timer); if (code) reject(new Error(`ffmpeg ${code}: ${log.slice(-300)}`)); else resolve(log); });
+    // A process that was killed, by the timer above or for want of memory, has a signal and no code.
+    child.on('close', (code, signal) => { clearTimeout(timer); if (code === 0) resolve(log); else reject(new Error(`ffmpeg ${code ?? signal}: ${log.slice(-300)}`, { cause: signal })); });
   });
 }
 
@@ -48,8 +49,8 @@ export async function analyse(file: string, id: string): Promise<Scan | null> {
   await Promise.all([
     read([...input, '-map', '0:v:0', '-vf', `fps=${LOOKS}:start_time=0,scale=${LOOK.width}:${LOOK.height}:flags=area${colours},format=gray`, '-f', 'rawvideo', 'pipe:1'], LOOK.width * LOOK.height, (grey, i) => { looks = i + 1; observer.look(i / LOOKS, grey); }),
     read([...input, '-map', '0:v:0', '-vf', `fps=${READS}:start_time=0,scale=${frame.width}:${frame.height}:flags=bicubic${colours},crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}:exact=1,format=rgba`, '-f', 'rawvideo', 'pipe:1'], crop.width * crop.height * 4, (rgba, i) => observer.read(i / READS, new Uint8ClampedArray(rgba.buffer))),
-    // A clip without sound is judged by its picture.
-    read([...input, '-map', '0:a:0', '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '48000', '-f', 'f32le', 'pipe:1'], 4096 * 4, mono => { heard = true; meter.add(new Float32Array(mono.buffer)); }).catch(() => ''),
+    // A clip without sound is judged by its picture. When FFmpeg was killed, nobody knows whether there is any.
+    read([...input, '-map', '0:a:0', '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '48000', '-f', 'f32le', 'pipe:1'], 4096 * 4, mono => { heard = true; meter.add(new Float32Array(mono.buffer)); }).catch((error: Error) => { if (error.cause) throw error; return ''; }),
   ]);
   const duration = looks / LOOKS, sound: Loudness | null = heard ? meter.finish() : null;
   return observer.finish(duration, frames / duration, sound);

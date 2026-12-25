@@ -217,6 +217,14 @@ export async function chooseEncoder(width: number, height: number, bitrate: numb
   return null;
 }
 
+/** Recorders keep the clock of a picture in whole milliseconds, so a frame is read at its middle, as in the long video:
+ * read at its very edge, every third frame of 60 was lost and its neighbour shown twice. Never moves the picture by a whole output frame. */
+export function nativeFrameLead(shown: number, next: number | undefined, start: number, fps: number): number {
+  const step = 1 / fps, half = Math.min(step, next !== undefined && next > shown ? next - shown : step) / 2;
+  // A picture that begins later than the cut keeps its own time.
+  return half - Math.max(0, start - shown) % step;
+}
+
 /**
  * Local native WebCodecs H.264 encoding. Null means unavailable native encoding/decoding or AAC-copy capability.
  * All operational/validation errors reject. Cancellation always rejects with AbortError (never null).
@@ -394,6 +402,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     current = first.value;
     const second = await readSample();
     upcoming = second.done ? undefined : second.value;
+    const lead = nativeFrameLead(current.timestamp, upcoming?.timestamp, cut?.start ?? 0, fps);
     if (options.subtitles?.length) await wait(loadSubtitleFont());
     const firstOutputFrame=options.firstOutputFrame??0;
     const titleY=introTitleStrip(options.height,options.introY).y;
@@ -410,7 +419,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
       check();
       const timing = { timestamp: index / fps, duration: 1 / fps };
       const sourceTime = (cut?.start ?? 0) + Math.min(index, contentFrames - 1) / fps;
-      while (upcoming && upcoming.timestamp <= sourceTime + 1e-7) {
+      while (upcoming && upcoming.timestamp <= sourceTime + lead + 1e-7) {
         current.close(); current = upcoming; upcoming = undefined;
         const next = await readSample();
         upcoming = next.done ? undefined : next.value;

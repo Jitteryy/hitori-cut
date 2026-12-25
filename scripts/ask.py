@@ -5,10 +5,10 @@ from pathlib import Path
 import metro_index as m
 
 shard, shards, minutes, wave = int(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4])
-lists = json.loads(Path('extra/ask.json').read_text(encoding='utf-8'))
+lists = json.loads(Path('extra/ask2.json').read_text(encoding='utf-8'))
 seen = set(json.loads(Path('extra/seen.json').read_text()))
 size = 5400
-questions = [*lists['first'], *lists['again']][wave * size:(wave + 1) * size][shard::shards]
+questions = lists[wave * size:(wave + 1) * size][shard::shards]
 end, cards, log, failures, started = time.monotonic() + minutes * 60, {}, [], 0, time.monotonic()
 with ThreadPoolExecutor(3) as workers:
     waiting, running = iter(questions), {}

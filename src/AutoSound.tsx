@@ -31,10 +31,10 @@ export function useLibrary(kit:Pick<Kit,'tunes'>,open=true){
 }
 
 /** The narration itself, to draw it on its track before there is a reel. */
-export function useKitFiles({voices}:Pick<Kit,'voices'>){
-  const id=voices[0]?.soundId,[voice,setVoice]=useState<File>();
+export function useVoiceFile(id:string|undefined){
+  const [voice,setVoice]=useState<File>();
   useEffect(()=>{setVoice(undefined);if(!id)return;let live=true;void loadSound(id).then(blob=>{if(live)setVoice(blob instanceof File?blob:new File([blob],'voice'));},()=>{});return()=>{live=false;};},[id]);
-  return {voice};
+  return voice;
 }
 
 /** The middle of the slider is the automatic balance. */

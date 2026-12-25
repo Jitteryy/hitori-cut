@@ -1,20 +1,24 @@
-import {useEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type DragEvent,type InputHTMLAttributes,type ReactNode} from 'react';
+import {useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type DragEvent,type ReactNode} from 'react';
 import ArchiveFrame from './ArchiveFrame';
 import {runner} from './auto/live';
-import {addSetup,MAX_LOOK,MIN_LOOK,openKit,readKit,useVoice,voiceCandidates,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from './auto/kit';
+import {MAX_LOOK,MIN_LOOK,openKit,readKit,useVoice,voiceCandidates,voiceTurns,writeKit,type Kit,type VoiceKit} from './auto/kit';
 import {DEFAULT_INVITE,DEFAULT_POST,MAX_POST,parseHeadings,postText,type InviteTexts} from './auto/invite';
 import {countRatings,usedClips,type Complaint,type ReelRecord} from './auto/memory';
 import {describeRules} from './auto/ratings';
-import type {Chosen,Job,Reel,Stage} from './auto/runner';
+import type {Chosen,Job,Reel,SeriesRun,Stage} from './auto/runner';
 import {BUILT_IN_PHRASES,parsePhrases,plural} from './auto/titles';
 import {confirmed} from './auto/plan';
 import {lostNote} from './auto/tunes';
 import {Icon} from './AutoIcon';
-import {ReelSound,SoundSettings,TunePrompt,useKitFiles,useSoundWork} from './AutoSound';
+import {ReelSound,SoundSettings,TunePrompt,useSoundWork,useVoiceFile} from './AutoSound';
+import {addVoices,PickVoices,seconds,Voices} from './AutoVoices';
+import {droppedFiles} from './dropped-files';
 import {elapsedLabel} from './editor-ui';
 import {OUTRO_LIMITS} from './outro';
 import {loadSound,type SavedSound} from './sound-library';
-import {isSubtitleToken} from './subtitles';
+import {saveFolder} from './save-folder';
+import {FolderChoice,SeriesChoice} from './SaveFolder';
+import {readSeries,writeSeries} from './series';
 import {Glyph} from './ui/Glyph';
 import {Monitor} from './ui/Monitor';
 import {InBar} from './ui/Shell';
@@ -22,6 +26,7 @@ import {Tabs} from './ui/Tabs';
 import {Timeline,VideoLane,WaveLane,WordLane,type Row} from './ui/Timeline';
 import {loadVideo} from './video-archive';
 import './ui/desk.css';
+import './ui/reels.css';
 
 export const useAuto=()=>useSyncExternalStore(runner.subscribe,runner.get);
 type Props={
@@ -36,34 +41,45 @@ const stages:Record<Stage,string>={search:'Ищу ролик',download:'Скач
 const order=Object.keys(stages) as Stage[];
 const complaints:Record<Complaint,string>={kills:'Слабые киллы',gaps:'Есть паузы',quality:'Плохая картинка',effects:'Много эффектов'};
 const amount=(n:number,digits=1)=>n.toLocaleString('ru-RU',{maximumFractionDigits:digits});
-const folder={webkitdirectory:''} as InputHTMLAttributes<HTMLInputElement>;
-
-const audioFiles='audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac,.json,.txt';
+const SERIES_KEY='hitori-cut:auto-series';
+/** Which reel of a series is in the making. */
+const place=({total,made}:SeriesRun)=>total?`${Math.min(made.length+1,total)} из ${total}`:String(made.length+1);
 const day=(at:number|string)=>new Date(at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 
 export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props){
-  const {job,reel,problem,notice,memory}=useAuto();
+  const {job,reel,problem,notice,memory,series}=useAuto();
   const [kit,setKit]=useState(readKit),[lost,setLost]=useState(''),[trouble,setTrouble]=useState(''),[opening,setOpening]=useState(false),[over,setOver]=useState(false);
   const [lostTunes,setLostTunes]=useState<{text:string;silent:boolean}|null>(null);
   const [past,setPast]=useState<{record:ReelRecord;url:string}|null>(null),[video,setVideo]=useState<HTMLVideoElement|null>(null),[page,setPage]=useState<'reel'|'sound'|'settings'>('reel');
-  const picker=useRef<HTMLInputElement>(null),voice=kit.voices[0],ready=!!voice&&!lost;
+  const [count,setCount]=useState(()=>readSeries(SERIES_KEY)),adding=useSoundWork((next,note='')=>{setKit(next);setTrouble(note);setLost('');});
+  const turns=useMemo(()=>voiceTurns(kit.voices,memory.reels),[kit.voices,memory.reels]);
+  const picker=useRef<HTMLInputElement>(null),voice=turns[0],ready=!!voice&&!lost;
   // The settings may outlive the sound, for example after the browser was cleaned.
-  useEffect(()=>{let live=true;if(voice)openKit(kit).then(({tune,lost})=>{if(live){setLost('');setLostTunes(lost?{text:lostNote(lost,tune?.name),silent:!tune}:null);}},error=>{if(live)setLost(messageOf(error));});return()=>{live=false;};},[voice?.soundId,kit.music.on,kit.tunes.map(t=>t.soundId).join()]);
+  useEffect(()=>{let live=true;if(voice)openKit(kit,loadSound,turns).then(({tune,lost})=>{if(live){setLost('');setLostTunes(lost?{text:lostNote(lost,tune?.name),silent:!tune}:null);}},error=>{if(live)setLost(messageOf(error));});return()=>{live=false;};},[kit.voices.map(v=>v.soundId).join(),kit.music.on,kit.tunes.map(t=>t.soundId).join()]);
   useEffect(()=>()=>{if(past)URL.revokeObjectURL(past.url);},[past]);
-  useEffect(()=>{if(reel)setPast(null);},[reel?.id]);
+  // Whoever watches an earlier reel of a series is not interrupted by the next one.
+  useEffect(()=>{if(reel&&!(series&&series.total!==1))setPast(null);},[reel?.id]);
   function change(next:Kit,note=''){try{writeKit(next);setKit(next);setTrouble(note);}catch(error){setTrouble(messageOf(error));}}
   // While only the sound is made again, the reel stays on the screen.
   const busy=!!job||blocked||opening,work=job?.mode==='sound'?null:job;
   function start(task:()=>Promise<boolean>){if(busy)return;setTrouble('');setPast(null);setPage('reel');void task();}
+  /** The big button. The same click may open the folder again after a restart of the browser. */
+  async function make(){
+    if(busy)return;
+    setOpening(true);
+    try{const folder=await saveFolder.state();if(folder&&!folder.ready)await saveFolder.allow();}catch{/* The reels wait on the page then. */}finally{setOpening(false);}
+    setTrouble('');setPast(null);setPage('reel');void runner.series(count);
+  }
   function pick(files:FileList|File[]|null){
     // The browser empties this very list when the picker is cleared.
     const given=Array.from(files??[]),videos=given.filter(f=>f.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name)).slice(0,5);
     if(picker.current)picker.current.value='';
     if(!given.length)return;
+    if(!videos.length&&given.some(f=>/\.(hitori-sounds|mp3|wav|m4a|ogg|opus|aac|flac)$/i.test(f.name))){setPage('sound');addVoices(adding,given);return;}
     if(!videos.length){setTrouble('Нужен видеофайл: MP4, MOV или WebM.');return;}
     start(()=>runner.edit(videos.map(file=>({file}))));
   }
-  function drop(event:DragEvent){setOver(false);if(!event.dataTransfer.types.includes('Files'))return;event.preventDefault();if(ready)pick(event.dataTransfer.files);}
+  function drop(event:DragEvent){setOver(false);if(!event.dataTransfer.types.includes('Files'))return;event.preventDefault();const given=droppedFiles(event.dataTransfer);if(ready)void given.then(pick);else void given.then(files=>addVoices(adding,files));}
   async function edit(){
     if(busy)return;
     setOpening(true);setTrouble('');
@@ -74,29 +90,31 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
     try{const blob=await loadVideo(record.video);setTrouble('');setPage('reel');setPast({record,url:URL.createObjectURL(blob)});document.getElementById('auto-stage')?.scrollIntoView({block:'nearest'});}
     catch{setTrouble('Этого ролика больше нет в «Моих видео».');}
   }
-  const files=useKitFiles(kit),shown=past?{url:past.url,name:past.record.name}:reel;
-  if(!ready)return <section className="desk" data-plain aria-labelledby="auto-title">
-    <div className="stage"><Setup kit={kit} lost={lost} blocked={blocked} onReady={(next,note='')=>{setKit(next);setLost('');setTrouble(note);if(waiting){onWaited();void(waiting.chosen?runner.edit(waiting.chosen):runner.auto());}}}/></div>
+  const narration=useVoiceFile(voice?.soundId),shown=past?{url:past.url,name:past.record.name}:reel;
+  if(!ready)return <section className="desk" data-plain aria-labelledby="auto-title" onDragOver={e=>e.preventDefault()} onDrop={drop}>
+    <div className="stage"><Setup kit={kit} lost={lost} blocked={blocked} dropped={adding} onReady={(next,note='')=>{setKit(next);setLost('');setTrouble(note);if(waiting){onWaited();void(waiting.chosen?runner.edit(waiting.chosen):runner.series(count));}}}/></div>
     <Timeline label="Дорожки будущего ролика" seconds={18} rows={planned(null,kit)}/>
   </section>;
-  const recent=[...memory.reels].reverse().filter(r=>r.video),sounding=job?.mode==='sound',said=trouble||(work?'':problem?.text??notice);
-  const keys=<><button type="button" className="btn solid tall auto-go" disabled={busy} onClick={()=>start(runner.auto)}><Icon name="star"/>{shown?'Собрать новый ролик':'Собрать ролик'}</button>
+  const recent=[...memory.reels].reverse().filter(r=>r.video||r.folder),sounding=job?.mode==='sound',said=trouble||(work?'':problem?.text??notice),going=series?.running?series:null;
+  const label=count?count>1?`Собрать ${count} ${plural(count,'ролик','ролика','роликов')}`:shown?'Собрать новый ролик':'Собрать ролик':'Собирать без остановки';
+  const keys=<><button type="button" className="btn solid tall auto-go" disabled={busy} onClick={()=>void make()}><Icon name="star"/>{label}</button>
     <button type="button" className="btn" disabled={busy} title="Смонтировать свою запись, работает и без интернета" onClick={()=>picker.current?.click()}><Icon name="file"/>Свой файл</button><button type="button" className="btn" disabled={busy} title="Выбрать бой в ленте самому" onClick={onFeed}><Glyph name="cards"/>Из ленты</button></>;
+  const howMany=<SeriesChoice value={count} disabled={busy} onChange={n=>{setCount(n);writeSeries(SERIES_KEY,n);}}/>;
   return <section className="desk" aria-labelledby="auto-title" data-over={over||undefined}
     onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();if(!busy)setOver(true);}}} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node&&e.currentTarget.contains(e.relatedTarget)))setOver(false);}} onDrop={drop}>
     <h1 className="sr-only" id="auto-title">Автомонтаж</h1>
     <input ref={picker} type="file" accept="video/*,.mkv" multiple hidden onChange={e=>pick(e.target.files)}/>
-    {shown&&!work&&<InBar side="right">{reel&&!past&&reel.saved&&<p className="bar-note"><Glyph name="check" size={15}/><span>{reel.draft?'Черновик собран':'Собрано'} за {elapsedLabel(reel.seconds*1000)}, копия в «Моих видео»</span></p>}
-      <a className="btn solid auto-download" href={sounding?undefined:shown.url} aria-disabled={sounding||undefined} role="link" download={shown.name}><Icon name="down"/>Скачать MP4</a></InBar>}
+    {shown&&(past||!work)&&<InBar side="right">{reel&&!past&&(reel.saved||reel.folder)&&<p className="bar-note"><Glyph name="check" size={15}/><span>{series&&series.made.length>1?`Готово роликов: ${series.made.length}`:`${reel.draft?'Черновик собран':'Собрано'} за ${elapsedLabel(reel.seconds*1000)}`}, {reel.folder?`${series&&series.made.length>1?'лежат':'лежит'} в папке «${reel.folder}»`:`${series&&series.made.length>1?'копии':'копия'} в «Моих видео»`}</span></p>}
+      <a className="btn solid auto-download" href={sounding&&!past?undefined:shown.url} aria-disabled={sounding&&!past||undefined} role="link" download={shown.name}><Icon name="down"/>Скачать MP4</a></InBar>}
     <aside className="bin" aria-label="Готовые ролики">
-      {(shown||work)&&<div className="bin-make auto-actions">{keys}</div>}
-      <div className="bin-title"><h2>Готовые ролики</h2>{recent.length>0&&<span>{recent.length}</span>}</div>
-      {recent.length?<ul className="bin-list">{recent.slice(0,24).map(r=><li key={r.id}><button type="button" disabled={!!job} aria-current={shown?r.id===(past?past.record.id:reel?.id):undefined} onClick={()=>{if(r.id===reel?.id)setPast(null);else void watch(r);}}><ArchiveFrame id={r.video!}/><span><strong>{r.title||'Без надписи'}</strong><small>{day(r.at)}{r.draft?', черновик':''}</small></span></button></li>)}</ul>:<p className="bin-none">Здесь появятся ролики, которые соберёт сайт.</p>}
+      {(shown||work)&&<div className="bin-make auto-actions">{keys}<div className="bin-more">{howMany}<FolderChoice disabled={!!work}/></div></div>}
+      <div className="bin-title"><h2>Готовые ролики</h2>{going&&going.total!==1?<span>{going.made.length}{going.total?` из ${going.total}`:' в этот раз'}</span>:recent.length>0&&<span>{recent.length}</span>}</div>
+      {recent.length?<ul className="bin-list">{recent.slice(0,24).map(r=><li key={r.id}><button type="button" disabled={!r.video||sounding} title={r.video?undefined:'Копии в браузере нет, файл лежит в твоей папке'} aria-current={past?r.id===past.record.id:shown&&!work?r.id===reel?.id:undefined} onClick={()=>{if(r.id===reel?.id&&!work)setPast(null);else void watch(r);}}>{r.video?<ArchiveFrame id={r.video}/>:<span className="va-frame"/>}<span><strong>{r.title||'Без надписи'}</strong><small>{r.video?day(r.at):`в папке «${r.folder}»`}{r.draft?', черновик':''}</small></span></button></li>)}</ul>:<p className="bin-none">Здесь появятся ролики, которые соберёт сайт.</p>}
     </aside>
     <div className="stage" id="auto-stage">
-      {work?<Working/>:shown?<Monitor id={past?past.record.id:reel!.id} url={shown.url} label="Готовый ролик" marks={past?[]:reel!.parts.plan.kills} onVideo={setVideo}/>:
-        <div className="start"><h2>Новый ролик</h2><p>Найду в ленте свежий бой с читами, оставлю одни киллы и положу сверху твою озвучку, выстрелы, музыку и субтитры.</p><div className="start-keys auto-actions">{keys}</div><small>Свою запись можно просто перетащить сюда</small></div>}
-      {!!said&&!work&&<div className="stage-note" role={trouble||problem?'alert':'status'}><p className={trouble||problem?'auto-problem':'auto-note'}>{said}</p><div>
+      {work&&!past?<Working/>:shown?<Monitor id={past?past.record.id:reel!.id} url={shown.url} label="Готовый ролик" marks={past?[]:reel!.parts.plan.kills} onVideo={setVideo}>{work&&<StillWorking onBack={()=>setPast(null)}/>}</Monitor>:
+        <div className="start"><h2>{count===1?'Новый ролик':'Новые ролики'}</h2><p>Найду в ленте свежий бой с читами, оставлю одни киллы и положу сверху твою озвучку, выстрелы, музыку и субтитры.</p><div className="start-keys auto-actions">{keys}</div><div className="start-more">{howMany}<FolderChoice/></div></div>}
+      {!!said&&(!work||trouble)&&<div className="stage-note" role={trouble||problem?'alert':'status'}><p className={trouble||problem?'auto-problem':'auto-note'}>{said}</p><div>
         {!trouble&&problem?.offer&&<button type="button" className="btn solid" disabled={busy} onClick={()=>start(problem.offer==='again'?runner.again:runner.draft)}>{problem.offer==='again'?'Собрать из прошлых роликов':'Собрать черновик по звуку'}</button>}
         {!trouble&&problem?.rest&&<button type="button" className="btn" disabled={busy} onClick={()=>start(()=>runner.auto(true))}>Взять новый как есть</button>}
         <button type="button" className="text-button" onClick={()=>{setTrouble('');runner.dismiss();}}>Понятно</button></div></div>}
@@ -108,14 +126,15 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
           {kit.music.on&&(lostTunes?.silent||!kit.tunes.length&&!shown)&&<TunePrompt kit={kit} lost={lostTunes?.text} disabled={busy} onKit={change}/>}
           {lostTunes&&!lostTunes.silent&&<section><p className="auto-note" role="status">{lostTunes.text}</p></section>}
           {blocked&&!work&&<section><p className="auto-note">Сейчас занят редактор. Кнопки включатся, когда он закончит.</p></section>}
-          {past?<Past record={past.record} post={postText(kit.post,past.record.title,past.record.invite)} onBack={reel?()=>setPast(null):undefined}/>:reel&&!work?<Finished reel={reel} post={postText(kit.post,reel.title,reel.invite)} busy={busy} onEdit={()=>void edit()} rate={memory.reels.find(r=>r.id===reel.id)?.complaints??[]} rules={describeRules(countRatings(memory))}/>:<Coming kit={kit} voice={voice} onSound={()=>setPage('sound')}/>}
+          {past?<Past record={past.record} post={postText(kit.post,past.record.title,past.record.invite)} onBack={reel?()=>setPast(null):undefined}/>
+            :reel&&!work?<Finished reel={reel} post={postText(kit.post,reel.title,reel.invite)} busy={busy} onEdit={()=>void edit()} rate={memory.reels.find(r=>r.id===reel.id)?.complaints??[]} rules={describeRules(countRatings(memory))}/>:<Coming kit={kit} voice={voice} many={turns.length} onSound={()=>setPage('sound')}/>}
         </>}
-        {page==='sound'&&<Sound kit={kit} voice={voice} busy={busy} reel={past?null:reel} job={job} blocked={blocked||opening} onChange={change} onVoice={setKit}/>}
-        {page==='settings'&&<Settings kit={kit} busy={busy} onChange={change}/>}
+        {page==='sound'&&<Sound kit={kit} voice={voice} busy={blocked||opening} reel={past||work?null:reel} job={job} blocked={blocked||opening} work={adding} onChange={change}/>}
+        {page==='settings'&&<Settings kit={kit} busy={blocked||opening} onChange={change}/>}
       </div>
     </aside>
-    <Timeline label={shown?'Дорожки ролика':'Дорожки будущего ролика'} video={shown&&!work?video:null} busy={!!work} seconds={past?past.record.duration:reel&&!work?reel.duration:voice.duration}
-      rows={past?[{name:'Видео',glyph:'film-strip',kind:'video',children:<VideoLane url={past.url} seconds={past.record.duration} pieces={[]}/>},{name:'Звук',glyph:'waveform',kind:'voice',children:<PastWave url={past.url} seconds={past.record.duration}/>}]:reel&&!work?tracks(reel):planned(voice,kit,files,!!work)}/>
+    <Timeline label={shown?'Дорожки ролика':'Дорожки будущего ролика'} video={shown&&(past||!work)?video:null} busy={!!work&&!past} seconds={past?past.record.duration:reel&&!work?reel.duration:voice.duration}
+      rows={past?[{name:'Видео',glyph:'film-strip',kind:'video',children:<VideoLane url={past.url} seconds={past.record.duration} pieces={[]}/>},{name:'Звук',glyph:'waveform',kind:'voice',children:<PastWave url={past.url} seconds={past.record.duration}/>}]:reel&&!work?tracks(reel):planned(voice,kit,narration,!!work)}/>
   </section>;
 }
 
@@ -131,11 +150,11 @@ function tracks(reel:Reel):Row[]{
   ];
 }
 /** Before the reel exists only the narration is certain: it already lies on its track. */
-function planned(voice:VoiceKit|null,kit:Kit,files?:{voice?:File},busy=false):Row[]{
+function planned(voice:VoiceKit|null,kit:Kit,file?:File,busy=false):Row[]{
   return [
     {name:'Видео',glyph:'film-strip',kind:'video',empty:busy?'':'Сюда лягут киллы'},
     {name:'Слова',glyph:'subtitles',kind:'words',empty:'Субтитры по твоей озвучке',children:voice&&<WordLane words={voice.words} seconds={voice.duration}/>},
-    {name:'Озвучка',glyph:'microphone',kind:'voice',empty:voice?voice.name:'Твоя озвучка, целиком',children:voice&&files?.voice&&<WaveLane file={files.voice} seconds={voice.duration}/>},
+    {name:'Озвучка',glyph:'microphone',kind:'voice',empty:voice?voice.name:'Твоя озвучка, целиком',children:voice&&file&&<WaveLane file={file} seconds={voice.duration}/>},
     {name:'Выстрелы',glyph:'crosshair',kind:'shots',empty:busy?'':kit.shots.on?'Выстрелы из самого боя':'Без выстрелов'},
     {name:'Музыка',glyph:'music-notes',kind:'music',empty:kit.music.on?kit.tunes[0]?.name??'Мелодия для фона':'Без музыки'},
   ];
@@ -146,19 +165,25 @@ function PastWave({url,seconds}:{url:string;seconds:number}){
   return file&&<WaveLane file={file} seconds={seconds}/>;
 }
 
+/** Over an earlier reel: the work goes on, and one click leads back to it. */
+function StillWorking({onBack}:{onBack:()=>void}){
+  const {job,series}=useAuto();
+  return job&&<div className="still-working"><span>{series?.running&&series.total!==1?`Собираю ролик ${place(series)}`:'Собираю ролик'}: {stages[job.stage].toLowerCase()}{job.progress!==null&&`, ${Math.round(job.progress*100)}%`}</span><button type="button" className="text-button" onClick={onBack}>К монтажу</button></div>;
+}
 function Working(){
-  const {job}=useAuto(),[now,setNow]=useState(Date.now);
+  const {job,series}=useAuto(),[now,setNow]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),500);return()=>clearInterval(timer);},[]);
   if(!job)return null;
   const steps=order.filter(s=>job.mode==='auto'||s!=='search'&&(s!=='download'||job.stage==='download')&&(s!=='scan'||job.mode!=='remake')),at=steps.indexOf(job.stage),known=job.progress!==null;
   return <div className="auto-working" aria-label="Идёт монтаж">
+    {series?.running&&series.total!==1&&<p className="series-place">Ролик {place(series)}</p>}
     <strong aria-hidden="true">{known?`${Math.round(job.progress!*100)}%`:'…'}</strong>
     <h2>{stages[job.stage]}</h2>
     <p role="status">{job.note===stages[job.stage]?'':job.note}</p>
     <progress className="sr-only" max={1} value={job.progress??undefined} aria-label="Выполнение"/>
     <ol style={{'--v':`${Math.round((job.progress??0)*100)}%`} as CSSProperties}>{steps.map((s,i)=><li key={s} data-state={i<at?'done':i===at?'now':undefined} data-open={i===at&&!known||undefined}><span className="sr-only">{stages[s]}</span></li>)}</ol>
     <footer><span>Прошло {elapsedLabel(now-job.startedAt)}</span><button type="button" className="btn" onClick={runner.cancel}><Icon name="stop" size={15}/>Остановить</button></footer>
-    <small>Можно уйти в другой раздел сайта, монтаж продолжится. Саму страницу не закрывай.</small>
+    <small>{series?.running&&series.made.length?`Уже готово: ${series.made.length}. ${series.reused?'Свежие бои в ленте кончились, поэтому беру прошлые: с другими киллами и другой озвучкой.':'Их можно смотреть и скачивать, пока собираются остальные.'}`:'Можно уйти в другой раздел сайта, монтаж продолжится. Саму страницу не закрывай.'}</small>
   </div>;
 }
 
@@ -169,9 +194,9 @@ function Post({text}:{text:string}){
   return <section className="auto-post"><h3>Подпись для публикации</h3><p className="post">{text}</p><button type="button" className="btn" onClick={()=>void navigator.clipboard.writeText(text).then(()=>setState('copied'),()=>setState('failed'))}><Glyph name={state==='copied'?'check':'copy'}/>{state==='copied'?'Скопировано':'Скопировать подпись'}</button>{state==='failed'&&<small role="alert">Браузер не дал скопировать. Выдели текст и нажми Ctrl+C.</small>}</section>;
 }
 const Fact=({name,children}:{name:string;children:ReactNode})=><div><dt>{name}</dt><dd>{children}</dd></div>;
-function Coming({kit,voice,onSound}:{kit:Kit;voice:VoiceKit;onSound:()=>void}){
+function Coming({kit,voice,many,onSound}:{kit:Kit;voice:VoiceKit;/** So many narrations take turns. */many:number;onSound:()=>void}){
   return <section><h2>Что получится</h2><dl className="facts">
-    <Fact name="Длина">{amount(voice.duration)} с, по озвучке</Fact><Fact name="Кадр">1080×1920, 60 к/с</Fact><Fact name="Озвучка">{voice.name}</Fact><Fact name="Музыка">{kit.music.on?kit.tunes[0]?.name??'не выбрана':'без музыки'}</Fact>
+    <Fact name="Длина">{amount(voice.duration)} с, по озвучке</Fact><Fact name="Кадр">1080×1920, 60 к/с</Fact><Fact name="Озвучка">{voice.name}</Fact>{many>1&&<Fact name="Всего озвучек">{many}, по очереди</Fact>}<Fact name="Музыка">{kit.music.on?kit.tunes[0]?.name??'не выбрана':'без музыки'}</Fact>
     <Fact name="Счётчик киллов">{kit.counter?'да':'нет'}</Fact><Fact name="Зову в Telegram">{kit.invite.on?kit.invite.name:'нет'}</Fact>
   </dl><button type="button" className="btn" onClick={onSound}><Glyph name="sliders-horizontal"/>Настроить звук</button></section>;
 }
@@ -183,11 +208,12 @@ function Finished({reel,post,busy,onEdit,rate,rules}:{reel:Reel;post:string;busy
       {reel.draft&&<p className="warn-line">{edit.guesses?`Подтверждённых киллов не хватило. ${edit.guesses} ${plural(edit.guesses,'момент выбран','момента выбраны','моментов выбраны')} только по звуку, проверь их.`:'Киллов в записи немного, поэтому подводка к ним длиннее обычной.'}</p>}
       <dl className="facts auto-facts">
         <Fact name="Киллы">{sure}{edit.knocks>0&&`, ${edit.knocks} ${plural(edit.knocks,'нок','нока','ноков')}`}{maybe>0&&`, ещё ${maybe} под вопросом`}</Fact>
-        <Fact name="Длина">{amount(reel.duration)} с, {scenes} {plural(scenes,'сцена','сцены','сцен')}</Fact><Fact name="Видео">{reel.width}×{reel.height}, {reel.fps} к/с</Fact>
+        <Fact name="Длина">{amount(reel.duration)} с, {scenes} {plural(scenes,'сцена','сцены','сцен')}</Fact><Fact name="Озвучка">{reel.voice.name}</Fact><Fact name="Видео">{reel.width}×{reel.height}, {reel.fps} к/с</Fact>
         <Fact name="Исходник">{originals.map((c,i)=><span key={c.id}><a href={c.url} target="_blank" rel="noreferrer">Kuaishou{originals.length>1&&` ${i+1}`}</a>, </span>)}{[...new Set(reel.material.map(m=>`${m.scan.width}×${m.scan.height}`))].join('; ')}</Fact>
         {!!reel.names.cut&&<Fact name="Сверху">чужое название срезано</Fact>}{reel.names.left&&<Fact name="Внимание">ниже осталась чужая надпись</Fact>}
       </dl>
       <div className="pair"><button type="button" className="btn" disabled={busy} onClick={()=>void runner.remake()}><Icon name="again"/>Другая сборка</button><button type="button" className="btn" disabled={busy} onClick={onEdit}><Icon name="cut"/>В редактор</button></div>
+      {reel.folderProblem&&<p className="warn-line" role="alert">В папку не легло. {reel.folderProblem}</p>}
       {reel.saved?<p className="sr-only auto-saved">Копия лежит в «Моих видео»</p>:<p className="warn-line auto-saved" role="alert">Не сохранилось в «Мои видео»: {reel.saveProblem} <button type="button" className="text-button" onClick={()=>void runner.keep()}>Попробовать ещё раз</button></p>}
     </section>
     <Post text={post}/>
@@ -196,49 +222,29 @@ function Finished({reel,post,busy,onEdit,rate,rules}:{reel:Reel;post:string;busy
   </div>;
 }
 function Past({record,post,onBack}:{record:ReelRecord;post:string;onBack?:()=>void}){
-  return <div className="auto-finished"><section><h2>{record.title||'Без надписи'}</h2><p>Собран {day(record.at)}</p>{onBack&&<button type="button" className="btn" onClick={onBack}>К последнему ролику</button>}</section><Post text={post}/></div>;
+  return <div className="auto-finished"><section><h2>{record.title||'Без надписи'}</h2><dl className="facts"><Fact name="Собран">{day(record.at)}</Fact><Fact name="Длина">{seconds(record.duration)}</Fact>{record.told&&<Fact name="Озвучка">{record.told}</Fact>}{record.folder&&<Fact name="Папка">{record.folder}</Fact>}</dl>{onBack&&<button type="button" className="btn" onClick={onBack}>К последнему ролику</button>}</section><Post text={post}/></div>;
 }
 
-/** The list of clips that are already in finished videos lies next to the voice. Without it another browser would take the same fights again. */
-async function takeUsed(files:readonly File[]){for(const f of files)if(/^used-sources.*\.txt$/i.test(f.name)&&f.size<1e6)runner.markUsed(await f.text());}
-function useVoicePicker(onReady:(kit:Kit,note?:string)=>void){
-  const work=useSoundWork(onReady);
-  return {...work,
-    files:(list:FileList|null)=>{const files=Array.from(list??[]);if(files.length)void work.run(async(signal,report)=>{await takeUsed(files);return addSetup(files,signal,report);});},
-    saved:(sound:SavedSound)=>void work.run(async(signal,report)=>({kit:await useVoice(sound,await loadSound(sound.id),[],signal,report)}))};
-}
-
-function Setup({kit,lost,blocked,onReady}:{kit:Kit;lost:string;blocked:boolean;onReady:(kit:Kit,note?:string)=>void}){
-  const files=useRef<HTMLInputElement>(null),dir=useRef<HTMLInputElement>(null),pick=useVoicePicker(onReady);
-  const [sounds,setSounds]=useState<SavedSound[]>([]);
+/** The first visit: one file, and the big button works. */
+function Setup({kit,lost,blocked,dropped,onReady}:{kit:Kit;lost:string;blocked:boolean;dropped:ReturnType<typeof useSoundWork>;onReady:(kit:Kit,note?:string)=>void}){
+  const own=useSoundWork(onReady),work=dropped.status||dropped.problem&&!own.status?dropped:own,[sounds,setSounds]=useState<SavedSound[]>([]);
   useEffect(()=>{let live=true;void voiceCandidates().then(list=>{if(live)setSounds(list);}).catch(()=>{});return()=>{live=false;};},[]);
+  const saved=(sound:SavedSound)=>void own.run(async(signal,report)=>({kit:await useVoice(sound,await loadSound(sound.id),[],signal,report)}));
   return <div className="start auto-setup">
-    <h2 id="auto-title">{lost?'Озвучка пропала из браузера':'Выбери свою озвучку'}</h2>
-    <p>{lost||'Это один раз. Она ляжет под каждый ролик целиком, а киллы, выстрелы, музыку и субтитры сайт подберёт под неё сам.'}</p>
-    <input ref={files} type="file" multiple hidden accept={audioFiles} onChange={e=>{pick.files(e.target.files);e.target.value='';}}/>
-    <input ref={dir} type="file" hidden {...folder} onChange={e=>{pick.files(e.target.files);e.target.value='';}}/>
-    {pick.status?<div className="auto-setup-work"><p role="status">{pick.status}</p><progress aria-label="Готовлю озвучку"/><button type="button" className="btn" onClick={pick.stop}>Остановить</button></div>:<>
-      <div className="start-keys"><button type="button" className="btn solid tall auto-go" disabled={blocked} title="MP3, WAV или M4A. Можно вместе с мелодией" onClick={()=>files.current?.click()}><Icon name="voice"/>Выбрать озвучку</button>
-        <button type="button" className="btn" disabled={blocked} title="Возьму озвучку, её слова, мелодии и список прошлых роликов" onClick={()=>dir.current?.click()}><Glyph name="folder-open"/>Выбрать всю папку</button></div>
-      {sounds.length>0&&<div className="chips auto-setup-saved" aria-label="Из «Твоих звуков»">{sounds.slice(0,6).map(s=><button type="button" className="chip" key={s.id} disabled={blocked} onClick={()=>pick.saved(s)}>{s.name}, {Math.round(s.duration)} с</button>)}</div>}
-      <small>Файл останется в этом браузере. Мелодию для фона можно выбрать сразу вместе с озвучкой.{kit.voices.length===0&&' Слова для субтитров распознаются здесь же: в первый раз загрузится модель речи, 225 МБ. Если рядом лежит файл со словами, выбери и его, тогда она не нужна.'}</small>
-    </>}
-    {pick.problem&&<p className="auto-problem" role="alert">{pick.problem}</p>}
+    <h2 id="auto-title">{lost?'Озвучки пропали из браузера':'Выбери один файл с озвучками'}</h2>
+    <p>{lost||'Это один раз. Дальше только кнопка: бои, выстрелы, музыку и субтитры сайт подберёт сам, а озвучки пойдут по очереди.'}</p>
+    <PickVoices work={{...work,run:own.run}} main disabled={blocked}>
+      {!work.status&&sounds.length>0&&<div className="chips auto-setup-saved" aria-label="Из «Твоих звуков»">{sounds.slice(0,6).map(s=><button type="button" className="chip" key={s.id} disabled={blocked} onClick={()=>saved(s)}>{s.name}, {Math.round(s.duration)} с</button>)}</div>}
+      {!work.status&&<small>Подойдёт файл «Озвучки и музыка для сайта» или обычный MP3. Можно просто перетащить сюда. Всё остаётся в этом браузере.{kit.voices.length===0&&' Если слов к озвучке нет, сайт распознает их сам и один раз загрузит модель речи, 225 МБ.'}</small>}
+    </PickVoices>
   </div>;
 }
 
 /** Everything that is heard. With a finished reel the volumes change that reel and stay for the next ones. */
-function Sound({kit,voice,busy,reel,job,blocked,onChange,onVoice}:{kit:Kit;voice:VoiceKit;busy:boolean;reel:Reel|null;job:Job|null;blocked:boolean;onChange:(kit:Kit)=>void;onVoice:(kit:Kit)=>void}){
-  const files=useRef<HTMLInputElement>(null),pick=useVoicePicker(onVoice);
-  function saveWords(){const url=URL.createObjectURL(new Blob([wordsFile(voice)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=`${voice.name}-слова.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function Sound({kit,voice,busy,reel,job,blocked,work,onChange}:{kit:Kit;voice:VoiceKit;busy:boolean;reel:Reel|null;job:Job|null;blocked:boolean;work:ReturnType<typeof useSoundWork>;onChange:(kit:Kit)=>void}){
   return <>
     {reel?.sound?<ReelSound sound={reel.sound} job={job} kit={kit} disabled={blocked||!!job&&job.mode!=='sound'} onKit={onChange}/>:<fieldset disabled={busy}><SoundSettings kit={kit} onKit={onChange}/></fieldset>}
-    <fieldset disabled={busy}><section><h3>Озвучка</h3><p>«{voice.name}», {voice.duration.toLocaleString('ru-RU',{maximumFractionDigits:2})} с. Звучит целиком и громче всего остального.</p>
-      <input ref={files} type="file" multiple hidden accept={audioFiles} onChange={e=>{pick.files(e.target.files);e.target.value='';}}/>
-      {pick.status?<p role="status">{pick.status} <button type="button" className="text-button" onClick={pick.stop}>Остановить</button></p>:<div className="pair"><button type="button" className="btn" onClick={()=>files.current?.click()}><Icon name="voice"/>Сменить</button><button type="button" className="btn" title="Файл со словами и их временем" onClick={saveWords}><Glyph name="download-simple"/>Слова в файл</button></div>}
-      {pick.problem&&<p className="auto-problem" role="alert">{pick.problem}</p>}{pick.note&&<p className="auto-note" role="status">{pick.note}</p>}
-    </section>
-    <Words key={voice.soundId} voice={voice} onChange={words=>onChange(withVoice(kit,{...voice,words}))}/></fieldset>
+    <Voices kit={kit} next={voice.soundId} heard={reel?.voice.soundId} busy={busy} work={work} onKit={onChange}/>
   </>;
 }
 const Fold=({name,note,open,children}:{name:string;note?:string;open?:boolean;children:ReactNode})=><details className="fold" open={open}><summary>{name}{note&&<small>{note}</small>}</summary><div>{children}</div></details>;
@@ -298,37 +304,5 @@ function Invitation({kit,onChange}:{kit:Kit;onChange:(kit:Kit)=>void}){
     <label className="field"><span>Подпись для публикации</span><textarea rows={4} maxLength={MAX_POST} spellCheck={false} value={post} onChange={e=>setPost(e.target.value)} onBlur={()=>{const text=post.trim()||DEFAULT_POST;setPost(text);onChange({...kit,post:text});}}/></label>
     <small>{'{надпись}'} и {'{призыв}'} возьму из ролика.</small>
     <div><button type="button" className="text-button" onClick={()=>{setHeadings(DEFAULT_INVITE.headings.join('\n'));setPost(DEFAULT_POST);onChange({...kit,counter:true,invite:DEFAULT_INVITE,post:DEFAULT_POST});}}>Вернуть, как было</button></div>
-  </Fold>;
-}
-
-function Words({voice,onChange}:{voice:VoiceKit;onChange:(words:VoiceKit['words'])=>void}){
-  const [at,setAt]=useState<number|null>(null),audio=useRef<HTMLAudioElement|null>(null),url=useRef(''),timer=useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(()=>()=>{audio.current?.pause();clearTimeout(timer.current);if(url.current)URL.revokeObjectURL(url.current);},[]);
-  const word=at===null?undefined:voice.words[at];
-  function set(patch:Partial<VoiceKit['words'][number]>){
-    if(at===null||!word)return;
-    const low=voice.words[at-1]?.end??0,high=voice.words[at+1]?.start??voice.duration,next={...word,...patch};
-    next.start=Math.min(Math.max(next.start,low),high-.04);next.end=Math.max(next.start+.04,Math.min(next.end,high));
-    if(!next.accent)delete next.accent;
-    onChange(voice.words.map((w,i)=>i===at?next:w));
-  }
-  async function listen(){
-    if(!word)return;
-    try{
-      if(!audio.current){url.current=URL.createObjectURL(await loadSound(voice.soundId));audio.current=new Audio(url.current);}
-      const from=Math.max(0,word.start-.25);audio.current.currentTime=from;await audio.current.play();
-      clearTimeout(timer.current);timer.current=setTimeout(()=>audio.current?.pause(),(word.end+.2-from)*1000);
-    }catch{/* The word list stays usable without sound. */}
-  }
-  return <Fold name="Слова субтитров" note={String(voice.words.length)}>
-    <p>Нажми на слово, чтобы исправить его, сдвинуть или выделить цветом.</p>
-    <div className="word-list">{voice.words.map((w,i)=><button type="button" key={i} aria-pressed={i===at} data-accent={w.accent} onClick={()=>setAt(i===at?null:i)}>{w.text}</button>)}</div>
-    {word&&<div className="word-edit" key={at}>
-      <label className="field"><span>Слово</span><input defaultValue={word.text} maxLength={60} onBlur={e=>{const text=e.target.value.trim();if(isSubtitleToken(text)&&text!==word.text)set({text});else e.target.value=word.text;}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>
-      <label className="field"><span>С</span><input type="number" step=".01" min="0" defaultValue={word.start.toFixed(2)} onBlur={e=>set({start:Number(e.target.value)||0})}/></label>
-      <label className="field"><span>До</span><input type="number" step=".01" min="0" defaultValue={word.end.toFixed(2)} onBlur={e=>set({end:Number(e.target.value)||0})}/></label>
-      <Toggle name="Цветом" on={!!word.accent} onChange={on=>set({accent:on||undefined})}/>
-      <button type="button" className="btn" onClick={()=>void listen()}><Icon name="play" size={15}/>Послушать</button>
-    </div>}
   </Fold>;
 }

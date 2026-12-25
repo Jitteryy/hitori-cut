@@ -4,13 +4,14 @@ import { sameFights, type Trace } from './reposts';
 export type Complaint = 'kills' | 'gaps' | 'quality' | 'effects';
 export type ReelRecord = {
   id: string; at: number; title: string; phrase: string; /** The question of the invitation at the end. */ invite?: string;
+  /** The narration that is heard in it: the ID of the sound and its name at that time. */ voice?: string; told?: string;
   /** Feed clips inside, and the moments of the kills in every recording: a repost has the same pattern. */
   clips: string[]; patterns: number[][];
   signature: string; opening: string;
   /** The results in the video, by the time in the recording: another edit prefers the ones nobody has seen. */
   shown?: number[];
   /** The copy in «Мои видео». */
-  video?: string; name: string; duration: number; draft?: true;
+  video?: string; /** Where the file lies by itself: the folder the person chose. */ folder?: string; name: string; duration: number; draft?: true;
   complaints: Complaint[];
 };
 /** 'file' is one bad download, 'busy' means that nothing could be downloaded at that time, 'poor' is a clip only for the lack of a clearer one. */
@@ -40,7 +41,7 @@ export function readMemory(store: MemoryStore | undefined = globalThis.localStor
       id: text(r.id, 60), at: time(r.at), title: text(r.title, 120), phrase: text(r.phrase, 120), name: text(r.name, 255), duration: time(r.duration),
       clips: rows(r.clips, 10).flatMap(id => typeof id === 'string' ? [(id as string).slice(0, 64)] : []),
       patterns: rows(r.patterns, 10).map(p => Array.isArray(p) ? (p as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) : []),
-      signature: text(r.signature, 600), opening: text(r.opening, 120), ...(text(r.video, 128) ? { video: text(r.video, 128) } : {}), ...(text(r.invite, 60) ? { invite: text(r.invite, 60) } : {}), ...(r.draft === true ? { draft: true as const } : {}),
+      signature: text(r.signature, 600), opening: text(r.opening, 120), ...(text(r.video, 128) ? { video: text(r.video, 128) } : {}), ...(text(r.invite, 60) ? { invite: text(r.invite, 60) } : {}), ...(text(r.voice, 80) ? { voice: text(r.voice, 80) } : {}), ...(text(r.told, 160) ? { told: text(r.told, 160) } : {}), ...(text(r.folder, 200) ? { folder: text(r.folder, 200) } : {}), ...(r.draft === true ? { draft: true as const } : {}),
       ...(Array.isArray(r.shown) ? { shown: (r.shown as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) } : {}),
       complaints: COMPLAINTS.filter(c => Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
     }] : []),
@@ -55,7 +56,11 @@ export function writeMemory(memory: Memory, store: MemoryStore | undefined = glo
   catch { return false; }
 }
 
-export const addReel = (memory: Memory, reel: ReelRecord): Memory => ({ ...memory, reels: [...memory.reels.filter(r => r.id !== reel.id), reel] });
+/** The oldest records give way, but their clips stay used. */
+export function addReel(memory: Memory, reel: ReelRecord): Memory {
+  const reels = [...memory.reels.filter(r => r.id !== reel.id), reel], old = reels.slice(0, -MAX_REELS);
+  return { ...(old.length ? addUsed(memory, old.flatMap(r => r.clips)) : memory), reels: reels.slice(-MAX_REELS) };
+}
 export const addUnsuitable = (memory: Memory, item: Unsuitable): Memory => ({ ...memory, unsuitable: [...memory.unsuitable.filter(u => u.id !== item.id), item] });
 /** Links to clips in any text, such as `used-sources.txt`. */
 export const linkedClips = (text: string): string[] => [...new Set(Array.from(text.matchAll(/short-video\/(3x[a-z0-9]{13})(?![A-Za-z0-9_-])/g), m => m[1]))];
@@ -66,10 +71,18 @@ export function usedClips(memory: Memory): Map<string, number> {
   for (const id of memory.reels.flatMap(r => r.clips)) times.set(id, (times.get(id) ?? 0) + 1);
   return times;
 }
+/** How long ago a clip was used last: the number of its newest reel. A clip of a video made elsewhere counts as the oldest. */
+export function lastUses(memory: Memory): Map<string, number> {
+  const last = new Map(memory.used.map(id => [id, -1]));
+  memory.reels.forEach((r, i) => { for (const id of r.clips) last.set(id, i); });
+  return last;
+}
 /** Used clips never come back by themselves. A failed download may be tried again later. */
 export function avoidedClips(memory: Memory, now = Date.now()): Set<string> {
   return new Set([...usedClips(memory).keys(), ...memory.unsuitable.filter(u => now - u.at < LASTS[u.why]).map(u => u.id)]);
 }
+/** Clips that could not be read, downloaded or rendered a short time ago. */
+export const failedClips = (memory: Memory, now = Date.now()): Set<string> => new Set(memory.unsuitable.filter(u => (u.why === 'codec' || u.why === 'file' || u.why === 'busy') && now - u.at < LASTS[u.why]).map(u => u.id));
 /** Seen before and left for a clearer one: they come last. */
 export const poorClips = (memory: Memory): Set<string> => new Set(memory.unsuitable.filter(u => u.why === 'poor').map(u => u.id));
 /** The same fights are in a video made here, or in a clip from the list of links. `trace` tells what is known about a clip of the feed. */

@@ -4,10 +4,10 @@ import type { Clip } from '../metro-feed';
 import { serializeProject, sourceKey } from '../project';
 import { exportRequest, keepsCounting, lit, markKills, outputFps, reelSeconds, reelSettings, soundPlan, withTracks, type Voice } from './assemble';
 import { accentInvitation, steadyWords } from './captions';
-import { chooseHeading, inviteSeconds } from './invite';
-import { KitProblem, kitVolumes, type Kit, type KitFiles, type VoiceKit } from './kit';
+import { chooseHeading, inviteSeconds, postText } from './invite';
+import { KitProblem, kitVolumes, voiceTurns, type Kit, type KitFiles, type VoiceKit } from './kit';
 import { asCounted, withSight, type Facts } from './known';
-import { addReel, addUnsuitable, addUsed, alreadyUsed, avoidedClips, countRatings, forgetRatings, linkedClips, poorClips, toggleComplaint, usedClips, type Complaint, type Memory, type Unsuitable } from './memory';
+import { addReel, addUnsuitable, addUsed, alreadyUsed, avoidedClips, countRatings, failedClips, forgetRatings, lastUses, linkedClips, poorClips, toggleComplaint, usedClips, type Complaint, type Memory, type Unsuitable } from './memory';
 import { BATCH, BATCHES, shortlist } from './pick';
 import { confirmed, differs, DRAFT_TASTES, familiar, grounded, planEdits, pushBefore, shortage, type AutoEdit, type Footage, type Shown, type Taste } from './plan';
 import { rulesFrom, type Rules } from './ratings';
@@ -24,7 +24,7 @@ export type Chosen = { file: File; clip?: Clip } | { file?: undefined; clip: Cli
 export type Stage = 'search' | 'download' | 'scan' | 'sound' | 'render' | 'save';
 /** 'sound' only changes the tune or the volumes of the finished reel: it goes through the stages sound, render and save. */
 export type Job = { mode: 'auto' | 'chosen' | 'remake' | 'sound'; stage: Stage; note: string; /** Null while the size of the work is unknown. */ progress: number | null; startedAt: number };
-export type ProblemKind = 'setup' | 'offline' | 'empty' | 'fights' | 'download' | 'codec' | 'render' | 'same';
+export type ProblemKind = 'setup' | 'busy' | 'offline' | 'empty' | 'fights' | 'download' | 'codec' | 'render' | 'same';
 export type Problem = { kind: ProblemKind; text: string; /** What is still possible if the person wants it: another edit of used clips, or a draft built on the sound of shots. */ offer?: 'again' | 'sound'; /** The clips that were left aside may still be taken. */ rest?: true };
 type Material = { source: VideoSource; scan: Scan; clip?: Clip };
 type Tune = { file: File; name: string; soundId: string };
@@ -37,13 +37,16 @@ export type Reel = {
   edit: AutoEdit; settings: EditSettings; /** What somebody laid over these pieces. */ names: Names; material: Material[]; voice: VoiceKit; sound: ReelTracks; parts: SoundParts;
   /** Every edit already made from this footage. A remake must differ from all of them. */
   made: AutoEdit[];
-  draft: boolean; saved: boolean; saveProblem?: string; seconds: number;
+  draft: boolean; saved: boolean; saveProblem?: string; /** Where the file and its text lie by themselves. */ folder?: string; folderProblem?: string; seconds: number;
 };
-export type AutoState = { job: Job | null; reel: Reel | null; problem: Problem | null; notice: string; memory: Memory };
+/** One press makes several reels in a row. It stays here after the end, until something else is started. */
+export type SeriesRun = { /** 0 is without an end. */ total: number; /** The finished reels by the IDs of their records, the newest last. */ made: string[]; running: boolean; /** Every fresh clip has been used, so earlier ones come again with other scenes and another narration. */ reused: boolean };
+export type AutoState = { job: Job | null; reel: Reel | null; problem: Problem | null; notice: string; memory: Memory; series: SeriesRun | null };
 
 export type Deps = {
   kit(): Kit;
-  open(kit: Kit): Promise<KitFiles>;
+  /** `turns` are the narrations, the one that speaks now first. */
+  open(kit: Kit, turns: readonly VoiceKit[]): Promise<KitFiles>;
   library(signal: AbortSignal): Promise<Clip[]>;
   /** Kills already counted in the clips of the feed. Without them the search only takes longer. */
   known?(signal: AbortSignal): Promise<ReadonlyMap<string, Facts>>;
@@ -66,6 +69,10 @@ export type Deps = {
   verify(file: File, signal: AbortSignal): Promise<{ duration: number; width: number; height: number }>;
   /** `instead` is the ID of an earlier copy that gives way to this one. */
   archive(blob: Blob, name: string, duration: number, instead?: string): Promise<{ id: string }>;
+  /** Puts the finished file with its text into the folder the person chose. Null while there is no such folder. */
+  deliver?(blob: Blob, name: string, text: string): Promise<string | null>;
+  /** A pause between two attempts. */
+  wait?(ms: number, signal: AbortSignal): Promise<void>;
   readMemory(): Memory; writeMemory(memory: Memory): boolean;
   /** The person chose these clips and got a finished video from them. */
   used?(clips: Clip[]): void;
@@ -82,7 +89,14 @@ const COMPARED = 40;
 const PATIENCE = 60_000;
 
 /** A pause in long counting, so the page answers and the work can be stopped. */
-const quick = async (signal: AbortSignal) => { await new Promise(done => setTimeout(done)); signal.throwIfAborted(); };
+const quick = async (signal: AbortSignal) => {
+  // A timer of a page in the background is held back for up to a minute, a message is not.
+  await new Promise<void>(done => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); done(); }; port2.postMessage(0); });
+  signal.throwIfAborted();
+};
+const pause = (ms: number, signal: AbortSignal) => new Promise<void>(done => { if (signal.aborted) return done(); const end = () => { clearTimeout(timer); signal.removeEventListener('abort', end); done(); }, timer = setTimeout(end, ms); signal.addEventListener('abort', end, { once: true }); });
+/** So many failures in a row end a series. */
+export const MAX_MISSES = 3;
 class Stop extends Error { constructor(readonly problem: Problem) { super(problem.text); } }
 const SILENT: Problem = { kind: 'offline', text: 'Лента не отвечает. Проверь интернет и нажми ещё раз. Свой файл можно смонтировать и без сети.' };
 /** A file that lasts longer or shorter than planned is never handed out. */
@@ -134,40 +148,50 @@ export function reelName(title: string, now: number, kind = 'Автомонта�
 }
 
 export function createRunner(deps: Deps) {
-  let state: AutoState = { job: null, reel: null, problem: null, notice: '', memory: deps.readMemory() };
+  let state: AutoState = { job: null, reel: null, problem: null, notice: '', memory: deps.readMemory(), series: null };
   let current: AbortController | null = null, serial = 0, spare: Material[] = [];
+  /** The running series, the clips under the hand at the moment, the narration of this attempt, and those that could not be used since the last finished reel. */
+  let whole: AbortController | null = null, inWork: string[] = [], speaker = '';
+  const unfit = new Set<string>();
   const listeners = new Set<() => void>(), scans = new Map<string, Scan>();
   const set = (patch: Partial<AutoState>) => { state = { ...state, ...patch }; for (const tell of listeners) tell(); };
   const stopped = () => state.reel ? 'Остановлено. Прошлый ролик на месте.' : 'Остановлено.';
   const remember = (memory: Memory) => { deps.writeMemory(memory); set({ memory }); };
 
   /** One job at a time. A stopped or finished job can no longer change anything. */
-  async function run(mode: Job['mode'], work: (signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void) => Promise<Reel>): Promise<boolean> {
-    if (state.job) return false;
+  async function run(mode: Job['mode'], work: (signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void) => Promise<Reel>, series: AbortController | null = null): Promise<boolean> {
+    // Between two reels of a series the place stays taken.
+    if (state.job && !(series && series === whole && !current)) return false;
     const other = deps.occupied?.();
-    if (other) { set({ problem: { kind: 'render', text: other }, notice: '' }); return false; }
+    if (other) { set({ problem: { kind: 'busy', text: other }, notice: '' }); return false; }
     const controller = new AbortController(), id = ++serial, startedAt = deps.now();
     current = controller;
     const live = () => id === serial && !controller.signal.aborted;
-    set({ job: { mode, stage: mode === 'auto' ? 'search' : mode === 'sound' ? 'sound' : 'scan', note: 'Начинаю…', progress: null, startedAt }, problem: null, notice: '' });
+    const after = (): Job | null => series && series === whole && !series.signal.aborted ? { mode, stage: 'search', note: 'Беру следующий бой', progress: null, startedAt: deps.now() } : null;
+    inWork = [];
+    set({ job: { mode, stage: mode === 'auto' ? 'search' : mode === 'sound' ? 'sound' : 'scan', note: 'Начинаю…', progress: null, startedAt }, problem: null, notice: '', ...(series ? {} : { series: null }) });
     try {
       const reel = await work(controller.signal, (stage, note, progress = null) => { if (live()) set({ job: { mode, stage, note, progress, startedAt } }); });
       if (id !== serial) { deps.revoke(reel.url); return false; }
       if (mode === 'chosen') deps.used?.(reel.material.flatMap(m => m.clip ?? []));
       const old = state.reel;
-      set({ job: null, reel });
+      set({ job: after(), reel });
       if (old && old.url !== reel.url) deps.revoke(old.url);
       return true;
     } catch (error) {
       if (id !== serial) return false;
       if (controller.signal.aborted) set({ job: null, notice: stopped() });
-      else set({ job: null, problem: error instanceof Stop ? error.problem : { kind: error instanceof KitProblem ? 'setup' : 'render', text: error instanceof KitProblem ? error.message : renderText(error) } });
+      // The next attempt takes another clip. In ten minutes this one may be tried again: it need not be its fault.
+      else if (mode === 'auto' && !(error instanceof Stop || error instanceof KitProblem)) for (const clip of inWork) remember(addUnsuitable(state.memory, { id: clip, at: deps.now(), why: 'busy' }));
+      if (!controller.signal.aborted) set({ job: after(), problem: error instanceof Stop ? error.problem : { kind: error instanceof KitProblem ? 'setup' : 'render', text: error instanceof KitProblem ? error.message : renderText(error) } });
       return false;
     } finally { if (id === serial) current = null; }
   }
 
-  async function begin() {
-    const kit = deps.kit(), opened = await deps.open(kit), rules = rulesFrom(countRatings(state.memory), kit.effects, kit.look);
+  /** The next narration in turn, or the very one that is asked for. */
+  async function begin(voice?: VoiceKit) {
+    const kit = deps.kit(), opened = await deps.open(kit, voice ? [voice] : voiceTurns(kit.voices, state.memory.reels, unfit)), rules = rulesFrom(countRatings(state.memory), kit.effects, kit.look);
+    speaker = opened.voice.soundId;
     return { kit, opened, rules };
   }
   type Setup = Awaited<ReturnType<typeof begin>>;
@@ -226,25 +250,31 @@ export function createRunner(deps: Deps) {
   function unlike(material: readonly Seen[], voice: VoiceKit, taste: Taste, shown: readonly Shown[], other: (edit: AutoEdit) => boolean): AutoEdit | undefined {
     return plans(material, voice, taste, 24, shown).find(other) ?? plans(material, voice, taste, 24).find(other);
   }
-  /** An edit that differs from every earlier one of the same clip, first of all with kills that were not in them. Of a video made elsewhere only the clip is known, and it surely took the best edit. */
-  function other(seen: Seen, clip: Clip, { opened, rules }: Setup): { edit: AutoEdit; fresh: boolean } | undefined {
-    const before = state.memory.reels.filter(r => r.clips.includes(clip.id)), taken = state.memory.used.includes(clip.id) ? plans([seen], opened.voice, rules, 1)[0] : undefined;
+  /**
+   * An edit that differs from every earlier one of the same clip, first of all with kills that were not in them. Of a video made elsewhere only the clip is known, and it surely took the best edit.
+   * `loose` is for the time when nothing of that kind is left anywhere: then it differs from the last one of this clip, or at least another narration speaks over it.
+   */
+  function other(seen: Seen, clip: Clip, { opened, rules }: Setup, loose = false): { edit: AutoEdit; fresh: boolean } | undefined {
+    const before = state.memory.reels.filter(r => r.clips.includes(clip.id)), taken = state.memory.used.includes(clip.id) ? plans([seen], opened.voice, rules, 1)[0] : undefined, past = loose ? before.slice(-1) : before;
     const shown: Shown[] = [...before.flatMap(r => (r.shown ?? pastTimes(r.signature)).map(at => ({ at }))), ...(taken ? results(taken) : [])];
-    const edit = unlike([seen], opened.voice, rules, shown, e => (!taken || differs(taken.scenes, e.scenes)) && before.every(r => differs(pastScenes(r.signature, e), e.scenes)));
+    const edit = unlike([seen], opened.voice, rules, shown, e => (loose || !taken || differs(taken.scenes, e.scenes)) && past.every(r => differs(pastScenes(r.signature, e), e.scenes))) ?? (loose ? plans([seen], opened.voice, rules, 1, shown)[0] : undefined);
     return edit && { edit, fresh: familiar(edit.scenes.flatMap(s => s.events), shown) <= .5 };
   }
-  /** Used clips that can still give another edit: first the strong ones with new kills, then the least used. Where the kills are counted it is clear without a download that nothing else can be made. */
-  async function earlier(library: readonly Clip[], known: ReadonlyMap<string, Facts>, setup: Setup, signal: AbortSignal): Promise<Promised[]> {
-    const times = usedClips(state.memory), failed = new Set(state.memory.unsuitable.filter(u => u.why === 'codec').map(u => u.id));
-    const list: Promised[] = [], score = (c: Clip) => known.get(c.id)?.score ?? -1, seldom = (a: Clip, b: Clip) => times.get(a.id)! - times.get(b.id)!;
-    for (const clip of shortlist(library.filter(c => times.has(c.id)), deps.feedback(), failed, setup.rules, reelSeconds(setup.opened.voice.duration, 30), poorClips(state.memory), Infinity).sort((a, b) => score(b) - score(a) || seldom(a, b))) {
-      const scan = known.get(clip.id), next = scan && other({ source: { id: clip.id }, scan, clip }, clip, setup);
+  /** Used clips that can still give another edit: first the strong ones with new kills, and among equals the one whose last use is the longest ago. Where the kills are counted it is clear without a download that nothing else can be made. */
+  async function earlier(library: readonly Clip[], known: ReadonlyMap<string, Facts>, setup: Setup, signal: AbortSignal, loose = false): Promise<Promised[]> {
+    const last = lastUses(state.memory), failed = failedClips(state.memory, deps.now()), age = (a: Clip, b: Clip) => last.get(a.id)! - last.get(b.id)!;
+    // What was shown a few reels ago waits, as long as there is anything else.
+    const now = new Set(state.memory.reels.slice(-3).flatMap(r => r.clips)), late = (p: Promised) => Number(now.has(p.clip.id));
+    const list: Promised[] = [];
+    let enough = 0;
+    for (const clip of shortlist(library.filter(c => last.has(c.id)), deps.feedback(), failed, setup.rules, reelSeconds(setup.opened.voice.duration, 30), poorClips(state.memory), Infinity).sort((a, b) => Number(now.has(a.id)) - Number(now.has(b.id)) || age(a, b))) {
+      const scan = known.get(clip.id), next = scan && other({ source: { id: clip.id }, scan, clip }, clip, setup, loose);
       if (scan && next) list.push({ clip, level: !crisp(scan, scan.names) ? 0 : strong(next.edit) && next.fresh ? 3 : 2, value: worth(next.edit, scan, clip, scan.names) });
       else if (!scan) list.push({ clip, level: 1, value: 0 });
-      if (list.length >= MAX_ORIGINALS) break;
+      if (list[list.length - 1]?.clip === clip && list[list.length - 1].level > 1 && ++enough >= MAX_ORIGINALS) break;
       await quick(signal);
     }
-    return list.sort((a, b) => b.level - a.level || seldom(a.clip, b.clip) || b.value - a.value);
+    return list.sort((a, b) => late(a) - late(b) || b.level - a.level || age(a.clip, b.clip) || b.value - a.value).slice(0, MAX_ORIGINALS);
   }
 
   /** The same fights in a video that was made here or elsewhere. */
@@ -280,6 +310,7 @@ export function createRunner(deps: Deps) {
   }
 
   async function make(setup: Setup, material: Material[], planned: AutoEdit, made: AutoEdit[], draft: boolean, startedAt: number, signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void, known?: Names): Promise<Reel> {
+    inWork = material.flatMap(m => m.clip?.id ?? []);
     const { kit, opened, rules } = setup, fps = outputFps(material.map(m => m.scan)), length = reelSeconds(opened.voice.duration, fps);
     const used = material.filter(m => planned.segments.some(s => s.sourceId === m.source.id)), seen = observe(planned, used, length);
     if (!known) step('scan', 'Проверяю, нет ли чужих надписей');
@@ -317,15 +348,24 @@ export function createRunner(deps: Deps) {
     // From here on the video is finished: a late stop must not throw it away.
     try { video = (await deps.archive(output.blob, name, output.duration)).id; } catch (error) { saveProblem = messageOf(error); }
     const id = `reel-${deps.now().toString(36)}-${serial}`;
+    const { folder, folderProblem } = await deliver(output.blob, name, title, postText(kit.post, title, invite), step);
     // Only a finished, checked file counts as use of the clip.
     remember(addReel(state.memory, {
-      id, at: deps.now(), title, phrase, ...(invite ? { invite } : {}), name, duration: output.duration, clips: used.flatMap(m => m.clip ? [m.clip.id] : []), patterns: used.map(m => patternOf(m.scan)),
+      id, at: deps.now(), title, phrase, ...(invite ? { invite } : {}), voice: voice.soundId, told: voice.name, ...(folder ? { folder } : {}), name, duration: output.duration, clips: used.flatMap(m => m.clip ? [m.clip.id] : []), patterns: used.map(m => patternOf(m.scan)),
       signature: edit.signature, opening: edit.scenes[0].key, shown: results(edit).map(r => Math.round(r.at * 100) / 100), video, complaints: [], ...(draft ? { draft: true as const } : {}),
     }));
     return {
       id, url: deps.url(output.blob), blob: output.blob, name, title, invite, width: output.width, height: output.height, fps, duration: output.duration,
-      edit, ...heard, names, material: used, voice: opened.voice, made: [...made, edit], draft, saved: !!video, saveProblem, seconds: (deps.now() - startedAt) / 1000,
+      edit, ...heard, names, material: used, voice: opened.voice, made: [...made, edit], draft, saved: !!video, saveProblem, folder, folderProblem, seconds: (deps.now() - startedAt) / 1000,
     };
+  }
+
+  /** The file and what to write under it, side by side in the folder of the person. A folder that does not answer never costs the reel. */
+  async function deliver(blob: Blob, name: string, title: string, post: string, step: (stage: Stage, note: string) => void): Promise<Pick<Reel, 'folder' | 'folderProblem'>> {
+    if (!deps.deliver) return {};
+    step('save', 'Кладу в твою папку');
+    try { return { folder: await deps.deliver(blob, name, `Название:\n${title}\n\nОписание, копируй целиком:\n${post}\n`) ?? undefined }; }
+    catch (error) { return { folderProblem: messageOf(error) }; }
   }
 
   /** The copy in «Мои видео». The new sound takes the place of the old one there. */
@@ -439,45 +479,93 @@ export function createRunner(deps: Deps) {
     throw new Stop({ kind: 'download', text: count.offline ? 'Ролики не скачались: нет связи с Kuaishou. Проверь интернет и нажми ещё раз. Или выбери свой файл.' : 'Ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже или выбери свой файл.' });
   }
 
+  /** One reel from the best fresh clip. */
+  function fresh(any: boolean, series: AbortController | null = null): Promise<boolean> {
+    const startedAt = deps.now();
+    return run('auto', async (signal, step) => {
+      const setup = await begin();
+      const { material, edits, names } = await search(setup, any, startedAt, signal, step);
+      return make(setup, material, edits[0], [], false, startedAt, signal, step, names);
+    }, series);
+  }
+  /** Another edit of a clip that was already used, with other kills and another opening. */
+  function anew(loose = false, series: AbortController | null = null): Promise<boolean> {
+    const startedAt = deps.now();
+    return run('auto', async (signal, step) => {
+      const setup = await begin();
+      step('search', series ? 'Свежие бои кончились, беру прошлые' : 'Смотрю прошлые ролики');
+      let library: Clip[], known: ReadonlyMap<string, Facts> = new Map();
+      try { [library, known] = await Promise.all([deps.library(signal), deps.known?.(signal) ?? known]); } catch (error) { if (signal.aborted) throw error; throw new Stop(SILENT); }
+      const list = await earlier(library, known, setup, signal, loose);
+      let spare: { found: Material; edit: AutoEdit; names: Names } | undefined, silent = 0;
+      for (const [i, { clip }] of list.entries()) {
+        const where = `Ролик ${i + 1}`;
+        step('download', `${where}: скачиваю`, 0);
+        let found: Material;
+        try { found = await analyse(await deps.download(clip, signal, (_text, progress) => step('download', `${where}: скачиваю`, progress ?? null)), clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу другие киллы`, known.get(clip.id)); }
+        catch (error) { if (signal.aborted) throw error; if (error instanceof ScanProblem) continue; if (++silent >= 4) break; continue; }
+        const { found: best, result: edit } = either(found, known.get(clip.id), m => other(m, clip, setup, loose)?.edit);
+        if (!edit) continue;
+        found = best;
+        const names = await look([found], edit, signal);
+        if (crisp(found.scan, names)) return make(setup, [found], edit, [], false, startedAt, signal, step, names);
+        spare ??= { found, edit, names };
+      }
+      if (spare) return make(setup, [spare.found], spare.edit, [], false, startedAt, signal, step, spare.names);
+      throw new Stop(silent ? { kind: 'download', text: 'Прошлые ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже или выбери свой файл.' } : { kind: 'same', text: 'Из прошлых роликов другого монтажа уже не собрать: остальные киллы слабее или повторяются. Загляни позже или смонтируй свой файл.' });
+    }, series);
+  }
+
+  /** One reel after another. `total` 0 goes on until the person stops it. What is finished stays finished, whatever happens later. */
+  async function series(total: number): Promise<number> {
+    if (state.job) return 0;
+    const mine = whole = new AbortController(), wait = deps.wait ?? pause, made: string[] = [];
+    let misses = 0, last: Problem | null = null;
+    unfit.clear();
+    const say = (note: string) => { if (state.job) set({ job: { ...state.job, note, progress: null }, problem: null }); };
+    const tell = (patch: Partial<SeriesRun>) => { if (whole === mine) set({ series: { ...state.series!, ...patch } }); };
+    set({ series: { total, made: [], running: true, reused: false }, problem: null, notice: '' });
+    while (!mine.signal.aborted && (!total || made.length < total)) {
+      // New clips come into the feed all the time, so every turn begins with them.
+      let done = await fresh(false, mine), first = state.problem;
+      const over = !done && (first?.kind === 'empty' || first?.kind === 'fights');
+      if (over && !mine.signal.aborted) {
+        done = await anew(false, mine);
+        // Nothing unseen is left anywhere: the clip that rested longest comes again under another narration.
+        if (!done && !mine.signal.aborted && state.problem?.kind === 'same') done = await anew(true, mine);
+        // That there was nothing to fall back on explains less than why it was needed.
+        if (!done && state.problem?.kind !== 'same') first = state.problem;
+      }
+      if (mine.signal.aborted) break;
+      if (done) {
+        const { reel } = state;
+        made.push(reel!.id); misses = 0; unfit.clear();
+        tell({ made: [...made], reused: over });
+        // The next reel would take the place of the only copy.
+        if (reel!.saved || reel!.folder || made.length === total) continue;
+        last = { kind: 'render', text: `Остановился, чтобы не потерять ролик: он не сохранился. ${reel!.saveProblem ?? ''} Скачай его и выбери папку для готовых видео, тогда место не кончится.` };
+        break;
+      }
+      if (!first || first.kind === 'setup' || first.kind === 'busy') { last = first; break; }
+      unfit.add(speaker);
+      if (++misses >= MAX_MISSES) { last = { ...first, offer: undefined, rest: undefined, text: `${made.length ? `Собрано: ${made.length}. ` : ''}Три раза подряд не вышло, поэтому остановился. ${first.text}` }; break; }
+      if (first.kind === 'offline' || first.kind === 'download') { say('Нет связи, скоро попробую ещё раз'); await wait(misses * 15_000, mine.signal); }
+    }
+    if (whole !== mine) return made.length;
+    whole = null;
+    set({ job: null, series: { ...state.series!, running: false }, problem: last, notice: mine.signal.aborted ? made.length ? `Остановлено. Готово: ${made.length}, всё на месте.` : stopped() : '' });
+    return made.length;
+  }
+
   return {
     get: () => state,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     /** One button: finds the clip itself. */
-    auto(any = false): Promise<boolean> {
-      const startedAt = deps.now();
-      return run('auto', async (signal, step) => {
-        const setup = await begin();
-        const { material, edits, names } = await search(setup, any, startedAt, signal, step);
-        return make(setup, material, edits[0], [], false, startedAt, signal, step, names);
-      });
-    },
-    /** On request, when the feed has nothing new: another edit of a clip that was already used, with other kills and another opening. */
-    again(): Promise<boolean> {
-      const startedAt = deps.now();
-      return run('auto', async (signal, step) => {
-        const setup = await begin();
-        step('search', 'Смотрю прошлые ролики');
-        let library: Clip[], known: ReadonlyMap<string, Facts> = new Map();
-        try { [library, known] = await Promise.all([deps.library(signal), deps.known?.(signal) ?? known]); } catch (error) { if (signal.aborted) throw error; throw new Stop(SILENT); }
-        const list = await earlier(library, known, setup, signal);
-        let spare: { found: Material; edit: AutoEdit; names: Names } | undefined, silent = 0;
-        for (const [i, { clip }] of list.entries()) {
-          const where = `Ролик ${i + 1}`;
-          step('download', `${where}: скачиваю`, 0);
-          let found: Material;
-          try { found = await analyse(await deps.download(clip, signal, (_text, progress) => step('download', `${where}: скачиваю`, progress ?? null)), clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу другие киллы`, known.get(clip.id)); }
-          catch (error) { if (signal.aborted) throw error; if (error instanceof ScanProblem) continue; if (++silent >= 4) break; continue; }
-          const { found: best, result: edit } = either(found, known.get(clip.id), m => other(m, clip, setup)?.edit);
-          if (!edit) continue;
-          found = best;
-          const names = await look([found], edit, signal);
-          if (crisp(found.scan, names)) return make(setup, [found], edit, [], false, startedAt, signal, step, names);
-          spare ??= { found, edit, names };
-        }
-        if (spare) return make(setup, [spare.found], spare.edit, [], false, startedAt, signal, step, spare.names);
-        throw new Stop(silent ? { kind: 'download', text: 'Прошлые ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже или выбери свой файл.' } : { kind: 'same', text: 'Из прошлых роликов другого монтажа уже не собрать: остальные киллы слабее или повторяются. Загляни позже или смонтируй свой файл.' });
-      });
-    },
+    auto: (any = false): Promise<boolean> => fresh(any),
+    /** The same button pressed again and again by itself. */
+    series,
+    /** On request, when the feed has nothing new. */
+    again: (): Promise<boolean> => anew(),
     /** The same edit from what the person chose. The choice is never replaced by another clip. */
     edit(chosen: readonly Chosen[]): Promise<boolean> {
       const startedAt = deps.now();
@@ -527,10 +615,11 @@ export function createRunner(deps: Deps) {
       const reel = state.reel, startedAt = deps.now();
       if (!reel || state.job) return Promise.resolve(false);
       return run('remake', async (signal, step) => {
-        const setup = await begin();
-        const shown = reel.made.flatMap(results), fresh = (taste: Taste) => unlike(reel.material, setup.opened.voice, taste, shown, e => reel.made.every(m => differs(m.scenes, e.scenes)));
-        let edit: AutoEdit | undefined;
-        for (const taste of reel.draft ? DRAFT_TASTES : [setup.rules]) edit ??= fresh(taste);
+        // Another narration speaks this time. If its length does not suit this footage, the same one stays.
+        let setup = await begin(), edit: AutoEdit | undefined;
+        const shown = reel.made.flatMap(results), find = () => { for (const taste of reel.draft ? DRAFT_TASTES : [setup.rules]) edit ??= unlike(reel.material, setup.opened.voice, taste, shown, e => reel.made.every(m => differs(m.scenes, e.scenes))); };
+        find();
+        if (!edit && setup.opened.voice.soundId !== reel.voice.soundId) { setup = await begin(reel.voice); find(); }
         if (!edit) throw new Stop({ kind: 'same', text: 'Другого варианта из этого ролика нет: остальные киллы слабее или повторяются. Нажми «Найти другой», и я возьму новый ролик.' });
         return make(setup, reel.material, edit, reel.made, reel.draft, startedAt, signal, step);
       });
@@ -557,13 +646,16 @@ export function createRunner(deps: Deps) {
       });
     },
     cancel(): void {
-      if (!current || !state.job) return;
+      if (!state.job) return;
+      whole?.abort();
+      // Between two reels there is nothing to interrupt.
+      if (!current) return;
       set({ job: { ...state.job, note: 'Останавливаю…', progress: null } });
       const stage = state.job.stage, id = serial;
       current.abort();
       if (stage === 'render') deps.stopRender();
       // A decoder that hangs must not keep the button locked.
-      const timer = setTimeout(() => { if (id === serial && state.job) { serial++; current = null; set({ job: null, notice: stopped() }); } }, 8000);
+      const timer = setTimeout(() => { if (id === serial && state.job) { serial++; current = null; whole = null; set({ job: null, notice: stopped(), series: state.series && { ...state.series, running: false } }); } }, 8000);
       (timer as { unref?: () => void }).unref?.();
     },
     async keep(): Promise<void> {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {EMPTY_KIT,KitProblem,openKit,parseWordsFile,pickSetupFiles,readKit,speechLevel,withVoice,wordsFile,writeKit,type VoiceKit} from '../src/auto/kit';
-import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,forgetRatings,linkedClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
+import {EMPTY_KIT,KitProblem,openKit,parseWordsFile,readKit,sortSetupFiles,speechLevel,voiceName,voiceTurns,withVoice,wordsFile,writeKit,type VoiceKit} from '../src/auto/kit';
+import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,failedClips,forgetRatings,lastUses,linkedClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
 import {BATCH,shortlist} from '../src/auto/pick';
 import {DEFAULT_TASTE} from '../src/auto/plan';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
@@ -91,9 +91,10 @@ test('the setup is kept, bad parts are dropped and a new voice does not erase th
   const kit=withVoice(withVoice(EMPTY_KIT,voice('a')),voice('b'));
   writeKit({...kit,effects:false,frame:'whole',shots:{on:true,volume:1.4},phrases:['Своя фраза']},disk);
   const again=readKit(disk);
-  assert.deepEqual(again.voices.map(v=>v.soundId),[id('b'),id('a')]);assert.equal(again.voices[1].words[0].accent,true);
+  assert.deepEqual(again.voices.map(v=>v.soundId),[id('a'),id('b')]);assert.equal(again.voices[0].words[0].accent,true);
   assert.deepEqual([again.effects,again.frame,again.shots,again.phrases],[false,'whole',{on:true,volume:1.4},['Своя фраза']]);
-  assert.equal(withVoice(again,voice('a')).voices[0].soundId,id('a'));
+  const renamed=withVoice(again,voice('a',{name:'новое имя',off:true}));assert.deepEqual(renamed.voices.map(v=>v.name),['новое имя','voice'],'it keeps its place');
+  writeKit(renamed,disk);assert.deepEqual(readKit(disk).voices.map(v=>v.off),[true,undefined]);
   const damaged=readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[{soundId:'../x'},voice('c')],music:{soundId:'no'},logoOpacity:7,phrases:[1,'']})}));
   assert.deepEqual([damaged.voices.length,damaged.tunes,damaged.music,damaged.logoOpacity],[1,[],{on:true,volume:1},EMPTY_KIT.logoOpacity]);assert.ok(damaged.phrases.length>5);
 });
@@ -108,14 +109,49 @@ test('a lost file is named, so the person knows what to connect again',async()=>
   await assert.rejects(openKit(withVoice(EMPTY_KIT,voice('b')),load),/«voice».*ещё раз.*Слова и настройки остались/s);
   assert.equal((await openKit(withVoice(EMPTY_KIT,voice('a')),load)).voiceFile,file);
 });
-test('from a folder only the narration and its words are taken',async()=>{
-  const file=(name:string,type='')=>new File(['x'],name,{type}),folder=[file('reference.mp4','video/mp4'),file('hsoftt.png','image/png'),file('voice.mp3','audio/mpeg'),file('voice-слова.json','application/json'),file('CLAUDE.txt','text/plain')];
-  const picked=await pickSetupFiles(folder);
-  assert.equal(picked.voice?.name,'voice.mp3');assert.deepEqual(picked.words.map(f=>f.name),['voice-слова.json']);
-  assert.equal((await pickSetupFiles([file('a.mp3','audio/mpeg'),file('b.wav','audio/wav')])).voice,null,'two unknown sounds are not guessed');
-  assert.equal((await pickSetupFiles([file('моя озвучка.m4a'),file('b.wav','audio/wav')])).voice?.name,'моя озвучка.m4a');
+const file=(name:string,type='',path='')=>{const f=new File([name],name,{type});return path?Object.defineProperty(f,'webkitRelativePath',{value:path}):f;};
+const sort=(files:File[],long:Record<string,number>={})=>sortSetupFiles(files,async f=>{if(long[f.name]===-1)throw new Error('не читается');return long[f.name]??18;});
+test('from a folder the narrations, their words and the tunes are taken, pictures and videos are not read',async()=>{
+  const folder=[file('reference.mp4','video/mp4'),file('hsoftt.png','image/png'),file('voice.mp3','audio/mpeg'),file('voice-слова.json','application/json'),file('CLAUDE.txt','text/plain'),file('ural mountains.mp3'),file('Всё сразу.hitori-sounds'),file('сломан.mp3')];
+  const pile=await sort(folder,{'ural mountains.mp3':114,'сломан.mp3':-1});
+  assert.deepEqual([pile.voices.map(v=>[v.file.name,v.sure]),pile.words.map(f=>f.name),pile.tunes.map(f=>f.name),pile.packs.map(f=>f.name)],[[['voice.mp3',true]],['voice-слова.json'],['ural mountains.mp3'],['Всё сразу.hitori-sounds']]);
+  assert.match(pile.problems[0],/«сломан» не добавилась. не читается/);
   assert.deepEqual(parseWordsFile(wordsFile(voice('a'))),{sound:id('a'),words:voice('a').words});
   assert.equal(parseWordsFile('{"format":"other"}'),null);assert.equal(parseWordsFile('not json'),null);
+});
+test('a folder of folders gives every narration its own name and leaves out what was put aside',async()=>{
+  const way=(path:string)=>file(path.split('/').at(-1)!,'audio/mpeg',path),list=[2,1].flatMap(n=>[10,2].map(t=>way(`Озвучка чита/Энергичный ${n}/Текст ${t}.mp3`)));
+  const pile=await sort([...list,way('Озвучка чита/старое/Озвучка 1.mp3'),way('Озвучка чита/Голос 5.mp3'),way('Озвучка чита/фон.mp3')],{'фон.mp3':140});
+  assert.deepEqual(pile.voices.map(v=>voiceName(v.file)),['Озвучка чита / Голос 5','Энергичный 1 / Текст 2','Энергичный 1 / Текст 10','Энергичный 2 / Текст 2','Энергичный 2 / Текст 10']);
+  assert.deepEqual(pile.tunes.map(f=>f.name),['фон.mp3']);
+  assert.equal(voiceName(way('Hitori-AI-Edit/voice.mp3')),'voice');assert.equal(voiceName(file('моя_озвучка.m4a')),'моя озвучка');
+});
+test('narrations take turns: the one that was silent longest speaks, and the next one is known beforehand',()=>{
+  const names=['Энергичный 1 / Текст 1','Энергичный 1 / Текст 2','Энергичный 2 / Текст 1','Энергичный 2 / Текст 2'],voices=[...'cadb'].map((c,i)=>voice(c,{name:names[i]}));
+  const told:{voice?:string}[]=[{}];for(let i=0;i<12;i++)told.push({voice:voiceTurns(voices,told)[0].soundId});
+  const heard=told.slice(1).map(r=>r.voice);
+  for(const round of [0,4,8])assert.equal(new Set(heard.slice(round,round+4)).size,4,'all of them before one returns');
+  assert.ok(heard.every((v,i)=>v!==heard[i-1]));
+  const name=(i:number)=>voices.find(v=>v.soundId===heard[i])!.name.split(' / ');assert.ok(name(1).every((part,i)=>part!==name(0)[i]),'another speaker with another text follows');
+  assert.equal(voiceTurns(voices,told,new Set([heard[8]!]))[0].soundId,heard[9],'one that fits nothing waits');
+  assert.deepEqual(voiceTurns([voice('a',{off:true}),voice('b')],[{voice:id('b')}]).map(v=>v.soundId),[id('b')]);
+  assert.equal(voiceTurns([voice('a',{off:true})],[]).length,1,'there is always one');assert.deepEqual(voiceTurns([],[]),[]);
+});
+test('after the update only the narration that was in use speaks, the former ones wait switched off',()=>{
+  const old=readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[voice('a'),voice('b')]})}));
+  assert.deepEqual(old.voices.map(v=>!!v.off),[false,true]);
+  const disk=store();writeKit({...old,voices:old.voices.map(({off:_off,...v})=>v)},disk);assert.deepEqual(readKit(disk).voices.map(v=>!!v.off),[false,false]);
+});
+test('a lost narration gives its turn to the next one',async()=>{
+  const sound=new File(['v'],'v.mp3'),kit=withVoice(withVoice(EMPTY_KIT,voice('a')),voice('b',{name:'вторая'})),load=async(x:string)=>{if(x===id('b'))return sound;throw new Error('gone');};
+  const open=await openKit(kit,load);assert.deepEqual([open.voice.name,open.gone],['вторая',['voice']]);
+  await assert.rejects(openKit(kit,async()=>{throw new Error('gone');}),/Озвучек больше нет в браузере: 2/);
+});
+test('old records give way, but their clips stay used, and the last use of a clip is known',()=>{
+  let memory=addUsed(empty,['elsewhere']);for(let i=0;i<160;i++)memory=addReel(memory,reel(String(i)));
+  assert.equal(memory.reels.length,150);assert.ok(memory.used.includes('clip-0'));assert.ok(avoidedClips(memory).has('clip-9'));
+  const last=lastUses(memory);assert.equal(last.get('elsewhere'),-1);assert.ok(last.get('clip-3')!<last.get('clip-20')!&&last.get('clip-20')!<last.get('clip-159')!);
+  const failed=addUnsuitable(addUnsuitable(empty,{id:'x',at:1000,why:'busy'}),{id:'y',at:1000,why:'fights'});assert.deepEqual([...failedClips(failed,2000)],['x']);assert.equal(failedClips(failed,900_000).size,0);
 });
 test('the level of speech ignores its pauses',()=>{
   const rate=48000,samples=new Float32Array(rate*2);for(let i=0;i<rate;i++)samples[i]=.2*Math.sin(i*.1);

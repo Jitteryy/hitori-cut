@@ -455,6 +455,24 @@ test('a chain whose decoder hangs lets go of the button after a stop', async t =
   void w.runner.make(CHOICE, 1); assert.ok(w.runner.get().job, 'the next press works'); w.runner.cancel(); t.mock.timers.tick(8001);
 });
 
+test('a decoder that hangs keeps neither the screen on nor the other tabs waiting after a stop', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); let lit = 0, held = 0;
+  const w = world(plenty(), { scan: () => new Promise(() => {}), awake: () => { lit++; return () => { lit--; }; }, claim: async () => { held++; return () => { held--; }; } }), tick = async () => { for (let i = 0; i < 40; i++) { await Promise.resolve(); t.mock.timers.tick(0); } };
+  for (const many of [0, 1] as const) { void w.runner.make(CHOICE, many); for (let i = 0; i < 20 && w.runner.get().job?.stage !== 'scan'; i++) await tick(); assert.ok(lit > 0 && held === 1); w.runner.cancel(); t.mock.timers.tick(8001); await tick(); assert.deepEqual([lit, held], [0, 0]); }
+});
+test('the share of the work begins anew after a match of the feed that was no use', async () => {
+  const whole = ID(77), ids = Array.from({ length: 10 }, (_, i) => ID(i + 1)), shares: number[] = [], w = world({ [whole]: scan(whole, 960, []), ...Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])) }, { library: async () => ids.map(id => clip(id)), matches: async () => [clip(whole, { duration: 960 })] });
+  w.runner.subscribe(() => { const { job } = w.runner.get(); if (job?.progress != null && job.note.startsWith('Ролик')) shares.push(job.progress); });
+  assert.equal(await w.runner.make(CHOICE), true); assert.ok(shares[0] < .1, `${shares[0]}`); assert.ok(shares.every((s, i) => !i || s >= shares[i - 1])); assert.ok(shares.at(-1)! > .8);
+});
+test('a film that another tab has made since stays in the list', async () => {
+  const film = (id: string, at: number) => ({ id, at, title: id, name: `${id}.mp4`, seconds: 700, description: 'текст', chapters: '', subtitles: '' }), w = world({ one: match('one', 1), two: match('two', 2) }); writePast([film('before', 5)], w.disk);
+  const here = createFilmRunner({ ...w.deps }); writePast([film('before', 5), film('elsewhere', 9)], w.disk);
+  await here.files([file('one'), file('two')], CHOICE); const mine = here.get().film!.id; assert.deepEqual(readPast(w.disk).map(p => p.id), ['before', 'elsewhere', mine]); assert.deepEqual(here.get().past.map(p => p.id), ['before', 'elsewhere', mine]);
+  // What another tab has taken out of the list does not come back, and without a storage the list still grows.
+  writePast(readPast(w.disk).filter(p => p.id !== 'before'), w.disk); await here.again(here.get().film!.outline.lines); assert.deepEqual(readPast(w.disk).map(p => p.id), ['elsewhere', here.get().film!.id]);
+  const mute = createFilmRunner({ ...w.deps, readPast: () => [], writePast: () => {} }); await mute.files([file('one'), file('two')], CHOICE); await mute.files([file('one'), file('two')], CHOICE); assert.equal(mute.get().past.length, 2);
+});
 test('a night without a connection does not end a chain, a connection that never comes back does', async () => {
   let lost = 5; const pauses: number[] = [], clips = plenty(), library = async () => { if (lost-- > 0) throw new TypeError('network'); return Object.keys(clips).map(id => clip(id)); };
   const w = world(clips, { library, pause: async ms => { pauses.push(ms); } });
@@ -463,6 +481,21 @@ test('a night without a connection does not end a chain, a connection that never
   assert.equal(await dead.runner.make(CHOICE, 0), false); assert.deepEqual([dead.runner.get().chain, dead.runner.get().problem!.kind], [null, 'offline']); assert.match(dead.runner.get().problem!.text, /поэтому остановил\. Лента не отвечает/); assert.ok(pauses.reduce((a, b) => a + b, 0) >= 45 * 60_000);
 });
 
+test('a film that is changed again and again leaves one copy in «Мои видео»', async () => {
+  const kept = new Set<string>(); let n = 0; const w = world({ one: match('one', 1), two: match('two', 2) }, { archive: async (_b, _n, _d, instead) => { const id = instead && kept.has(instead) ? instead : `v${++n}`; kept.add(id); return { id }; }, drop: async id => { kept.delete(id); } });
+  await w.runner.files([file('one'), file('two')], CHOICE); for (let i = 0; i < 4; i++) assert.equal(await w.runner.again(w.runner.get().film!.outline.lines), true);
+  assert.deepEqual([...kept], w.runner.get().past.map(p => p.video)); assert.equal(kept.size, 1);
+  // The changed one lies in the folder now, so the copy of the first one is not needed. One that could not be put away costs nothing.
+  const ways = new Set<string>(), moved = createFilmRunner({ ...w.deps, save: async (files, inside) => ({ path: `Готовое/${inside}`, video: lying(files[0].blob) }), link: async () => { const id = `way${++n}`; ways.add(id); return { id }; }, drop: async id => { kept.delete(id); ways.delete(id); } });
+  await moved.files([file('one'), file('two')], CHOICE); await moved.again(moved.get().film!.outline.lines); assert.deepEqual([ways.size, moved.get().past.length], [1, 2]);
+  const full = world({ one: match('one', 1), two: match('two', 2) }, { archive: async () => { if (n < 0) throw new Error('Архив заполнен.'); return { id: 'only' }; }, drop: async () => assert.fail('the only copy') }); await full.runner.files([file('one'), file('two')], CHOICE); n = -1; assert.equal(await full.runner.again(full.runner.get().film!.outline.lines), true); assert.equal(full.runner.get().film!.saved, false);
+});
+test('a clip that broke a film stands behind the others even after «Понятно» and in a series', async () => {
+  const ids = Array.from({ length: 30 }, (_, i) => ID(i + 1)), bad = ids[0]; let time = 1_798_000_000_000;
+  for (const many of [1, 2] as const) { const w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])), { now: () => time += 700, render: async (project, files) => { if ([...files.recordings.values()].some(f => f.name.includes(bad))) throw new Error('Запись повреждена.'); return { file: new Blob(['mp4']), seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }; } });
+    writeStock(withFilm(readStock(w.disk), { clips: ids.slice(5), title: 'Раньше', at: 10 }), w.disk);
+    assert.equal(await w.runner.make(CHOICE), false); w.runner.dismiss(); assert.equal(await w.runner.make(CHOICE, many), true); assert.equal(w.log.filter(l => l === 'pause').length, 0, 'no film breaks again'); }
+});
 test('a clip that breaks the video does not break every video after it', async () => {
   // Few new clips are left, and one of them cannot be put into a film: new ones come first, so it would be in every film.
   const ids = Array.from({ length: 30 }, (_, i) => ID(i + 1)), bad = ids[0], found = Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)]));

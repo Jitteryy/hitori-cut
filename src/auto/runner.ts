@@ -119,6 +119,13 @@ export const AWAY = [15, 30, 60, 120, 300, ...Array<number>(47).fill(600)].map(s
 /** Shown while it waits. */
 export const awayNote = (kind: 'offline' | 'download' | string, next: number): string => `${kind === 'offline' ? 'Нет связи' : 'Ролики не скачиваются'}, попробую ещё раз в ${new Date(next).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
 class Stop extends Error { constructor(readonly problem: Problem) { super(problem.text); } }
+/** A stick that was pulled out or a network drive may never answer. So long the work waits for it, and after a stop only so long. */
+const PATIENT = 120_000, HURRY = 10_000;
+class Late extends Error {}
+const FOLDER_SILENT = 'Папка не отвечает.', DISK_SILENT = 'Диск не отвечает.';
+type Kept = Pick<Reel, 'saved' | 'saveProblem' | 'folder' | 'folderProblem' | 'file' | 'linked'>;
+/** What is on its way into the folder and into «Мои видео», and what came when nobody waited any more. */
+type Way = { folder?: Promise<Pick<Kept, 'folder' | 'file'>>; video?: Promise<string>; all?: Promise<Kept>; came?: Pick<Kept, 'folder' | 'file'> & { video?: string } };
 const SILENT: Problem = { kind: 'offline', text: 'Лента не отвечает. Проверь интернет и нажми ещё раз. Свой файл можно смонтировать и без сети.' };
 /** A file that lasts longer or shorter than planned is never handed out. */
 function checkLength(duration: number, length: number): void { if (Math.abs(duration - length) > .12) throw new Error(`Готовое видео длится ${duration.toFixed(2)} с вместо ${length.toFixed(2)} с. Такой файл не выдаю, попробуй ещё раз.`); }
@@ -175,6 +182,8 @@ export function createRunner(deps: Deps) {
   let whole: AbortController | null = null, inWork: string[] = [], speaker = '';
   /** The video of the running job is ready and checked, it is only being put away. */
   let finished = false;
+  /** Ends the wait for a job that was given up: whoever began it has to hear that it is over. */
+  let leave = () => {};
   const unfit = new Set<string>();
   const listeners = new Set<() => void>(), scans = new Map<string, Scan>();
   const set = (patch: Partial<AutoState>) => { state = { ...state, ...patch }; for (const tell of listeners) tell(); };
@@ -196,6 +205,8 @@ export function createRunner(deps: Deps) {
     const live = () => id === serial && !controller.signal.aborted;
     const after = (): Job | null => series && series === whole && !series.signal.aborted ? { mode, stage: 'search', note: 'Беру следующий бой', progress: null, startedAt: deps.now() } : null;
     inWork = []; finished = false;
+    const gone = new Promise<never>((_, no) => { leave = () => no(new DOMException('Остановлено', 'AbortError')); });
+    gone.catch(() => {});
     set({ job: { mode, stage: mode === 'auto' ? 'search' : mode === 'sound' ? 'sound' : 'scan', note: 'Начинаю…', progress: null, startedAt }, problem: null, notice: '', ...(series ? {} : { series: null }) });
     let free: (() => void) | null = null;
     try {
@@ -204,11 +215,11 @@ export function createRunner(deps: Deps) {
       // The next reel takes the place of the one on the page, so that one has to lie somewhere first. By now there may be room for it, or a folder.
       if (mode !== 'sound' && onlyCopy(state.reel)) {
         if (live()) set({ job: { mode, stage: 'save', note: 'Сохраняю прошлый ролик', progress: null, startedAt } });
-        await api.keep();
+        await Promise.race([api.keep(), gone]);
         controller.signal.throwIfAborted();
         if (onlyCopy(state.reel)) throw new Stop({ kind: 'unsaved', offer: 'drop', text: `Прошлый ролик не сохранился, а новый займёт его место. ${state.reel!.saveProblem ?? ''} ${SAVE_IT}` });
       }
-      const reel = await work(controller.signal, (stage, note, progress = null) => { if (live()) set({ job: { mode, stage, note, progress, startedAt } }); });
+      const reel = await Promise.race([work(controller.signal, (stage, note, progress = null) => { if (live()) set({ job: { mode, stage, note, progress, startedAt } }); }), gone]);
       if (id !== serial) { deps.revoke(reel.url); return false; }
       if (mode === 'chosen') deps.used?.(reel.material.flatMap(m => m.clip ?? []));
       const old = state.reel;
@@ -385,13 +396,15 @@ export function createRunner(deps: Deps) {
     signal.throwIfAborted();
     // From here on the video is finished: a late stop must not throw it away.
     finished = true;
-    const id = `reel-${deps.now().toString(36)}-${serial}`, { folder, folderProblem, file } = await deliver({ blob: output.blob, name, title, invite }, kit, step);
+    const id = `reel-${deps.now().toString(36)}-${serial}`, ready = { id, blob: output.blob, name, title, invite, duration: output.duration }, placed = await deliver(ready, kit, step);
     step('save', 'Сохраняю в «Мои видео»');
     let video: string | undefined, saveProblem: string | undefined;
     // What lies in the person's folder does not lie on the disk a second time.
-    if (file && deps.link) video = await deps.link(file, name, output.blob.size, output.duration).then(v => v.id, () => undefined);
+    if (placed.file && deps.link) video = await within(deps.link(placed.file, name, output.blob.size, output.duration), DISK_SILENT).then(v => v.id, () => undefined);
     const linked = !!video;
-    if (!video) try { video = (await deps.archive(output.blob, name, output.duration)).id; } catch (error) { saveProblem = messageOf(error); }
+    if (!video) ({ video, saveProblem } = await archive(ready));
+    // By now the folder may have answered after all.
+    const { folder, file } = placed.folder ? placed : wayOf(output.blob).came ?? {}, folderProblem = folder ? undefined : placed.folderProblem;
     // Only a finished, checked file counts as use of the clip.
     remember(memory => addReel(memory, {
       id, at: deps.now(), title, phrase, ...(invite ? { invite } : {}), voice: voice.soundId, told: voice.name, ...(folder ? { folder } : {}), name, duration: output.duration, clips: used.flatMap(m => m.clip ? [m.clip.id] : []), patterns: used.map(m => patternOf(m.scan)),
@@ -403,31 +416,71 @@ export function createRunner(deps: Deps) {
     };
   }
 
+  /** By the file itself. Whoever asks again waits for the same answer, so nothing lies in the folder or in «Мои видео» twice. */
+  const ways = new WeakMap<Blob, Way>();
+  function wayOf(blob: Blob): Way { const way = ways.get(blob) ?? {}; ways.set(blob, way); return way; }
+  /** The answer of the folder or of the disk, as long as it is worth waiting for. */
+  function within<T>(work: Promise<T>, silence: string): Promise<T> {
+    return new Promise<T>((yes, no) => {
+      const signal = current?.signal, late = () => { end(); no(new Late(silence)); }, hurry = () => { clearTimeout(timer); timer = setTimeout(late, HURRY); };
+      let timer = setTimeout(late, signal?.aborted ? HURRY : PATIENT);
+      const end = () => { clearTimeout(timer); signal?.removeEventListener('abort', hurry); };
+      signal?.addEventListener('abort', hurry, { once: true });
+      work.then(value => { end(); yes(value); }, error => { end(); no(error); });
+    });
+  }
+  /** The answer came when nobody waited for it any more: the reel on the page and its record learn of it. */
+  function arrived(id: string, blob: Blob, found: NonNullable<Way['came']>): void {
+    const way = wayOf(blob), { folder, file, video } = way.came = { ...way.came, ...found };
+    if (state.reel?.blob === blob) {
+      const reel: Reel = { ...state.reel, ...(folder ? { folder, file, folderProblem: undefined } : {}), ...(video ? { saved: true, saveProblem: undefined } : {}) };
+      set({ reel, problem: state.problem?.kind === 'unsaved' && !onlyCopy(reel) ? null : state.problem });
+    }
+    remember(memory => ({ ...memory, reels: memory.reels.map(r => r.id === id ? { ...r, ...(folder ? { folder } : {}), ...(video ? { video } : {}) } : r) }));
+  }
+
   /** The file and what to write under it, side by side in the folder of the person. A folder that does not answer never costs the reel. */
-  async function deliver({ blob, name, title, invite }: Pick<Reel, 'blob' | 'name' | 'title' | 'invite'>, kit: Pick<Kit, 'post'>, step?: (stage: Stage, note: string) => void): Promise<Pick<Reel, 'folder' | 'folderProblem' | 'file' | 'linked'>> {
+  async function deliver({ id, blob, name, title, invite }: Pick<Reel, 'id' | 'blob' | 'name' | 'title' | 'invite'>, kit: Pick<Kit, 'post'>, step?: (stage: Stage, note: string) => void): Promise<Pick<Kept, 'folder' | 'folderProblem' | 'file' | 'linked'>> {
     if (!deps.deliver) return {};
     step?.('save', 'Кладу в твою папку');
-    try { const placed = await deps.deliver(blob, name, `Название:\n${title}\n\nОписание, копируй целиком:\n${postText(kit.post, title, invite)}\n`); return typeof placed === 'string' ? { folder: placed } : { folder: placed?.path, file: placed?.video }; }
-    catch (error) { return { folderProblem: messageOf(error) }; }
+    const way = wayOf(blob), going = way.folder ??= (async () => { const placed = await deps.deliver!(blob, name, `Название:\n${title}\n\nОписание, копируй целиком:\n${postText(kit.post, title, invite)}\n`); return typeof placed === 'string' ? { folder: placed } : { folder: placed?.path, file: placed?.video }; })();
+    // Without a folder and after a refusal the next time is a new attempt.
+    const anew = () => { if (way.folder === going) way.folder = undefined; };
+    try { const found = await within(going, FOLDER_SILENT); if (!found.folder) anew(); return found; }
+    catch (error) { if (error instanceof Late) void going.then(found => found.folder ? arrived(id, blob, found) : anew(), anew); else anew(); return { folderProblem: messageOf(error) }; }
+  }
+  /** The copy in «Мои видео». `instead` is an earlier one that gives way to it. */
+  async function archive({ id, blob, name, duration }: Pick<Reel, 'id' | 'blob' | 'name' | 'duration'>, instead?: string): Promise<{ video?: string; saveProblem?: string }> {
+    const way = wayOf(blob), going = way.video ??= (async () => (await deps.archive(blob, name, duration, instead)).id)(), anew = () => { if (way.video === going) way.video = undefined; };
+    try { return { video: await within(going, DISK_SILENT) }; }
+    catch (error) { if (error instanceof Late) void going.then(video => arrived(id, blob, { video }), anew); else anew(); return { saveProblem: messageOf(error) }; }
   }
 
   /** Our own file in the folder. The browser writes beside it and swaps the two at the end, so until then the old one stays whole. */
-  async function rewrite(file: FileSystemFileHandle, blob: Blob): Promise<boolean> {
-    try {
-      const out = await file.createWritable();
-      try { await out.write(blob); await out.close(); return true; } catch { await out.abort().catch(() => {}); return false; }
-    } catch { return false; }
+  async function rewrite(file: FileSystemFileHandle, blob: Blob): Promise<'done' | 'failed' | 'late'> {
+    const work = (async () => { const out = await file.createWritable(); try { await out.write(blob); await out.close(); } catch (error) { await out.abort().catch(() => {}); throw error; } })();
+    try { await within(work, FOLDER_SILENT); return 'done'; } catch (error) { return error instanceof Late ? 'late' : 'failed'; }
   }
 
   /** The copy in «Мои видео», and the file in the folder. With another sound the new one takes the place of the old one in both. A reel that lies nowhere yet also goes into the folder, which may have been chosen since. */
-  async function store(reel: Reel, changed = false): Promise<Pick<Reel, 'saved' | 'saveProblem' | 'folder' | 'folderProblem' | 'file' | 'linked'>> {
-    const { id, blob, name, duration } = reel;
-    let { folder, folderProblem, file, linked } = reel, video: string | undefined, saveProblem: string | undefined;
+  function store(reel: Reel, changed = false): Promise<Kept> {
+    // Another sound is another file: what was said about the old one is over.
+    if (changed) ways.delete(reel.blob);
+    const way = wayOf(reel.blob);
+    return way.all ??= put(reel, changed).finally(() => { way.all = undefined; });
+  }
+  async function put(reel: Reel, changed: boolean): Promise<Kept> {
+    const { id, blob } = reel;
+    let { folder, folderProblem, file, linked } = reel;
+    const written = changed && file ? await rewrite(file, blob) : 'failed';
     // «Мои видео» leads to this very file.
-    if (changed && file && await rewrite(file, blob)) { if (linked) return { saved: true, saveProblem, folder, folderProblem, file, linked }; }
+    if (written === 'done' && linked) return { saved: true, saveProblem: undefined, folder, folderProblem, file, linked };
+    // A folder that does not answer would not take a second file either.
+    if (written === 'late') { folderProblem = FOLDER_SILENT; linked = undefined; }
     // The file was moved or is held by a player: the new one goes there beside it.
-    else if (changed && folder || onlyCopy(reel)) ({ folder, folderProblem, file, linked } = await deliver(reel, deps.kit()));
-    try { video = (await deps.archive(blob, name, duration, state.memory.reels.find(r => r.id === id)?.video)).id; } catch (error) { saveProblem = messageOf(error); }
+    else if (written === 'failed' && (changed && folder || onlyCopy(reel))) ({ folder, folderProblem, file, linked } = await deliver(reel, deps.kit()));
+    const { video, saveProblem } = await archive(reel, state.memory.reels.find(r => r.id === id)?.video), { came } = wayOf(blob);
+    if (came?.folder) { ({ folder, file } = came); folderProblem = undefined; }
     remember(memory => ({ ...memory, reels: memory.reels.map(r => r.id === id ? { ...r, video: video ?? r.video, folder } : r) }));
     return { saved: !!video, saveProblem, folder, folderProblem, file, linked };
   }
@@ -728,8 +781,11 @@ export function createRunner(deps: Deps) {
         signal.throwIfAborted();
         finished = true;
         step('save', reel.folder ? 'Обновляю файл в твоей папке' : 'Обновляю копию в «Моих видео»');
+        // The file with the old sound may still be on its way into the folder: only then the new one finds it there.
+        await wayOf(reel.blob).all?.then(kept => { if (state.reel?.blob === reel.blob) set({ reel: { ...state.reel, ...kept } }); });
+        const now = state.reel?.blob === reel.blob ? state.reel : reel;
         // What was downloaded before sounds different.
-        return { ...reel, ...heard, blob, ...await store({ ...reel, blob, taken: undefined }, true), taken: undefined, url: deps.url(blob) };
+        return { ...now, ...heard, blob, ...await store({ ...now, blob, taken: undefined }, true), taken: undefined, url: deps.url(blob) };
       });
     },
     cancel(): void {
@@ -742,7 +798,7 @@ export function createRunner(deps: Deps) {
       current.abort();
       if (stage === 'render') deps.stopRender();
       // A decoder that hangs must not keep the button locked. A finished video gets the time that a slow disk needs, for it would be lost.
-      const timer = setTimeout(() => { if (id === serial && state.job) { serial++; current = null; whole = null; set({ job: null, notice: stopped(), series: state.series && { ...state.series, running: false } }); } }, finished ? 120_000 : 8000);
+      const timer = setTimeout(() => { if (id === serial && state.job) { serial++; current = null; whole = null; leave(); set({ job: null, notice: stopped(), series: state.series && { ...state.series, running: false } }); } }, finished ? 120_000 : 8000);
       (timer as { unref?: () => void }).unref?.();
     },
     async keep(): Promise<void> {

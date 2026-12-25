@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {changedKit,changedWord,EMPTY_KIT,KitProblem,openKit,parseWordsFile,readKit,sortSetupFiles,speechLevel,voiceName,voiceTurns,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from '../src/auto/kit';
 import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,failedClips,forgetRatings,joinMemory,lastUses,linkedClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
 import {BATCH,shortlist} from '../src/auto/pick';
-import {DEFAULT_TASTE} from '../src/auto/plan';
+import {DEFAULT_TASTE,findScenes} from '../src/auto/plan';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
 import {sameFights} from '../src/auto/reposts';
 import {BUILT_IN_PHRASES,parsePhrases} from '../src/auto/titles';
@@ -102,6 +102,15 @@ test('a complaint counts from the first one, also about a reel made before the r
   writeMemory(again,disk);assert.deepEqual(countRatings(readMemory(disk)),{...none,kills:1});
   // What an earlier version had reset stays reset.
   const old=readMemory(store({'hitori-cut:auto-memory:v1':JSON.stringify({reels:[reel('1',{complaints:['gaps']}),reel('2',{at:5000,complaints:['kills']})],forgiven:3000})}));assert.deepEqual(countRatings(old),{...none,kills:1});
+});
+test('the first complaint about weak kills takes only the doubtful moments away, the second one the knocks too',()=>{
+  const moment=(result:number,kind:'elimination'|'knock',confidence:number)=>({id:kind+result,sourceId:'a',kind,start:result-1.4,action:result-.3,result,end:result+1.5,confidence,evidence:['notice' as const],own:true,area:null});
+  // A line of the game gives a knock .66 to .86, and .74 is a moment that was not read for sure.
+  const events=[moment(5,'knock',.66),moment(12,'knock',.7),moment(19,'knock',.76),moment(26,'knock',.74),moment(33,'elimination',.74),moment(40,'elimination',.84),moment(47,'knock',.82)];
+  const taken=(kills:number)=>findScenes({sourceId:'a',duration:60,events,shots:[{start:0,end:60}]},rulesFrom({...none,kills})).flatMap(s=>s.events).map(e=>e.kind[0]+e.confidence);
+  assert.deepEqual(taken(0),['k0.66','k0.7','k0.76','k0.74','e0.74','e0.84','k0.82']);
+  assert.deepEqual(taken(1),['k0.66','k0.7','k0.76','e0.84','k0.82']);
+  assert.deepEqual(taken(2),['e0.84']);
 });
 test('long titles are cut before a mark in braces, never inside it',()=>{
   const long='Очень длинная надпись для начала ролика, которая кончается {киллы}',kept=parsePhrases(long)[0];

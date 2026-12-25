@@ -1,6 +1,6 @@
 import type { Shot, YouTubeProject } from './contracts';
 import { momentsOf, type Moment } from './effects';
-import { factsOf } from './montage';
+import { aheadOf, factsOf } from './montage';
 import { place, sourceTime, type Place } from './timeline';
 
 /**
@@ -35,7 +35,9 @@ function insertsFor(project: YouTubeProject, places: readonly Place[]): Insert[]
     let last = index; while (places[last + 1]?.shot.sourceId === shot.sourceId) last++;
     return { shot, time: sourceTime(places[index], at), over: places[last].start + places[last].seconds };
   };
-  const longest = [...ends].sort((a, b) => b.m.length - a.m.length || Number(b.m.why === 'best') - Number(a.m.why === 'best') || a.m.at - b.m.at);
+  // The fight that was shown before the hello is seen for the second time already: of equal ones the others come first.
+  const shown = aheadOf(places)?.length ? places[0].shot : null, known = (m: Moment) => { const spot = shown && around(m); return Number(!!spot && spot.shot.sourceId === shown.sourceId && spot.time >= shown.from && spot.time < shown.to); };
+  const longest = [...ends].sort((a, b) => b.m.length - a.m.length || known(a.m) - known(b.m) || Number(b.m.why === 'best') - Number(a.m.why === 'best') || a.m.at - b.m.at);
   for (const { m, i } of longest) {
     if (found.length >= Math.max(1, Math.min(4, Math.floor(seconds / EACH)))) break;
     const spot = around(m), next = moments[i + 1]?.at ?? Infinity, before = moments[i - 1].at; if (!spot) continue;

@@ -43,6 +43,14 @@ test('the plan: a frame around the second look, a cut-out at its end, a wipe bet
   // The paint hides the cut itself, and it is gone soon after.
   const x = (t: number) => { const pose = overlaysAt(wipes, t).find(p => p.kind === 'wipe'); return pose?.kind === 'wipe' ? pose.x : null; }; assert.equal(x(wipes[0].cut), 0); assert.equal(x(wipes[0].cut - 1 / 60), 0); assert.equal(x(wipes[0].cut + 1), null); assert.ok(Math.abs(x(wipes[0].at)!) > .9);
 });
+test('a fight shown before the hello hits hard, is counted by nobody and does not move the numbers of the matches', () => {
+  const plain = film(), open: YouTubeProject = { ...plain, shots: [{ id: 'open', sourceId: 'b', from: 98, to: 102, speed: 1, sound: 1 }, ...plain.shots], narration: plain.narration.map(n => ({ ...n, at: n.at + 4 })), cards: [{ kind: 'accent', at: .3, seconds: 3.4, text: 'ДАЛЬШЕ' }, ...plain.cards.map(c => ({ ...c, at: c.at + 4 }))], cues: [], chapters: [{ at: 0, title: 'а' }, { at: 204, title: 'б' }], calm: [] };
+  const project = withTricks(open), places = place(project), facts = factsOf(project, places), plan = montageOf(project, places); checkProject(project, new Map([['a', 200], ['b', 160]]));
+  assert.deepEqual(facts.ahead, [2]); assert.equal(killMoments(places).length, 8); assert.deepEqual(facts.matches!.map(m => [Math.round(m.at) > 100, m.number]), [[false, 1], [true, 2]]); assert.equal(facts.matches![0].at, 4);
+  const early = plan.filter(e => e.at < 3.5); assert.deepEqual([...new Set(early.map(e => e.kind))].sort(), ['flash', 'punch', 'shake', 'streaks']); assert.ok(early.every(e => e.at === 2 && e.why === 'ahead')); assert.deepEqual(of(plan, 'wipe').map(w => w.number), [1, 2]);
+  assert.equal(project.cards[0].at, .3, 'the promise stays over it'); assert.deepEqual(plan.filter(e => e.why === 'first').length > 0, true, 'the first real kill keeps its own effects');
+  assert.equal(factsOf(plain, place(plain)).ahead, undefined);
+});
 test('comic cards come only where nobody falls, never twice the same, and their numbers are true', () => {
   const calm: Facts['calm'] = [{ from: 10, to: 60, what: 'way' }, { from: 61, to: 90, what: 'loot' }, { from: 100, to: 290, what: 'way' }], kills = [66, 95, 297], plan = planEffects({ seconds: 320, kills, calm }, { seed: 3, energy: 'normal' }), cards = of(plan, 'comic');
   assert.ok(cards.length > 5); for (const c of cards) { const area = areaOf(c)!; for (const [name, zone] of Object.entries(FIGHT)) assert.ok(area.right <= zone.left || area.left >= zone.right || area.bottom <= zone.top || area.top >= zone.bottom, `${c.text} over ${name}`); assert.ok(!kills.some(k => k > c.at - 2 && k < c.at + c.seconds)); for (const e of plan) if (e !== c && areaOf(e)) assert.ok(!meet(e, c)); }

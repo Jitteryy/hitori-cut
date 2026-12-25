@@ -32,6 +32,8 @@ export type Facts = {
   goal?: number;
   /** Where the film runs in slow motion. Not given: cinema bars follow the best and the last kill. Given, also empty: they come only there. */
   slow?: readonly Span[];
+  /** Eliminations shown in advance before the hello. They hit as hard as the others, but nothing counts or names them. */
+  ahead?: readonly number[];
   /** Second looks at a kill in slow motion. `still`: from here on the picture stands. */
   replays?: readonly (Span & { speed: number; still?: number })[];
   /** Held pictures in the running film. */
@@ -45,7 +47,7 @@ export type Facts = {
 };
 export type Options = { seed: number; energy: Energy };
 
-export type Reason = 'first' | 'plain' | 'step' | 'double' | 'triple' | 'milestone' | 'best' | 'last' | 'fail' | 'spray' | 'cut' | 'word' | 'mark' | 'goal' | 'replay' | 'match' | 'calm';
+export type Reason = 'first' | 'plain' | 'step' | 'double' | 'triple' | 'milestone' | 'best' | 'last' | 'fail' | 'spray' | 'cut' | 'word' | 'mark' | 'goal' | 'replay' | 'match' | 'calm' | 'ahead';
 export type Look = 'white' | 'gold' | 'fire';
 export type Sticker = 'crown' | 'skull' | 'fire';
 export type Icon = 'bag' | 'eye' | 'clock' | 'skull';
@@ -221,7 +223,7 @@ export function planEffects(facts: Facts, { seed, energy }: Options): Effect[] {
   const { seconds, dull, words = [], speech = [], cuts = [], fails = [], shots = [], goal } = facts, strength = POWER[energy], plan: Draft[] = [];
   const moments = momentsOf(facts), kills = moments.map(m => m.at), speaks = (from: number, to: number) => speech.some(s => meets(spanOf(s), { from, to }));
   /** Any minute that holds this moment would have more of the kind than it may. */
-  const crowded = (kind: Kind, at: number, most: number, same = plan.filter(e => e.kind === kind)) => {
+  const crowded = (kind: Kind, at: number, most: number, same = plan.filter(e => e.kind === kind && e.why !== 'ahead')) => {
     const times = [...same.map(e => e.at), at].sort((a, b) => a - b);
     return most < 1 || times.some((t, i) => i + most < times.length && times[i + most] - t < 60);
   };
@@ -229,7 +231,7 @@ export function planEffects(facts: Facts, { seed, energy }: Options): Effect[] {
   const add = (draft: Draft): boolean => {
     const e = { ...draft, seconds: Math.min(draft.seconds, seconds - draft.at) }, { kind } = e, short = SHORTEST[kind] ?? Math.min(draft.seconds, .1);
     for (const o of plan) if (ALONE.includes(o.kind) && !(o.kind === 'replay' && kind === 'freeze') && meets(spanOf(o), spanOf(e))) { if (e.at >= o.at - .02) return false; e.seconds = o.at - .02 - e.at; }
-    if (e.at < 0 || e.seconds < short - EARLY || !FREE.includes(kind) && crowded(kind, e.at, PER_MINUTE[kind as Exclude<Kind, Free>][energy])) return false;
+    if (e.at < 0 || e.seconds < short - EARLY || !FREE.includes(kind) && e.why !== 'ahead' && crowded(kind, e.at, PER_MINUTE[kind as Exclude<Kind, Free>][energy])) return false;
     if (kind === 'stamp' && words.some(w => meets(spanOf(w), spanOf(e)))) return false;
     if (plan.some(o => RIVALS[kind]?.includes(o.kind) && meets(spanOf(o), spanOf(e)))) return false;
     const gap = APART[kind], same = plan.filter(o => o.kind === kind);
@@ -246,6 +248,15 @@ export function planEffects(facts: Facts, { seed, energy }: Options): Effect[] {
   for (const { at, number } of facts.matches ?? []) if ((kills.find(k => k > at) ?? Infinity) - at > .7) add({ kind: 'wipe', at: at - WIPE.before, seconds: WIPE.seconds, why: 'match', power: .8, cut: at, number, seed: seed + number });
   for (const { from, to, speed, still = to } of facts.replays ?? []) { add({ kind: 'replay', at: from, seconds: to - from, why: 'replay', power: .7, speed, still: still - from }); if (to - still > .1) add({ kind: 'freeze', at: still, seconds: to - still, why: 'replay', power: 1, seed: seed + Math.round(from * 10) }); }
   for (const { from, to } of facts.stills ?? []) add({ kind: 'freeze', at: from, seconds: to - from, why: 'triple', power: .9, seed: seed + Math.round(from * 10) });
+
+  /* The fight before the hello: every kill hits a little harder than the one before it. */
+  const ahead = facts.ahead ?? [];
+  ahead.forEach((at, i) => {
+    const last = i === ahead.length - 1, next = ahead[i + 1] ?? Infinity, base = { at, why: 'ahead' as const };
+    if (last) { add({ kind: 'punch', ...base, seconds: 1.2, power: 1, scale: clamp(.11 * strength, .04, .12), x: .5, y: .5 }); add({ kind: 'flash', ...base, seconds: .2, power: .4, alpha: Math.min(.5, .4 * strength) }); add({ kind: 'streaks', ...base, seconds: .5, power: .9, alpha: Math.min(1, .85 * strength), seed: seed + 900 }); }
+    else if (i % 2 || !add({ kind: 'close', ...base, seconds: Math.min(.44, next - at - .1), power: .6, scale: .4 })) add({ kind: 'punch', ...base, seconds: Math.min(.8, next - at), power: .6, scale: clamp(.07 * strength, .04, .12), x: .5, y: .5 });
+    add({ kind: 'shake', ...base, seconds: .3, power: .8, amount: Math.min(.018, .013 * strength), turn: .005 * strength * (i % 2 ? -1 : 1), seed: seed + 910 + i });
+  });
 
   /* The caller's own marks, then the fails: a cheer never stands over them. */
   for (const { at, seconds: long = 1.6, x, y, r = .085, label } of facts.marks ?? []) if (label.trim()) add({ kind: 'ring', at, seconds: clamp(long, .8, 4), why: 'mark', power: .5, x: clamp(x, .06, .94), y: clamp(y, .1, .9), r: clamp(r, .04, .2), label: label.trim(), to: labelSpot({ x, y }, !!goal), seed: seed + Math.round(at * 100) });

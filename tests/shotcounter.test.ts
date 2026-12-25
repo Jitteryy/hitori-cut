@@ -47,6 +47,28 @@ test('the yellow frame of the weapon in hand is found, a yellow box of another f
   const digits = digitsOf(panel); assert.ok(digits.x === panel.x && digits.y + digits.height === panel.y + panel.height);
 });
 
+test('a long recording is searched for the panel with the memory of one piece, and finds the same', () => {
+  const box = region(1600, 720), random = noise(5), PIECES = 14, looks = Array.from({ length: PIECES * 2 }, (_, look) => {
+    const data = new Uint8Array(box.width * box.height * 4); for (let p = 0; p < data.length; p += 4) { const v = 60 + 50 * random(); data[p] = v; data[p + 1] = v; data[p + 2] = v; }
+    // In the second match the weapons stand elsewhere.
+    const dot = (x: number, y: number) => { const p = (y * box.width + x) * 4; data[p] = 200; data[p + 1] = 180; data[p + 2] = 60; }, [x, y] = look < PIECES ? [220, 330] : [90, 300];
+    for (let i = 0; i <= 166; i++) { dot(x + i, y); dot(x + i, y + 52); } for (let i = 0; i <= 52; i++) { dot(x, y + i); dot(x + 166, y + i); }
+    return data;
+  });
+  // Every piece by itself, and all of them together.
+  const own = Array.from({ length: PIECES }, (_, i) => { const f = createPanelFinder(box); f.add(looks[i * 2]); f.add(looks[i * 2 + 1]); return f; }), all = createPanelFinder(box); for (const f of own) all.merge(f.seen());
+  const best = [...own.flatMap(f => f.finish(2)), ...all.finish(3)].sort((a, b) => b.score - a.score)[0];
+  const Real = globalThis.Float32Array; let taken = 0;
+  globalThis.Float32Array = class extends Real { constructor(size: number) { super(size); taken += size * 4; } } as unknown as typeof Float32Array;
+  try {
+    const search = createPanelSearch(1600, 720), after: number[] = [];
+    for (let i = 0; i < PIECES; i++) { search.piece(); search.add(looks[i * 2]); search.add(looks[i * 2 + 1]); after.push(taken); }
+    const found = search.finish(); assert.equal(after[PIECES - 1], after[2], `${(after[PIECES - 1] - after[2]) / 1e6} MB more for ${PIECES - 3} pieces`);
+    assert.deepEqual(found[0], { ...best, x: best.x + box.x, y: best.y + box.y });
+    for (const [x, y] of [[220, 330], [90, 300]]) assert.ok(found.some(p => Math.abs(p.x - box.x - x) <= 1 && Math.abs(p.y - box.y - y) <= 1), JSON.stringify(found));
+  } finally { globalThis.Float32Array = Real; }
+});
+
 test('every round is a shot at the picture where the number falls, in the rhythm of the weapon', () => {
   const at = row(.5, 12, .1), found = piece(25, at, 2.5);
   assert.equal(found.bursts.length, 1); assert.equal(found.bursts[0].shots.length, 12);

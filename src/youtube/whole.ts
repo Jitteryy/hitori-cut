@@ -106,6 +106,19 @@ function fightsOf({ scan, fired }: Material, pieces: readonly Range[]): { fights
   return { fights, results: results.map(e => ({ at: e.result, kill: confirmed(e) })), doubts };
 }
 
+/** Nobody waits much longer than `most` seconds for the next hit in a film of several clips. So much stays behind a hit and before the next one. */
+const CALM = { most: 35, after: 15, before: 10 };
+/** The middles of the longest stretches without a hit, the longest first and only as many as the film can spare. */
+function dull(left: readonly Range[], sections: readonly (Range & { hits: readonly number[] })[]): Range[] {
+  const quiet = sections.flatMap(({ start, end, hits }) => {
+    const all = [start - CALM.after, ...hits, end + CALM.before];
+    return all.slice(1).flatMap((to, i) => to - all[i] > CALM.most ? [{ start: all[i] + CALM.after, end: to - CALM.before }] : []);
+  }).sort((a, b) => b.end - b.start - (a.end - a.start)), out: Range[] = [];
+  let spare = length(left) - WHOLE.film - 10;
+  for (const { start, end } of quiet) if (spare > 8) { const to = Math.min(end, start + spare); out.push({ start, end: to }); spare -= to - start; }
+  return out;
+}
+
 /** The whole picture: every piece of the recordings with its speed and its place in the film. */
 export function filmOf(given: Material | readonly Material[]): Film {
   const all = [given].flat() as Material[], parts: Film['parts'] = [], left: Range[] = [], fights: Fight[] = [], results: { at: number; kill: boolean }[] = [], doubts: number[] = [], windows: Range[] = [];
@@ -117,6 +130,10 @@ export function filmOf(given: Material | readonly Material[]): Film {
     parts.push({ material, offset: on }); left.push(...own.map(laid)); windows.push(...(material.scan.loot ?? []).map(laid));
     fights.push(...found.fights.map(f => ({ ...f, from: f.from + on, to: f.to + on, first: f.first + on, last: f.last + on })));
     results.push(...found.results.map(r => ({ ...r, at: r.at + on }))); doubts.push(...found.doubts.map(d => d + on));
+  }
+  if (parts.length > 1) {
+    const sections = parts.map(({ material, offset }) => { const inside = (time: number) => time >= offset && time < offset + material.scan.duration, own = left.filter(r => inside(r.start)); return { start: own[0].start, end: own[own.length - 1].end, hits: results.map(r => r.at).filter(inside) }; });
+    for (const { start, end } of dull(left, sections)) left.splice(0, left.length, ...carve(left, start, end));
   }
   let number = 0, run = 0, latest = -Infinity;
   for (const { at, kill } of results) {

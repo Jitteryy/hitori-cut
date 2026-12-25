@@ -11,8 +11,8 @@ import { dice } from './phrases';
  * whose last film is the longest ago. The dice give every film another opening and another order.
  */
 
-/** So many seconds of recordings are gathered: a little over ten minutes, because loading pictures and frozen moments go. */
-export const GATHER = WHOLE.film + 45;
+/** So many seconds of recordings are gathered: more than ten minutes, because loading pictures, frozen moments and the longest walks without a fight go. */
+export const GATHER = WHOLE.film + 150;
 /** A phone picture turned round would stand between two wide blurred strips. */
 export const WIDE = 1.2;
 /** The hello takes so long, and nobody should die under it. So long is the goodbye. */

@@ -463,6 +463,15 @@ test('a night without a connection does not end a chain, a connection that never
   assert.equal(await dead.runner.make(CHOICE, 0), false); assert.deepEqual([dead.runner.get().chain, dead.runner.get().problem!.kind], [null, 'offline']); assert.match(dead.runner.get().problem!.text, /поэтому остановил\. Лента не отвечает/); assert.ok(pauses.reduce((a, b) => a + b, 0) >= 45 * 60_000);
 });
 
+test('a film that is changed again and again leaves one copy in «Мои видео»', async () => {
+  const kept = new Set<string>(); let n = 0; const w = world({ one: match('one', 1), two: match('two', 2) }, { archive: async (_b, _n, _d, instead) => { const id = instead && kept.has(instead) ? instead : `v${++n}`; kept.add(id); return { id }; }, drop: async id => { kept.delete(id); } });
+  await w.runner.files([file('one'), file('two')], CHOICE); for (let i = 0; i < 4; i++) assert.equal(await w.runner.again(w.runner.get().film!.outline.lines), true);
+  assert.deepEqual([...kept], w.runner.get().past.map(p => p.video)); assert.equal(kept.size, 1);
+  // The changed one lies in the folder now, so the copy of the first one is not needed. One that could not be put away costs nothing.
+  const ways = new Set<string>(), moved = createFilmRunner({ ...w.deps, save: async (files, inside) => ({ path: `Готовое/${inside}`, video: lying(files[0].blob) }), link: async () => { const id = `way${++n}`; ways.add(id); return { id }; }, drop: async id => { kept.delete(id); ways.delete(id); } });
+  await moved.files([file('one'), file('two')], CHOICE); await moved.again(moved.get().film!.outline.lines); assert.deepEqual([ways.size, moved.get().past.length], [1, 2]);
+  const full = world({ one: match('one', 1), two: match('two', 2) }, { archive: async () => { if (n < 0) throw new Error('Архив заполнен.'); return { id: 'only' }; }, drop: async () => assert.fail('the only copy') }); await full.runner.files([file('one'), file('two')], CHOICE); n = -1; assert.equal(await full.runner.again(full.runner.get().film!.outline.lines), true); assert.equal(full.runner.get().film!.saved, false);
+});
 test('a clip that breaks the video does not break every video after it', async () => {
   // Few new clips are left, and one of them cannot be put into a film: new ones come first, so it would be in every film.
   const ids = Array.from({ length: 30 }, (_, i) => ID(i + 1)), bad = ids[0], found = Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)]));

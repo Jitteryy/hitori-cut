@@ -93,7 +93,8 @@ export type Deps = {
   cover?(order: CoverOrder, signal: AbortSignal): Promise<readonly Blob[]>;
   /** Remembers the cover for the list of finished videos. */
   keepCover?(id: string, cover: Blob): Promise<void>;
-  archive(blob: Blob, name: string, duration: number): Promise<{ id: string }>;
+  /** `instead` is a copy whose place it takes. */
+  archive(blob: Blob, name: string, duration: number, instead?: string): Promise<{ id: string }>;
   /** Takes a copy out of «Мои видео». */
   drop?(id: string): Promise<void>;
   /** The same copy opened out of «Мои видео», so the file it was made from can go. */
@@ -496,6 +497,7 @@ export function createFilmRunner(deps: Deps) {
     if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed }); } catch (error) { coverProblem = messageOf(error); } }
     // The wordings below the videos take turns.
     const turn = Math.max(0, deps.stock().films - (mode === 'again' ? 1 : 0)), placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit, turn), comment: firstComment(project, material, turn), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
+    const older = former && state.past.find(p => p.id === former.id)?.video;
     let video: string | undefined, saveProblem: string | undefined, laid: string | Placed | null | undefined, folderProblem: string | undefined, file = made.file, linked = false;
     say('Видео готово, сохраняю');
     try { laid = await deps.save?.(filesOf({ title, file: made.file, covers: cover ? [cover, ...spare] : [], ...texts }), title.split(' | ')[0].slice(0, 90)); } catch (error) { folderProblem = messageOf(error); }
@@ -505,10 +507,12 @@ export function createFilmRunner(deps: Deps) {
     if (folder) await thin(linked);
     if (!linked) {
       if (made.file.size > ARCHIVE_LIMIT) saveProblem = 'файл больше 1 ГБ';
-      else try { video = (await deps.archive(made.file, name, made.seconds)).id; } catch (error) { saveProblem = messageOf(error); }
+      else try { video = (await deps.archive(made.file, name, made.seconds, older || undefined)).id; } catch (error) { saveProblem = messageOf(error); }
       if (video && deps.copy) file = await deps.copy(video).catch(() => made.file);
     }
     if (file !== made.file) deps.letGo?.(made.file); else own = file;
+    // The changed film takes the place of the one before, also in «Мои видео».
+    if (older && video && video !== older) await deps.drop?.(older).catch(() => {});
     if (cover) await deps.keepCover?.(id, cover).catch(() => {});
     if (mode !== 'again') deps.writeStock(withFilm(deps.stock(), { clips: used.flatMap(m => m.clip?.id ?? []), title, at: now }));
     const notes = [...plan.notes, ...(mode === 'feed' ? [] : material.filter(m => !shown.has(m.id)).map(m => `В записи «${m.name}» нечего показать, в видео её нет.`)), ...(mode === 'files' && made.seconds < WHOLE.film ? [`${material.length > 1 ? 'Записи короткие' : 'Запись короткая'}, поэтому видео вышло на ${clock(made.seconds)}, а не на 10 минут.`] : []),

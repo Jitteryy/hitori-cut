@@ -7,6 +7,10 @@ export function stepFrame(position:number,direction:-1|1,fps:number,duration:num
   return Math.min(duration,Math.max(0,next/fps));
 }
 
+/** The same length added up in another order (split pieces, pieces played as one, the sound) differs in the last digit.
+ * Wider than the slack below: a clock that is held at the last frame has arrived. */
+export const reached=(position:number,end:number)=>position>=end-1e-6;
+
 /** Output intervals are half-open. At a cut, seek the first frame AFTER the gap. */
 export function previewPosition(clips:readonly Pick<Segment,'start'|'duration'>[],position:number,fps:number){
   let offset=0;

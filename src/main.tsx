@@ -12,7 +12,7 @@ import EditorSoundMixer from './EditorSoundLayers';
 import type {SavedSound} from './sound-library';
 import {createEditHistory,grouped,joinSources,reorderSources} from './edit-history';
 import {createSections} from './sections';
-import {previewPosition,stepFrame} from './preview-position';
+import {previewPosition,stepFrame,reached} from './preview-position';
 import {useMonitorTools} from './MonitorTools';
 import {dropAside,putAside,readDraft,writeDraft,removeDraft} from './draft';
 import type {EditorDraft} from './draft';
@@ -568,7 +568,7 @@ function App(){
     if(busy||pending||!timeline.length)return;
     if(!fromStart&&playingRef.current){stopPreview();return;}
     setError('');setSelectedSegment(null);
-    commandPreview(fromStart||positionRef.current>=outputTotal?0:positionRef.current,true,endAt);
+    commandPreview(fromStart||reached(positionRef.current,outputTotal)?0:positionRef.current,true,endAt);
     if(fromStart)videoRef.current?.closest('.preview-stage')?.scrollIntoView({block:'nearest'});
   }
   const voiceMaster=useRef(false),lastPaint=useRef(0);
@@ -604,14 +604,14 @@ function App(){
             await waitForMedia(audio,'seeked',()=>!audio.seeking,signal,()=>{audio.currentTime=sourceTime;});
           if(!live())return;
           await audio.play();if(live())tick();
-        }catch{if(live()){audio.pause();voiceMaster.current=false;setNotice('Браузер не включил музыку в предпросмотре. Экспорт всё равно использует её.');if(positionRef.current>=total)stopPreview();}}
+        }catch{if(live()){audio.pause();voiceMaster.current=false;setNotice('Браузер не включил музыку в предпросмотре. Экспорт всё равно использует её.');if(reached(positionRef.current,total))stopPreview();}}
       };
       const tick=()=>{
         if(!live())return;
         const range=musicEdit.ranges[index];
         const local=audio.ended?range.duration:clamp(audio.currentTime-range.start,0,range.duration);
         const pos=Math.max(positionRef.current,offset+local);
-        if(pos>=previewEnd){commandPreview(previewEnd,false);return;}
+        if(reached(pos,previewEnd)){commandPreview(previewEnd,false);return;}
         sampleOutput(pos);
         if(local>=range.duration){
           offset+=range.duration;index++;
@@ -646,8 +646,8 @@ function App(){
       if(!voiceMaster.current){
         const pos=brakeUntil===null?point.offset+video.currentTime-segment.start:point.end-Math.max(0,brakeUntil-performance.now())/1000;
         const next=clamp(pos,positionRef.current,point.end);
-        if(next>=previewEnd){commandPreview(previewEnd,false);return;}
-        if(next>=total&&total<outputTotal){commandPreview(next,false);return;}
+        if(reached(next,previewEnd)){commandPreview(previewEnd,false);return;}
+        if(reached(next,total)&&total<outputTotal){commandPreview(next,false);return;}
         sampleOutput(next);
       }else if(brakeUntil===null){
         const drift=target()!.sourceTime-video.currentTime;

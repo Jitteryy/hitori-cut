@@ -283,12 +283,14 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
     if (near) { put(near, 'near', 3, { on: fight.first }); free = limit; }
     let before = fight.first;
     fight.hits.forEach((hit, k) => {
-      const at = filmTime(film, hit.at), next = fight.hits[k + 1];
+      const at = filmTime(film, hit.at), next = fight.hits[k + 1], then = steps[i + 1];
       // A shooting that goes on and on, or a long way to the next kill of one fight.
       if (at - free > LONG) fill(Math.min(at - HUSH, finale), k % 2 && at - free >= 5.5 || !fight.hits.slice(k).some(h => h.kill) ? undefined : ['duel']);
       if (at < free + .05) return;
       const space = Math.min(next ? filmTime(film, next.at) - at - .3 : Infinity, finale - at), themes: Theme[] = !hit.kill ? ['knock'] : hit.run > 1 ? ['more'] : hit.run ? ['multi'] : hit.number && countOf(hit.number) && random() < .55 ? [countOf(hit.number)!] : ['kill'];
-      const said = put(teller.say(themes, { room: space }) ?? (hit.kill ? teller.say(['kill'], { room: space }) : null), 'call', 8, { on: hit.at });
+      // Words about the last hit of a recording end with it. Where no line is short enough the shortest one runs over: better than a kill without a word.
+      const cut = !next && then && !then.fight ? filmTime(film, then.at) - at : Infinity, room = Math.min(space, cut), plain: Theme[] = [hit.kill ? 'kill' : 'knock'];
+      const said = put(teller.say(themes, { room }) ?? (hit.kill ? teller.say(plain, { room }) : null) ?? (cut < space ? teller.say(plain, { room: space, short: true }) : null), 'call', 8, { on: hit.at });
       if (said) free = at + said;
       before = hit.at;
     });

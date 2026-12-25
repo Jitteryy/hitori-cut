@@ -172,6 +172,13 @@ test('the third kill in a row is not called the second one', () => {
   for (const seed of MANY) { const { said } = make(material, seed); for (const k of rows) { const line = said.find(l => Math.abs(l.at - filmTime(film, k + 6.8)) < .06); if (line) { third++; assert.doesNotMatch(line.id, /^multi-/, line.shown); } } }
   assert.ok(third > 200, `${third} of 280 are called`);
 });
+test('the words for the last kill of a recording end with it', () => {
+  let late = 0, called = 0;
+  for (const seed of MANY) { const list = clips(7, seed).map(m => { const last = Math.max(...m.scan.events.map(e => e.result)), end = last + 2.6; return { ...m, still: [], scan: { ...m.scan, duration: end, shots: [{ start: 0, end }], light: m.scan.light.slice(0, Math.ceil(end * 2)) } }; }), film = filmOf(list), { said, total } = make(list, seed), ahead = total - film.seconds;
+    for (const { offset, material } of film.parts.slice(0, -1)) { const last = Math.max(...material.scan.events.map(e => e.result)) + offset, at = filmTime(film, last) + ahead, cut = filmTime(film, last + 2.5) + ahead, line = said.find(l => Math.abs(l.at - at) < .06); if (line) { called++; late += Number(line.at + line.seconds > cut + .4); } } }
+  assert.equal(late, 0, `${late} of ${called}`); assert.ok(called > 150, `${called} of 240 are called`);
+});
+
 const clips = (n: number, seed = 1): Material[] => Array.from({ length: n }, (_, i) => {
   const duration = 58 + (i * 37 + seed * 13) % 90, kills = Array.from({ length: 2 + (i + seed) % 5 }, (_, k) => 9 + (i * 3) % 6 + k * 11.3).filter(k => k < duration - 4), id = `clip${i}`;
   return { ...match(duration, [], { loot: [], events: kills.map((k, j) => ({ ...event(k), id: `${id}-${j}`, sourceId: id })) }), id, name: `${id}.mp4`, still: i % 4 === 2 ? [{ start: duration - 9, end: duration - 5 }] : [], fired: kills.flatMap(k => burst(k - .5)) };

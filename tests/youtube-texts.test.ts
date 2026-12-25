@@ -32,7 +32,7 @@ test('chapters follow the rules of YouTube or are left out', () => {
 });
 
 test('the description is honest: real numbers, the synthetic voice, links but no names of strangers', () => {
-  const material = [{ id: 'a', name: 'a.mp4', scan: { events: [] }, clip: { url: 'https://www.kuaishou.com/short-video/abc', author: 'Чужой канал' } }, { id: 'b', name: 'b.mp4', scan: { events: [] }, clip: { url: 'https://www.kuaishou.com/short-video/unused' } }] as unknown as Material[];
+  const material = [{ id: 'a', name: 'a.mp4', scan: { events: [], duration: 900 }, clip: { url: 'https://www.kuaishou.com/short-video/abc', author: 'Чужой канал' } }, { id: 'b', name: 'b.mp4', scan: { events: [] }, clip: { url: 'https://www.kuaishou.com/short-video/unused' } }] as unknown as Material[];
   const text = description(project({ whole: true, chapters: [{ at: 0, title: 'Начало катки' }, { at: 5, title: 'Первый килл' }], narration: [{ id: 'a', spoken: 'а', shown: 'а', style: 'calm', at: 0, seconds: 1 }] }), material);
   assert.match(text, /Целая катка по порядку, 2 килла/); assert.match(text, /Киллы по времени:\n00:00 Начало катки\n00:05 Первый килл/); assert.match(text, /синтезирован/); assert.match(text, /kuaishou\.com\/short-video\/abc/); assert.match(text, /https:\/\/t\.me\/hsoftt/); assert.doesNotMatch(text, /Чужой канал|unused|Музыка/);
   const plain = description(project({ outro: null, shots: [shot(120, { sourceId: 'x' })] }), material); assert.doesNotMatch(plain, /синтезирован|t\.me|kuaishou|\d килл/); assert.doesNotMatch(text + plain, /без бан|не банят|безопасн|гарант/i);

@@ -1,4 +1,4 @@
-import type { Material, YouTubeProject } from './contracts';
+import { proven, type Material, type YouTubeProject } from './contracts';
 import { dice, kills } from './phrases';
 import { plural } from './numbers';
 import { lengthOf } from './timeline';
@@ -47,9 +47,11 @@ export function chapterList(project: Pick<YouTubeProject, 'chapters' | 'shots' |
   return kept.length < 3 ? '' : kept.map(c => `${clock(c.at)} ${c.title}`).join('\n');
 }
 
-export type Shown = { kills: number; seconds: number; recordings: number };
+export type Shown = { kills: number; seconds: number; recordings: number; /** What is known about the recordings (`proven`). Left out: nothing is said of it. */ whole?: boolean; sight?: boolean };
+/** These stories say that he sees where nobody else does. */
+const SEES = /стен|виж|видно|видел|знал, где|угол/i;
 /** One story per title, told by the same cheeky man. Numbers are counted in the film itself; nothing is promised and nothing is made up. */
-function stories({ kills: n, seconds, recordings }: Shown): string[] {
+function stories({ kills: n, seconds, recordings, whole, sight }: Shown): string[] {
   const minutes = Math.floor(seconds / 60), counted = kills(n)[1], many = recordings > 1, long = `${minutes} ${plural(minutes, 'минута', 'минуты', 'минут')}`;
   return [
     'Включил читы и зашёл в Метро. Им стало ПЛОХО', 'Они думали, что спрятались. А у меня ЧИТЫ', 'Враги за стеной? Я вижу ВСЕХ', 'Спрятаться от меня НЕЛЬЗЯ: вижу сквозь стены', 'Зашёл в Метро с читами и никого НЕ ПОЖАЛЕЛ',
@@ -59,8 +61,8 @@ function stories({ kills: n, seconds, recordings }: Shown): string[] {
     'Я тут БОГ, и мне не стыдно', 'Тихо сидишь? Я тебя всё равно ВИЖУ', 'Моя тактика простая: ВИЖУ и забираю', 'Не прячься, я УЖЕ ТЕБЯ ВИЖУ', 'Играю с читами и болтаю. Им НЕ ДО СМЕХА', 'Ты бы вышел из этой катки. Там Я',
     ...n >= 5 ? [`Зашёл с читами и забрал ${counted.toUpperCase()}`, `${counted.toUpperCase()} с читами: лобби опустело`, `Они прятались, а я их видел. ${counted.toUpperCase()}`, `Обычный день читера: ${counted.toUpperCase()}`, `Сижу, болтаю и забираю ${counted.toUpperCase()}`, `Считай вместе со мной: ${counted.toUpperCase()}`, `Хотел поиграть спокойно. Вышло ${counted.toUpperCase()}`, `${counted.toUpperCase()}, и мне мало`, `Чит на максимум: ${counted.toUpperCase()}`] : [],
     ...minutes >= 5 ? [`${long} самой НАГЛОЙ игры с читами`, `${long}, за которые мне НЕ СТЫДНО`, `${long} в Метро глазами БОГА`] : [],
-    ...many ? [`${recordings} ${plural(recordings, 'катка', 'катки', 'каток')} с читами подряд. Я НЕ УСТАЛ`, `Катка за каткой с читами, БЕЗ ЖАЛОСТИ`, 'Ещё одна катка, и я спать. Я СОВРАЛ'] : ['Целая катка с читами: от начала до ПОСЛЕДНЕГО', 'Показываю ВСЮ катку с читами, ничего не прячу'],
-  ];
+    ...many ? [`${recordings} ${plural(recordings, 'катка', 'катки', 'каток')} с читами подряд. Я НЕ УСТАЛ`, `Катка за каткой с читами, БЕЗ ЖАЛОСТИ`, 'Ещё одна катка, и я спать. Я СОВРАЛ'] : whole ? ['Целая катка с читами: от начала до ПОСЛЕДНЕГО', 'Показываю ВСЮ катку с читами, ничего не прячу'] : [],
+  ].filter(story => sight || !SEES.test(story));
 }
 const TAILS = ['Метро Рояль', 'Metro Royale', 'Метро Рояль с читами', 'PUBG Metro Royale', 'Читы Метро Рояль', 'Метро Рояль PUBG Mobile'];
 /** The story without its numbers and without what stands behind the line. */
@@ -88,7 +90,7 @@ const HOOKS = ['Садись поудобнее, будет нагло.', 'Ко�
 /** The text below whole recordings: as brazen as the film, with the times of its matches or kills. The first lines are seen without a click, so the link stands there. */
 export function description(project: YouTubeProject, material: readonly Material[], credit?: string): string {
   const used = material.filter(m => project.shots.some(s => s.sourceId === m.id)), total = project.shots.reduce((n, s) => n + (s.kills?.length ?? 0), 0), sources = links(used), many = used.length > 1, minutes = Math.floor(lengthOf(project) / 60), name = project.outro?.name ?? '';
-  const what = many ? `${used.length} ${plural(used.length, 'катка', 'катки', 'каток')} подряд${total ? `, ${kills(total)[1]}` : ''}${minutes ? ` за ${minutes} ${plural(minutes, 'минуту', 'минуты', 'минут')}` : ''}` : `Целая катка по порядку${total ? `, ${kills(total)[1]}` : ''}`, chapters = chapterList(project);
+  const what = many ? `${used.length} ${plural(used.length, 'катка', 'катки', 'каток')} подряд${total ? `, ${kills(total)[1]}` : ''}${minutes ? ` за ${minutes} ${plural(minutes, 'минуту', 'минуты', 'минут')}` : ''}` : `${proven(used).whole ? 'Целая катка' : 'Катка'} по порядку${total ? `, ${kills(total)[1]}` : ''}`, chapters = chapterList(project);
   return [
     `Всем привет! Сегодня унижаю с читами в Метро Рояль. ${what}. ${HOOKS[project.title.length % HOOKS.length]}${/^@\w{4,}$/.test(name) ? `\nЧиты из видео лежат в моём Telegram: https://t.me/${name.slice(1)}` : ''}`,
     'Врагов видно сквозь стены, прицел помогает, есть скины и удобное меню. Читы есть на Android без root и на iPhone.',

@@ -108,6 +108,8 @@ export type Rendered = { file: Blob; seconds: number; width: number; height: num
 export const LIMITS = { recordings: 16, recordingSeconds: 40 * 60, minimum: 45, maximum: 25 * 60, phrase: 260 } as const;
 /** A whole match: the film is at least so long when the recording has enough to show, and a recording from this length on is taken for a whole match. */
 export const WHOLE = { film: 10 * 60, recording: 8 * 60 } as const;
+/** What may be said about the recordings of a film: one match from its first to its last minute, and a cheat that is seen in the picture. The feed only has clips with one. */
+export const proven = (used: readonly Material[]): { whole: boolean; sight: boolean } => ({ whole: used.length === 1 && used[0].scan.duration >= WHOLE.recording, sight: used.length > 0 && used.every(m => !!m.clip) });
 /** The person has to do something. The text says what. */
 export class StoryProblem extends Error {}
 /** The length of a shot in the finished video. */

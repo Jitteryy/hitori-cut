@@ -514,8 +514,8 @@ const COUNTS = ['count1', 'count2', 'count3', 'count4', 'count5', 'count6', 'cou
 export const countOf = (n: number): Theme | undefined => COUNTS[n - 1];
 /** Told with a lower voice: what is explained calmly sounds even cheekier. */
 const LOW: ReadonlySet<Theme> = new Set(['story', 'quiet', 'loot', 'calm']);
-/** What speaks of one match from its beginning to its end. Nobody says it over several. */
-const ALONE = /за одну катку\. И ни одного|^Вот и вся катка|^Катка закончилась|красота целой катки/;
+/** What speaks of one match from its beginning to its end. Nobody says it over several, or over a piece of one. */
+const ALONE = /за одну катку\. И ни одного|^Вот и вся катка|^Катка закончилась|красота целой катки|цел(?:ая|ую) катк|^Всем привет.*(?:всю катку|вся катка|катку целиком)/i;
 
 export type Saying = { theme: Theme; /** Stays the same from film to film, so the next one can leave it out. */ id: string; text: string };
 export const SAYINGS: Readonly<Record<Theme, readonly Saying[]>> = Object.fromEntries(Object.entries(TEXTS).map(([theme, rows]) => [theme, rows.trim().split('\n').map((row, i) => ({ theme: theme as Theme, id: `${theme}-${i + 1}`, text: row.trim() }))])) as unknown as Record<Theme, Saying[]>;
@@ -531,9 +531,9 @@ export type Pace = { pace?: number; seconds?: ReadonlyMap<string, number>; says?
 const HOLE = { from: 2.6, to: 5 };
 /**
  * Tells one film: no line twice, and lines of the films before only when nothing else is left. `before` holds their ids, the latest film last.
- * `many`: the film shows several matches. `voice`: how long the voice really speaks, as far as it is known.
+ * `parts`: the film is not one whole match. `voice`: how long the voice really speaks, as far as it is known.
  */
-export function createBragger(seed: number, before: readonly string[] = [], many = false, voice: Pace = {}) {
+export function createBragger(seed: number, before: readonly string[] = [], parts = false, voice: Pace = {}) {
   const random = dice(seed), used = new Set<string>(), old = new Map(before.map((id, i) => [id, i + 1])), heard = new Map<string, number>();
   let count = 0;
   const saying = (s: Saying) => voice.seconds?.get(s.id) ?? known.get(s.id)!.seconds * (voice.pace ?? 1);
@@ -545,7 +545,7 @@ export function createBragger(seed: number, before: readonly string[] = [], many
     say(themes: readonly Theme[], { room = Infinity, total = 0, close = false, short = false }: { room?: number; total?: number; /** The free time ends soon: no hole behind this line. */ close?: boolean; /** The shortest one, there is no time at all. */ short?: boolean } = {}): Line | null {
       const words = kills(total), fill = (text: string, side: 0 | 1) => text.replace(/\{(k)ills\}/gi, (_, k: string) => k === 'k' ? words[side] : words[side].replace(/^(\+?)(.)/, (_, plus: string, c: string) => plus + c.toUpperCase()));
       const counts = (s: Saying) => s.text.includes('{'), long = (s: Saying) => counts(s) ? estimate(fill(s.text, 0)) * (voice.pace ?? 1) : saying(s);
-      const open = themes.flatMap(t => SAYINGS[t]).filter(s => !used.has(s.id) && (!counts(s) || total > 1) && long(s) <= room && !(many && ALONE.test(unmarked(s.text))) && (voice.says?.(s.id, counts(s) ? total : 0) ?? true));
+      const open = themes.flatMap(t => SAYINGS[t]).filter(s => !used.has(s.id) && (!counts(s) || total > 1) && long(s) <= room && !(parts && ALONE.test(unmarked(s.text))) && (voice.says?.(s.id, counts(s) ? total : 0) ?? true));
       if (!open.length) return null;
       // Words that were heard a moment ago make a line less welcome, a line of an earlier film stands behind all new ones.
       const worn = (s: Saying) => known.get(s.id)!.roots.reduce((sum, r) => { const last = heard.get(r); return sum + (last === undefined ? 0 : 1 / (count - last + 1)); }, 0);

@@ -2,7 +2,7 @@ import { confirmed } from '../auto/plan';
 import { LIGHT_STEP, median, type Range } from '../auto/shots';
 import { MAX_OUTRO } from '../outro';
 import { countOf, createBragger, WAY, type Bragger, type Theme } from './bragger';
-import { LIMITS, StoryProblem, WHOLE, type Chapter, type Line, type Material, type Narration, type Outline, type Shot, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
+import { LIMITS, proven, StoryProblem, WHOLE, type Chapter, type Line, type Material, type Narration, type Outline, type Shot, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
 import { kills as killsInWords } from './phrases';
 import { filmTitle } from './texts';
 
@@ -61,15 +61,9 @@ type Piece = { from: number; to: number; speed: number; at: number };
 export type Film = { pieces: Piece[]; fights: Fight[]; loot: Range[]; kills: number[]; knocks: number; /** No kill may have been missed. */ sure: boolean; seconds: number; /** Everything that can be shown, at its own speed. */ whole: number;
   /** The recordings that are seen, in order, and where each of them lies on the tape. */ parts: { material: Material; offset: number }[] };
 
-/** Many recordings come slowly out of the dark. So many seconds of `light` are clearly darker than what follows; a scene that stays dark is none of that. */
-export function dawn(light: readonly number[]): number {
-  const most = Math.round(4 / LIGHT_STEP), usual = median(light.slice(most, most * 3)), dim = light.slice(0, most).findIndex(level => level >= usual * .75);
-  return light.length > most * 3 && dim > 0 ? dim * LIGHT_STEP : 0;
-}
-
-/** What is left of a recording without its loading pictures, black moments, slow beginnings and empty ends. */
+/** What is left of a recording without its loading pictures, black moments and empty ends. */
 function shown({ scan, still = [] }: Material): Range[] {
-  let left: Range[] = [{ start: dawn(scan.light), end: scan.duration - Math.max(.05, dawn([...scan.light].reverse())) }];
+  let left: Range[] = [{ start: 0, end: scan.duration - .05 }];
   const dark: Range[] = scan.light.flatMap((level, i) => level < 10 ? [{ start: i * LIGHT_STEP, end: (i + 1) * LIGHT_STEP }] : []);
   // A still picture is found to half a second; where the whole picture changes at once is known to the frame.
   const near = (time: number, back: number, on: number) => scan.jumps.filter(j => j > time - back && j < time + on);
@@ -291,11 +285,11 @@ export function outlineWhole(material: readonly Material[], options: StoryOption
   if (!material.length) throw new StoryProblem('Добавь запись матча.');
   const long = material.find(m => m.scan.duration > LIMITS.recordingSeconds + 1);
   if (long) throw new StoryProblem(`Запись «${long.name}» длиннее ${LIMITS.recordingSeconds / 60} минут. Обрежь её или раздели на части.`);
-  const film = filmOf(material), many = film.parts.length > 1;
+  const film = filmOf(material), known = proven(film.parts.map(p => p.material));
   if (film.seconds < LIMITS.minimum) throw new StoryProblem(`${material.length > 1 ? 'В записях' : `В записи «${material[0].name}»`} меньше ${LIMITS.minimum} секунд игры. Возьми запись целой катки.`);
-  const teller = createBragger(seed, options.whole.before, many, options.whole.voice), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
+  const teller = createBragger(seed, options.whole.before, !known.whole, options.whole.voice), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
   return {
-    title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length }, seed, options.whole.titles), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
+    title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length, ...known }, seed, options.whole.titles), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
     facts: { eliminations: film.kills.length, knocks: film.knocks, recordings: film.parts.length, seconds: film.seconds },
   };
 }

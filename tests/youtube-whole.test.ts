@@ -4,13 +4,13 @@ import type { FightEvent } from '../src/auto/events';
 import type { Scan } from '../src/auto/scan';
 import { DEFAULT_OUTRO } from '../src/outro';
 import { createBragger, SAYINGS, WAY, type Saying } from '../src/youtube/bragger';
-import { LIMITS, StoryProblem, WHOLE, type Line, type Material, type Spoken, type StoryOptions } from '../src/youtube/contracts';
+import { LIMITS, proven, StoryProblem, WHOLE, type Line, type Material, type Spoken, type StoryOptions } from '../src/youtube/contracts';
 import { readPast, writePast } from '../src/youtube/keep';
 import { estimate, unmarked } from '../src/youtube/phrases';
 import { same, stillRanges } from '../src/youtube/stills';
 import { chapterList, description, filmTitle, srt, tagsOf, TAGS } from '../src/youtube/texts';
 import { checkProject, killMoments, lengthOf, place, sourceTime } from '../src/youtube/timeline';
-import { dawn, filmOf, filmTime, layOutWhole as layOut, outlineWhole } from '../src/youtube/whole';
+import { filmOf, filmTime, layOutWhole as layOut, outlineWhole } from '../src/youtube/whole';
 
 const event = (at: number, kind: FightEvent['kind'] = 'elimination'): FightEvent => ({ id: `e${at}`, sourceId: 'match', kind, start: at - 1, action: at - .1, result: at, end: at + 1.5, calm: 3, confidence: kind === 'unclear' ? .4 : 1, evidence: kind === 'unclear' ? [] : ['reward', 'shots'], own: true, area: null });
 const burst = (at: number, n = 6) => Array.from({ length: n }, (_, i) => at + i * .1);
@@ -189,8 +189,11 @@ test('the texts of a film of several recordings name every one of them, and no s
   assert.ok(text.length <= 5000); assert.match(tagsOf(project), /катки подряд/); assert.equal(chapterList(project).split('\n').length, 6);
 });
 
-test('a recording that comes slowly out of the dark begins where it is bright, a dark scene stays whole', () => {
-  const bright = Array.from({ length: 80 }, () => 90), slow = [0, 12, 30, 55, 80, ...bright];
-  assert.deepEqual([dawn(slow), dawn(bright), dawn([...Array.from({ length: 30 }, () => 20), ...bright]), dawn([0, 90, 90])], [2, 0, 0, 0]);
-  const { project } = make(match(987, KILLS, { light: [0, 12, 30, 55, 80, ...Array.from({ length: 1970 }, () => 90)] })); assert.equal(project.shots[0].from, 2);
+test('a short recording is no whole match, and only clips of the feed prove that he sees through walls', () => {
+  const whole = /цел(?:ая|ую) катк|вся катка|всю катку|катку целиком|за одну катку/i, sight = /стен|виж|видно|видел|знал, где/i, one = (duration: number, clip: boolean): Material => ({ ...match(duration, [40, 90, 140, 190, 240]), still: [], ...(clip ? { clip: { url: 'https://www.kuaishou.com/short-video/x' } as Material['clip'] } : {}) });
+  const said = (material: Material) => { const titles: string[] = [], texts: string[] = [], hellos = new Set<string>(); for (let seed = 1; seed < 36; seed++) { const { outline, project } = make(material, seed); titles.push(outline.title); texts.push(description(project, [material])); hellos.add(outline.lines[0].id); assert.ok(proven([material]).whole || !outline.lines.some(l => l.id !== 'story-1' && /^(?:hello|sum|end|calm)/.test(l.id) && whole.test(l.shown)), 'nor does he say it'); } return { titles, texts, hellos }; };
+  const own = said(one(300, false)), feed = said(one(300, true)), long = said(one(900, true));
+  assert.ok(![...own.titles, ...feed.titles].some(t => whole.test(t))); assert.ok(own.texts.every(t => !/Целая катка/.test(t) && /Катка по порядку, 5 киллов/.test(t))); assert.ok(own.hellos.size >= 3);
+  assert.ok(!own.titles.some(t => sight.test(t)), own.titles.find(t => sight.test(t))); assert.ok(feed.titles.some(t => sight.test(t)));
+  assert.ok(long.titles.some(t => whole.test(t))); assert.ok(long.texts.every(t => /Целая катка по порядку, 5 киллов/.test(t)));
 });

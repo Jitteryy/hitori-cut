@@ -42,5 +42,7 @@ test('no title is given twice, every number in it is true, and it fits', () => {
 test('the words of a cover are two short lines, and a number is only there when it is true', () => {
   const seen = new Set<string>(); for (let seed = 1; seed < 80; seed++) { const [a, b] = plainWords({ eliminations: 37 }, seed); assert.ok(a.length <= 12 && b.length <= 12, `${a} / ${b}`); seen.add(a + b); const n = /\d+/.exec(`${a} ${b}`); if (n) assert.equal(n[0], '37'); assert.doesNotMatch(plainWords({ eliminations: 1 }, seed).join(' '), /\d/); }
   assert.ok(seen.size > 8);
+  // The simple cover holds to the same rule as the good ones: walls are only named when the cheat was seen.
+  const lines = (sight?: boolean) => Array.from({ length: 200 }, (_, i) => plainWords({ eliminations: 7 }, i, sight).join(' ')); assert.ok(!lines().some(l => /СТЕН|ВИЖУ|ПРЯТАТЬСЯ/.test(l))); assert.ok(lines(true).some(l => /СТЕН/.test(l)));
   for (const [w, h] of [[1600, 720], [1920, 1080], [960, 720]]) { const v = closeUp(w, h, .1); assert.ok(v.x >= 0 && v.y >= h * .1 && v.x + v.width <= w + .01 && v.y + v.height <= h, `${w}x${h}`); assert.ok(Math.abs(v.width / v.height - 16 / 9) < .01); }
 });

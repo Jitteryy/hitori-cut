@@ -17,7 +17,7 @@ import type { Outro } from '../outro';
 import { sourceKey } from '../project';
 import type { Finished } from '../save-folder';
 import type { Series as Count } from '../series';
-import { LIMITS, StoryProblem, WHOLE, type Line, type Material, type Outline, type Progress, type Rendered, type RenderFiles, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
+import { LIMITS, proven, StoryProblem, WHOLE, type Line, type Material, type Outline, type Progress, type Rendered, type RenderFiles, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
 import { learn, shotsOf, silentOnes, unread, type Watched } from './fire';
 import { COPIES, recent, withFilm, withVoice, type Choice, type PastFilm, type Stock } from './keep';
 import { plural } from './numbers';
@@ -585,7 +585,7 @@ export function createFilmRunner(deps: Deps) {
 export type FilmRunner = ReturnType<typeof createFilmRunner>;
 
 /** What a cover may say about the recordings of a film. */
-const told = (project: YouTubeProject, used: readonly Material[]): Pick<CoverOrder, 'whole' | 'sight'> => ({ whole: !!project.whole && used.length === 1 && used[0].scan.duration >= WHOLE.recording, sight: used.length > 0 && used.every(m => m.clip) });
+const told = (project: YouTubeProject, used: readonly Material[]): Pick<CoverOrder, 'whole' | 'sight'> => { const { whole, sight } = proven(used); return { whole: !!project.whole && whole, sight }; };
 /** The files of one film, as they lie in its folder or are downloaded one by one. */
 export const filesOf = ({ title, file, covers, description, tags, subtitles }: { title: string; file: Blob; covers: readonly Blob[]; description: string; tags?: string; subtitles: string }): Finished[] => [
   { name: `${title.split(' | ')[0].slice(0, 90)}.mp4`, blob: file }, ...covers.map((blob, i) => ({ name: i ? `Обложка ${i + 1}.jpg` : 'Обложка.jpg', blob })),

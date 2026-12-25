@@ -20,9 +20,9 @@ const person = (x: number, y: number) => Math.hypot(x - 100, y - 50) < 18 || (x 
 const figureOf = (cut: Cut, floor?: number): Figure => { const f = cleanCut(cut, floor); assert.equal(typeof f, 'object', String(f)); return f as Figure; };
 
 type Call = readonly [string, ...unknown[]];
-/** A canvas that draws nothing and remembers everything. Pictures read from it are a field. */
 /** How high letters of 100 pixels reach in the font of the covers: the dots of Ё and Й stand a third of a letter above the others. */
 const reach = (text: string) => /[ЁЙ]/.test(text) ? 101 : 75;
+/** A canvas that draws nothing and remembers everything. Pictures read from it are a field. */
 function bench(calls: Call[] = []): Make {
   return ((width: number, height: number) => {
     let depth = 0; const state: Record<string, unknown> = { font: '900 100px x' }, stops = { addColorStop: (at: number, colour: string) => { assert.ok(at >= 0 && at <= 1); calls.push(['stop', at, colour]); } };
@@ -149,7 +149,6 @@ test('words are whole, large and out of the corner with the length', () => {
   }
 });
 
-/* ---------- drawing ---------- */
 test('the dots of Ё and Й are whole: inside the block and clear of the line above', () => {
   const ctx = bench()(10, 10).getContext('2d') as Context;
   for (const words of [['ЕЩЁ', 'РАЗНОС'], ['ЧУЖОЙ', 'ЛУТ МОЙ'], ['КУДА', 'УЙДЁШЬ?'], ['ЖЁСТКИЙ', 'ЧИТ', 'ВКЛЮЧЁН']]) for (const [width, height] of [[715, 284], [970, 262], [1100, 240]]) {
@@ -160,6 +159,7 @@ test('the dots of Ё and Й are whole: inside the block and clear of the line ab
   const [first, last] = setWords(ctx, ['УНИЖАЮ', 'С ЧИТАМИ'], 1400, 246).rows; assert.ok(Math.abs(first.tall - 100) < 1e-6 && Math.abs(last.tall - 122) < 1e-6 && Math.abs(last.y - last.tall - first.y - 24) < 1e-6);
 });
 
+/* ---------- drawing ---------- */
 
 test('a cover is drawn whole, the same for the same seed and another one for another seed', () => {
   const draw = (seed: number, more: Partial<Scene> = {}) => { const calls: Call[] = [], ctx = bench(calls)(WIDTH, HEIGHT).getContext('2d') as Context, drawn = drawCover(ctx, scene(more), { top: 'УНИЖАЮ ВСЕХ', bottom: 'С ЧИТАМИ' }, 'fire', seed, { make: bench() }); assert.equal((ctx as unknown as { depth(): number }).depth(), 0); return { calls, drawn }; };
@@ -172,6 +172,16 @@ test('one hero is enough for three covers: he moves to other bright places, and 
   const at = (more: Partial<Found>): Found => ({ ...scene(), reel: 0, time: 0, hold: 0, look: .5, aimed: false, ...more }), make = bench(), covers = await makeCovers([at({ hero: hero(), hold: .4 }), at({ time: 20, look: .9 }), at({ time: 40, look: .7 }), at({ time: 60, look: .02 })], { kills: 25 }, 9, { make });
   assert.deepEqual(covers.map(c => c.hero), [true, true, true]); assert.deepEqual(covers.map(c => c.heroScene === undefined ? [c.scene] : [c.scene, c.heroScene]), [[0], [1, 0], [2, 0]]); assert.equal(new Set(covers.map(c => c.layout)).size, 3);
 });
+test('the player of the other place is taken out also where nobody has cut him out', async () => {
+  // How much of a background is painted over before anything else is done to it.
+  const holes: number[] = [], make = bench(), was = new WeakMap<object, Uint8ClampedArray>(), spy = ((w: number, h: number) => { const canvas = make(w, h), ctx = canvas.getContext('2d') as Context; return { ...canvas, getContext: () => new Proxy(ctx, { get: (on, key) => key === 'getImageData' ? (...a: [number, number, number, number]) => { const p = on.getImageData(...a); if (a[2] === WIDTH && a[3] === HEIGHT) was.set(p, p.data.slice()); return p; }
+    : key === 'putImageData' ? (p: Pixels) => { const old = was.get(p); if (!old) return; was.delete(p); let n = 0; for (let i = 0; i < old.length; i += 4) if (old[i] !== p.data[i] || old[i + 1] !== p.data[i + 1]) n++; holes.push(n / (WIDTH * HEIGHT)); } : Reflect.get(on, key), set: (on, key, value) => Reflect.set(on, key, value) }) }; }) as unknown as Make;
+  for (const [width, height] of [[1600, 720], [1280, 720], [2400, 1080]]) {
+    const at = (more: Partial<Found>): Found => ({ ...scene({ width, height }), reel: 0, time: 0, hold: 0, look: .5, aimed: false, ...more }); holes.length = 0;
+    const covers = await makeCovers([at({ hero: hero(), hold: .4, look: .1 }), at({ time: 20, look: .9 }), at({ time: 40, look: .7 })], { kills: 25 }, 9, { make: spy, count: 2 });
+    assert.deepEqual(covers.map(c => c.heroScene), [0, 0]); assert.equal(holes.length, 2); for (const hole of holes) assert.ok(hole > .02 && hole < .5, `${width}x${height}: ${holes}`);
+  }
+});
 test('three covers differ in words, look and layout, and are small enough', async () => {
   const at = (s: Scene): Found => ({ ...s, reel: 0, time: 0, hold: s.hero ? .4 : 0, look: .5, aimed: false }), other: Scene = scene({ scope: true, enemy: { x: 780, y: 300, width: 50, height: 90 } }), make = bench(), covers = await makeCovers([at(scene({ hero: hero() })), at(other)], { kills: 25, whole: true }, 9, { make });
   assert.equal(covers.length, 3); for (const key of ['look', 'layout'] as const) assert.equal(new Set(covers.map(c => c[key])).size, 3, key); assert.equal(new Set(covers.map(c => c.words.top + c.words.bottom)).size, 3);
@@ -179,9 +189,9 @@ test('three covers differ in words, look and layout, and are small enough', asyn
   assert.deepEqual(Object.keys(LOOKS), ['fire', 'ice', 'gold']); const one = await makeCover(other, { top: 'ЧИТЫ', bottom: 'НА МАКСИМУМ' }, 'ice', 2, { make }); assert.equal(one.look, 'ice'); assert.equal(one.hero, false);
   await assert.rejects(makeCovers([], {}, 1, { make }), /ни одного кадра/); await assert.rejects(makeCovers([at(other)], {}, 1, { make, signal: AbortSignal.abort() })); await assert.rejects(makeCover(other, { top: 'А', bottom: 'Б' }, 'ice', 2, { make, encode: async () => new Blob([new Uint8Array(3e6)]) }), /2 МБ/);
 });
-test('the corner of the length is at least as large as YouTube needs', () => { assert.ok(CORNER.left <= WIDTH * .85 && CORNER.top <= HEIGHT * .88); });
 test('a simple cover is made without the mark when that does not load, but a stop is a stop', async () => {
   const open = async () => 'mark' as unknown as ImageBitmap, on = new AbortController().signal, bytes = async () => new Uint8Array(8);
   assert.equal(await markOf(on, bytes, open), 'mark'); assert.equal(await markOf(on, async () => { throw new TypeError('Failed to fetch'); }, open), null); assert.equal(await markOf(on, bytes, async () => { throw new Error('no picture'); }), null);
   await assert.rejects(markOf(AbortSignal.abort(), async signal => { signal!.throwIfAborted(); return new Uint8Array(8); }, open), { name: 'AbortError' });
 });
+test('the corner of the length is at least as large as YouTube needs', () => { assert.ok(CORNER.left <= WIDTH * .85 && CORNER.top <= HEIGHT * .88); });

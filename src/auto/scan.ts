@@ -73,10 +73,13 @@ export function inspectPieces(file: File, pieces: readonly Range[], signal: Abor
     const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
     const stop = () => finish(() => reject(abortError()));
     const unknown = (why: string) => { console.warn('Проверка надписей:', why); finish(() => resolve(CLEAN)); };
-    const timer = setTimeout(() => unknown('нет ответа'), 30_000);
+    // Beside other work it takes longer. Only a thread that says nothing is given up, or somebody's name would stay in the video on a slow computer.
+    let timer: ReturnType<typeof setTimeout>;
+    const watch = () => { clearTimeout(timer); timer = setTimeout(() => unknown('нет ответа'), 30_000); };
     signal.addEventListener('abort', stop, { once: true });
-    worker.onmessage = ({ data }: MessageEvent<NamesMessage>) => { if (data.names) finish(() => resolve(data.names)); else unknown(data.problem); };
+    worker.onmessage = ({ data: { names, problem } }: MessageEvent<NamesMessage>) => { if (names) finish(() => resolve(names)); else if (problem !== undefined) unknown(problem); else watch(); };
     worker.onerror = event => unknown(event.message);
+    watch();
     worker.postMessage({ file, pieces, wide });
   });
 }

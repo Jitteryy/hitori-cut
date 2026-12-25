@@ -20,14 +20,16 @@ def owner(url):
         return None
 
 
-def draw(path, target, times, columns, width):
+def draw(path, target, times, columns, width, first=0, count=10 ** 6):
     """Child process: one sheet of whole frames with their times."""
     cv2.setNumThreads(1)
     video, cells = cv2.VideoCapture(path, cv2.CAP_FFMPEG), []
-    for at in json.loads(times):
+    for number, at in enumerate(json.loads(times)):
         ok, f = video.read()
-        if not ok:
+        if not ok or number >= first + count:
             break
+        if number < first:
+            continue
         # An upright picture is drawn smaller, but whole: adverts stand above and below the game.
         w = width if f.shape[1] > f.shape[0] else width * 5 // 9
         f = cv2.resize(f, (w, round(w * f.shape[0] / f.shape[1])), interpolation=cv2.INTER_AREA)
@@ -122,7 +124,9 @@ def main(shard, shards, minutes):
                                'at': [round(t, 1) for t in times], 'ov': [round(l['overlay'], 2) for l in looks], 'fi': [round(l['fight'], 2) for l in looks],
                                'pa': [round(l['patrol'], 2) for l in looks]}
                         state = 'done'
-                        if card['own'] and metro >= .3 or metro >= .4 and strong >= .4:
+                        clear = [l['patrol'] for l in looks if l['overlay'] >= .45]
+                        # The report review of the game paints every player itself: that is nobody's cheat.
+                        if metro >= .45 and strong >= .4 and np.mean(clear or [0]) < .35:
                             sheet(card, out / 'sheets' / f"{card['id']}.jpg")
                 except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError) as error:
                     state = f'{type(error).__name__} {error}'[:80]
@@ -142,7 +146,7 @@ def main(shard, shards, minutes):
 
 if __name__ == '__main__':
     if sys.argv[1] == 'draw':
-        draw(sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5]), int(sys.argv[6]))
+        draw(sys.argv[2], sys.argv[3], sys.argv[4], *map(int, sys.argv[5:]))
     else:
         cv2.setNumThreads(1)
         main(int(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3]))

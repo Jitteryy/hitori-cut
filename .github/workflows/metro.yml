@@ -7,7 +7,7 @@ on:
     inputs:
       minutes:
         description: How long to search and look at clips
-        default: '20'
+        default: '40'
   push:
     branches: [main]
     paths: ['scripts/metro*', 'scripts/kuaishou_frames.py', 'scripts/requirements-metro.txt', '.github/workflows/metro.yml']
@@ -35,13 +35,24 @@ jobs:
           git ls-remote --heads origin metro-index > "$RUNNER_TEMP/ref"
           if test -s "$RUNNER_TEMP/ref"; then
             git fetch --depth 1 origin refs/heads/metro-index
-            for file in library.json state.json; do
+            for file in library.json state.json matches.json; do
               if git cat-file -e "FETCH_HEAD:$file" 2>/dev/null; then git show "FETCH_HEAD:$file" > "data/$file"; fi
             done
           fi
       - run: python scripts/metro_index.py data
         env:
           SCAN_MINUTES: ${{ inputs.minutes }}
+      # Long recordings the search came across. The clips are published even when this step fails.
+      - run: python scripts/metro_matches.py data
+        continue-on-error: true
+        env:
+          SHEETS: sheets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-matches
+          path: sheets
+          retention-days: 14
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: clip-library
@@ -67,7 +78,7 @@ jobs:
           git switch --orphan library
           # Tabs that still run an older version of the site read this file.
           if git cat-file -e FETCH_HEAD:index.json 2>/dev/null; then git show FETCH_HEAD:index.json > index.json; fi
-          cp "$RUNNER_TEMP/result/library.json" "$RUNNER_TEMP/result/state.json" .
+          cp "$RUNNER_TEMP"/result/*.json .
           git add -- *.json
           git -c user.name=github-actions -c user.email=github-actions[bot]@users.noreply.github.com commit -q -m 'Refresh clip library'
           git push --force origin HEAD:refs/heads/metro-index

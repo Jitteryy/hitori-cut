@@ -71,10 +71,11 @@ def seeds():
 
 
 def shelves(count, rng):
-    """A random share of twenty thousand further mixtures of a cheat and a place, a weapon or a way to play."""
+    """A random share of ninety thousand further mixtures: the game by one of its names, a cheat, and a place, a weapon or a way to play."""
     words, places = (*LOOKS, *TOOLS, *SLANG), (*WHOLE, *CONTEXTS)
-    picks = rng.sample(range(len(words) * len(places)), min(count, len(words) * len(places)))
-    return ['地铁逃生' + words[i // len(places)] + places[i % len(places)] for i in picks]
+    total = len(GAMES) * len(words) * len(places)
+    picks = rng.sample(range(total), min(count, total))
+    return [GAMES[i % len(GAMES)] + words[i // len(GAMES) // len(places)] + places[i // len(GAMES) % len(places)] for i in picks]
 
 
 def usable(author):
@@ -156,7 +157,8 @@ def plan(stats, items, now, count, rng, further=()):
     derived = dict.fromkeys(query for item in sorted(items, key=lambda item: -item['n'])[:400] for query in wordings(item))
     # Captions of ordinary clips hardly ever lead to a cheat: only a few of them join a round.
     tools, spare = ([query for query in further if named(query) == wanted] for wanted in (True, False))
-    pool = dict.fromkeys([*derived, *seeds(), *stats, *tools, *shelves(5 * count, rng), *rng.sample(spare, min(len(spare), count // 8))])
+    # Enough mixtures to fill a round by themselves. Many more would crowd out the questions that keep showing known cheats.
+    pool = dict.fromkeys([*derived, *seeds(), *stats, *tools, *shelves(count * 3 // 2, rng), *rng.sample(spare, min(len(spare), count // 8))])
     expected = outlook(stats)
 
     def draw(query):
@@ -164,9 +166,9 @@ def plan(stats, items, now, count, rng, further=()):
         if uses and now - last < (COOLDOWN if unseen >= uses else PAUSE / 2 if known > 1 else PAUSE):
             return None
         # The outlook weighs as much as three searches. The wording of a confirmed clip starts
-        # from at least .1 hits, a watch post from .02 for every known cheat it shows.
+        # from at least .1 hits, a watch post from .03 for every known cheat it shows.
         # Unseen clips only break ties.
-        prior = 3 * max(expected(query), .1 if query in derived else 0, .02 * known)
+        prior = 3 * max(expected(query), .1 if query in derived else 0, .03 * known)
         return rng.gammavariate(prior + hits, 1 / (3 + uses)) + .01 * rng.gammavariate(1 + unseen, 1 / (3 + uses))
     scored = [(value, query) for query in pool for value in (draw(query),) if value is not None]
     scored.sort(reverse=True)

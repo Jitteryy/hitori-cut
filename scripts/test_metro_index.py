@@ -246,7 +246,7 @@ class SearchTests(unittest.TestCase):
         self.assertEqual((len(set(first)), len(set(first) & set(rest))), (200, 0))
         self.assertLess(len(set(first) & set(second)), 40)
         everything = q.shelves(10 ** 9, random.Random(1))
-        self.assertGreater(len(everything), 15000)
+        self.assertGreater(len(everything), 80000)
         self.assertEqual(len(set(everything)), len(everything))
         self.assertTrue(all(q.METRO.search(query) for query in everything))
 

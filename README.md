@@ -122,10 +122,11 @@ Open [Kuaishou](https://jitteryy.github.io/hitori-cut/#kuaishou) for an endless 
 
 The `Find Metro clips` workflow runs on GitHub, several times a day and without an open browser. Each run:
 
-1. asks the public Kuaishou search up to 400 questions. `scripts/metro_queries.py` prefers words, hashtags, authors and names of tools that led to accepted clips and keeps trying new ones;
+1. asks the public Kuaishou search up to 1200 questions, three at a time and for at most 16 minutes. `scripts/metro_queries.py` prefers words, hashtags, authors and names of tools that led to accepted clips and keeps trying new ones;
 2. reads only the key frames of every new clip, spread over its whole length (`scripts/kuaishou_frames.py`, usually below 2 MB per clip);
 3. lets a small network look at the frames (`scripts/metro/`, see its README). It scores a visible overlay, Metro Royale and a fight, and it recognises the game's own report review, which paints players as well. Titles and hashtags decide what is checked first and rule out other games and the report review; they never let a clip in;
-4. adds accepted clips to a library that never forgets, re-checks that older entries are still public, and publishes `library.json` and `state.json` as a single commit on the `metro-index` branch. They contain public IDs, titles, preview addresses, scores and a style vector, no media.
+4. adds accepted clips to a library that never forgets, re-checks that older entries are still public, and publishes `library.json` and `state.json` as a single commit on the `metro-index` branch. They contain public IDs, titles, preview addresses, scores and a style vector, no media;
+5. looks at recordings of 8 to 40 minutes the search came across (`scripts/metro_matches.py`), 24 frames of each and up to 96 after a hint. A whole match with a cheat drawn all the way goes to `matches.json` on the same branch, and a sheet of everything the rule saw is kept with the run for two weeks. Such recordings are next to absent: see `scripts/metro/README.md`.
 
 The network can be wrong, and an overlay on the screen is not proof of cheating: some clips are staged or edited. The feed always shows when the search last ran. GitHub delays or skips scheduled runs and pauses schedules after 60 days without repository activity; `workflow_dispatch` starts a run by hand.
 

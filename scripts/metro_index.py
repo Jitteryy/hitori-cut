@@ -42,7 +42,7 @@ SHORTEST, LONGEST = 6, 480
 WHOLE = 480, 2400
 FRAMES, DETAIL = 12, 24
 WORKERS = 16
-# GitHub starts only a tenth of the scheduled runs, so one round asks as much as its time allows.
+# GitHub starts only a tenth of the scheduled runs, so one round uses its time: three searches at once answer 75 questions a minute.
 QUERIES = 1200
 LIBRARY_LIMIT, CHECKED_LIMIT, BACKLOG_LIMIT, QUERY_LIMIT, LEAD_LIMIT, IDEA_LIMIT, WHOLE_LIMIT = 3000, 150000, 900, 30000, 200, 4000, 600
 METRO = re.compile(r'地铁|地鐵|metro|метро', re.I)
@@ -370,7 +370,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
 def main(folder):
     library_file, state_file = folder / 'library.json', folder / 'state.json'
     library, state = (json.loads(path.read_bytes()) if path.exists() else {} for path in (library_file, state_file))
-    seconds = float(os.environ.get('SCAN_MINUTES') or 20) * 60
+    seconds = float(os.environ.get('SCAN_MINUTES') or 40) * 60
     before = len(library.get('items', []))
     library, state = build(library, state, Judge(), int(time.time()), seconds)
     stamp, asked, looked, found = library['rounds'][-1]

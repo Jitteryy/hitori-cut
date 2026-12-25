@@ -7,6 +7,12 @@
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
 
+## Both public sites as a new visitor sees them (v2.4.1)
+
+Version 2.4.0 was opened on GitHub Pages and on Cloudflare in Chrome on Windows with an empty profile, on GitHub machines. On both: every page at the width of a desk and of a phone, four clips of the feed, a clip taken into the editor, an own recording exported at 1080p60 and found again in the archive, the offline copy (99 files, about half a minute, 310 MB) with an export without network, and four reels, two with the voice of the site and two with own narrations. No page threw an error; one request to GitHub was answered with 503 and the reel was made all the same.
+
+**Found and repaired.** Kuaishou shows its pages to the importer no more, so «По ссылке» refused every link, even of clips that play in the feed. Those are fetched directly now; for any other link the site says plainly what a person can do. The menu still called the version 2.3.
+
 ## Films that differ, and a third round of repairs (v2.4.0)
 
 All tests, the types and the build ran on GitHub machines on the joined state; each repair has its own test. Six films of ten to twelve minutes were made shortly before the release from the same line of work, each with an opening scene, a kind of cover and a title of its own; their pictures were looked at, their sound was only measured. Not tried by hand: a phone, a full disk and two real tabs on one draft.

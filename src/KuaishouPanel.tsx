@@ -6,7 +6,7 @@ import type {SimpleAudioSettings} from './simple-audio';
 import SimpleAudioControls from './SimpleAudioControls';
 import KuaishouDiscovery from './KuaishouDiscovery';
 import {recordImported,type Candidate} from './discovery';
-import type {Clip} from './metro-feed';
+import {feedClip,type Clip} from './metro-feed';
 import type {Chosen} from './auto/runner';
 import SoundLibrary from './SoundLibrary';
 import type {SavedSound} from './sound-library';
@@ -168,7 +168,10 @@ export default function KuaishouPanel({active=true,onAuto,onUseInEditor,onBusyCh
         const retained=retainedBytes(working,sound?.file);
         if(retained>=MAX_RETAINED_BYTES){failures.push('Вкладка хранит 600 МБ. Скачай и убери предыдущие ролики.');break;}
         try{
-          const {file:original,job}=await importFromKuaishou(links[index],abort.signal,job=>part(job.progress*.8,job.message),{videoValidation:'caller'});check(abort);
+          const known=await feedClip(links[index],abort.signal);check(abort);
+          const {file:original,title}=known
+            ?{file:(await importClip(known,abort.signal,(message,_canStop,progress)=>part((progress??0)*.8,message.replace(/ · \d+%$/,'')))).file,title:known.title}
+            :await importFromKuaishou(links[index],abort.signal,job=>part(job.progress*.8,job.message),{videoValidation:'caller'}).then(({file,job})=>({file,title:job.title}));check(abort);
           if(retained+original.size>MAX_RETAINED_BYTES)throw new Error('Недостаточно памяти. Скачай и убери предыдущие ролики.');
           part(.81,'Проверяю исходный MP4…');
           const meta=await probeKuaishouVideo(original,abort.signal);check(abort);
@@ -188,7 +191,7 @@ export default function KuaishouPanel({active=true,onAuto,onUseInEditor,onBusyCh
           const item:Downloaded={id:crypto.randomUUID(),file,original,url,originalUrl,audioApplied:file!==original,appliedSound,audioSettings,
             audioDraft:{...settings},warning,quality:sourceVideoLabel(meta),duration:meta.duration};
           working.push(item);
-          try{recordImported(links[index],job.title);}catch{/* History storage must not interrupt a successful import. */}
+          try{recordImported(links[index],title);}catch{/* History storage must not interrupt a successful import. */}
           setResults(current=>[item,...current]);finished++;part(1,'Файл готов.');
         }catch(error){if(abort.signal.aborted)break;failures.push(`Ссылка ${index+1}: ${messageOf(error)}`);}
       }

@@ -20,6 +20,7 @@ import {dropAside,leaveDraft,openingOver,putAside,readAside,readDraft,readOwn,wr
 import type {EditorDraft} from './draft';
 import {applyPreset,strongOpening,inspectMontage} from './montage-tools';
 import {coversPieces,findSavedSound,findSavedSource,projectSources,reconcileProjectSources} from './relink';
+import {gradeFilter} from './grade';
 import {cutVideoRange,fullVideoSegments,validateEditedVideo,validateFullVideo} from './full-video';
 import {keepVideoRange} from './keep-video-range';
 import ProjectShelf,{type ShelfMode} from './ProjectShelf';
@@ -33,7 +34,7 @@ import {IntroTitleControls,IntroTitlePreview} from './IntroTitleControls';
 import {OverlayControls,OverlayPreview} from './OverlayControls';
 import {activeIntroText} from './intro-title';
 import {EditorNotes,EditorStart,FinishedVideo,OpeningReview,TaskProgressPanel} from './EditorStatus';
-import {exportFileName,giveOut,isLivePreviewPatch,mayBeRecording,recordingProblem,refusedText} from './editor-ui';
+import {exportFileName,giveOut,isLivePreviewPatch,mayBeRecording,previewProblem,recordingProblem,refusedText,stoppedText} from './editor-ui';
 import {createSourceUrlPool,prepareSourcePreview} from './source-urls';
 import SoundBackup from './SoundBackup';
 import VideoArchive from './VideoArchive';
@@ -158,6 +159,7 @@ function App(){
     if(!bridge||!bridge.hidden||!video||video.seeking||video.readyState<2||!video.videoWidth)return;
     const scale=Math.min(1,768/Math.max(video.videoWidth,video.videoHeight));
     bridge.width=Math.max(1,Math.round(video.videoWidth*scale));bridge.height=Math.max(1,Math.round(video.videoHeight*scale));
+    bridge.style.filter=video.style.filter;
     try{const ctx=bridge.getContext('2d');if(!ctx)return;ctx.drawImage(video,0,0,bridge.width,bridge.height);bridge.hidden=false;}catch{/* Keep live playback if no decoded frame is available. */}
   }
   function revealMonitor(){
@@ -570,7 +572,7 @@ function App(){
   async function doExport(){
     if(busy||!valid)return;
     stopPreview();setError('');setNotice('');invalidate();const controller=new AbortController();abortRef.current=controller;
-    try{await encodeMontage(sources,playback,renderSettings,controller);}catch(error){if(controller.signal.aborted)setNotice('Экспорт остановлен. С настройкой «Быстрый» соберу скорее: 720p и 30 fps.');else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;}
+    try{await encodeMontage(sources,playback,renderSettings,controller);}catch(error){if(controller.signal.aborted)setNotice(stoppedText(renderSettings));else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;}
   }
   function cancel(){abortRef.current?.abort();if(job==='export')cancelEncoder();setProgress(current=>({...current,message:'Останавливаю…'}));}
   function previewRange(start:number,end:number){
@@ -698,7 +700,7 @@ function App(){
     const video=videoRef.current,canvas=canvasRef.current;if(settings.fit!=='blur'||!video||!canvas||!video.videoWidth||video.readyState<2)return;
     const ctx=canvas.getContext('2d');if(!ctx)return;
     const cut=video.videoHeight*(settings.cutTop??0),seen=video.videoHeight*(1-(settings.cutBottom??0))-cut,scale=Math.max((canvas.width+64)/video.videoWidth,(canvas.height+64)/seen);
-    ctx.filter='blur(16px)';ctx.drawImage(video,0,cut,video.videoWidth,seen,(canvas.width-video.videoWidth*scale)/2,(canvas.height-seen*scale)/2,video.videoWidth*scale,seen*scale);
+    ctx.filter=`blur(16px) ${video.style.filter}`.trim();ctx.drawImage(video,0,cut,video.videoWidth,seen,(canvas.width-video.videoWidth*scale)/2,(canvas.height-seen*scale)/2,video.videoWidth*scale,seen*scale);
   }
   useEffect(()=>{
     const video=videoRef.current;if(!video||settings.fit!=='blur')return;let frame=0,last=0,decodedFrame:number|undefined;
@@ -803,6 +805,8 @@ function App(){
   const picture=activeSource&&full&&(settings.fit==='blur'&&settings.pictureShape!==undefined||punch||settings.cutTop||settings.cutBottom)
     ?pictureStyle(outputShape.width,outputShape.height,activeSource.width,activeSource.height,settings.fit,settings.cropX,settings.pictureShape,settings.cutTop,settings.cutBottom)
     :{objectFit:settings.fit==='crop'?'cover' as const:'contain' as const,objectPosition:`${settings.cropX*100}% center`};
+  /** An automatic montage lights its scenes, and the file gets them so. */
+  const light=(full||previewing)&&!pending?gradeFilter(playback[previewIndex]?.grade):'';
   const sourceShape=activeSource?activeSource.width/activeSource.height:16/9;
   const [autoWaiting,setAutoWaiting]=useState<{chosen?:Chosen[]}|null>(null);
   /** One button. Without a clip it finds one itself; a chosen clip is never replaced. */
@@ -964,7 +968,7 @@ function App(){
           </div>
         </aside>
         <section className="stage monitor preview-panel" data-format={settings.format} tabIndex={-1} aria-labelledby="preview-title"><h2 id="preview-title" className="sr-only">{previewing?'Смотрим монтаж':'Предпросмотр'}</h2>
-          <div className="preview-stage">{activeSource?<div className={'video-screen '+settings.fit+' '+settings.format}><canvas ref={canvasRef} width={settings.format==='landscape'?640:360} height={settings.format==='landscape'?360:640} className="blur-backdrop" hidden={settings.fit!=='blur'} aria-hidden="true"/><video ref={videoRef} src={activeSource.url} playsInline disablePictureInPicture={full} controlsList="nofullscreen" preload="metadata" style={picture} onLoadedData={drawBackdrop} onSeeked={drawBackdrop} onError={()=>setError('Браузер не смог открыть эту запись. Попробуй MP4 с H.264.')}/>{full&&<canvas ref={bridgeRef} hidden aria-hidden="true" className="monitor-bridge" style={picture}/>}<BrandPreview settings={settings}/>{introText&&!pending&&(full||previewing)&&<IntroTitlePreview {...outputShape} y={settings.introTitle?.y} text={introText} position={positionRef} time={previewClock} playing={previewing}/>}{!pending&&timeline.length>0&&(full||previewing)&&<OverlayPreview {...outputShape} settings={settings} segments={timeline} duration={outputTotal} position={positionRef} time={previewClock} playing={previewing}/>}{subtitleTrack&&!pending&&(full||previewing)&&<SubtitlePreview {...outputShape} look={settings.captions} words={subtitleWords} position={positionRef} playing={previewing} time={previewClock}/>}{guides.overlay}{canStep&&<button type="button" className="monitor-hit" aria-label={previewing?'Поставить монтаж на паузу':'Воспроизвести монтаж'} disabled={busy} onClick={()=>void playMontage()}/>}</div>:!pending&&<p className="empty-preview">Добавь запись, и она появится здесь.</p>}</div>
+          <div className="preview-stage">{activeSource?<div className={'video-screen '+settings.fit+' '+settings.format}><canvas ref={canvasRef} width={settings.format==='landscape'?640:360} height={settings.format==='landscape'?360:640} className="blur-backdrop" hidden={settings.fit!=='blur'} aria-hidden="true"/><video ref={videoRef} src={activeSource.url} playsInline disablePictureInPicture={full} controlsList="nofullscreen" preload="metadata" style={light?{...picture,filter:light}:picture} onLoadedData={drawBackdrop} onSeeked={drawBackdrop} onError={event=>setError(previewProblem(event.currentTarget.error?.code,clock(positionRef.current)))}/>{full&&<canvas ref={bridgeRef} hidden aria-hidden="true" className="monitor-bridge" style={picture}/>}<BrandPreview settings={settings}/>{introText&&!pending&&(full||previewing)&&<IntroTitlePreview {...outputShape} y={settings.introTitle?.y} text={introText} position={positionRef} time={previewClock} playing={previewing}/>}{!pending&&timeline.length>0&&(full||previewing)&&<OverlayPreview {...outputShape} settings={settings} segments={timeline} duration={outputTotal} position={positionRef} time={previewClock} playing={previewing}/>}{subtitleTrack&&!pending&&(full||previewing)&&<SubtitlePreview {...outputShape} look={settings.captions} words={subtitleWords} position={positionRef} playing={previewing} time={previewClock}/>}{guides.overlay}{canStep&&<button type="button" className="monitor-hit" aria-label={previewing?'Поставить монтаж на паузу':'Воспроизвести монтаж'} disabled={busy} onClick={()=>void playMontage()}/>}</div>:!pending&&<p className="empty-preview">Добавь запись, и она появится здесь.</p>}</div>
           <div className="transport montage-transport" role="group" aria-label="Управление монтажом">
             <input aria-label="Перемотка монтажа" type="range" min="0" max={outputTotal||1} step="any" value={previewClock} disabled={busy||!canStep} style={{'--v':`${outputTotal?previewClock/outputTotal*100:0}%`} as React.CSSProperties} onChange={e=>seekTimeline(Number(e.target.value))}/>
             <div className="timecode transport-time" aria-label="Время"><b>{timecode(previewClock)}</b><span>/ {timecode(outputTotal)}</span>{canStep&&<span className="frame-number" title="Номер кадра в монтаже">кадр {frame}</span>}</div>

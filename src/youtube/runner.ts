@@ -558,7 +558,7 @@ export function createFilmRunner(deps: Deps) {
       current.abort();
       set({ job: { ...job, note: 'Останавливаю…', progress: null } });
       // A decoder that hangs must not keep the button locked.
-      const timer = setTimeout(() => { if (id === serial && state.job) { serial++; current = null; set({ job: null, notice: stopped() }); } }, 8000);
+      const timer = setTimeout(() => { if (id === serial && state.job) { const made = state.chain?.made; serial++; current = chained = null; set({ job: null, chain: null, notice: made ? `Остановлено. Готово: ${made} видео.` : stopped() }); } }, 8000);
       (timer as { unref?: () => void }).unref?.();
     },
     dismiss(): void { set({ problem: null, notice: '' }); },

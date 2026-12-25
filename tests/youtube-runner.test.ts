@@ -396,3 +396,13 @@ test('the files of a film carry its title, and the text opens in any editor', as
   const files = filesOf({ title: 'Я тут БОГ | Метро Рояль', file: new Blob(['mp4']), covers: [], description: 'Описание', tags: 'метро', subtitles: '' }); assert.deepEqual(files.map(f => f.name), ['Я тут БОГ.mp4', 'Название, описание, теги.txt']);
   const text = Buffer.from(await files[1].blob.arrayBuffer()).toString('utf8'); assert.ok(text.startsWith('\ufeff')); assert.match(text, /Я тут БОГ \| Метро Рояль/); assert.match(text, /Описание/); assert.match(text, /метро/);
 });
+
+test('a chain whose decoder hangs lets go of the button after a stop', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // Every timer of the page runs at once except the eight seconds after a stop.
+  const w = world(plenty(), { scan: () => new Promise(() => {}) }), tick = async () => { for (let i = 0; i < 40; i++) { await Promise.resolve(); t.mock.timers.tick(0); } };
+  void w.runner.make(CHOICE, 0); for (let i = 0; i < 20 && w.runner.get().job?.stage !== 'scan'; i++) await tick();
+  assert.equal(w.runner.get().job?.stage, 'scan'); w.runner.cancel(); t.mock.timers.tick(8001); await tick();
+  assert.deepEqual([w.runner.get().job, w.runner.get().chain, w.runner.get().notice], [null, null, 'Остановлено.']);
+  void w.runner.make(CHOICE, 1); assert.ok(w.runner.get().job, 'the next press works'); w.runner.cancel(); t.mock.timers.tick(8001);
+});

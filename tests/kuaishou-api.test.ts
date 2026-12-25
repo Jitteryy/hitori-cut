@@ -184,7 +184,7 @@ test('a crawling file is finished in parts from the end, byte for byte',async()=
   const original=globalThis.fetch,total=1003,data=Uint8Array.from({length:total},(_,i)=>i*7%251),pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
   /** The first connection: `step` bytes every `ms`. */
   const first=(step:number,ms:number)=>new Response(new ReadableStream({async start(stream){try{for(let i=0;i<total;i+=step){if(ms)await pause(ms);stream.enqueue(data.slice(i,i+step));}stream.close();}catch{/* cancelled */}}}));
-  const ranges:string[]=[],seen:number[]=[],options={part:100,helpers:3,glance:20,patience:.3},never=new AbortController().signal;
+  const ranges:string[]=[],seen:number[]=[],options={part:100,helpers:3,glance:20,patience:.3,rest:20},never=new AbortController().signal;
   const serve=(answer:(from:number,to:number,n:number)=>Response|Promise<Response>)=>{ranges.length=seen.length=0;globalThis.fetch=async(_input,init)=>{
     const range=new Headers(init?.headers).get('range')!;ranges.push(range);init?.signal?.throwIfAborted();
     const [,from,to]=/^bytes=(\d+)-(\d+)$/.exec(range)!.map(Number);return answer(from,to,ranges.length);
@@ -228,6 +228,14 @@ test('one broken connection of six does not ruin the file',async()=>{
     assert.deepEqual(await read(first(total,2,8)),data);assert.ok(Date.now()-t<1500);
     // One refused part does not send the other helpers away.
     let refused=0;serve((from,to)=>refused++?good(from,to):new Response(null,{status:403}));assert.deepEqual(await read(first(60,5,8)),data);
+    // Every part is refused once, and there is no first connection any more.
+    const known=new Set<number>();serve((from,to)=>known.has(from)?good(from,to):(known.add(from),new Response(null,{status:403})));assert.deepEqual(await read(first(60,5,8)),data);
+    // All helpers have given up long ago, then the way is free again. The first connection alone would need more than four seconds.
+    const free=Date.now()+300;serve((from,to)=>Date.now()<free?broken():good(from,to));
+    assert.deepEqual(await read(first(total,2,8)),data);assert.ok(Date.now()-free<2000);
+    // A server that knows no parts is asked for them only once, and its broken connection is the network.
+    serve(()=>new Response(data,{status:200}));assert.deepEqual(await read(first(total,10,8)),data);assert.ok(asked<=3);
+    serve(()=>new Response(data,{status:200}));await assert.rejects(read(first(300,300,0)),TypeError);
     // The network is away for a moment.
     const back=Date.now()+60;serve((from,to)=>Date.now()<back?broken():good(from,to));assert.deepEqual(await read(first(300,300,0)),data);
     // Nothing answers any more: that is the internet, so nobody may take the clip for a bad one. A refused rest is the clip itself.

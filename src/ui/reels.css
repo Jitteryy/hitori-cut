@@ -1,4 +1,5 @@
 /* The desk of the short reels: narrations that take turns, and several reels in a row. */
+.start>.start-keys{width:300px;max-width:100%}
 .start-more{display:grid;gap:var(--s4);width:min(300px,100%);margin-top:var(--s3);padding-top:var(--s4);border-top:1px solid var(--edge);text-align:left}
 .start-more .save-folder p,.bin-more .save-folder p{color:var(--text-3);font-size:12px;line-height:1.45}
 .bin-more{grid-column:1/-1;display:grid;gap:var(--s3);padding-top:var(--s2)}.bin-more .field{gap:5px;font-size:12.5px}

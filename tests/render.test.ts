@@ -605,8 +605,8 @@ test('a piece that begins while the picture stands still shows it for as long as
     // No picture at all between 1.0 and 1.6 s. The next one is white, and the tone begins with it.
     run('-f', 'lavfi', '-i', "color=black:s=128x72:r=30:d=3,drawbox=color=white:t=fill:enable='gte(t,1.59)',select='lt(t,1.01)+gte(t,1.59)'", '-f', 'lavfi', '-i', "aevalsrc='if(gte(t,1.6),0.5*sin(6283*t),0)':s=48000:d=3",
       '-fps_mode', 'vfr', '-g', '30', '-c:v', 'libx264', '-c:a', 'aac', 'gap.mp4');
-    const begins = (start: number, fps: 30 | 60) => {
-      run(...buildClipCommand({ inputPath: 'gap.mp4', outputPath: 'piece.mov', segment: segment({ start, duration: .8 }), frames: .8 * fps, hasAudio: true, settings: settings({ keepFullVideo: true, videoCuts: true, fit: 'crop', fps }) }));
+    const begins = (start: number, fps: 30 | 60, heardFrom = start) => {
+      run(...buildClipCommand({ inputPath: 'gap.mp4', outputPath: 'piece.mov', segment: segment({ start, duration: .8 }), sound: { start: heardFrom, duration: .8 }, frames: .8 * fps, hasAudio: true, settings: settings({ keepFullVideo: true, videoCuts: true, fit: 'crop', fps }) }));
       run('-i', 'piece.mov', '-map', '0:v:0', '-vf', 'scale=2:2', '-pix_fmt', 'gray', '-f', 'rawvideo', '-y', 'picture.raw');
       run('-i', 'piece.mov', '-map', '0:a:0', '-ac', '1', '-f', 'f32le', '-y', 'sound.raw');
       const picture = ff.FS.readFile('picture.raw') as Uint8Array, bytes = ff.FS.readFile('sound.raw'), sound = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
@@ -617,6 +617,11 @@ test('a piece that begins while the picture stands still shows it for as long as
       const [picture, sound] = begins(start, fps);
       assert.ok(Math.abs(picture - expected) < .035, `from ${start} at ${fps}: the picture changes at ${picture}, not at ${expected}`);
       assert.ok(Math.abs(sound - expected) < .025, `from ${start} at ${fps}: the tone begins at ${sound}, not at ${expected}`);
+    }
+    // The sound of a piece that continues another begins up to a picture before or after its own first one.
+    for (const early of [.02, -.02]) {
+      const [picture, sound] = begins(1.2, 30, 1.2 - early);
+      assert.ok(Math.abs(picture - .4) < .035 && Math.abs(sound - .4 - early) < .005, `heard ${early} s early: the picture changes at ${picture}, the tone begins at ${sound}`);
     }
     // The end of a piece is a matter of the filters, and still the rest of a long recording is not read.
     log.length = 0;

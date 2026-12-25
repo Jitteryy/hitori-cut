@@ -161,7 +161,10 @@ const seconds = (list: readonly Material[]) => list.reduce((n, m) => n + m.scan.
 test('a film of several recordings shows each of them nearly whole, in its own order, one after another', () => {
   for (const seed of SEEDS) {
     const list = clips(7, seed), { project, total, outline } = make(list, seed), order = project.shots.map(s => s.sourceId).filter((id, i, all) => id !== all[i - 1]);
-    assert.deepEqual(order, list.map(m => m.id)); assert.ok(total > .9 * seconds(list) && total <= seconds(list), `${total} of ${seconds(list)}`); assert.ok(project.shots.every(s => s.speed === 1), 'at their own speed');
+    assert.deepEqual(order, list.map(m => m.id)); assert.ok(total >= WHOLE.film && total <= seconds(list), `${total} of ${seconds(list)}`);
+    // What is left out is a loading picture or the middle of a long way: never near a hit, and never so much that the film is under ten minutes.
+    for (const m of list) { const own = project.shots.filter(s => s.sourceId === m.id), hits = m.scan.events.map(e => e.result); own.forEach((s, i) => { const from = i ? own[i - 1].to : s.from; if (s.from - from > 5) assert.ok(!hits.some(h => h > from - 14.9 && h < s.from + 9.9), `${m.id}: ${from}–${s.from}`); }); for (const h of hits) assert.ok(own.some(s => s.from < h - 3 && s.to > h + 1.9), `${m.id}: the kill at ${h}`); }
+    assert.ok(project.shots.every(s => s.speed === 1), 'at their own speed');
     for (const m of list) { const own = project.shots.filter(s => s.sourceId === m.id); own.forEach((s, i) => assert.ok(!i || s.from >= own[i - 1].to - 1e-6)); assert.ok(own[0].from < .1); assert.ok(m.still!.every(l => !own.some(s => s.from < l.end - 1 && s.to > l.start + 1)), 'no loading picture'); }
     assert.deepEqual([outline.facts.recordings, outline.facts.eliminations], [7, list.reduce((n, m) => n + m.scan.events.length, 0)]);
     assert.equal(project.chapters.length, 7); assert.match(project.chapters[2].title, /^Катка 3/); assert.equal(project.cards.length, 6);

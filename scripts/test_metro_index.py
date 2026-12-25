@@ -283,7 +283,8 @@ class SearchTests(unittest.TestCase):
             raise OSError()
         _, state = run([card(1), card(2)], seconds=0)
         library, state = run([], {'updated': NOW, 'items': []}, state, find=silent, now=NOW + 7200)
-        self.assertEqual((len(library['items']), library['updated']), (2, NOW), 'the site tells when the search answered last')
+        # The site tells when the search answered last. A page that is open takes only a library with a later time.
+        self.assertEqual((len(library['items']), library['updated']), (2, NOW + 1))
         library, state = run([card(1), card(3)], library, state, find=silent, now=NOW + 14400)
         self.assertEqual(library['updated'], NOW + 14400, 'the importer has found something new')
         library, _ = run([], library, state, now=NOW + 21600)

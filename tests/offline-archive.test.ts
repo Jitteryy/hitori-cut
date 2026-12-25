@@ -20,7 +20,7 @@ test('the archive holds everything that a build from it needs: both pages, the s
     const pages = [.../input: \[(.+?)\]/.exec(readFileSync(path.join(root, 'vite.config.ts'), 'utf8'))![1].matchAll(/'(.+?)'/g)].map(page => page[1]), scripts = readFileSync(path.join(root, 'package.json'), 'utf8').match(/scripts\/[\w-]+\.mjs/g)!;
     assert.ok(pages.length > 1 && scripts.length > 3);
     // The editor loads the logo, the music and the narrator from public/ too.
-    const needed = [...pages, ...scripts, 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', ...git('ls-files', 'src', 'public').trim().split('\n')];
+    const needed = [...pages, ...scripts, 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', ...git('ls-tree', '-r', '--name-only', 'HEAD', 'src', 'public').trim().split('\n')];
     assert.deepEqual(needed.filter(name => !names.has('hitori-cut/' + name)), []); assert.ok(names.has('hitori-cut/dist/index.html'));
   } finally { rmSync(room, { recursive: true, force: true }); }
 });

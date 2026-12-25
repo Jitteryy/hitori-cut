@@ -80,9 +80,11 @@ export async function facts(scan: Scan, file: string, id: string, moments: reado
 }
 
 type Item = { id: string; p: string; n: number; m?: number[] };
-/** `r` are the rules a clip was judged by; `x` counts failures in a row, `y` tells under which rules they happened. */
-type Row = { r: number; x?: number; y?: number } & Record<string, unknown>;
+/** `r` are the rules a clip was judged by; `x` counts its own failures in a row, `y` tells under which rules they happened, `z` counts those of the connection. */
+type Row = { r: number; x?: number; y?: number; z?: number } & Record<string, unknown>;
 const tries = (row: Row | undefined) => row?.y === RULES ? row.x ?? 0 : 0;
+/** A clip that the connection failed three times is not given up. It waits behind all others, and there the one tried least goes first. */
+const late = (row: Row | undefined) => row?.z && row.z >= TRIES ? row.z : 0;
 export async function main(folder: string): Promise<void> {
   const library = JSON.parse(await readFile(path.join(folder, 'library.json'), 'utf8')) as { items: Item[] }, file = path.join(folder, 'fights.json');
   let known: Record<string, Row> = {};
@@ -91,20 +93,20 @@ export async function main(folder: string): Promise<void> {
   for (const { id } of library.items) if (known[id]) clips[id] = known[id];
   // Clips nobody looked at go first, the newest at the head, then those judged by older rules.
   const waiting = library.items.filter(({ id }) => clips[id]?.r !== RULES && tries(clips[id]) < TRIES)
-    .sort((a, b) => Number(!!clips[a.id]) - Number(!!clips[b.id]) || b.n - a.n);
-  const place = await mkdtemp(path.join(tmpdir(), 'fights-')), failed: { id: string; own: boolean }[] = [];
-  let done = 0, connected = false;
+    .sort((a, b) => late(clips[a.id]) - late(clips[b.id]) || Number(!!clips[a.id]) - Number(!!clips[b.id]) || b.n - a.n);
+  const place = await mkdtemp(path.join(tmpdir(), 'fights-')), hopeful = waiting.filter(({ id }) => !late(clips[id])).length;
+  let done = 0, failed = 0;
   for (const item of waiting) {
     if (Date.now() - started > minutes * 60_000) break;
-    const url = new URL(item.p), copy = path.join(place, 'clip.mp4'), begun = Date.now();
-    // Whether the fault is the clip's own: a strange address, gone from its server or too large.
+    const url = new URL(item.p), copy = path.join(place, 'clip.mp4'), begun = Date.now(), row = clips[item.id] ?? { r: 0 };
+    // Whether the clip itself is to blame when it cannot be read: gone from its server, too large or broken. Otherwise it is the connection.
     let own = url.protocol !== 'https:';
     try {
       if (own) throw new Error('address');
-      const answer = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(180_000) }), large = Number(answer.headers.get('content-length')) > LARGEST;
-      own = large || answer.status === 404 || answer.status === 410;
-      if (!answer.ok || large) throw new Error(`answer ${answer.status}`);
-      await writeFile(copy, new Uint8Array(await answer.arrayBuffer())); connected = true;
+      const answer = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(180_000) });
+      own = answer.status === 404 || answer.status === 410 || Number(answer.headers.get('content-length')) > LARGEST;
+      if (own || !answer.ok) throw new Error(`answer ${answer.status}`);
+      await writeFile(copy, new Uint8Array(await answer.arrayBuffer())); own = true;
       const loaded = Date.now(), fights = await analyse(copy, item.id);
       if (!fights) throw new Error('nothing to look at');
       const scan = await sights(copy, fights);
@@ -113,15 +115,17 @@ export async function main(folder: string): Promise<void> {
       done++;
       console.log(item.id, `${scan.width}x${scan.height} ${scan.fps.toFixed(0)} fps ${scan.duration.toFixed(0)} s, ${(await stat(copy)).size >> 20} MB, kills ${kills}, cheat seen at ${scan.events.filter(e => e.own && e.kind !== 'action' && (e.visible ?? 0) >= .6).length} of ${scan.events.filter(e => e.own && e.kind !== 'action').length}, score ${found.score.toFixed(2)}${found.names ? `, cut ${(found.names.cut * 100).toFixed(0)} %${found.names.left ? ' and more' : ''}` : ''}, ${((loaded - begun) / 1000).toFixed(0)}+${((Date.now() - loaded) / 1000).toFixed(0)} s`);
     } catch (error) {
-      failed.push({ id: item.id, own });
+      failed++;
+      // Older numbers stay useful; a clip that cannot be read is not tried for ever. The connection may fail as often as it likes.
+      clips[item.id] = own ? { ...row, x: tries(row) + 1, y: RULES, z: undefined } : { ...row, z: (row.z ?? 0) + 1 };
       console.log(item.id, 'failed:', error instanceof Error ? error.message.slice(0, 200) : error);
+      // A server that refuses costs a moment, one that hangs three minutes. At the end of the queue one of those is enough for a round.
+      if (!own && late(row) && Date.now() - begun > 10_000) break;
     } finally { await rm(copy, { force: true }); }
   }
   await rm(place, { recursive: true, force: true });
-  if (waiting.length > 5 && failed.length === waiting.length && failed.some(clip => !clip.own)) throw new Error('No clip could be read; keeping the previous numbers');
-  // Older numbers stay useful; a clip that cannot be read is not tried for ever. When none came through, the connection may be to blame, and a clip pays only for its own fault.
-  for (const { id, own } of failed) if (connected || own) clips[id] = { ...(clips[id] ?? { r: 0 }), x: tries(clips[id]) + 1, y: RULES };
+  if (hopeful > 5 && !done && failed >= hopeful) throw new Error('No clip could be read; keeping the previous numbers');
   await writeFile(file, JSON.stringify({ version: 1, updated: Math.floor(Date.now() / 1000), clips }) + '\n');
-  console.log(`clips ${library.items.length}, looked through ${done}, failed ${failed.length}, still waiting ${waiting.length - done - failed.length}`);
+  console.log(`clips ${library.items.length}, looked through ${done}, failed ${failed}, still waiting ${waiting.length - done - failed}`);
 }
 if (process.argv[1]?.endsWith('metro-fights.ts')) await main(process.argv[2]);

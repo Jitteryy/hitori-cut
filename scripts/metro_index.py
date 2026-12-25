@@ -337,8 +337,10 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
                   key=priority, reverse=True)
     if not answers and not todo:
         raise RuntimeError('The search does not answer; keeping the previous library')
-    # The site tells when the search was here last. Work left over from an earlier round is no search.
+    # The site tells when the search was here last. Work left over from an earlier round is no search, and only moves
+    # the time by a second: a page that is open takes no library without a later time.
     searched = answers or any(card['id'] not in waiting for card in todo)
+    updated = now if searched else min(now, library.get('updated', now) + 1)
     fresh = {card['id'] for card in todo}
     whole = {card['id']: card for card in [*state.get('whole', []), *(card for key, card in cards.items() if key[2:] not in checked and eligible(card, *WHOLE))]}
     retries = state.get('retries', {})
@@ -395,7 +397,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
     recent.append([now, len(answers), len(todo) - len(left), len(found)])
     known = {card['id'] for card in left}
     kept_fields = ('id', 'title', 'author', 'duration', 'preview')
-    return ({'version': 2, 'updated': now if searched else library.get('updated', now), 'checked': total, 'rounds': recent, 'items': kept},
+    return ({'version': 2, 'updated': updated, 'checked': total, 'rounds': recent, 'items': kept},
             {'version': 1, 'checked': list(checked)[-CHECKED_LIMIT:],
              'queries': dict(sorted(stats.items(), key=lambda pair: pair[1][1])[-QUERY_LIMIT:]),
              'leads': dict(sorted(leads.items(), key=lambda pair: pair[1]['n'])[-LEAD_LIMIT:]),

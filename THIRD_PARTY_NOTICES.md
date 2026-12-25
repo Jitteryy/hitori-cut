@@ -8,9 +8,9 @@ The original application source is MIT licensed. Bundled dependencies retain the
 - Declared package license: **GPL-2.0-or-later**, not MIT.
 - Unmodified distribution: https://www.npmjs.com/package/@ffmpeg/core/v/0.12.10
 - Upstream source and build system: https://github.com/ffmpegwasm/ffmpeg.wasm
-- Versioned source/build snapshot: https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10
-- FFmpeg source: https://github.com/FFmpeg/FFmpeg
-- x264 source: https://code.videolan.org/videolan/x264
+- Source/build snapshot of core 0.12.10: https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v12.15 (commit 71aa99d37c02a7b4c435275ca9ef50e612f6efa1; the tags follow the wrapper, `v0.12.10` holds core 0.12.6)
+- FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/n5.1.4 (commit 4729204c17f756e186d622060088371d10b34f7e)
+- x264 source: https://github.com/ffmpegwasm/x264/tree/4-cores, a changed copy of https://code.videolan.org/videolan/x264
 - GPL text: `public/licenses/ffmpeg-core-GPL-2.0.txt` (served as `licenses/ffmpeg-core-GPL-2.0.txt`).
 
 The upstream Dockerfile/build scripts describe the FFmpeg, x264 and other linked libraries and their pinned revisions. No FFmpeg binary changes are made here. Obtain corresponding source/build recipes from the upstream repositories when rebuilding or redistributing; observe all applicable linked-library licenses and GPL obligations. The application does not claim that the engine is proprietary or entirely MIT licensed. This project is not affiliated with FFmpeg or ffmpeg.wasm.
@@ -103,4 +103,4 @@ If the optional legacy assets are generated, their model files are unchanged; no
 
 Vite, TypeScript, tsx, esbuild and type declarations are development dependencies. Their licenses and exact dependency graph are available in their npm distributions and `package-lock.json`; they are not runtime server services.
 
-No downloaded gameplay, stock footage, paid fonts or third-party logos are shipped with the editor. The sounds in it are the gunshots, the eight CC0 tunes and the synthetic narrator named above. Test media is synthetic and excluded from the source repository and offline package.
+No downloaded gameplay, stock footage or paid fonts are shipped with the editor. The sounds in it are the gunshots, the eight CC0 tunes and the synthetic narrator named above, and the logo of the channel carries the Telegram sign. No test video is in the source repository or the offline package.

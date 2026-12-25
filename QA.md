@@ -2,10 +2,32 @@
 
 ## Automated checks
 
-- 840 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- COUNT TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
+
+## Films people stay for, and work that survives a crash (v2.3.0)
+
+**Two whole films** were made with the one button from the public feed, in Chrome on GitHub machines without a graphics card (720p30), from the joined state shortly before the release. 11:24 out of 13 clips with 67 kills took 40 minutes, 10:38 out of 8 clips with 63 kills took 35. Loudness −14.0 LUFS, peak −1.6 dBFS or lower, the page needed up to 227 MB. Title, named chapters, tags, first comment, subtitles and three covers were there. Their beginnings, covers and texts were looked at as pictures, not the whole films. After that only a list of refused clips, the wording of one title and the search for clips have changed.
+
+**What these pictures show and is not good yet.** In one film the paint after the opening fight says «Катка 2» before the hello. The player cut out for a cover can have a ragged edge. Six clips were in both films: each was made by a browser of its own that knew nothing of the other.
+
+**Three reels** were made in a row the same way: 16.5 to 17.3 s, 5 to 8 kills, −12.8 LUFS, 30, 48 and 60 fps after their recordings. The window that goes after the enemy is tested with made-up marks and was watched on scenes of real clips, not on a phone.
+
+**Titles and texts.** Every kind of story is tested for its condition: no number that was not counted, nothing about walls unless the cheat is seen, no «целая катка» over clips. Nobody knows yet whether they bring more clicks.
+
+**Structure.** With made-up recordings: results, clapper boards and test pictures go, every hit stays, the opening fight is counted once and all times move with it, a whole match keeps its long ways.
+
+**Music and tricks.** Turns, drops and swells are tested on the plan and on computed sound: a drop begins at its moment, the voice is not pushed by hits, blocks of any size give the same sound. A second look counts no kill twice, and what comes later moves by its length. Nobody has listened to a whole film.
+
+**Endurance.** The memory of the work, the countdown, the press for the folder, three broken attempts, a second tab, a sleeping computer, a full disk and half-written files are tested with a made-up browser and folder. A real computer was not switched off in the middle of a film, and no endless series ran for a night. A trial of this part in a real browser on GitHub did not come to an end without an error.
+
+**Corner blur.** Found by pure green letters that stand still in most pieces, measured on recordings of the feed. Letters of another colour in a corner are not found.
+
+**The desk** was looked at in Chrome at the size of a computer and of a phone: empty, working, finished, failed, a list of films, night and day. No real phone was used.
+
+**Not checked:** 1080p films of this version, a film out of a real whole match (the list of whole matches was empty in the trials), other browsers than Chrome.
 
 ## One button for YouTube (v2.2.0)
 

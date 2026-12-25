@@ -6,7 +6,7 @@ import {readKit,tunesAmong} from './auto/kit';
 import {shotsNote} from './auto/tunes';
 import {elapsedLabel} from './editor-ui';
 import {clock,sizeLabel} from './project';
-import {saveFolder,type Finished as Ready} from './save-folder';
+import {canSaveToFolder,saveFolder,type Finished as Ready} from './save-folder';
 import {FolderChoice,SeriesChoice} from './SaveFolder';
 import {readSeries,writeSeries,type Series} from './series';
 import {Glyph,type GlyphName} from './ui/Glyph';
@@ -66,7 +66,7 @@ type Old={record:PastFilm;url:string;file?:Blob;cover?:{blob:Blob;url:string}};
 
 function YouTubePanel({blocked}:{blocked:boolean}){
   const {job,chain,film,problem,notice,past}=useFilm();
-  const [page,setPage]=useState<'video'|'texts'|'words'|'order'>('order'),[video,setVideo]=useState<HTMLVideoElement|null>(null),[choice,setChoice]=useState(()=>readChoice()),[series,setSeries]=useState<Series>(()=>readSeries(SERIES)),[trouble,setTrouble]=useState(''),[over,setOver]=useState(false),[old,setOld]=useState<Old|null>(null);
+  const [page,setPage]=useState<'video'|'texts'|'words'|'order'>('order'),[video,setVideo]=useState<HTMLVideoElement|null>(null),[choice,setChoice]=useState(()=>readChoice()),[series,setSeries]=useState<Series>(()=>readSeries(SERIES)),[trouble,setTrouble]=useState(''),[over,setOver]=useState(false),[old,setOld]=useState<Old|null>(null),[asked,setAsked]=useState(0);
   const picker=useRef<HTMLInputElement>(null),working=!!job||!!chain,busy=working||blocked;
   useEffect(()=>{void cleanOldFilms();},[]);
   useEffect(()=>()=>{if(old){if(old.url)URL.revokeObjectURL(old.url);if(old.cover)URL.revokeObjectURL(old.cover.url);}},[old]);
@@ -77,7 +77,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
   async function make(){
     if(busy)return;
     // After a restart the browser wants one more click for the folder, and this is one.
-    const folder=await saveFolder.state().catch(()=>null);if(folder&&!folder.ready)await saveFolder.allow().catch(()=>false);
+    const folder=await saveFolder.state().catch(()=>null);if(folder&&!folder.ready){await saveFolder.allow().catch(()=>false);setAsked(n=>n+1);}
     start(()=>runner.make(choice,series));
   }
   function pick(files:FileList|null){
@@ -93,7 +93,6 @@ function YouTubePanel({blocked}:{blocked:boolean}){
     let file:Blob|undefined;if(!working)runner.dismiss();setTrouble('');
     if(record.video)file=await loadVideo(record.video).catch(()=>undefined);
     const cover=await loadCover(record.id);
-    if(!file)setTrouble(record.folder?`Само видео лежит в папке «${record.folder}».`:'Этого видео больше нет в «Моих видео». Обложка и тексты остались.');
     setOld({record,url:file?URL.createObjectURL(file):'',file,...(cover?{cover:{blob:cover,url:URL.createObjectURL(cover)}}:{})});setPage('video');document.getElementById('film-stage')?.scrollIntoView({block:'nearest'});
   }
   // The finished video still has the sound it was made with. What was chosen since then can be put into it.
@@ -118,7 +117,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
     </aside>
     <div className="stage" id="film-stage">
       {working&&!watching?<Working narrator={job?.mode==='again'&&film?film.ready.choice.narrator:choice.narrator}/>:shown?.url?<Monitor id={old?old.record.id:film!.id} url={shown.url} label="Готовое видео" marks={old?[]:film!.project.chapters.map(c=>c.at)} marksName="раздел" onVideo={setVideo}/>:
-        old?<div className="start"><h2>Самого видео в браузере нет</h2><p>Обложка и тексты к нему справа.</p></div>:
+        old?<div className="start"><h2>{old.record.folder?'Видео лежит в папке':'Этого видео тут уже нет'}</h2><p>{old.record.folder?`Папка «${old.record.folder}». Обложка и тексты к нему ещё и справа.`:'В «Моих видео» копии больше нет, а обложка и тексты остались справа.'}</p></div>:
         <div className="start"><h2>Видео для YouTube</h2><p>Жми и жди. Сам возьму катки с читами, нагло озвучу от первого лица, соберу 10 минут и больше, нарисую обложку, напишу название и описание.</p><div className="start-keys auto-actions">{go}{own}</div><small>Одно видео собирается примерно полчаса. Свои записи можно просто перетащить сюда.</small></div>}
       {watching&&<button type="button" className="btn film-back" onClick={()=>setOld(null)}><Icon name="next"/>{chain?.of?`Собираю ${chain.number} из ${chain.of}`:'Собираю следующее'}{job?.progress!=null&&<b>{Math.round(job.progress*100)}%</b>}</button>}
       {!!said&&<div className="stage-note" role={trouble||problem?'alert':'status'}><p className={trouble||problem?'auto-problem':'auto-note'}>{said}</p><div>
@@ -132,7 +131,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
         {at==='video'&&shown&&<Finished key={old?old.record.id:film!.id} film={old?undefined:film!} old={old??undefined} busy={working}/>}
         {at==='texts'&&shown&&<Texts key={old?old.record.id:film!.id} {...(old?old.record:film!)}/>}
         {at==='words'&&film&&<Words key={`words-${film.id}`} film={film} busy={busy} sound={other} onAgain={again}/>}
-        {at==='order'&&<Order choice={choice} series={series} busy={busy} onSeries={n=>{setSeries(n);writeSeries(SERIES,n);}} onSound={other&&!old&&!working?()=>again(changedLines(film!)):undefined} onChange={change}/>}
+        {at==='order'&&<Order key={asked} choice={choice} series={series} busy={busy} onSeries={n=>{setSeries(n);writeSeries(SERIES,n);}} onSound={other&&!old&&!working?()=>again(changedLines(film!)):undefined} onChange={change}/>}
       </div>
     </aside>
     <Timeline label={shown?'Дорожки видео':'Дорожки будущего видео'} video={shown?.url&&(!working||watching)?video:null} busy={working&&!watching} seconds={seconds} rows={film&&!old&&!working?tracks(film):[
@@ -176,7 +175,7 @@ function TuneChoice({value,onChange}:{value:string|null;onChange:(music:string|n
 function Order({choice,series,busy,onSeries,onSound,onChange}:{choice:Choice;series:Series;busy:boolean;onSeries:(n:Series)=>void;/** The finished video once more with the sound chosen here. */onSound?:()=>void;onChange:(patch:Partial<Choice>)=>void}){
   return <fieldset disabled={busy} className="film-order"><legend className="sr-only">Каким будет видео</legend>
     <section><SeriesChoice value={series} disabled={busy} onChange={onSeries}/>{series!==1&&<p>{series?'Соберу одно за другим, каждое из других каток и с другими словами.':'Буду собирать одно за другим, пока не остановишь.'}</p>}
-      <FolderChoice disabled={busy}/><p>Каждому видео там своя папка: MP4, обложка, тексты и субтитры. В «Моих видео» тогда остаются {COPIES} последних.</p></section>
+      <FolderChoice disabled={busy}/>{canSaveToFolder()&&<p>Каждому видео там своя папка: MP4, обложка, тексты и субтитры. В «Моих видео» тогда остаются {COPIES} последних.</p>}</section>
     <section><TuneChoice value={choice.music} onChange={music=>onChange({music})}/>
       <label className="field"><span>Звук игры</span><select value={choice.recorded?'recorded':''} aria-describedby={choice.recorded?'film-recorded':undefined} onChange={e=>onChange({recorded:e.target.value==='recorded'||undefined})}><option value="">Только выстрелы</option><option value="recorded">Как в записи</option></select></label>
       {choice.recorded&&<p id="film-recorded">Вместе с игрой будет слышно всё, что есть в записи: чужую музыку и голоса тоже.</p>}

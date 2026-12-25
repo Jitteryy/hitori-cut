@@ -78,6 +78,8 @@ export type Deps = {
   /** Reads the ammo counter in stretches of the recordings. Null for one that could not be read. */
   watch(jobs: ShotsOrder['jobs'], signal: AbortSignal, progress: (value: number) => void): Promise<(Seen[] | null)[]>;
   speak(lines: readonly Line[], signal: AbortSignal, onProgress: Progress): Promise<Spoken[]>;
+  /** Whether the voice has this line. Others are left out, so a film has one voice from the beginning to the end. */
+  says?(id: string, total: number): boolean;
   /** `wish` is a choice of the panel, `turn` the number of this film: with 'auto' every film gets another tune. Null when there is none at all. */
   tune(wish: string, turn: number, signal: AbortSignal): Promise<Tune | null>;
   /** What this browser lacks, in words. */
@@ -199,11 +201,12 @@ export function createFilmRunner(deps: Deps) {
   }
 
   function optionsOf(choice: Choice, tune: Tune | null): StoryOptions {
-    const kit = deps.kit(), { on, headings, ...texts } = kit.invite, asked = [...deps.memory().reels, ...state.past].sort((a, b) => a.at - b.at).flatMap(r => r.invite ?? []), { titles, voice } = deps.stock();
+    const kit = deps.kit(), { on, headings, ...texts } = kit.invite, asked = [...deps.memory().reels, ...state.past].sort((a, b) => a.at - b.at).flatMap(r => r.invite ?? []), { titles } = deps.stock();
     // Below a video on YouTube there is a description, not a profile.
     const outro: Outro | null = on ? { seconds: 4, heading: chooseHeading(headings, asked), ...texts, link: texts.link.replace(/в профиле/i, 'в описании') } : null;
-    return { length: WHOLE.film, narrator: choice.narrator, look: kit.look, logoOpacity: kit.logoOpacity, counter: kit.counter, outro, music: !!tune, whole: { recorded: !!choice.recorded, before: state.past.flatMap(p => p.said ?? []), titles, voice } };
+    return { length: WHOLE.film, narrator: choice.narrator, look: kit.look, logoOpacity: kit.logoOpacity, counter: kit.counter, outro, music: !!tune, whole: { recorded: !!choice.recorded, before: state.past.flatMap(p => p.said ?? []), titles, voice: voice() } };
   }
+  const voice = () => ({ ...deps.stock().voice, ...(deps.says ? { says: deps.says } : {}) });
   /** What is missing is told early. A browser that was just opened needs up to 40 seconds to say what it can do, so the first part begins meanwhile and is given up if the answer is no. */
   async function able<T>(choice: Choice, signal: AbortSignal, work: (tune: Tune | null, signal: AbortSignal) => Promise<T>): Promise<T> {
     const found = await tuneOf(choice.music, signal), vain = new AbortController(), light = choice.quality === 'light';
@@ -411,7 +414,7 @@ export function createFilmRunner(deps: Deps) {
       const known = plan.options.whole!.voice?.seconds, unsure = mode !== 'again' && plan.outline.lines.filter(l => !known?.has(l.id)).length > 12;
       spoken = await say(plan.outline.lines, p => unsure ? p * .7 : p);
       // The plan was made with guesses about the voice. With the real lengths of the lines there are no holes and no line falls out; only a few of them are new.
-      if (unsure) { plan.options = { ...plan.options, whole: { ...plan.options.whole!, voice: deps.stock().voice } }; plan.outline = write(); spoken = await say(plan.outline.lines, p => .7 + p * .3); }
+      if (unsure) { plan.options = { ...plan.options, whole: { ...plan.options.whole!, voice: voice() } }; plan.outline = write(); spoken = await say(plan.outline.lines, p => .7 + p * .3); }
     }
     await quick(signal);
     const { outline, options } = plan, shapedProject = shaped(layOutWhole(outline, material, spoken, options), choice.quality, material), shown = new Set(shapedProject.shots.map(s => s.sourceId));

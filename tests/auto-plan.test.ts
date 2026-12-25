@@ -8,7 +8,7 @@ import {chooseLook} from '../src/auto/layout';
 import {confirmed,DEFAULT_TASTE,differs,DRAFT_TASTES,familiar,findScenes,grounded,planEdits,shortage,type Footage} from '../src/auto/plan';
 import type {Scan} from '../src/auto/scan';
 import {validateEditedVideo} from '../src/full-video';
-import {BUILT_IN_PHRASES,chooseTitle,isBuiltIn,MAX_PHRASES,parsePhrases,phraseFits,plural,spread,titleLines,type Observed} from '../src/auto/titles';
+import {BUILT_IN_PHRASES,chooseTitle,isBuiltIn,MAX_PHRASES,namesKills,parsePhrases,phraseFits,plural,spread,titleLines,type Observed} from '../src/auto/titles';
 import {PUNCH_SECONDS,pictureStyle,pictureWindow,punchScale} from '../src/picture';
 import {parseProject,serializeProject,sourceKey} from '../src/project';
 import {buildFinalCommand,buildVideoFilter,validateExportRequest} from '../src/render';
@@ -226,6 +226,13 @@ test('a claim about the first, the last or three in a row is checked against the
 });
 /** The titles that only an edit with this in it may have. */
 const only=(key:keyof Observed)=>BUILT_IN_PHRASES.filter(p=>!phraseFits(p,seen())&&phraseFits(p,seen({[key]:true})));
+test('a title that gives a number of kills, also in words, needs every kill to be sure, because the counter comes with it',()=>{
+  const all={double:true,triple:true,quick:true,ending:true,knocks:3};
+  for(const text of BUILT_IN_PHRASES)if(namesKills(text))assert.deepEqual([phraseFits(text,seen(all)),phraseFits(text,seen({...all,exact:false}))],[true,false],text);
+  assert.ok(namesKills('Два килла подряд, засекай')&&namesKills('Минус {число} за {секунды}'));
+  // No other title counts kills: «килл» with a word for a number would be read as one.
+  for(const text of BUILT_IN_PHRASES)if(/килл(?:а|ов)/i.test(text)&&!namesKills(text))assert.match(text,/с килла|последнего килла/,text);
+});
 test('the title says what is most special about the edit',()=>{
   const first=(extra:Partial<Observed>,seed=0,used:string[]=[])=>chooseTitle(BUILT_IN_PHRASES,seen(extra),used,seed).phrase,many={eliminations:8,double:true,quick:true,ending:true,knocks:2};
   for(let seed=0;seed<60;seed+=7){

@@ -453,7 +453,7 @@ export function createFilmRunner(deps: Deps) {
     const picture = { project, film: made.file, seconds: made.seconds, recordings, title: outline.title, facts: outline.facts, ...told(project, used) };
     let [cover, ...spare]: readonly Blob[] = former?.cover ? [former.cover.blob, ...former.spare] : [], coverProblem: string | undefined;
     if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed }); } catch (error) { coverProblem = messageOf(error); } }
-    const placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project) }, title = outline.title;
+    const placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
     let video: string | undefined, saveProblem: string | undefined, folder: string | undefined, folderProblem: string | undefined;
     say('Видео готово, сохраняю');
     try { folder = await deps.save?.(filesOf({ title, file: made.file, covers: cover ? [cover, ...spare] : [], ...texts }), title.split(' | ')[0].slice(0, 90)) ?? undefined; } catch (error) { folderProblem = messageOf(error); }

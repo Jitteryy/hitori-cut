@@ -79,8 +79,8 @@ export function filmTitle(shown: Shown, seed = 1, before: readonly string[] = []
 }
 /** What is typed into the field for tags. YouTube takes 500 letters. */
 const WORDS = 'метро рояль, metro royale, метро рояль с читами, читы метро рояль, читы на метро рояль, metro royale читы, пабг мобайл, pubg mobile, читы пабг мобайл, pubg metro royale, метро рояль пабг, чит метро рояль, metro royale cheats';
-export const TAGS = `${WORDS}, целая катка метро рояль`;
-export const tagsOf = (project: Pick<YouTubeProject, 'cards'>): string => project.cards.length ? `${WORDS}, метро рояль катки подряд` : TAGS;
+/** `used`: the recordings that are seen. Only one whole match is called so. */
+export const tagsOf = (project: Pick<YouTubeProject, 'cards'>, used: readonly Material[]): string => `${WORDS}${project.cards.length ? ', метро рояль катки подряд' : proven(used).whole ? ', целая катка метро рояль' : ''}`;
 /** Everything that is typed on YouTube, as one file beside the video. */
 export const textFile = ({ title, description, tags }: { title: string; description: string; tags?: string }): string => `НАЗВАНИЕ\n${title}\n\nОПИСАНИЕ\n${description}\n${tags ? `\nТЕГИ\n${tags}\n` : ''}`.replace(/\n/g, '\r\n');
 

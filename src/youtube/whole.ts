@@ -298,7 +298,7 @@ export function outlineWhole(material: readonly Material[], options: StoryOption
   if (long) throw new StoryProblem(`Запись «${long.name}» длиннее ${LIMITS.recordingSeconds / 60} минут. Обрежь её или раздели на части.`);
   const film = filmOf(material), known = proven(film.parts.map(p => p.material));
   if (film.seconds < LIMITS.minimum) throw new StoryProblem(`${material.length > 1 ? 'В записях' : `В записи «${material[0].name}»`} меньше ${LIMITS.minimum} секунд игры. Возьми запись целой катки.`);
-  const teller = createBragger(seed, options.whole.before, !known.whole, options.whole.voice), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
+  const teller = createBragger(seed, options.whole.before, !known.whole, options.whole.voice, !known.sight), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
   return {
     title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length, ...known }, seed, options.whole.titles), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
     facts: { eliminations: film.kills.length, knocks: film.knocks, recordings: film.parts.length, seconds: film.seconds },

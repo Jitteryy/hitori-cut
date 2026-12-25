@@ -8,6 +8,7 @@
 .player-cut-dock{grid-column:1/-1;min-width:0}.player-cut-dock:focus{outline:none}
 .edit-desk[data-over] .stage::after,.edit-start[data-over] .stage::after{content:'Отпусти, добавлю в монтаж';z-index:7}
 .edit-start .timeline{pointer-events:none}
+#edit-panel button{touch-action:manipulation}
 
 /* In the bar */
 .topbar .bar-note[data-warn] .glyph{color:var(--warn)}
@@ -118,7 +119,7 @@
   #workspace>#edit-panel{height:auto}
   .edit-desk>.bin{display:block}.bin-page{overflow:visible;padding:var(--s3) var(--s4)}
   .edit-desk>.player-cut-dock{order:1}
-  #bar-left .bar-title{max-width:none;padding:0;border:0}.result-again>span{display:none}
+  #bar-right:has(>.desk-key){gap:2px}#bar-right>.solid{margin-left:4px}#bar-left .bar-title{max-width:none;padding:0;border:0}.result-again>span{display:none}
   .edit-desk .preview-panel{min-height:0}.preview-stage{height:min(48dvh,440px);margin:10px 10px 14px}.preview-panel[data-format=landscape] .preview-stage{height:calc((100vw - 20px)*.5625)}
   .frame-number,.focus-toggle{display:none}.montage-transport{grid-template-columns:repeat(3,auto);justify-content:space-between}
   .edit-notes{position:fixed;width:auto;max-width:none;left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));transform:none}

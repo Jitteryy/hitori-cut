@@ -739,7 +739,7 @@ function App(){
       baseline.current=JSON.stringify(original.project);
       if(draft||draftOffer&&draftOffer.soundId===(saved.music?.id??null)&&JSON.stringify(draftOffer.project)===baseline.current)setDraftOffer(null);
       restoredMusicName.current=null;setActiveProject(saved.info);setError('');
-      setNotice(draft?`Восстановлены правки к проекту «${saved.info.name}».`:`Открыт проект «${saved.info.name}».`);
+      setNotice(draft?'Правки к проекту восстановлены.':'Проект открыт.');
       temp.length=0;window.scrollTo({top:0,behavior:'instant'});return true;
     }finally{
       for(const url of temp)sourceUrls.revoke(url);

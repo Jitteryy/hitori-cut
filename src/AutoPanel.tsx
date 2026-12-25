@@ -230,18 +230,18 @@ function Past({record,post,onBack}:{record:ReelRecord;post:string;onBack?:()=>vo
   return <div className="auto-finished"><section><h2>{record.title||'Без надписи'}</h2><dl className="facts"><Fact name="Собран">{day(record.at)}</Fact><Fact name="Длина">{seconds(record.duration)}</Fact>{record.told&&<Fact name="Озвучка">{record.told}</Fact>}{record.folder&&<Fact name="Папка">{record.folder}</Fact>}</dl>{onBack&&<button type="button" className="btn" onClick={onBack}>К последнему ролику</button>}</section><Post text={post}/></div>;
 }
 
-/** The first visit: one file, and the big button works. */
+/** The first visit: one press, and the big button works. */
 function Setup({kit,lost,lack,blocked,dropped,onReady}:{kit:Kit;lost:string;lack:string|null;blocked:boolean;dropped:ReturnType<typeof useSoundWork>;onReady:(kit:Kit,note?:string)=>void}){
   const own=useSoundWork(onReady),work=dropped.status||dropped.problem&&!own.status?dropped:own,[sounds,setSounds]=useState<SavedSound[]>([]);
   useEffect(()=>{let live=true;void voiceCandidates().then(list=>{if(live)setSounds(list);}).catch(()=>{});return()=>{live=false;};},[]);
   const saved=(sound:SavedSound)=>void own.run(async(signal,report)=>({kit:await useVoice(sound,await loadSound(sound.id),[],signal,report)}));
   return <div className="start auto-setup">
-    <h2 id="auto-title">{lost?'Озвучки пропали из браузера':'Выбери один файл с озвучками'}</h2>
-    <p>{lost||'Это один раз. Дальше только кнопка: бои, выстрелы, музыку и субтитры сайт подберёт сам, а озвучки пойдут по очереди.'}</p>
+    <h2 id="auto-title">{lost?'Озвучки пропали из браузера':'Кто говорит в роликах?'}</h2>
+    <p>{lost||'Выбрать нужно один раз. Дальше только кнопка: бои, выстрелы, музыку и субтитры сайт подберёт сам.'}</p>
     <Ability lack={lack}/>
-    <PickVoices work={{...work,run:own.run}} main disabled={blocked}>
+    <PickVoices work={{...work,run:own.run}} main own={!!lost} disabled={blocked}>
       {!work.status&&sounds.length>0&&<div className="chips auto-setup-saved"><small>Уже лежат в этом браузере:</small>{sounds.slice(0,3).map(s=><button type="button" className="chip" key={s.id} disabled={blocked} onClick={()=>saved(s)}>{s.name}, {Math.round(s.duration)} с</button>)}</div>}
-      {!work.status&&<small>Подойдёт файл «Озвучки и музыка для сайта» или обычный MP3. Можно просто перетащить сюда. Всё остаётся в этом браузере.{kit.voices.length===0&&' Если слов к озвучке нет, сайт распознает их сам и один раз загрузит модель речи, 225\u00a0МБ.'}</small>}
+      {!work.status&&<small>Голос сайта это 6 готовых озвучек про читы и музыка к ним, вместе 6 МБ. Свой файл это «Озвучки и музыка для сайта» или MP3, можно перетащить сюда.{kit.voices.length===0&&' Слова в MP3 сайт распознает сам, для этого один раз загрузит 225\u00a0МБ.'}</small>}
     </PickVoices>
   </div>;
 }

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type InputHTMLAttributes,type ReactNode} from 'react';
 import {Icon} from './AutoIcon';
 import {useLibrary,type useSoundWork} from './AutoSound';
-import {addSetup,MAX_VOICES,withVoice,wordsFile,type Kit,type VoiceKit} from './auto/kit';
+import {addSetup,addSiteVoices,MAX_VOICES,withVoice,wordsFile,type Kit,type VoiceKit} from './auto/kit';
 import {runner} from './auto/live';
 import {createVoicePack,PACK_TYPE} from './auto/voice-pack';
 import {loadSound} from './sound-library';
@@ -20,14 +20,14 @@ export const addVoices=(work:Pick<ReturnType<typeof useSoundWork>,'run'>,given:r
 
 function save(blob:Blob,name:string){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10_000);}
 
-/** The buttons that bring narrations in: one file with everything, separate recordings, or a folder. */
-export function PickVoices({work,main,disabled,children}:{work:ReturnType<typeof useSoundWork>;main?:boolean;disabled?:boolean;children?:ReactNode}){
+/** The buttons that bring narrations in: one file with everything, separate recordings, or a folder. On the first visit the voice of the site stands before them. */
+export function PickVoices({work,main,own,disabled,children}:{work:ReturnType<typeof useSoundWork>;main?:boolean;/** Narrations were here before, so their file comes first. */own?:boolean;disabled?:boolean;children?:ReactNode}){
   const files=useRef<HTMLInputElement>(null),dir=useRef<HTMLInputElement>(null);
   const take=(input:HTMLInputElement)=>{const given=Array.from(input.files??[]);input.value='';addVoices(work,given);};
   return <>
     <input ref={files} type="file" multiple hidden accept={voiceFiles} onChange={e=>take(e.currentTarget)}/><input ref={dir} type="file" hidden {...folder} onChange={e=>take(e.currentTarget)}/>
     {work.status?<div className="auto-setup-work"><p role="status">{work.status}</p><progress aria-label="Добавляю озвучки"/><button type="button" className={main?'btn':'text-button'} onClick={work.stop}>Остановить</button></div>:
-      main?<div className="start-keys"><button type="button" className="btn solid tall auto-go" disabled={disabled} onClick={()=>files.current?.click()}><Icon name="voice"/>Выбрать файл</button><button type="button" className="btn" disabled={disabled} onClick={()=>dir.current?.click()}><Glyph name="folder-open"/>Выбрать папку с озвучками</button></div>:
+      main?<div className="start-keys">{(own?['file','site','dir']:['site','file','dir']).map((key,i)=><button type="button" className={i?'btn':'btn solid tall auto-go'} key={key} disabled={disabled} onClick={()=>key==='site'?void work.run(addSiteVoices):(key==='file'?files:dir).current?.click()}>{key==='site'?<><Icon name="star"/>{i?'Голос сайта':'Взять голос сайта'}</>:key==='file'?<><Icon name="voice"/>{i?'Свой файл':'Выбрать файл'}</>:<><Glyph name="folder-open"/>Своя папка</>}</button>)}</div>:
       <div className="pair"><button type="button" className="btn" disabled={disabled} title="Файл со всеми озвучками, MP3, WAV или M4A" onClick={()=>files.current?.click()}><Icon name="plus"/>Добавить</button><button type="button" className="btn" disabled={disabled} onClick={()=>dir.current?.click()}><Glyph name="folder-open"/>Из папки</button></div>}
     {children}
     {work.problem&&<p className="auto-problem" role="alert">{work.problem}</p>}{work.note&&<p className="auto-note" role="status">{work.note}</p>}

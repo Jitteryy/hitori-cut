@@ -16,16 +16,19 @@ export function incomingPack(event: MessageEvent, opened: Window | null, token: 
     ? data.backup as Blob : null};
 }
 
+/** A copy begins with the newest sound, as the list does. The library puts the sound saved last at the top, so the copy is saved from its end. */
+export const savingOrder = <T,>(tracks: readonly T[]): T[] => [...tracks].reverse();
+
 export async function restoreLocalPack(backup: Blob, library = {listSounds, saveSound, readSoundDuration}) {
   const tracks = await readSoundBackup(backup);
   const existing = await library.listSounds();
   const ids = new Set(existing.map(sound => sound.id));
-  const fresh = tracks.filter(({entry}) => {
+  const fresh = savingOrder(tracks.filter(({entry}) => {
     const id = `sound-${entry.sha256}`;
     if (ids.has(id)) return false;
     ids.add(id);
     return true;
-  });
+  }));
   const bytes = existing.reduce((n, sound) => n + sound.size, 0) + fresh.reduce((n, track) => n + track.file.size, 0);
   if (bytes > SOUND_LIBRARY_LIMITS.totalBytes || existing.length + fresh.length > SOUND_LIBRARY_LIMITS.tracks) throw new Error('Capacity exceeded');
   const durations: number[] = [];

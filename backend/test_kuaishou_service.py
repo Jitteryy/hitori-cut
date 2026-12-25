@@ -522,6 +522,23 @@ class ParserTests(unittest.TestCase):
                 s.parse_page(page)
             # A large script without videos hides nothing.
             self.assertEqual([item['url'] for item in s.parse_page(code)[1]], ['https://v1.kwaicdn.com/only.mp4'])
+        # The same with JSON inside a string of a script that was read.
+        inner = '<script>' + json.dumps({'state': json.dumps(main)}) + '</script><i>"https://v1.kwaicdn.com/foreign.mp4"</i>'
+        self.assertEqual([item['url'] for item in s.parse_page(inner)[1]], ['https://v1.kwaicdn.com/main.mp4'])
+        with patch.object(s, 'JSON_PARSE_BUDGET', 900), self.assertRaises(s.ImportFailure):
+            s.parse_page(inner)
+
+    def test_a_page_of_the_largest_size_is_read_to_the_end(self):
+        main = {'photo': {'photoId': 'primary', 'mainMvUrls': [{'url': 'https://v1.kwaicdn.com/main.mp4'}]}}
+        other = {'photo': {'photoId': 'other', 'mainMvUrls': [{'url': 'https://v1.kwaicdn.com/other.mp4'}]}}
+        size = s.HTML_LIMIT - 1024
+        page = '<meta property="og:video" content="https://v1.kwaicdn.com/meta.mp4"><script>' + json.dumps(
+            {'state': json.dumps({**main, 'note': 'x' * size})}) + '</script>'
+        self.assertLess(len(page), s.HTML_LIMIT)
+        self.assertEqual([item['url'] for item in s.parse_page(page)[1]], ['https://v1.kwaicdn.com/main.mp4'])
+        # A small second photo does not take the place of the first one: nobody knows which is meant.
+        with self.assertRaises(s.ImportFailure):
+            s.parse_page(page + '<script>' + json.dumps(other) + '</script>')
 
     def test_video_resource_primary_ambiguity_and_empty_codec_fail_closed(self):
         def photo(identity):

@@ -27,7 +27,8 @@ from urllib.parse import parse_qs, quote, urljoin, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HTML_LIMIT = 6 * 1024 * 1024
-JSON_PARSE_BUDGET = 2 * 1024 * 1024
+# The scripts of the largest page, and the JSON inside their strings twice: for the main photo and for its streams.
+JSON_PARSE_BUDGET = 3 * HTML_LIMIT
 MEDIA_LIMIT = 250 * 1024 * 1024
 CACHE_LIMIT = 600 * 1024 * 1024
 TTL = 600
@@ -714,7 +715,7 @@ def primary_media_scopes(roots, json_budget):
     resolved = set()
     rendition_budget = [100000]
     scopes = []
-    blocked = False
+    blocked = unread = False
     visited = 0
     while stack:
         item, named_photo, cache = stack.pop()
@@ -768,6 +769,10 @@ def primary_media_scopes(roots, json_budget):
                     stack.append((json.loads(item), named_photo, cache))
                 except (ValueError, RecursionError):
                     pass
+            else:
+                unread = unread or '.mp4' in item
+    if unread and not scopes:
+        raise ImportFailure('Слишком сложная страница видео.')
     if len(scopes) > 1:
         identities = [identity for identity, _ in scopes]
         if any(identity is None for identity in identities) or len(set(identities)) != 1:

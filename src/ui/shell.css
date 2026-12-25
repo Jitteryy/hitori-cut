@@ -13,7 +13,7 @@
 
 .rail{display:flex;flex-direction:column;align-items:center;gap:2px;padding:var(--s2) 0;border-right:1px solid var(--edge);overflow:auto;scrollbar-width:none}
 .rail [role=tablist]{display:grid;gap:2px}
-.rail-button{position:relative;display:grid;place-content:center;justify-items:center;gap:5px;width:60px;height:56px;border-radius:var(--r2);color:var(--text-3);font-size:11px;font-weight:550;line-height:1.1;text-align:center;transition:color var(--quick),background var(--quick)}
+.rail-button{position:relative;display:grid;place-content:center;justify-items:center;gap:5px;width:64px;height:56px;border-radius:var(--r2);color:var(--text-3);font-size:11px;font-weight:550;line-height:1.1;text-align:center;transition:color var(--quick),background var(--quick)}
 .rail-button:hover{color:var(--text)}.rail-button[aria-selected=true],.rail-button[aria-expanded=true]{background:var(--raise);color:var(--text)}.rail-button:disabled{opacity:.45}
 .rail-end{margin-top:auto;position:relative}
 .job-badge{position:absolute;right:6px;top:4px;min-width:16px;padding:3px 4px;border-radius:8px;background:var(--signal);color:#04161a;font:600 9px/1 var(--mono);font-stretch:80%;font-style:normal}.job-badge[data-dot]{min-width:8px;width:8px;height:8px;padding:0}

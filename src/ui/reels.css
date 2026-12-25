@@ -17,4 +17,4 @@
 .voices li[data-off] .voice-name{opacity:.5}
 .voice-open{grid-column:1/-1;display:grid;gap:var(--s3);padding:4px 6px 10px}.voice-open>div:last-child{display:flex;justify-content:space-between;gap:var(--s3)}.voices .word-edit{background:var(--raise)}.voices .word-edit input:not([type=checkbox]){background:var(--panel)}
 .inspector .auto-setup-work{display:grid;gap:var(--s2);justify-items:start}
-@media(max-width:860px){.start-more{width:min(320px,100%)}.bin-more{padding-bottom:var(--s2)}.still-working{font-size:12px;padding:7px 12px}}
+@media(max-width:860px){.bin-more{padding-bottom:var(--s2)}.still-working{font-size:12px;padding:7px 12px}}

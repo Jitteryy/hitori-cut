@@ -25,7 +25,7 @@
 .timecode{display:flex;gap:7px;padding-left:4px;font:500 11.5px/1 var(--mono);font-stretch:87%;letter-spacing:-.01em;white-space:nowrap}.timecode b{font-weight:500}.timecode span{color:var(--text-3)}
 .transport-keys{display:flex;gap:2px}.transport .icon-button{width:36px;height:36px}.transport .icon-button:hover{background:var(--panel)}.transport .play{color:var(--text)}
 .transport-end{display:flex;align-items:center;justify-content:flex-end;gap:2px}.level{width:78px!important;margin-right:4px!important}
-.stage-note{position:absolute;left:50%;bottom:62px;z-index:3;transform:translateX(-50%);width:min(480px,calc(100% - 32px));display:grid;gap:10px;padding:14px 16px;border-radius:var(--r3);background:var(--panel);box-shadow:var(--pop);animation:lift var(--calm) var(--ease)}
+.stage-note{position:absolute;left:50%;bottom:62px;z-index:3;transform:translateX(-50%);width:min(520px,calc(100% - 32px));display:grid;gap:10px;padding:14px 16px;border-radius:var(--r3);background:var(--panel);box-shadow:var(--pop);animation:lift var(--calm) var(--ease)}
 .stage-note>div{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3)}
 /* Something went wrong: a red point, and the note takes a place of its own under the start instead of lying on its buttons. */
 .stage-note:has(.auto-problem){padding-left:34px}.stage-note .auto-problem::before{content:'';position:absolute;left:16px;top:21px;width:7px;height:7px;border-radius:50%;background:var(--bad)}
@@ -34,7 +34,7 @@
 
 .start{align-self:center;justify-self:center;display:grid;justify-items:center;gap:var(--s3);width:min(520px,calc(100% - 40px));padding:var(--s5) 0;text-align:center}
 .start>h2{font-size:var(--f6);font-weight:700;letter-spacing:-.025em}.start>p{max-width:42ch;color:var(--text-2);font-size:15px;line-height:1.5;text-wrap:pretty}
-.start .tall{min-height:52px;font-size:16px}.film .start-keys .btn{flex:1 0 100%}
+.start .btn.tall{min-height:52px;font-size:16px}.start-keys .btn{flex:1 1 0}
 .start-keys{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--s2);margin-top:var(--s2)}.start-keys .solid{flex-basis:100%;max-width:300px}.start>small{color:var(--text-3)}
 .desk[data-over] .stage::after{content:'Отпусти, и я начну';position:absolute;inset:12px;display:grid;place-items:center;border-radius:var(--r3);background:color-mix(in srgb,var(--stage) 82%,transparent);box-shadow:inset 0 0 0 2px var(--signal);font-size:var(--f5);font-weight:650;z-index:4}
 
@@ -90,7 +90,7 @@
 
 .film-folder{display:none}
 /* Seventy kills in a quarter of an hour: skulls would lie on each other. */
-.film .kill{top:5px;width:5px;height:13px;margin-left:-2.5px;border-radius:3px}.film .kill .glyph{display:none}
+.film .kill{top:5px;width:5px;height:13px;margin-left:-2.5px;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.45)}.film .kill .glyph{display:none}
 
 /* Tracks */
 .timeline{position:relative;display:grid;grid-template-columns:112px minmax(0,1fr);border-top:1px solid var(--edge);padding-bottom:10px;background:var(--app);user-select:none;-webkit-user-select:none}
@@ -124,6 +124,6 @@
   .inspector{order:3;border:0}.inspector-page{overflow:visible}.inspector-tabs{position:sticky;top:var(--bar);background:var(--app);z-index:2}
   .start>h2{font-size:26px}.stage-note{bottom:60px}
   /* Empty tracks say nothing on a small screen, and a wide picture needs no tall stage. */
-  .timeline:not([data-live]){display:none}.film .stage:has(>.monitor){min-height:0}.film-folder{display:block}
+  .timeline:not([data-live]),.bin:not(:has(.bin-make,.bin-list)){display:none}.desk[data-plain]>.stage{min-height:calc(100dvh - var(--bar) - 60px - env(safe-area-inset-bottom))}.film .stage:has(>.monitor){min-height:0}.film-folder{display:block}
 }
 .save-folder>.btn{justify-content:flex-start;min-width:0}.save-folder>.btn>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -105,7 +105,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
     <h1 className="sr-only" id="auto-title">Автомонтаж</h1>
     <input ref={picker} type="file" accept="video/*,.mkv" multiple hidden onChange={e=>pick(e.target.files)}/>
     {shown&&(past||!work)&&<InBar side="right">{reel&&!past&&(reel.saved||reel.folder)&&<p className="bar-note"><Glyph name="check" size={15}/><span>{series&&series.made.length>1?`Готово роликов: ${series.made.length}`:`${reel.draft?'Черновик собран':'Собрано'} за ${elapsedLabel(reel.seconds*1000)}`}, {reel.folder?`${series&&series.made.length>1?'лежат':'лежит'} в папке «${reel.folder}»`:`${series&&series.made.length>1?'копии':'копия'} в «Моих видео»`}</span></p>}
-      <a className="btn solid auto-download" href={sounding&&!past?undefined:shown.url} aria-disabled={sounding&&!past||undefined} role="link" download={shown.name}><Icon name="down"/>Скачать MP4</a></InBar>}
+      <a className={`btn auto-download${(past?past.record.folder:reel?.folder)?'':' solid'}`} href={sounding&&!past?undefined:shown.url} aria-disabled={sounding&&!past||undefined} role="link" download={shown.name}><Icon name="down"/>Скачать MP4</a></InBar>}
     <aside className="bin" aria-label="Готовые ролики">
       {shown&&!work&&<div className="bin-make auto-actions">{keys}<div className="bin-more">{howMany}<FolderChoice/></div></div>}
       <div className="bin-title"><h2>Готовые ролики</h2>{going&&going.total!==1?<span>{going.made.length}{going.total?` из ${going.total}`:' в этот раз'}</span>:recent.length>0&&<span>{recent.length}</span>}</div>

@@ -130,7 +130,7 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
 export async function readInParts(url:string,response:Response,total:number,signal:AbortSignal,grown:(bytes:number)=>void,{part=1024**2,helpers=5,glance=1500,/** Bytes a second. */slow=1024**2,/** Seconds. */patience=8,/** Ms before a failed part is asked for again, longer every time. */rest=500,/** Ms without a byte after which a helper counts as broken. */silence=8000}={}):Promise<Uint8Array<ArrayBuffer>>{
   const data=new Uint8Array(total),FREE=0,TAKEN=1,READY=2,parts=new Uint8Array(Math.ceil(total/part)),filled=new Uint32Array(parts.length);
   const over=new AbortController(),running=AbortSignal.any([signal,over.signal]),reader=response.body!.getReader();
-  let have=0,came=0,seen=0,busy=0,idle=0,wait=10,alone=true,first=true,able=true,cause:unknown,finish=()=>{},fail=(_reason:unknown)=>{};
+  let have=0,came=0,seen=0,busy=0,idle=0,wait=10,alone=true,first=true,able=true,parted=false,cause:unknown,finish=()=>{},fail=(_reason:unknown)=>{};
   const complete=new Promise<void>((resolve,reject)=>{finish=resolve;fail=reject;});
   // A part may come twice, from a helper and from the first connection, but it counts once.
   const write=(at:number,bytes:Uint8Array)=>{
@@ -154,10 +154,11 @@ export async function readInParts(url:string,response:Response,total:number,sign
         const piece=await next(fetch(url,{headers:{Range:`bytes=${from}-${to-1}`},signal:AbortSignal.any([running,still.signal]),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'}));
         if(piece.status!==206||!piece.body){
           void piece.body?.cancel().catch(()=>{});
-          // The whole file instead of a part: this server knows no parts.
-          if(piece.ok)able=false;else if(piece.status<500&&piece.status!==429)faults+=2;
+          // The whole file instead of a part: this server knows no parts, unless it has given one. A refusal is asked again only once.
+          if(piece.ok&&!parted)able=false;else if(piece.status<500)faults+=2;
           throw new Error('Без частей.');
         }
+        able=parted=true;
         const stream=piece.body.getReader();
         for(let step=await next(stream.read());!step.done;step=await next(stream.read())){
           // The first connection was quicker.

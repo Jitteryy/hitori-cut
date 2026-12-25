@@ -14,6 +14,7 @@ const SCENE = { from: .08, to: .86 };
 const post = (message: NamesMessage) => (self as unknown as { postMessage(m: NamesMessage): void }).postMessage(message);
 
 onmessage = async ({ data: { file, pieces, wide } }: MessageEvent<{ file: File; pieces: Range[]; wide?: boolean }>) => {
+  post({ progress: 0 });
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: 8 * 1024 * 1024 }) });
   try {
     const video = await input.getPrimaryVideoTrack(), width = await video?.getDisplayWidth() ?? 0, height = await video?.getDisplayHeight() ?? 0, middle = video && windowOf(width, height), places = middle ? wide ? windowsOf(width, height) : [middle] : [], names = createNames(Math.max(1, places.length)), looks: Uint8Array[] = [], light: Names['light'] = [];

@@ -194,6 +194,13 @@ test('noise alone is refused, and a guess is made only when the person asks for 
   assert.equal(await mixed.runner.edit([{file:file('mine')}]),false);assert.equal(mixed.runner.get().problem?.offer,'sound');assert.match(mixed.runner.get().problem!.text,/Киллов здесь мало: 1 момент/);
   assert.equal(await noise.runner.edit([{file:file('quiet')}]),false);assert.equal(noise.runner.get().problem?.offer,undefined);assert.equal(await noise.runner.draft(),false,'nothing to build from');
 });
+const LOST='Не загрузилась часть сайта. Обнови страницу.',lost=async()=>{throw new ScanProblem('browser',undefined,LOST);};
+test('without the look for foreign names no reel is built, and nothing is held against the clip',async()=>{
+  const w=world({good:scan(RICH)},{inspect:lost}),told=()=>{const {problem,reel}=w.runner.get();assert.equal(reel,null);return [problem?.kind,problem?.text];};
+  assert.equal(await w.runner.auto(),false);assert.deepEqual(told(),['codec',LOST]);assert.deepEqual(w.memory().unsuitable,[]);
+  assert.equal(await w.runner.edit([{file:file('good')}]),false);assert.deepEqual(told(),['codec',LOST]);
+  assert.ok(!w.log.includes('render'),w.log.join());
+});
 test('with nothing new in the feed the used clips give another edit, but only on request',async()=>{
   const w=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50])});
   await w.runner.auto();await w.runner.auto();const before=w.memory().reels.map(r=>r.signature);

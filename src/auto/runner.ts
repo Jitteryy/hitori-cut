@@ -267,7 +267,7 @@ export function createRunner(deps: Deps) {
     for (const { source } of material) {
       const pieces = edit.segments.filter(s => s.sourceId === source.id).map(s => ({ start: s.start, end: s.start + s.duration }));
       if (!pieces.length || !deps.inspect) continue;
-      const names = await deps.inspect(source.file, pieces, signal);
+      const names = await deps.inspect(source.file, pieces, signal).catch(error => { throw error instanceof ScanProblem ? new Stop({ kind: 'codec', text: error.message }) : error; });
       signal.throwIfAborted();
       cut = Math.max(cut, names.cut); left ||= names.left;
       light.push(...(names.light ?? []).map(l => ({ ...l, sourceId: source.id })));

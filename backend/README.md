@@ -156,7 +156,7 @@ unavailable/changed/restricted page fails safely. MP4 MIME and the opening ISO B
   This still accommodates a sequential batch of ten. Restart resets counters.
 - A generated private job ID is the file capability; do not expose it in logs.
 
-CORS is restricted to `https://jitteryy.github.io`, and HTTP `127.0.0.1`/`localhost`
+CORS is restricted to `https://jitteryy.github.io`, `https://hitori-cut.pages.dev`, and HTTP `127.0.0.1`/`localhost`
 on ports `8789`, `5178`, `5180`, with no credentials. Other origins are rejected.
 **CORS is not authentication.** Non-browser callers can omit or forge Origin; the
 public endpoint is intentionally only budget-bounded. This design cannot guarantee

@@ -39,7 +39,7 @@ FILE_TRANSFER_TIME = 480
 REDIRECT_LIMIT = 5
 USER_AGENT = ('Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) '
               'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1')
-ORIGINS = frozenset(['https://jitteryy.github.io'] + [
+ORIGINS = frozenset(['https://jitteryy.github.io', 'https://hitori-cut.pages.dev'] + [
     f'http://{host}:{port}' for host in ('127.0.0.1', 'localhost')
     for port in (8789, 5178, 5180)])
 SHARE_HOSTS = frozenset(('www.kuaishou.com', 'v.kuaishou.com', 'm.gifshow.com',

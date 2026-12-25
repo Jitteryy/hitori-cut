@@ -5,6 +5,9 @@ import {downloadClip,extractKuaishouLinks,importClip,parseImportJob,validateVide
 test('extracts genuine public share links from prose, strips punctuation and deduplicates',()=>{
   assert.deepEqual(extractKuaishouLinks('快手：https://v.kuaishou.com/AbCd。 https://v.kuaishou.com/AbCd\nhttps://www.kuaishou.com/short-video/3xyz?x=1.'),['https://v.kuaishou.com/AbCd','https://www.kuaishou.com/short-video/3xyz?x=1']);
 });
+test('links in a row need no space between them, and a comma inside a link stays',()=>{
+  assert.deepEqual(extractKuaishouLinks('https://v.kuaishou.com/a,https://v.kuaishou.com/b;https://v.kuaishou.com/c, https://www.kuaishou.com/short-video/3xyz?ids=1,2'),['https://v.kuaishou.com/a','https://v.kuaishou.com/b','https://v.kuaishou.com/c','https://www.kuaishou.com/short-video/3xyz?ids=1,2']);
+});
 test('accepts complete mobile long-video share messages and Chinese wrappers',()=>{
   assert.deepEqual(extractKuaishouLinks('https://v.kuaishou.com/LongClip 中文描述 "游戏" This work has been played in Kwai and open 【Kwai】to view!'),['https://v.kuaishou.com/LongClip']);
   for(const host of ['v.m.chenzhongtech.com','m.gifshow.com']){

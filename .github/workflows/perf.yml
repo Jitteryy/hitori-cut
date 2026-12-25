@@ -1,0 +1,41 @@
+# Measures the page of the site: the live address, a build of main and a build of a trial branch, all under the same conditions.
+name: perf
+on:
+  push:
+    branches: ['perf-*']
+permissions:
+  contents: read
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - name: Order
+        id: order
+        run: cat order.env >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: '${{ steps.order.outputs.before }}', path: before}
+      - uses: actions/checkout@v4
+        if: steps.order.outputs.after != ''
+        with: {persist-credentials: false, ref: '${{ steps.order.outputs.after }}', path: after}
+      - name: Build
+        run: |
+          for d in before after; do test -d $d || continue
+            (cd $d && npm ci --no-audit --no-fund >/dev/null 2>&1; cp ../modules.mjs . ; node modules.mjs) || exit 1
+          done
+      - name: Tools
+        run: |
+          npm init -y >/dev/null; npm i --no-audit --no-fund playwright@1.57.0 lighthouse@12 axe-core@4 >/dev/null 2>&1
+          npx playwright install --with-deps chromium >/dev/null 2>&1; ls node_modules | wc -l
+      - name: Measure
+        run: node measure.mjs "${{ steps.order.outputs.live }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: perf, path: out/, retention-days: 3}

@@ -44,7 +44,9 @@ export const fileName = (name: string): string => name.replace(/\p{Cf}+/gu, '').
 /** `Ролик.mp4`, then `Ролик (2).mp4`. */
 export const numbered = (name: string, n: number): string => n < 2 ? name : /\.[^.]+$/.test(name) ? name.replace(/(\.[^.]+)$/, ` (${n})$1`) : `${name} (${n})`;
 
-export function createSaveFolder(store: FolderStore = browserStore(), notes: Notes | undefined = globalThis.localStorage) {
+/** Even to look at it is an error where the person forbids sites to keep anything. */
+const siteNotes = (): Notes | undefined => { try { return globalThis.localStorage; } catch { return undefined; } };
+export function createSaveFolder(store: FolderStore = browserStore(), notes: Notes | undefined = siteNotes()) {
   /** What is being written right now. If the computer goes off in the middle, the next visit knows which halves are ours. */
   const note = (value: { root: string; inside?: string; files: string[] } | null) => { try { if (value) notes?.setItem(WRITING, JSON.stringify(value)); else notes?.removeItem(WRITING); } catch { /* Then a half file stays. */ } };
   const allowed = async (handle: Handle) => (await handle.queryPermission?.({ mode: 'readwrite' }) ?? 'granted') === 'granted';

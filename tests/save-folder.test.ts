@@ -80,6 +80,13 @@ test('halves of a crashed visit go away, whole files and strange ones stay', asy
   d.files.set('чужое.mp4', new Blob()); d.files.set('ролик.mp4', new Blob()); crash(undefined, ['ролик.mp4']); await folder.sweep(); assert.deepEqual([...d.files.keys()], ['чужое.mp4']);
   d.files.set('ролик.mp4', new Blob()); crash(undefined, ['ролик.mp4'], 'Другая'); await folder.sweep(); assert.equal(d.files.size, 2, 'another folder was chosen since then');
 });
+test('a browser that keeps nothing for sites still opens the page', async t => {
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => { if (own) Object.defineProperty(globalThis, 'localStorage', own); else Reflect.deleteProperty(globalThis, 'localStorage'); });
+  Object.defineProperty(globalThis, 'localStorage', { get() { throw fail('SecurityError'); }, configurable: true });
+  const d = disk('Готовые');
+  assert.equal(await createSaveFolder(holding(d.handle)).save([{ name: 'a.mp4', blob: new Blob(['a']) }]), 'Готовые');
+});
 test('the length of a series is remembered, nonsense is one', () => {
   const kept = new Map<string, string>(), store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
   assert.equal(readSeries('a', store), 1); writeSeries('a', 0, store); assert.equal(readSeries('a', store), 0);

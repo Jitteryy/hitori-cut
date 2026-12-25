@@ -121,7 +121,7 @@ const GIVE_UP = 3;
 /** A router that starts anew or a source that refuses for a while must not end a night of work: so long a chain waits before every new try, almost an hour in all. */
 const AWAY = [30, 60, 120, 300, 600, 600, 600, 600].map(seconds => seconds * 1000);
 /** A cover that takes longer is not worth waiting for. */
-const DRAWING = 210_000;
+const DRAWING = 270_000;
 /** The check opens a few frames. A decoder that says nothing for so long never will. */
 const CHECKING = 120_000;
 

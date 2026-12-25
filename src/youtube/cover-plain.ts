@@ -31,18 +31,21 @@ const sheet = (width: number, height: number): Context => {
 /** Bright, colourful and full of edges: that is what is seen in a list of small pictures. */
 function appeal(ctx: Context): number {
   const { width: w, height: h } = ctx.canvas, { data } = ctx.getImageData(0, 0, w, h);
-  let light = 0, colour = 0, edges = 0, burnt = 0;
+  let light = 0, colour = 0, edges = 0, burnt = 0, middle = 0;
   for (let y = 1; y < h; y++) for (let x = 1; x < w; x++) {
     const p = (y * w + x) * 4, r = data[p], g = data[p + 1], b = data[p + 2], v = (r + g + b) / 3, left = (data[p - 4] + data[p - 3] + data[p - 2]) / 3, up = (data[p - w * 4] + data[p - w * 4 + 1] + data[p - w * 4 + 2]) / 3;
-    light += v; colour += Math.max(r, g, b) - Math.min(r, g, b); edges += Math.min(60, Math.abs(v - left) + Math.abs(v - up)); if (v > 245) burnt++;
+    const edge = Math.min(60, Math.abs(v - left) + Math.abs(v - up)), vivid = Math.max(r, g, b) - Math.min(r, g, b);
+    light += v; colour += vivid; edges += edge; if (v > 245) burnt++;
+    // The enemy and the light of the shots are in the middle; a cheat paints him in a colour nothing else has.
+    if (Math.abs(x - w / 2) < w * .16 && Math.abs(y - h * .46) < h * .22) middle += edge + vivid * .5;
   }
   const n = w * h; light /= n;
-  return -Math.abs(light - 122) / 40 + colour / n / 45 + edges / n / 14 - burnt / n * 6;
+  return -Math.abs(light - 122) / 40 + colour / n / 70 + edges / n / 24 + middle / (n * .14) / 14 - burnt / n * 6;
 }
 
-/** The part of a recording that is shown: around the crosshair, without the buttons and the map of the game. */
+/** The part of a recording that is shown: close around the crosshair, where the enemy falls. The buttons and the map of the game stay outside. */
 export function closeUp(width: number, height: number, trim = 0): { x: number; y: number; width: number; height: number } {
-  const top = Math.max(trim + .01, .15) * height, tall = Math.min(.8 * height - top, width / (WIDTH / HEIGHT)), wide = tall * WIDTH / HEIGHT;
+  const top = Math.max(trim + .01, .23) * height, tall = Math.min(.74 * height - top, width / (WIDTH / HEIGHT)), wide = tall * WIDTH / HEIGHT;
   return { x: (width - wide) / 2, y: top, width: wide, height: tall };
 }
 

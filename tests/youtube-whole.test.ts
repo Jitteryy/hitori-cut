@@ -188,3 +188,11 @@ test('the texts of a film of several recordings name every one of them, and no s
   assert.match(text.split('\n').slice(0, 4).join('\n'), /https:\/\/t\.me\/hsoftt/, 'seen without a click'); assert.match(text, /Катки по времени:\n0?0:00 /); assert.match(text, /Музыка: Урал, автор песни/); assert.match(text, /синтезирован/); assert.doesNotMatch(text, /Чужой канал|чужое/); for (let i = 0; i < 6; i++) assert.ok(text.includes(`short-video/x${i}`));
   assert.ok(text.length <= 5000); assert.match(tagsOf(project), /катки подряд/); assert.equal(chapterList(project).split('\n').length, 6);
 });
+
+test('a clip that comes out of black and goes back into it is shown without both, a dark cave stays', () => {
+  const fade = (light: number[], extra: Partial<Scan> = {}) => filmOf(match(60, [20, 40], { light, loot: [], ...extra }, { still: [] })).pieces, level = (n: number, v = 90) => Array.from({ length: n }, () => v), ends = (list: ReturnType<typeof fade>) => [list[0].from, list[list.length - 1].to];
+  assert.deepEqual(ends(fade([2, 30, ...level(116), 40, 3])), [1, 59]); assert.deepEqual(ends(fade(level(120))), [0, 59.95]);
+  // Dark for longer than a fade, only a little darker, or with a kill in it: nothing goes.
+  assert.deepEqual(ends(fade([...level(20, 30), ...level(100)])), [0, 59.95]); assert.deepEqual(ends(fade([80, 80, ...level(118)])), [0, 59.95]);
+  assert.equal(ends(fade([2, 30, ...level(118)], { events: [event(1.5), event(40)] }))[0], 0);
+});

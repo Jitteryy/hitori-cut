@@ -40,7 +40,7 @@ const tasks={upload:'Открываю файл',analyze:'Проверяю вид
 export function TaskProgressPanel({kind,progress,onCancel}:{kind:keyof typeof tasks;progress:TaskProgress;onCancel:()=>void}){
   const started=useRef(performance.now());const [elapsed,setElapsed]=useState(0);
   useEffect(()=>{started.current=performance.now();setElapsed(0);const timer=setInterval(()=>setElapsed(performance.now()-started.current),1000);return()=>clearInterval(timer);},[kind]);
-  const share=Math.max(0,Math.min(1,progress.progress)),bar=<progress value={progress.progress} max="1" aria-label="Выполнение операции"/>,said=<span role="status">{progressLabel(progress.message)}</span>,stop=<button type="button" className="btn" onClick={onCancel}>Остановить</button>;
+  const share=Math.max(0,Math.min(1,progress.progress)),bar=<progress value={progress.progress} max="1" aria-label="Выполнение операции"/>,said=<span role="status">{progressLabel(progress.message)}</span>,stop=<button type="button" className="btn" disabled={kind==='export'&&share===1/* the file is finished, only its copy is not */} onClick={onCancel}>Остановить</button>;
   if(kind!=='export')return <section className="task-panel stage-note" aria-label="Текущая обработка"><div><strong>{tasks[kind]}</strong>{said}</div>{bar}<div>{stop}</div></section>;
   return <section className="task-panel" data-whole aria-label="Текущая обработка"><div className="auto-working">
     <strong>{Math.round(share*100)}%</strong><h2>{tasks.export}</h2><p>{said}</p>{bar}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
-import { listVideos, saveVideo, loadVideo, deleteVideo } from '../src/video-archive';
+import { byTitle, listVideos, saveVideo, loadVideo, deleteVideo, videoTitle } from '../src/video-archive';
 
 function setup() {
   Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new IDBFactory() });
@@ -93,4 +93,14 @@ test('racing saves respect total byte limit without eviction', async () => {
   await deleteVideo(saved[0].id);
   await saveVideo(blob, 'new', 20);
   assert.equal((await listVideos()).length, 4);
+});
+
+test('sorting by name follows what stands under the pictures, not the date in front of it', () => {
+  const names = ['YouTube 24.12.2026 21-00-07 Трое против одного.mp4', 'Автомонтаж 09.12.2026 18-00-07 Ждал его за дверью.mp4', 'Автомонтаж 02.12.2026 12-00-07 Я бы так не смог.mp4',
+    'Автомонтаж 01.12.2026 09-30-00 Ждал его за дверью.mp4', 'Автомонтаж 30.11.2026 23-00-07 Один патрон остался.mp4', 'Арена 2.mp4', 'Арена 10.mov'];
+  const sorted = names.map(name => ({ name })).sort(byTitle).map(video => video.name);
+  assert.deepEqual(sorted.map(videoTitle), ['Арена 2', 'Арена 10', 'Ждал его за дверью', 'Ждал его за дверью', 'Один патрон остался', 'Трое против одного', 'Я бы так не смог']);
+  // The list comes newest first, and equal captions keep that order.
+  assert.deepEqual(sorted.slice(2, 4), [names[1], names[3]]);
+  assert.equal(videoTitle('Автомонтаж 24.12.2026 03-00-07.mp4'), 'Автомонтаж 24.12.2026 03-00-07');
 });

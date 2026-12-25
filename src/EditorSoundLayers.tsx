@@ -1,6 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from 'react';
 import type {RefObject} from 'react';
 import type {SoundLayer} from './contracts';
+import {layerStart} from './project';
 import {loadSound,type SavedSound} from './sound-library';
 import {Glyph,type GlyphName} from './ui/Glyph';
 
@@ -82,7 +83,7 @@ export function useEditorSoundLayers(options:Options){
     align:(id:string)=>{
       const time=latest.current.positionRef?.current??latest.current.position??0;
       if(!Number.isFinite(time)||duration<=0)return;
-      const start=Math.max(0,Math.min(300,Math.floor(time*1000)/1000,duration-.001));
+      const start=layerStart(Math.floor(time*1000)/1000,duration-.001);
       onChange(layers.map(l=>l.soundId===id?{...l,start}:l));
     },
     add:(sound:SavedSound)=>{if(layers.length<3&&!ids.includes(sound.id))onChange([...layers,{soundId:sound.id,name:sound.name,start:0,volume:.5}]);},
@@ -109,7 +110,7 @@ function EditorSoundLayers({model,disabled=false}:{model:Model;disabled?:boolean
     {!layers.length?<p>Нажми на три точки у звука слева и выбери «Наложить», чтобы он лёг отдельной дорожкой.</p>:<ul>{layers.map(l=><li key={l.soundId}>
       <div className="layer-name"><strong title={l.name}>{l.name}</strong><button type="button" className="icon-button" disabled={disabled} title="Убрать слой" aria-label={'Убрать слой: '+l.name} onClick={()=>model.remove(l.soundId)}><Glyph name="trash" size={16}/></button></div>
       <VolumeSlider label="Громкость" kind="music" glyph="music-notes" name={'Громкость слоя: '+l.name} value={l.volume} disabled={disabled} onChange={volume=>model.edit(l.soundId,{volume})}/>
-      <div className="layer-start"><label><span>Начало, с</span><input type="number" min="0" max={duration||0} step="0.1" disabled={disabled||!duration} value={l.start} aria-label={'Начало слоя в секундах: '+l.name} onChange={e=>{const n=e.currentTarget.valueAsNumber;if(Number.isFinite(n)||!e.currentTarget.value)model.edit(l.soundId,{start:bound(Number.isFinite(n)?n:0,duration)});}}/></label>
+      <div className="layer-start"><label><span>Начало, с</span><input type="number" min="0" max={layerStart(Infinity,duration)||0} step="0.1" disabled={disabled||!duration} value={l.start} aria-label={'Начало слоя в секундах: '+l.name} onChange={e=>{const n=e.currentTarget.valueAsNumber;if(Number.isFinite(n)||!e.currentTarget.value)model.edit(l.soundId,{start:layerStart(Number.isFinite(n)?n:0,duration)});}}/></label>
         <button type="button" className="btn mix-align" disabled={disabled||!duration} aria-label={'Начать от курсора: '+l.name} title="Начать там, где сейчас курсор" onClick={()=>model.align(l.soundId)}>От курсора</button></div>
       {info[l.soundId]?.error&&<p className="warn-line" role="status">{info[l.soundId].error}</p>}
       {duration>0&&l.start>=duration&&<p className="warn-line">Слой начинается после конца ролика. Уменьши начало.</p>}

@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch} from '../src/editor-ui';
+import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch,afterListRead,giveOut} from '../src/editor-ui';
 import {DEFAULT_SETTINGS} from '../src/project';
 test('download names retain source identity, quality and the enabled user logo',()=>{
   assert.equal(exportFileName(['My game.mp4'],DEFAULT_SETTINGS),'My game-1080p60-hsoftt.mp4');
@@ -9,6 +9,14 @@ test('download names retain source identity, quality and the enabled user logo',
   assert.ok(!exportFileName(['a:b?c\\d/thing.mp4'],DEFAULT_SETTINGS).match(/[<>:"/\\|?*\u0000-\u001f]/));
   assert.ok(exportFileName(['x'.repeat(500)+'.mp4'],DEFAULT_SETTINGS).length<130);
   assert.ok(exportFileName([],DEFAULT_SETTINGS).startsWith('video-'));
+});
+test('a finished MP4 is given out before its copy is made, so a slow or full archive cannot hold it back',async()=>{
+  const steps:string[]=[];let copied=()=>{};
+  const issue=giveOut(()=>steps.push('file'),()=>new Promise<void>(resolve=>{steps.push('copy');copied=resolve;}));
+  assert.deepEqual(steps,['file','copy'],'the file is out although the copy is not ready');
+  copied();assert.equal(await issue,undefined);
+  assert.equal(await giveOut(()=>steps.push('file'),async()=>{throw new Error('Архив заполнен.');}),'Архив заполнен.');
+  assert.equal(steps.at(-1),'file');
 });
 test('one-click MP4 defaults to the highest supported quality in either orientation',()=>{
   for(const format of ['landscape','vertical'] as const){
@@ -47,4 +55,14 @@ test('actionable hints distinguish memory, unsupported file reads and output val
   assert.match(exportErrorHint('WORKERFS is unavailable; memory-copy fallback limited')!,/Chrome/);
   assert.match(exportErrorHint('Full output video track verification failed; no partial result')!,/Неполный/);
   assert.equal(exportErrorHint('Автор ограничил доступ к видео'),null);
+});
+test('reading the project list again never takes back a failed save; its own complaint goes when the list is read',()=>{
+  const failed={text:'В браузере недостаточно места.'};
+  assert.deepEqual(afterListRead(failed),failed);
+  assert.deepEqual(afterListRead(failed,'Браузер не смог открыть локальные проекты.'),failed);
+  const unread=afterListRead(null,'Браузер не смог открыть локальные проекты.');
+  assert.equal(unread?.text,'Браузер не смог открыть локальные проекты.');
+  assert.equal(afterListRead(unread),null);
+  assert.equal(afterListRead(unread,'Всё ещё нет.')?.text,'Всё ещё нет.');
+  assert.equal(afterListRead(null),null);
 });

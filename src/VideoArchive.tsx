@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {getVideoMetadata} from './analyze';
-import {type ArchivedVideo, listVideos, saveVideo, loadVideo, deleteVideo} from './video-archive';
+import {type ArchivedVideo, byTitle, listVideos, saveVideo, loadVideo, deleteVideo, videoTitle as title} from './video-archive';
 import ArchiveFrame, {frameShape} from './ArchiveFrame';
 import {Glyph} from './ui/Glyph';
 import {Monitor, timecode} from './ui/Monitor';
@@ -11,13 +11,10 @@ type Props = {
   onUseInEditor: (file: File) => Promise<void>;
   onOpenEditor?: () => void;
 };
-const byName = new Intl.Collator('ru', {numeric: true, sensitivity: 'base'});
 const lengths = {all: 'Все', short: 'До минуты', long: 'Длиннее'};
 type Preview = {id: string; url: string};
 const date = new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit'});
 const dayOf = (at: number) => new Date(at).toLocaleDateString('ru-RU', {day:'numeric', month:'short', ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : {year:'numeric'})}).replace('.', '');
-/** Without the extension and without the date that the montage puts before the caption: it stands below anyway. */
-const title = (name: string) => { const bare = name.replace(/\.(mp4|webm|mov|m4v|mkv)$/i, ''); return bare.replace(/^\p{L}+ \d\d\.\d\d\.\d{4} \d\d-\d\d-\d\d /u, '') || bare; };
 /** Until the frame is here: the site makes short videos upright and long ones wide. */
 const guess = (item: ArchivedVideo) => frameShape(item.id) ?? (item.duration > 90 ? 16 / 9 : 9 / 16);
 const LIMIT = 4 * 1024 ** 3;
@@ -172,7 +169,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
   const used = (items ?? []).reduce((sum, item) => sum + item.size, 0);
   const visible = (items ?? []).filter(item => length === 'all' || (length === 'short' ? item.duration < 60 : item.duration >= 60));
   if (sort === 'old') visible.reverse();
-  if (sort === 'name') visible.sort((a,b) => byName.compare(a.name, b.name));
+  if (sort === 'name') visible.sort(byTitle);
   if (sort === 'size') visible.sort((a,b) => b.size - a.size);
   if (sort === 'duration') visible.sort((a,b) => b.duration - a.duration);
   const shown = preview && items?.find(item => item.id === preview.id);

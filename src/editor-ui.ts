@@ -10,10 +10,21 @@ export function isLivePreviewPatch(patch:Partial<EditSettings>,current?:Pick<Edi
   });
 }
 
+/** What the project window says in red; ofList: only its list could not be read. */
+export type ShelfProblem={text:string;ofList?:boolean}|null;
+/** The list is read again on every return to the window and takes back only its own complaint: a failed save, opening or removal is said nowhere else. */
+export const afterListRead=(said:ShelfProblem,failure=''):ShelfProblem=>said&&!said.ofList?said:failure?{text:failure,ofList:true}:null;
+
 export function exportFileName(names:readonly string[],settings:Pick<EditSettings,'resolution'|'fps'|'logoOpacity'>):string{
   const raw=names[0]?.replace(/\.[^.]+$/,'')||'video';
   const clean=Array.from(raw.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/[. ]+$/g,'').trim()).slice(0,90).join('')||'video';
   return `${clean}${names.length>1?'-plus-'+(names.length-1):''}-${settings.resolution}p${settings.fps}${(settings.logoOpacity||0)>0?'-hsoftt':''}.mp4`;
+}
+
+/** A finished video goes to the person first and is copied after that: a slow or full archive may cost the copy, never the file. Returns why there is no copy. */
+export async function giveOut(give:()=>void,copy:()=>Promise<unknown>):Promise<string|undefined>{
+  give();
+  try{await copy();}catch(error){return error instanceof Error?error.message:String(error);}
 }
 
 export function elapsedLabel(milliseconds:number):string{

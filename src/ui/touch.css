@@ -3,7 +3,7 @@
   .btn,.quiet,.primary,.export-button{min-height:44px}
   .icon-button,.dismiss-tool,.transport .icon-button,.transport .feed-pager .icon-button,.feed-used .icon-button,.source-keys .icon-button,.cut-bar .tool,.cut-bar .cut-controls .tool{width:44px;height:44px}
   .switch>button,.switch.wide>button{height:44px}.topbar .switch{padding:2px}
-  .chip{min-height:44px;border-radius:22px}.more button{min-height:46px}
+  .chip{min-height:44px;border-radius:22px}.more>button{min-height:46px}
   /* Smaller than 16 px the page jumps into the field and stays enlarged. */
   select,textarea,input:not([type=range],[type=checkbox],[type=radio],[type=file],[type=color]){min-height:44px;font-size:16px!important}
   /* Words and switches keep their size, only the place that answers grows. */
@@ -23,5 +23,7 @@
   .feed-track input{height:44px;padding-top:24px}.montage-transport>input[type=range]{top:-34px;height:44px;padding-top:24px}.archive-viewer .monitor-view{grid-template-rows:minmax(0,1fr) 44px;row-gap:0}
 }
 @media(pointer:coarse) and (max-width:600px){.feed-pager{display:none}}
+/* The time and five keys of 44 px need 350 px, 363 in a film of more than ten minutes: on a narrower phone the last one, the whole screen, would lie beyond the edge. */
+@media(pointer:coarse) and (max-width:365px){:is(.desk,.feed) .transport:not(.montage-transport) .icon-button{width:11vw}}
 .on-phone{display:none}.start>.lack{font-size:14px}
 @media(pointer:coarse) and (hover:none){.start>.on-phone{display:block;font-size:13px;color:var(--text-3)}}

@@ -63,7 +63,8 @@ async function metadata(file: File, kind: 'audio' | 'video', signal?: AbortSigna
   const media = document.createElement(kind);
   const url = URL.createObjectURL(file);
   try {
-    media.preload = 'metadata';
+    // Asked for the length alone, the browser reports the first picture as ready without having looked at it.
+    media.preload = kind === 'video' ? 'auto' : 'metadata';
     await waitMedia(media, 'loadedmetadata', METADATA_TIMEOUT, signal, () => { media.src = url; media.load(); });
     if (!Number.isFinite(media.duration) || media.duration <= 0) throw new Error('В этом файле не записана длина видео. Пересохрани его в MP4 с H.264.');
     // The head of a file that was never copied to the end promises a picture that is not there, and the editor stayed black.

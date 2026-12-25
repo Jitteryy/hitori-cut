@@ -4,7 +4,7 @@
 .desk .timeline{grid-column:1/-1}
 
 .bin{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--edge)}
-.bin-make{display:grid;gap:var(--s2);padding:var(--s3) var(--s3) var(--s2)}.bin-make{grid-template-columns:1fr 1fr}.bin-make .tall{grid-column:1/-1;padding:0 8px;font-size:14px}.bin-make .btn:not(.tall){padding:0 6px}
+.bin-make{display:grid;gap:var(--s2);padding:var(--s3) var(--s3) var(--s2)}.bin-make{grid-template-columns:repeat(2,minmax(0,1fr))}.bin-make .tall{grid-column:1/-1;padding:0 8px;font-size:14px}.bin-make .btn:not(.tall){padding:0 6px}
 .bin-title{display:flex;align-items:baseline;justify-content:space-between;padding:var(--s3) var(--s4) 6px}.bin-title h2{font-size:var(--f2);font-weight:600;letter-spacing:0;color:var(--text-2)}.bin-title span{font-size:var(--f2);color:var(--text-3)}
 /* Without the buttons above it the title stands on one line with the tabs of the other side. */
 .bin-title:first-child{align-items:center;height:44px;margin-bottom:var(--s2);padding:0 var(--s4);border-bottom:1px solid var(--edge)}.bin-title:first-child h2{color:var(--text);font-size:13px}
@@ -77,7 +77,7 @@
 .word-edit{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);padding:var(--s3);border-radius:var(--r2);background:var(--panel)}.word-edit>:first-child{grid-column:1/-1}
 
 /* YouTube */
-.bin-make.one{grid-template-columns:1fr}.switch.wide>button{flex:1;justify-content:center;padding:0 4px;height:30px}
+.bin-make.one{grid-template-columns:minmax(0,1fr)}.switch.wide>button{flex:1;justify-content:center;padding:0 4px;height:30px}
 .film-words-go{display:grid;gap:8px}.film-words ol{padding:var(--s4);display:grid;gap:10px}.film-words li label{display:grid;grid-template-columns:38px minmax(0,1fr);gap:8px;align-items:start}.film-words li label>span{padding-top:9px;color:var(--text-3);font-size:12px}.film-words textarea{field-sizing:content;resize:none;font-size:13px}.film-words li[data-changed] textarea{box-shadow:inset 0 0 0 1.5px var(--signal)}.film-words li small{padding-left:46px}
 .film .post{max-height:calc(12.5lh + 22px);overflow:auto}
 .film-order .film-sound{margin-top:var(--s1)}
@@ -114,7 +114,10 @@
 .playhead{position:absolute;top:0;bottom:-4px;left:0;width:1px;background:var(--signal);z-index:2;pointer-events:none}.playhead::before{content:'';position:absolute;top:0;left:-5px;width:11px;height:13px;background:var(--signal);clip-path:polygon(0 0,100% 0,100% 58%,50% 100%,0 58%)}.playhead:focus-visible{outline-offset:4px}
 
 @media(max-width:1180px){.desk{grid-template-columns:200px minmax(0,1fr) 300px}.level{display:none}}
-@media(max-width:1000px) and (min-width:861px){.desk{grid-template-columns:minmax(0,1fr) 300px}.bin{display:none}}
+/* The narrow panel: words wrap instead of running over its edge. */
+@media(max-width:1180px) and (min-width:861px){.bin-make>.btn{white-space:normal}.bin-make>.btn:not(.tall){padding:0 3px}.bin-make>.tall>svg,.bin-make:not(.one)>.btn>svg{display:none}.bin-more,.bin-more .field{min-width:0}}
+/* Half of a wide screen: the panel with the main button and the finished videos stays. */
+@media(max-width:1000px) and (min-width:861px){.desk{grid-template-columns:184px minmax(0,1fr) 300px}}
 @media(max-height:760px) and (min-width:861px){.lane,.timeline-names span{height:28px}.timeline-names [data-kind=video],.lane[data-kind=video]{height:46px}.timeline-names [data-kind=voice],.lane[data-kind=voice]{height:34px}.block b{line-height:28px}.lane[data-kind=voice] .block b{line-height:34px}
   /* The window of a small laptop: the start fits without scrolling, and under the buttons there is room for the finished videos. */
   .stage>.start{gap:var(--s2);width:min(560px,calc(100% - 40px));padding:var(--s3) 0}.stage>.start>h2{font-size:var(--f5)}.stage>.start>p{max-width:60ch;font-size:var(--f3)}.stage>.start .btn.tall{min-height:46px}
@@ -137,3 +140,5 @@
 /* After a crash or a restart, over every page. */
 .resume{position:fixed;left:50%;bottom:28px;z-index:40;transform:translateX(-50%);width:min(520px,calc(100% - 32px));display:grid;gap:12px;padding:16px 18px;border-radius:var(--r3);background:var(--panel);box-shadow:var(--pop);animation:lift var(--calm) var(--ease)}
 .resume>div{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s3)}.resume span{color:var(--text-2)}
+@media(max-width:860px){.resume{left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));width:auto;transform:none;animation-name:rise}}
+@media(max-width:860px) and (max-height:480px){.resume{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:10px 10px 10px 18px}}

@@ -30,5 +30,3 @@ export function blackBorders(looks: readonly Uint8Array[], width: number, height
 export function insideBorders(width: number, height: number, { left, top, right, bottom }: Borders): Rect {
   return { x: width * left, y: height * top, width: width * (1 - left - right), height: height * (1 - top - bottom) };
 }
-/** The game's picture without its lowest strip. */
-export const aboveLine = (picture: Rect): Rect => ({ ...picture, height: picture.height * (1 - GAME_LINE) });

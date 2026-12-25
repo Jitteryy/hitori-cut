@@ -44,8 +44,19 @@ const NOT_LOADED = 'Не загрузилась часть сайта, кото�
 const abortError = () => new DOMException('Разбор остановлен.', 'AbortError');
 /** Asked before the button is pressed, and once more before a file is opened. */
 export const canScan = (): boolean => ![typeof VideoDecoder, typeof OffscreenCanvas, typeof Worker].includes('undefined');
-/** Runs in its own thread, so the page stays quick; stopping kills the thread at once. */
-export function scanVideo(file: File, id: string, signal: AbortSignal, onProgress: (progress: number) => void): Promise<Scan> {
+/** Seconds until a script that did not come is asked for again. */
+const AGAIN = [3, 10];
+/** Runs in its own thread, so the page stays quick; stopping kills the thread at once. A connection lost for a moment does not end a series of videos: the thread is begun again. */
+export async function scanVideo(file: File, id: string, signal: AbortSignal, onProgress: (progress: number) => void): Promise<Scan> {
+  for (let time = 0; ; time++) try { return await scanOnce(file, id, signal, onProgress); } catch (error) {
+    if (!(error instanceof ScanProblem) || error.message !== NOT_LOADED || time >= AGAIN.length) throw error;
+    await new Promise<void>((resolve, reject) => {
+      const stop = () => { clearTimeout(timer); reject(abortError()); }, timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, AGAIN[time] * 1000);
+      signal.addEventListener('abort', stop, { once: true });
+    });
+  }
+}
+function scanOnce(file: File, id: string, signal: AbortSignal, onProgress: (progress: number) => void): Promise<Scan> {
   if (signal.aborted) return Promise.reject(abortError());
   if (!canScan()) return Promise.reject(new ScanProblem('browser'));
   return new Promise((resolve, reject) => {

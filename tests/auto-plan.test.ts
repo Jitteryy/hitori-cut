@@ -134,6 +134,20 @@ test('a draft needs at least two results and no more guesses than scenes with a 
   assert.equal(grounded(draft([6,14,22,30,38,46].map(t=>event(t,'action')))),false);
   assert.equal(grounded(draft([event(6),event(20),event(34)])),true);
 });
+test('knocks alone make no reel, one kill among them does',()=>{
+  const knocks=[4,10,16,22,28,34,40,46].map(t=>event(t,'knock'));
+  assert.deepEqual(planEdits([footage(knocks)],LENGTH,30),[]);assert.deepEqual(DRAFT_TASTES.flatMap(taste=>planEdits([footage(knocks)],LENGTH,30,taste,24).filter(grounded)),[]);
+  const edits=planEdits([footage([...knocks.slice(0,7),event(46)])],LENGTH,30,DEFAULT_TASTE,24);assert.ok(edits.length&&edits.every(e=>e.eliminations===1));
+});
+test('a scene begins before the first shot, and one that is cut in the middle of the shooting only fills what the others cannot',()=>{
+  // Two kills right after a cut: their first shots are not in the recording any more.
+  const times=[4,10,16,22,28,34,40,46],late=[16,34],shots=[{start:0,end:15.1},{start:15.1,end:33.1},{start:33.1,end:60}],early=(e:ReturnType<typeof planEdits>[number])=>e.segments.every((s,i)=>s.start<e.scenes[i].events[0].start-.05);
+  const edits=planEdits([footage(times.map(t=>event(t,'elimination',{confidence:late.includes(t)?1:.9})),{shots})],LENGTH,30);
+  assert.ok(edits.length&&early(edits[0]),JSON.stringify(edits[0]?.scenes.map(s=>s.first)));
+  const few=planEdits([footage([4,10,16,34,40].map(t=>event(t)),{shots})],LENGTH,30,{...DEFAULT_TASTE,look:2.2,maxTail:1.3});assert.ok(few.length&&!early(few[0]),'better than no reel');
+  // A long burst, and a scope that opens where the piece would begin: the edge moves away from it, but not behind the first shot.
+  for(let jump=11.2;jump<12.4;jump+=.05){const long=footage([event(16,'elimination',{start:12.07,calm:2.21}),...[4,26,34,42,50].map(t=>event(t))],{jumps:[jump]});for(const e of planEdits([long],LENGTH,30))e.scenes.forEach((s,i)=>{if(s.first===16&&i)assert.ok(e.segments[i].start<12.07,`${jump}: ${e.segments[i].start}`);});}
+});
 test('squad results, cut-off results and foreign transitions never enter an edit',()=>{
   const shots=[{start:0,end:9.8},{start:10,end:24},{start:24.3,end:60}];
   const scenes=findScenes(footage([event(5,'elimination',{own:false}),event(10.2),event(15),event(24.05),event(30)],{shots}));
@@ -275,6 +289,12 @@ test('the words cover neither the result nor the logo, and a small recording is 
 test('somebody\'s subtitles that stay in the picture are not covered by ours',()=>{
   const source=[{width:1556,height:720}],free=chooseLook(source,[]).captions!.y,moved=chooseLook(source,[],'auto',[{top:.72,bottom:.79}]).captions!.y;
   assert.ok(free>.7&&free<.8);assert.ok(moved<.72/(1-STATUS_LINE)||moved-.04>.79/(1-STATUS_LINE),`${moved}`);
+});
+test('the words never go over the crosshair, even when everything below it is taken',()=>{
+  for(const top of [.5,.54,.56,.58,.6,.62])for(const [cut,bars] of [[0,{top:0,bottom:0}],[.15,{top:0,bottom:0}],[0,{top:.1,bottom:.1}],[0,{top:0,bottom:.1}]] as const){
+    const look=chooseLook([{width:1556,height:720}],[{left:.42,top,right:.58,bottom:.9}],'auto',[],false,cut,bars),from=look.cutTop??0,aim=((bars.top+1-bars.bottom)/2-from)/(1-from-look.cutBottom!);
+    assert.ok(look.fit==='crop'||bars.bottom);if(look.fit==='crop')assert.ok(look.captions!.y-.042>aim+.015,`${top} ${cut}: ${look.captions!.y} over ${aim}`);
+  }
 });
 test('the preview, the canvas and FFmpeg share one picture',()=>{
   const box=pictureWindow(1080,1920,960,430,'blur',.75);

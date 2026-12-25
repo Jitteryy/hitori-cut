@@ -40,10 +40,12 @@ export class ScanProblem extends Error {
 }
 
 const abortError = () => new DOMException('Разбор остановлен.', 'AbortError');
+/** Asked before the button is pressed, and once more before a file is opened. */
+export const canScan = (): boolean => ![typeof VideoDecoder, typeof OffscreenCanvas, typeof Worker].includes('undefined');
 /** Runs in its own thread, so the page stays quick; stopping kills the thread at once. */
 export function scanVideo(file: File, id: string, signal: AbortSignal, onProgress: (progress: number) => void): Promise<Scan> {
   if (signal.aborted) return Promise.reject(abortError());
-  if (typeof VideoDecoder === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') return Promise.reject(new ScanProblem('browser'));
+  if (!canScan()) return Promise.reject(new ScanProblem('browser'));
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' });
     let timer: ReturnType<typeof setTimeout>;

@@ -35,13 +35,15 @@ test('a clip whose FFmpeg was killed on the way is not taken for a whole one', a
 });
 
 const file = path.join(room, 'fights.json'), id = (name: string) => '3x' + name.padStart(13, '0');
-/** One run of the job over clips with names of one letter, the newest first. A server answers with a status, with a file that is too large or not at all. Returns the clips that were asked for, in turn. */
-async function run(answers: Record<string, number | 'large' | null>) {
+mock.timers.enable({ apis: ['Date'] });
+/** One run of the job over clips with names of one letter, the newest first. A server answers with a status, with a file that is too large or not at all, at once or after three minutes. Returns the clips that were asked for, in turn. */
+async function run(answers: Record<string, number | 'large' | 'hangs' | null>) {
   writeFileSync(path.join(room, 'library.json'), JSON.stringify({ items: Object.keys(answers).map((name, i) => ({ id: id(name), p: `https://cdn.test/${name}.mp4`, n: 100 - i })) }));
   let asked = '';
   const network = mock.method(globalThis, 'fetch', async (url: URL) => {
     const name = url.pathname.slice(1, -4), answer = answers[name]; asked += name;
-    if (answer === null) throw new TypeError('fetch failed');
+    if (answer === 'hangs') mock.timers.tick(180_000);
+    if (answer === 'hangs' || answer === null) throw new TypeError('fetch failed');
     return answer === 'large' ? new Response('', { headers: { 'content-length': String(500 * 1024 * 1024) } }) : new Response('', { status: answer });
   });
   try { await main(room); } finally { network.mock.restore(); }
@@ -53,10 +55,10 @@ test('no clip is given up because the connection failed, however often', async (
   rmSync(file, { force: true });
   // Three rounds in which other servers do answer.
   for (const [good, asked] of [['x', 'abx'], ['y', 'yab'], ['z', 'zab']]) assert.equal(await run({ a: null, b: 503, [good]: 200 }), asked);
-  // Now both wait behind the others. One of them, in turn, tells whether the connection is back, the rest would only cost time.
-  assert.equal(await run({ a: null, b: 503, c: 404 }), 'ca');
-  assert.equal(await run({ a: null, b: 503, c: 404 }), 'cb');
-  assert.equal(await run({ a: 200, b: 200, c: 404 }), 'cab');
+  // Now both wait behind the others. One that hangs is enough there for a round, the next time it goes last.
+  assert.equal(await run({ a: 'hangs', b: 503, c: 404 }), 'ca');
+  assert.equal(await run({ a: 'hangs', b: 503, c: 404 }), 'cba');
+  assert.equal(await run({ a: 200, b: 200, c: 404 }), 'cba');
   assert.equal(await run({ a: 200, b: 200, c: 404 }), '', 'two are read, the third is gone');
 });
 test('a clip that is gone, too large or broken is given up after three rounds', async () => {
@@ -64,14 +66,13 @@ test('a clip that is gone, too large or broken is given up after three rounds', 
   for (let i = 0; i < 3; i++) assert.equal(await run({ a: 404, b: 410, c: 'large', d: 200, e: 403 }), 'abcde');
   assert.equal(await run({ a: 404, b: 410, c: 'large', d: 200, e: 403 }), 'e'); broken = '';
 });
-test('a round in which nothing at all could be read ends with an error, so that somebody looks at it', async () => {
+test('a round in which nothing could be read ends with an error, so that somebody looks at it', async () => {
   rmSync(file, { force: true });
-  await assert.rejects(run(six(null)), /No clip could be read/);
+  // Whatever the servers say: hardly ever are all clips gone at once.
+  for (const answer of [null, 404]) await assert.rejects(run(six(answer)), /No clip could be read/, String(answer));
+  broken = 'streams'; await assert.rejects(run(six(200)), /No clip could be read/, 'FFmpeg does not work here'); broken = '';
   assert.equal(existsSync(file), false, 'nothing counts against the clips');
-  // Clips that are gone are no outage, neither are servers that were silent before.
-  const silent = (names: string) => writeFileSync(file, JSON.stringify({ version: 1, clips: Object.fromEntries([...names].map(name => [id(name), { r: 0, z: 3 }])) }));
-  silent('g'); assert.equal(await run({ ...six(404), g: null }), 'abcdefg');
-  silent('abcdef'); assert.equal(await run(six(null)), 'a');
-  // The servers answer again, but FFmpeg does not work here.
-  silent('abcdef'); broken = 'streams'; await assert.rejects(run(six(200)), /No clip could be read/); broken = '';
+  // Clips that wait at the end of the queue are no news.
+  writeFileSync(file, JSON.stringify({ version: 1, clips: Object.fromEntries([...'abcdef'].map(name => [id(name), { r: 0, z: 3 }])) }));
+  assert.equal(await run(six(null)), 'abcdef');
 });

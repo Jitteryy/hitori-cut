@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import test,{after,before,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {addSetup,addTunes,EMPTY_KIT,joinTunes,kitVolumes,MAX_TUNES,openKit,pickSetupFiles,readable,readKit,tunesAmong,withTune,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from '../src/auto/kit';
+import {addSetup,addTunes,EMPTY_KIT,joinTunes,kitVolumes,MAX_TUNES,openKit,readable,sortSetupFiles,readKit,tunesAmong,withTune,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from '../src/auto/kit';
 import {keepChange,lostNote,shotsNote,soundChange,volumeLabel,wishOf} from '../src/auto/tunes';
 import {deleteSound,listSounds,saveSound} from '../src/sound-library';
 
@@ -47,22 +47,16 @@ test('a lost tune gives way to the next one and never stops the reel',async()=>{
   assert.equal(lostNote(none.lost!),'Мелодий «мелодия b», «мелодия c» больше нет в браузере. Ролик выйдет без музыки.');
 });
 
-test('from one pile of files come the narration, its words and the tunes',async()=>{
-  const words=file('слова.json',wordsFile(voice(hash('speech')))),pile=[file('night drive.mp3'),file('readme.txt'),file('clip.mp4'),file('запись 7.mp3','speech'),words];
-  const picked=await pickSetupFiles(pile);
-  assert.equal(picked.voice?.name,'запись 7.mp3','the words know their recording');assert.deepEqual(picked.tunes.map(f=>f.name),['night drive.mp3']);assert.deepEqual(picked.words,[words]);
-  // The name decides where the words are missing or belong to something else.
-  for(const other of [[],[file('слова.json',wordsFile(voice(hash('другая'))))],[file('x.json','{}')]]){
-    const named=await pickSetupFiles([file('night drive.mp3'),file('voice.mp3'),...other]);
-    assert.equal(named.voice?.name,'voice.mp3');assert.deepEqual(named.tunes.map(f=>f.name),['night drive.mp3']);
-  }
-  const two=await pickSetupFiles([file('voice.mp3','speech'),file('voice старая.mp3'),file('фон.mp3'),words]);
-  assert.equal(two.voice?.name,'voice.mp3');assert.deepEqual(two.tunes.map(f=>f.name),['фон.mp3'],'another narration is not music');
-  assert.deepEqual(await pickSetupFiles([file('readme.txt'),file('clip.mp4')]),{voice:null,words:[],tunes:[]});
-  const unread=await pickSetupFiles([file('voice.mp3'),file('фон.mp3'),words],async()=>{throw new Error('no crypto');});
-  assert.equal(unread.voice?.name,'voice.mp3');
-  // Big songs are not read when the first guess is right.
-  let read=0;await pickSetupFiles([file('a.mp3'),file('b.mp3'),file('voice.mp3','speech'),words],async f=>{read++;return hash(await f.text());});assert.equal(read,1);
+test('from one pile of files come the narrations, their words and the tunes',async()=>{
+  const long=(f:File)=>Promise.resolve(/drive|фон/.test(f.name)?114:18),words=file('слова.json',wordsFile(voice(hash('speech'))));
+  const pile=await sortSetupFiles([file('night drive.mp3'),file('readme.txt'),file('clip.mp4'),file('запись 7.mp3','speech'),file('запись 8.mp3'),words],long);
+  assert.deepEqual(pile.voices.map(v=>[v.file.name,v.sure]),[['запись 7.mp3',true],['запись 8.mp3',false]],'the words know their recording, of the other only the length speaks');
+  assert.deepEqual(pile.tunes.map(f=>f.name),['night drive.mp3']);assert.deepEqual(pile.words,[words]);
+  const two=await sortSetupFiles([file('voice.mp3'),file('voice старая.mp3'),file('фон.mp3'),file('короткий бит music.mp3')],long);
+  assert.deepEqual([two.voices.map(v=>v.file.name),two.tunes.map(f=>f.name)],[['voice старая.mp3','voice.mp3'],['короткий бит music.mp3','фон.mp3']],'another narration is not music');
+  assert.deepEqual(await sortSetupFiles([file('readme.txt'),file('clip.mp4')],long),{packs:[],voices:[],words:[],tunes:[],problems:[]});
+  const unread=await sortSetupFiles([file('voice.mp3'),file('фон.mp3'),words],long,async()=>{throw new Error('no crypto');});assert.equal(unread.voices[0].sure,true);
+  assert.equal((await sortSetupFiles([file('фон.mp3')],long)).voices.length,1,'a sound chosen alone is meant to be the narration');
 });
 test('names are readable and only fitting sounds of the library are offered',()=>{
   assert.equal(readable('night_drive.mp3'),'night drive');assert.equal(readable('Song 2.0.final.WAV'),'Song 2.0.final');assert.equal(readable('.mp3'),'Мелодия');
@@ -92,8 +86,8 @@ test('the narration and the tunes are taken in one go and remembered',async()=>{
   assert.match(note!,/«битый» не добавилась/);
   assert.equal((await listSounds()).find(s=>s.id===kit.tunes[0].soundId)?.name,'night drive 114с');
   // The next folder adds its tunes and does not change what is playing.
-  const again=await addSetup([speech,words,file('ночь 60с.mp3')],go,quiet);
-  assert.deepEqual(again.kit.tunes.map(t=>t.name),['night drive 114с','ночь 60с']);assert.equal(again.note,undefined);
+  const again=await addSetup([speech,words,file('ночь 75с.mp3')],go,quiet);
+  assert.deepEqual(again.kit.tunes.map(t=>t.name),['night drive 114с','ночь 75с']);assert.equal(again.note,undefined);
 });
 test('a tune that was added by hand plays at once, a wrong file is explained',async()=>{
   writeKit({...withVoice(EMPTY_KIT,voice(hash('speech'))),tunes:[tune('b')],music:{on:false,volume:1}});
@@ -117,7 +111,8 @@ test('a tune added for the long video is offered in the reel and does not change
 test('a wrong choice of the narration is explained and saves nothing',async()=>{
   await assert.rejects(addSetup([file('night drive 114с.mp3')],go,quiet),/похоже на мелодию.*114 секунд.*Сначала нужна озвучка/);
   await assert.rejects(addSetup([file('voice 4с.mp3')],go,quiet),/от 6 до 60 секунд\. Эта длится 4/);
-  await assert.rejects(addSetup([file('one 18с.mp3'),file('two 90с.mp3')],go,quiet),/Не понимаю, где озвучка/);
+  await assert.rejects(addSetup([file('one 118с.mp3'),file('two 90с.mp3')],go,quiet),/только музыка.*нужна озвучка/);
+  await assert.rejects(addSetup([file('сломан.hitori-sounds')],go,quiet),/«сломан.hitori-sounds» не открылся/);
   await assert.rejects(addSetup([file('clip.mp4'),file('a.json')],go,quiet),/Здесь нет озвучки/);
   assert.deepEqual([await listSounds(),readKit()],[[],EMPTY_KIT]);
 });

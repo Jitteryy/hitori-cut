@@ -9,15 +9,16 @@ import { createLoudness } from './gunfire';
 import { BUILT_IN_PHRASES, isBuiltIn, MAX_PHRASE, MAX_PHRASES } from './titles';
 import { DEFAULT_LOOK } from './plan';
 import { DEFAULT_INVITE, DEFAULT_POST, MAX_POST, readInvite, type Invite } from './invite';
+import { isPack, openVoicePack } from './voice-pack';
 
 /** The words belong to one exact recording: the sound ID is a hash of the file. */
-export type VoiceKit = { soundId: string; name: string; duration: number; /** Average level of the speech, in decibels. */ level: number; words: SubtitleWord[] };
+export type VoiceKit = { soundId: string; name: string; duration: number; /** Average level of the speech, in decibels. */ level: number; words: SubtitleWord[]; /** It stays in the list and takes no turns. */ off?: true };
 export type Tune = { soundId: string; name: string };
 /** How loud a track is: 1 is the automatic balance, 0 is silence, 2 the most. */
 export type Track = { on: boolean; volume: number };
 /** Everything the one button needs. Chosen once, kept in this browser. */
 export type Kit = {
-  /** The current voice first. Earlier ones keep their corrected words. */
+  /** They take turns, one in a reel. */
   voices: VoiceKit[];
   /** Tunes for the background, the current one first. */
   tunes: Tune[];
@@ -29,8 +30,8 @@ export type Kit = {
   counter: boolean; invite: Invite; post: string;
 };
 export type KitStore = Pick<Storage, 'getItem' | 'setItem'>;
-const KEY = 'hitori-cut:auto-kit:v1', MAX_VOICES = 5, AUTO: Track = { on: true, volume: 1 };
-export const MAX_TUNES = 8, MIN_TUNE = 15, MAX_TRACK = 2;
+const KEY = 'hitori-cut:auto-kit:v1', AUTO: Track = { on: true, volume: 1 };
+export const MAX_VOICES = 24, MAX_TUNES = 8, MIN_TUNE = 15, MAX_TRACK = 2;
 export const MIN_VOICE = 6, MAX_VOICE = 60, MIN_LOOK = .5, MAX_LOOK = 2.5;
 export const EMPTY_KIT: Kit = { voices: [], tunes: [], music: AUTO, shots: AUTO, logoOpacity: DEFAULT_LOGO_OPACITY, frame: 'auto', effects: true, phrases: [...BUILT_IN_PHRASES], look: DEFAULT_LOOK, counter: true, invite: DEFAULT_INVITE, post: DEFAULT_POST };
 
@@ -40,7 +41,7 @@ const label = (value: unknown) => typeof value === 'string' ? value.trim().slice
 function parseVoice(value: unknown): VoiceKit | null {
   const v = value as Partial<VoiceKit> | null;
   if (!v || !soundId(v.soundId) || !label(v.name) || !between(v.duration, 1, 3600)) return null;
-  try { return { soundId: v.soundId, name: label(v.name), duration: v.duration, level: between(v.level, -100, 0) ? v.level : -18, words: parseVoiceSubtitles({ soundId: v.soundId, words: v.words }).words }; }
+  try { return { soundId: v.soundId, name: label(v.name), duration: v.duration, level: between(v.level, -100, 0) ? v.level : -18, words: parseVoiceSubtitles({ soundId: v.soundId, words: v.words }).words, ...(v.off === true ? { off: true as const } : {}) }; }
   catch { return null; }
 }
 function parseTunes(value: unknown): Tune[] {
@@ -57,7 +58,8 @@ export function readKit(store: KitStore | undefined = globalThis.localStorage): 
   try { const value = JSON.parse(store?.getItem(KEY) ?? '{}'); if (value && typeof value === 'object') raw = value; } catch { /* Damaged settings start over; the sounds stay in the library. */ }
   const phrases = Array.isArray(raw.phrases) ? raw.phrases.filter((p): p is string => typeof p === 'string' && !!p.trim()).map(p => p.slice(0, MAX_PHRASE)).slice(0, MAX_PHRASES) : [];
   return {
-    voices: (Array.isArray(raw.voices) ? raw.voices : []).slice(0, MAX_VOICES).flatMap(v => parseVoice(v) ?? []),
+    // Earlier only the first one was used, the others were former narrations that had kept their words.
+    voices: (Array.isArray(raw.voices) ? raw.voices : []).slice(0, MAX_VOICES).flatMap(v => parseVoice(v) ?? []).map((v, i) => raw.turns === true || !i ? v : { ...v, off: true as const }),
     // Earlier there was one tune, and it was kept in `music`.
     tunes: parseTunes(raw.tunes ?? [raw.music]), music: parseTrack(raw.music), shots: parseTrack(raw.shots),
     logoOpacity: between(raw.logoOpacity, 0, 1) ? raw.logoOpacity : EMPTY_KIT.logoOpacity,
@@ -68,10 +70,23 @@ export function readKit(store: KitStore | undefined = globalThis.localStorage): 
   };
 }
 export function writeKit(kit: Kit, store: KitStore | undefined = globalThis.localStorage): void {
-  try { store?.setItem(KEY, JSON.stringify(kit)); }
+  try { store?.setItem(KEY, JSON.stringify({ ...kit, turns: true })); }
   catch { throw new Error('Браузер не сохранил настройки автомонтажа. Проверь, что сайту разрешено хранить данные.'); }
 }
-export const withVoice = (kit: Kit, voice: VoiceKit): Kit => ({ ...kit, voices: [voice, ...kit.voices.filter(v => v.soundId !== voice.soundId)].slice(0, MAX_VOICES) });
+/** A known narration keeps its place, a new one stands at the end. */
+export const withVoice = (kit: Kit, voice: VoiceKit): Kit => ({ ...kit, voices: kit.voices.some(v => v.soundId === voice.soundId) ? kit.voices.map(v => v.soundId === voice.soundId ? voice : v) : [...kit.voices, voice].slice(0, MAX_VOICES) });
+/** The narrations that are switched on. The last one cannot be silenced: without a narration there is no reel. */
+export const speaking = (voices: readonly VoiceKit[]): readonly VoiceKit[] => { const on = voices.filter(v => !v.off); return on.length ? on : voices; };
+/**
+ * Whose turn it is: the one that was silent for the longest time comes first. New ones stand in the order of their IDs, which are hashes:
+ * a mixed order, but always the same one, so the page can name the next narration beforehand. Of equal ones the least alike goes first,
+ * so another speaker with another text follows. `failed` has just not fitted anything and waits for the others.
+ */
+export function voiceTurns(voices: readonly VoiceKit[], reels: readonly { voice?: string }[], failed: ReadonlySet<string> = new Set()): VoiceKit[] {
+  const spoken = reels.map(r => r.voice), last = voices.find(v => v.soundId === spoken[spoken.length - 1])?.name.split(' / ') ?? [];
+  const rank = (v: VoiceKit) => ({ v, failed: Number(failed.has(v.soundId)), used: spoken.lastIndexOf(v.soundId), alike: v.name.split(' / ').filter(part => last.includes(part)).length });
+  return speaking(voices).map(rank).sort((a, b) => a.failed - b.failed || a.used - b.used || a.alike - b.alike || (a.v.soundId < b.v.soundId ? -1 : 1)).map(r => r.v);
+}
 
 /** The tune becomes the current one and is heard. */
 export const withTune = (kit: Kit, tune: Tune): Kit => ({ ...kit, tunes: [tune, ...kit.tunes.filter(t => t.soundId !== tune.soundId)].slice(0, MAX_TUNES), music: { on: true, volume: kit.music.volume || 1 } });
@@ -80,20 +95,21 @@ export const kitVolumes = ({ shots, music }: Pick<Kit, 'shots' | 'music'>): { sh
 
 /** Something of the setup is gone or was never chosen. The text says what exactly to do. */
 export class KitProblem extends Error {}
-export type KitFiles = { voice: VoiceKit; voiceFile: File; tune?: { file: File; name: string; soundId: string }; /** Tunes that are gone from the browser. The next one plays, or none. */ lost?: string[] };
-/** Without the narration there is no reel. Without a tune there is one, so a lost tune only gives way to the next. */
-export async function openKit(kit: Kit, load: (id: string) => Promise<File> = loadSound): Promise<KitFiles> {
-  const voice = kit.voices[0];
-  if (!voice) throw new KitProblem('Сначала выбери озвучку. Это нужно сделать один раз.');
-  let voiceFile: File;
-  try { voiceFile = await load(voice.soundId); }
-  catch { throw new KitProblem(`Озвучки «${voice.name}» больше нет в браузере. Выбери этот файл ещё раз. Слова и настройки остались.`); }
+export type KitFiles = { voice: VoiceKit; voiceFile: File; tune?: { file: File; name: string; soundId: string }; /** Tunes that are gone from the browser. The next one plays, or none. */ lost?: string[]; /** Narrations that are gone. The next one speaks. */ gone?: string[] };
+/** Without the narration there is no reel: a lost one gives its turn to the next. Without a tune there is one, so a lost tune only gives way to the next. */
+export async function openKit(kit: Kit, load: (id: string) => Promise<File> = loadSound, turns: readonly VoiceKit[] = speaking(kit.voices)): Promise<KitFiles> {
+  if (!turns.length) throw new KitProblem('Сначала выбери озвучку. Это нужно сделать один раз.');
+  const silent: string[] = [];
+  let voice = turns[0], voiceFile: File | undefined;
+  for (voice of turns) { try { voiceFile = await load(voice.soundId); break; } catch { silent.push(voice.name); } }
+  if (!voiceFile) throw new KitProblem(`${silent.length > 1 ? `Озвучек больше нет в браузере: ${silent.length}. Выбери их файл` : `Озвучки «${voice.name}» больше нет в браузере. Выбери этот файл`} ещё раз. Слова и настройки остались.`);
+  const gone = silent.length ? { gone: silent } : {};
   const lost: string[] = [];
   if (kit.music.on) for (const tune of kit.tunes) {
-    try { return { voice, voiceFile, tune: { file: await load(tune.soundId), ...tune }, ...(lost.length ? { lost } : {}) }; }
+    try { return { voice, voiceFile, ...gone, tune: { file: await load(tune.soundId), ...tune }, ...(lost.length ? { lost } : {}) }; }
     catch { lost.push(tune.name); }
   }
-  return { voice, voiceFile, ...(lost.length ? { lost } : {}) };
+  return { voice, voiceFile, ...gone, ...(lost.length ? { lost } : {}) };
 }
 
 const WORDS_FORMAT = 'hitori-cut-voice-words';
@@ -122,29 +138,45 @@ async function measureVoice(file: File): Promise<number> {
   return speechLevel(mono, audio.sampleRate);
 }
 
-const AUDIO = /\.(mp3|wav|m4a|aac|ogg|opus|flac)$/i, VOICE_NAME = /voice|voise|озвуч|голос|narrat/i;
+const AUDIO = /\.(mp3|wav|m4a|aac|ogg|opus|flac)$/i, VOICE_NAME = /voice|voise|озвуч|голос|narrat/i, TUNE_NAME = /музык|мелоди|минус|music|melody|tune|beat|track|phonk|фонк|instrumental/i;
 const isAudio = (file: File) => file.type.startsWith('audio/') || AUDIO.test(file.name);
 /** `night_drive.mp3` is read as `night drive`. */
 export const readable = (name: string): string => name.replace(AUDIO, '').replace(/[_\s]+/g, ' ').trim().slice(0, 160) || 'Мелодия';
 const soundIdOf = async (file: File) => 'sound-' + Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())), b => b.toString(16).padStart(2, '0')).join('');
-/** From a folder or several files take the narration, its words and the tunes. Pictures and videos are not read at all. */
-export async function pickSetupFiles(files: readonly File[], idOf: (file: File) => Promise<string> = soundIdOf): Promise<{ voice: File | null; words: File[]; tunes: File[] }> {
-  const sounds = files.filter(isAudio), named = sounds.filter(f => VOICE_NAME.test(f.name)), words = files.filter(f => /\.json$/i.test(f.name) && f.size < 1024 * 1024);
-  let voice: File | null = null;
-  if (sounds.length > 1 && words.length) {
-    const spoken = new Set((await Promise.all(words.map(async f => parseWordsFile(await f.text())?.sound))).filter(id => id !== undefined));
-    // The words know their recording. One with the right name is most likely the one, so the big songs are rarely read.
-    if (spoken.size) for (const file of [...named, ...sounds.filter(f => !named.includes(f))].slice(0, 30)) if (file.size < 60e6 && spoken.has(await idOf(file).catch(() => ''))) { voice = file; break; }
+/** The way to the file inside the folder that was chosen or dropped. */
+const pathOf = (file: File) => (file.webkitRelativePath || file.name).replaceAll('\\', '/');
+/** `Энергичный 1/Текст 3.mp3` lies among others with the same name, so its folder belongs to the name. The chosen folder itself says little about a file with a name of its own. */
+export function voiceName(file: File): string {
+  const way = pathOf(file).split('/'), name = readable(way[way.length - 1]), inside = way[way.length - 2];
+  return inside && (way.length > 2 || /^\D{0,12}\d{1,3}$/.test(name)) ? `${readable(inside)} / ${name}`.slice(0, 160) : name;
+}
+/** What was put aside by the person stays aside. */
+const ASIDE = /^(стар(ое|ые|ая)|old|архив|archive|брак|не то)$/i, MOST = 200;
+const inOrder = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+export type Pile = { packs: File[]; words: File[]; /** `sure` by the name, by the words or because it was chosen alone. Otherwise only the length says so. */ voices: { file: File; seconds: number; sure: boolean }[]; tunes: File[]; problems: string[] };
+/**
+ * From a folder or several files take the narrations, their words and the tunes. Pictures and videos are not read at all. A song is longer than
+ * a narration, so without a telling name the length decides; and what turns out to have no speech in it becomes a tune.
+ */
+export async function sortSetupFiles(files: readonly File[], lengthOf: (file: File) => Promise<number>, idOf: (file: File) => Promise<string> = soundIdOf): Promise<Pile> {
+  const list = [...files].filter(f => !pathOf(f).split('/').slice(1, -1).some(part => ASIDE.test(part.trim()))).sort((a, b) => inOrder.compare(pathOf(a), pathOf(b)));
+  const words = list.filter(f => /\.json$/i.test(f.name) && f.size < 1024 * 1024), sounds = list.filter(f => isAudio(f) && !isPack(f)), pile: Pile = { packs: list.filter(isPack), words, voices: [], tunes: [], problems: [] };
+  const spoken = new Set((await Promise.all(words.map(async f => parseWordsFile(await f.text())?.sound))).filter(id => id !== undefined));
+  for (const file of sounds.slice(0, MOST)) {
+    let seconds: number;
+    try { seconds = await lengthOf(file); } catch (error) { if ((error as Error)?.name === 'AbortError') throw error; pile.problems.push(`«${readable(file.name)}» не добавилась. ${messageOf(error)}`); continue; }
+    const fits = seconds >= MIN_VOICE && seconds <= MAX_VOICE, named = VOICE_NAME.test(file.name) && !TUNE_NAME.test(file.name);
+    const sure = named || sounds.length === 1 || fits && (VOICE_NAME.test(pathOf(file)) && !TUNE_NAME.test(file.name) || spoken.size > 0 && spoken.has(await idOf(file).catch(() => '')));
+    // Another narration must never play under the narration, so nothing named like a voice becomes a tune by itself.
+    if (sure || fits && !TUNE_NAME.test(file.name)) pile.voices.push({ file, seconds, sure }); else pile.tunes.push(file);
   }
-  voice ??= named[0] ?? (sounds.length === 1 ? sounds[0] : null);
-  // Another narration must never play under the narration, so nothing named like a voice becomes a tune by itself.
-  return { voice, words, tunes: sounds.filter(f => f !== voice && !named.includes(f)) };
+  return pile;
 }
 
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 type Report = (message: string) => void;
 /** What came out of the chosen files. The note tells what was left out. */
-export type Added = { kit: Kit; note?: string; /** The tunes that were chosen, also when one was in the list before. */ tunes?: Tune[] };
+export type Added = { kit: Kit; note?: string; /** How many narrations came in. */ voices?: number; /** The tunes that were chosen, also when one was in the list before. */ tunes?: Tune[] };
 const checkVoice = (duration: number) => {
   if (duration > MAX_VOICE * 1.5) throw new Error(`Это похоже на мелодию: она длится ${Math.round(duration)} секунд. Сначала нужна озвучка, от ${MIN_VOICE} до ${MAX_VOICE} секунд. Мелодию можно выбрать вместе с ней.`);
   if (duration < MIN_VOICE || duration > MAX_VOICE) throw new Error(`Озвучка должна быть от ${MIN_VOICE} до ${MAX_VOICE} секунд. Эта длится ${Math.round(duration)}.`);
@@ -152,19 +184,42 @@ const checkVoice = (duration: number) => {
 // Ask the browser not to clear the library when the disk runs low.
 const keepForever = () => void globalThis.navigator?.storage?.persist?.().catch(() => {});
 
-/** Saves the voice, finds or recognises its words, and makes it the current one. Tunes that were chosen with it are taken too. */
+class NoSpeech extends Error {}
+/** Takes whatever was chosen: one file with everything, a folder, or many sounds at once. Narrations are kept with their words, and tunes that lie beside them are taken too. */
 export async function addSetup(files: readonly File[], signal: AbortSignal, report: Report): Promise<Added> {
-  const { voice: file, words, tunes } = await pickSetupFiles(files);
-  if (!file) throw new Error(files.some(isAudio) ? 'Не понимаю, где озвучка. Выбери её одну или назови файл «voice».' : 'Здесь нет озвучки. Нужен звуковой файл: MP3, WAV или M4A.');
-  report('Читаю озвучку…');
-  const duration = await readSoundDuration(file, signal);
-  signal.throwIfAborted();
-  checkVoice(duration);
-  const kit = await useVoice(await saveSound(file, duration, file.name.replace(/\.[^.]+$/, '')), file, words, signal, report);
-  if (!tunes.length) return { kit };
-  const { saved, problems } = await saveTunes(tunes, signal, report), all = joinTunes(readKit(), saved);
-  writeKit(all);
-  return { kit: all, note: problems[0] };
+  report('Читаю файлы…');
+  const pile = await sortSetupFiles(files, file => readSoundDuration(file, signal)), problems = [...pile.problems], tunes: { file: File; name: string }[] = pile.tunes.map(file => ({ file, name: readable(file.name) }));
+  const voices: { file: File; name: string; seconds?: number; sure: boolean; words?: SubtitleWord[]; off?: true }[] = [];
+  for (const pack of pile.packs) try {
+    for (const { file, name, use, words, off } of await openVoicePack(pack, { signal, onProgress: (done, total) => report(`Открываю файл с озвучками: ${done} из ${total}`) })) {
+      const seconds = use ? undefined : await readSoundDuration(file, signal).catch(() => 0);
+      if (use === 'voice' || seconds && seconds >= MIN_VOICE && seconds <= MAX_VOICE) voices.push({ file, name, seconds, sure: use === 'voice', words, off }); else tunes.push({ file, name: readable(name) });
+    }
+  } catch (error) { signal.throwIfAborted(); problems.push(`«${pack.name}» не открылся. ${messageOf(error)}`); }
+  voices.push(...pile.voices.map(v => ({ ...v, name: voiceName(v.file) })));
+  if (!voices.length && (!tunes.length || !readKit().voices.length)) throw new Error(problems[0] ?? (tunes.length ? 'Это только музыка. Сначала нужна озвучка, мелодию можно выбрать вместе с ней.' : 'Здесь нет озвучки. Нужен файл с озвучками, MP3, WAV или M4A.'));
+  let added = 0, failed = 0;
+  for (const [i, voice] of voices.entries()) {
+    const say = (message: string) => report(voices.length > 1 ? `Озвучка ${i + 1} из ${voices.length}. ${message}` : message);
+    say('Читаю…');
+    try {
+      const seconds = voice.seconds ?? await readSoundDuration(voice.file, signal);
+      checkVoice(seconds);
+      if (readKit().voices.length >= MAX_VOICES) { const id = await soundIdOf(voice.file); if (!readKit().voices.some(v => v.soundId === id)) { problems.push(`Помещается ${MAX_VOICES} озвучки, остальные не взял. Убери лишние и добавь ещё раз.`); break; } }
+      await useVoice(await saveSound(voice.file, seconds, voice.name), voice.file, pile.words, signal, say, voice);
+      added++; failed = 0;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof NoSpeech && !voice.sure) { tunes.push({ file: voice.file, name: readable(voice.file.name) }); continue; }
+      problems.push(voices.length > 1 ? `«${voice.name}» не добавилась. ${messageOf(error)}` : messageOf(error));
+      // The model that hears the words does not load, or the storage is full: the others would fail alike.
+      if (++failed >= 3) break;
+    }
+  }
+  if (!readKit().voices.length) throw new Error(problems[0] ?? 'В этих файлах не слышно речи. Выбери озвучку.');
+  if (tunes.length) { const { saved, problems: more } = await saveTunes(tunes, signal, report); problems.push(...more); writeKit(joinTunes(readKit(), saved)); }
+  if (!added && !tunes.length && problems.length) throw new Error(problems[0]);
+  return { kit: readKit(), voices: added, note: problems.length > 2 ? `${problems[0]} И ещё не добавилось: ${problems.length - 1}.` : problems.join(' ') || undefined };
 }
 /** The tune the person listens to now stays the current one, the new ones stand after it. */
 export const joinTunes = (kit: Kit, tunes: readonly Tune[]): Kit => ({ ...kit, tunes: [...kit.tunes, ...tunes.filter(t => !kit.tunes.some(x => x.soundId === t.soundId))].slice(0, MAX_TUNES) });
@@ -172,19 +227,18 @@ export const joinTunes = (kit: Kit, tunes: readonly Tune[]): Kit => ({ ...kit, t
 export async function addTunes(files: readonly File[], signal: AbortSignal, report: Report, aside = false): Promise<Added> {
   const sounds = files.filter(isAudio);
   if (!sounds.length) throw new Error('Нужен звуковой файл: MP3, WAV или M4A.');
-  const { saved, problems, short } = await saveTunes(sounds, signal, report);
+  const { saved, problems, short } = await saveTunes(sounds.map(file => ({ file, name: readable(file.name) })), signal, report);
   if (!saved.length) throw new Error(problems[0] ?? (short ? `Мелодия слишком короткая. Нужно хотя бы ${MIN_TUNE} секунд.` : 'Это озвучка, она уже стоит. Выбери файл с музыкой.'));
   const kit = aside ? joinTunes(readKit(), saved) : [...saved].reverse().reduce(withTune, readKit());
   writeKit(kit);
   return { kit, note: problems[0], tunes: saved };
 }
-async function saveTunes(files: readonly File[], signal: AbortSignal, report: Report): Promise<{ saved: Tune[]; problems: string[]; short: boolean }> {
+async function saveTunes(files: readonly { file: File; name: string }[], signal: AbortSignal, report: Report): Promise<{ saved: Tune[]; problems: string[]; short: boolean }> {
   const voices = new Set(readKit().voices.map(v => v.soundId)), saved: Tune[] = [], problems: string[] = [];
   let short = false;
   // A folder may hold hundreds of sounds: after enough tunes the rest is not even opened.
-  for (const file of files.slice(0, 60)) {
+  for (const { file, name } of files.slice(0, 60)) {
     if (saved.length >= MAX_TUNES) break;
-    const name = readable(file.name);
     report(`Добавляю мелодию «${name}»…`);
     try {
       const duration = await readSoundDuration(file, signal);
@@ -198,21 +252,23 @@ async function saveTunes(files: readonly File[], signal: AbortSignal, report: Re
   if (saved.length) keepForever();
   return { saved, problems, short };
 }
-export async function useVoice(sound: SavedSound, file: File, words: readonly File[], signal: AbortSignal, report: Report): Promise<Kit> {
+/** Finds or recognises the words of a narration and puts it among those that take turns. `given` is what a file with everything said about it. */
+export async function useVoice(sound: SavedSound, file: File, words: readonly File[], signal: AbortSignal, report: Report, given: { name?: string; words?: SubtitleWord[]; off?: true } = {}): Promise<Kit> {
   checkVoice(sound.duration);
   const kit = readKit(), known = kit.voices.find(v => v.soundId === sound.id);
-  let list: SubtitleWord[] | undefined;
+  let list = given.words;
   for (const item of words) { const parsed = parseWordsFile(await item.text()); if (parsed?.sound === sound.id) list = parsed.words; }
   list ??= known?.words;
   if (!list) {
     report('Распознаю слова. В первый раз загрузится модель, 225 МБ…');
     const { transcribeVoice } = await import('../transcribe');
     const heard = await transcribeVoice(file, signal, report);
-    if (!heard.length) throw new Error('В этой озвучке не слышно речи. Проверь, тот ли файл выбран.');
+    // A narration has two or three words a second. A song gives now and then one.
+    if (heard.length < Math.max(1, sound.duration * .5)) throw new NoSpeech('В этой озвучке не слышно речи. Проверь, тот ли файл выбран.');
     list = suggestAccents(tidyWords(createRecognizedSubtitles(sound.id, heard, undefined, readSubtitleDictionary()).words));
   }
   signal.throwIfAborted();
-  const next = withVoice(readKit(), { soundId: sound.id, name: sound.name, duration: sound.duration, level: known?.level ?? await measureVoice(file), words: list });
+  const next = withVoice(readKit(), { soundId: sound.id, name: given.name ?? sound.name, duration: sound.duration, level: known?.level ?? await measureVoice(file), words: list, ...(given.off ? { off: true as const } : {}) });
   signal.throwIfAborted();
   writeKit(next);
   keepForever();

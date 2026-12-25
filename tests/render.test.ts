@@ -9,7 +9,7 @@ import {
   MAX_FALLBACK_BYTES, buildAudioProbeCommand, buildClipCommand, buildConcatManifest, buildFinalCommand, buildSoundCommand,
   buildVideoFilter, getOutputDimensions, isAudioStreamLog, validateExportRequest,
   buildNativeClipCommand, fullVideoBitrate, FULL_INTERMEDIATE_LIMIT, parseProbeDuration, validateFullOutputDuration,
-  validateFullVideoTrackMetadata,
+  validateFullVideoTrackMetadata, soundEdges, soundSpans,
 } from '../src/render';
 
 function settings(patch: Partial<EditSettings> = {}): EditSettings {
@@ -627,4 +627,62 @@ test('a piece that begins while the picture stands still shows it for as long as
     if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
     else Reflect.deleteProperty(globalThis, 'self');
   }
+});
+
+test('the sound of the game goes on through pieces that continue each other, by both encoders', async () => {
+  const require = createRequire(import.meta.url), oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) }), log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    const run = (...args: string[]) => { ff.reset(); assert.equal(ff.exec(...args), 0, log.slice(-8).join('\n')); };
+    const listen = (path: string) => {
+      run('-i', path, '-map', '0:a:0', '-af', 'pan=mono|c0=c0', '-f', 'f32le', '-y', 'sound.raw');
+      const bytes = ff.FS.readFile('sound.raw'); return new Float32Array(bytes.slice().buffer);
+    };
+    run('-f', 'lavfi', '-i', 'color=gray:s=128x72:r=30:d=3', '-f', 'lavfi', '-i', 'sine=frequency=100:sample_rate=48000:duration=3', '-af', 'volume=4', '-g', '15', '-c:v', 'libx264', '-c:a', 'aac', 'game.mp4');
+    const original = listen('game.mp4');
+    for (const fps of [30, 60] as const) {
+      // Three pieces that are one stretch of the game from .7 to 1.664 s, and a real jump after them. None of them lasts whole pictures.
+      const own = settings({ keepFullVideo: true, videoCuts: true, fit: 'crop', fps }), sources = [source({ duration: 3 })];
+      const { clips } = validateExportRequest(request({ sources, settings: own, segments: [[.7, .211], [.911, .353], [1.264, .4], [2.3, .25]].map(([start, duration], i) => segment({ id: `piece ${i}`, start, duration })) }));
+      const spans = soundSpans(clips, fps);
+      for (const native of [true, false]) {
+        const heard: number[] = [];
+        for (const [i, clip] of clips.entries()) {
+          const options = { outputPath: 'piece.mov', segment: clip.segment, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio: true, settings: own, edges: soundEdges(clips, i), sound: spans[i] };
+          if (native) run('-f', 'lavfi', '-i', `color=gray:s=128x72:r=${fps}`, '-frames:v', String(clip.frames), '-c:v', 'libx264', '-y', 'picture.mp4');
+          run('-y', ...native ? buildNativeClipCommand({ ...options, inputPath: 'picture.mp4', originalAudioPath: 'game.mp4' }) : buildClipCommand({ ...options, inputPath: 'game.mp4' }));
+          const sound = listen('piece.mov');
+          assert.equal(sound.length, clip.contentFrames / fps * 48000);
+          heard.push(...sound);
+        }
+        // Between the fades at the two real ends it is the recording itself, sample for sample.
+        let worst = 0, at = 0;
+        for (let n = 600; n < .95 * 48000; n++) { const off = Math.abs(heard[n] - original[33600 + n]); if (off > worst) [worst, at] = [off, n / 48000]; }
+        assert.ok(worst < .02, `${native ? 'browser' : 'software'} at ${fps}: off by ${worst.toFixed(3)} at ${at.toFixed(4)} s`);
+      }
+    }
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+  }
+});
+
+test('a piece after a jump keeps its own sound, and a long row of joined pieces never drifts from the picture', () => {
+  const row = (parts: [number, number, string?][]) => parts.map(([start, duration, sourceId = 'recording'], i) => segment({ id: String(i), start, duration, sourceId }));
+  const own = settings({ keepFullVideo: true, videoCuts: true }), sources = [source({ duration: 60 }), source({ id: 'other', duration: 60 })];
+  const plan = (parts: [number, number, string?][]) => validateExportRequest(request({ sources, settings: own, segments: row(parts) })).clips;
+  // Jumps: another place, another recording that goes on at the same time, another place of that one.
+  const jumps = plan([[1, .511], [4, .733], [4.733, .4, 'other'], [7, .3, 'other']]);
+  soundSpans(jumps, 30).forEach(({ start, duration }, i) => {
+    assert.equal(start, jumps[i].segment.start);
+    assert.ok(duration <= jumps[i].segment.duration + 1e-9 && duration > jumps[i].segment.duration - 1 / 30);
+  });
+  const joined = plan(Array.from({ length: 80 }, (_, i): [number, number] => [3 + i * .213, .213])), spans = soundSpans(joined, 30);
+  spans.forEach(({ start, duration }, i) => {
+    assert.ok(Math.abs(start - joined[i].segment.start) < 1 / 30 + 1e-9, `piece ${i} is ${start - joined[i].segment.start} s off`);
+    if (i) assert.ok(Math.abs(start - spans[i - 1].start - spans[i - 1].duration) < 1e-9);
+  });
+  assert.ok(Math.abs(spans[79].start + spans[79].duration - (3 + 80 * .213)) < 1e-6);
 });

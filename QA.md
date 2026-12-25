@@ -7,6 +7,10 @@
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
 
+## One button for YouTube (v2.2.0)
+
+@@QA22@@
+
 ## Narrations take turns, reels in a row (v2.1.0)
 
 **Sixteen narrations in one file.** The words of fifteen new recordings were recognised with the site's own model, compared with the written texts and snapped to the sound. The file with all sixteen and the tune (14.9 MB) was opened in Chrome through the same button a person uses: every narration came with its words, no model was downloaded.

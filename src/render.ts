@@ -487,27 +487,38 @@ export async function warmEncoder(onProgress?: ProgressCallback, signal?: AbortS
   });
 }
 
-async function execChecked(ff: FFmpeg, args: string[], job: Job, duration: number,
-  onProgress: (fraction: number) => void, timeoutMs = 8 * 60 * 1000): Promise<number | null> {
+/** Without the encoder of the browser a second of video takes up to twenty seconds of work, so a long recording gets all the time
+ * it needs. Only an encoder that has said nothing at all for this long is taken for a stuck one. */
+const SILENT_MS = 8 * 60 * 1000;
+
+export async function execChecked(ff: Pick<FFmpeg, 'on' | 'off' | 'exec'>, args: string[], job: Job, duration: number,
+  onProgress: (fraction: number) => void): Promise<number | null> {
   checkJob(job);
   const logs: string[] = [];
-  let size: number | null = null;
+  let size: number | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+  let stuck: (error: Error) => void = () => {};
+  const silence = new Promise<never>((_, reject) => { stuck = reject; });
+  const alive = () => { clearTimeout(timer); timer = setTimeout(() => stuck(new Error('Локальный кодировщик не отвечает более 8 минут.')), SILENT_MS); };
   const log = ({ message }: LogEvent) => {
+    alive();
     const match = /Lsize=\s*(\d+)\s*(kB|KiB)/.exec(message);
     if (match) size = Number(match[1]) * 1024;
     logs.push(message); if (logs.length > 12) logs.shift();
   };
   const progress = ({ time }: ProgressEvent) => {
+    alive();
     if (Number.isFinite(time)) onProgress(Math.min(0.99, Math.max(0, time / 1_000_000 / duration)));
   };
   ff.on('log', log);
   ff.on('progress', progress);
+  alive();
   try {
-    const status = await ff.exec(args, timeoutMs);
+    const status = await Promise.race([ff.exec(args), silence]);
     checkJob(job);
-    if (status !== 0) throw new Error(`Video encoder failed (exit ${status}, possibly the encoding deadline). ${logs.slice(-6).join('\n')}`);
+    if (status !== 0) throw new Error(`Video encoder failed (exit ${status}). ${logs.slice(-6).join('\n')}`);
     return size;
   } finally {
+    clearTimeout(timer);
     ff.off('log', log);
     ff.off('progress', progress);
   }
@@ -705,7 +716,6 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       for (let i = 0; i < plan.clips.length; i++) {
         checkJob(job);
         const clip = plan.clips[i];
-        const nativeCut = edited || clip.frames > clip.contentFrames;
         let input = await mountInput(clip.source.file);
         let hasAudio = false;
         if (request.settings.gameVolume > 0) {
@@ -727,7 +737,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           native = await nativeEncodeVideo(clip.source.file, {
             width: plan.width, height: plan.height, duration: clip.segment.duration, fps: request.settings.fps,
             framing: { fit: request.settings.fit, cropX: request.settings.cropX, shape: request.settings.pictureShape, cutTop: request.settings.cutTop, cutBottom: request.settings.cutBottom }, videoBitrate, punch: clip.segment.punch, pan: clip.segment.pan, clarity, grade: clip.segment.grade,
-            cut: nativeCut ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
+            cut: { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames },
             logoOpacity:request.settings.logoOpacity, logoY:request.settings.logoY, subtitles: request.subtitles, firstOutputFrame: outputFrame,
             introText, introY: request.settings.introTitle?.y, captions: request.settings.captions, overlay,
             signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
@@ -736,7 +746,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         }
         if (native) {
           await releaseInput();
-          input = await mountInput(native, nativeCut && hasAudio ? clip.source.file : undefined);
+          input = await mountInput(native, hasAudio ? clip.source.file : undefined);
         }
         const logoPath=`${root}/hsoftt.png`;
         if(!native&&logoOpacity(request.settings.logoOpacity)>0&&!files.has(logoPath)){
@@ -757,7 +767,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         const options = { subtitleLayer, overlayLayer, introLayer, inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
           sourceRatio: clip.source.width / clip.source.height, edges: edited ? soundEdges(plan.clips, i) : undefined,
-          originalAudioPath: nativeCut && native && hasAudio ? `${inputDir}/original` : undefined };
+          originalAudioPath: native && hasAudio ? `${inputDir}/original` : undefined };
         const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
           job, clip.duration, fraction => onClipProgress(native ? 0.9 + fraction * 0.1 : fraction));
         await releaseInput();

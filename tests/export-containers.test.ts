@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import test, { mock } from 'node:test';
+import { nativeEncodeVideo } from '../src/native-video-quality.ts';
+import { execChecked } from '../src/render.ts';
+
+const stubs = (values: Record<string, unknown>) => {
+  const old = Object.keys(values).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+  for (const [name, value] of Object.entries(values)) Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  return () => { for (const [name, was] of old) if (was) Object.defineProperty(globalThis, name, was); else Reflect.deleteProperty(globalThis, name); };
+};
+
+test('the fast encoder of the editor opens MP4, MOV, MKV and WebM, whatever their sound; the converter of downloads stays with MP4', async () => {
+  const require = createRequire(import.meta.url);
+  let restore = stubs({ self: { location: { href: 'file:///worker.js' } } });
+  const files = new Map<string, File>();
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) });
+    const log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    for (const [name, video, sound] of [['a.mp4', 'libx264', 'aac'], ['a.mov', 'libx264', 'pcm_s16le'], ['a.mkv', 'libx264', 'libopus'], ['a.webm', 'libvpx', 'libvorbis']]) {
+      ff.reset();
+      assert.equal(ff.exec('-f', 'lavfi', '-i', 'testsrc=s=64x64:r=30:d=1', '-f', 'lavfi', '-i', 'sine=440:r=48000:d=1', '-c:v', video, '-pix_fmt', 'yuv420p', '-c:a', sound, name), 0, log.slice(-8).join('\n'));
+      files.set(name, new File([ff.FS.readFile(name)], name));
+    }
+  } finally { restore(); }
+  // The codecs of the browser are not here: it is enough to see whether the recording gets as far as them.
+  const asked: string[] = [];
+  let encoder = 0;
+  const codec = (answer: boolean, note: (config: { codec: string }) => void) => class { static async isConfigSupported(config: { codec: string }) { note(config); return { supported: answer, config }; } };
+  restore = stubs({ VideoFrame: class {}, OffscreenCanvas: class {}, VideoDecoder: codec(true, config => asked.push(config.codec)), VideoEncoder: codec(false, () => encoder++) });
+  try {
+    const framing = { fit: 'blur' as const, cropX: .5 }, whole = { start: 0, sourceDuration: 1, contentFrames: 30, outputFrames: 30 };
+    for (const [name, file] of files) {
+      encoder = 0;
+      assert.equal(await nativeEncodeVideo(file, { width: 1080, height: 1920, duration: 1, fps: 30, framing, cut: whole, logoOpacity: 0 }), null);
+      assert.ok(encoder > 0, `${name} never reached the encoder`);
+    }
+    assert.equal(asked.length, files.size);
+    encoder = 0;
+    assert.equal(await nativeEncodeVideo(files.get('a.mkv')!, { width: 1080, height: 1080, duration: 1, fps: 60 }), null);
+    assert.equal(encoder, 0);
+  } finally { restore(); }
+});
+
+test('a long recording without the encoder of the browser is not stopped while it moves, a stuck encoder is', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const minute = 60_000, job = { cancelled: false, controller: new AbortController() };
+    /** An encoder that reports once a minute, for so many minutes, and then either ends or falls silent. */
+    const encoder = (minutes: number, ends: boolean) => {
+      const listeners = new Map<string, (event: { message: string } & { time: number; progress: number }) => void>(), limits: (number | undefined)[] = [];
+      return { limits, listeners,
+        on(name: string, listener: never) { listeners.set(name, listener); }, off(name: string) { listeners.delete(name); },
+        exec(_args: string[], timeout?: number) {
+          limits.push(timeout);
+          return new Promise<number>(resolve => {
+            const step = (passed: number) => setTimeout(() => {
+              listeners.get('progress')?.({ time: passed * 4e6, progress: 0, message: '' });
+              if (passed < minutes) step(passed + 1); else if (ends) resolve(0);
+            }, minute);
+            step(1);
+          });
+        } };
+    };
+    const pass = async (minutes: number) => { for (let i = 0; i < minutes; i++) { mock.timers.tick(minute); await Promise.resolve(); } };
+    const working = encoder(75, true), seen: number[] = [];
+    const done = execChecked(working as never, [], job, 300, fraction => seen.push(fraction));
+    await pass(75);
+    assert.equal(await done, null);
+    assert.deepEqual(working.limits, [undefined], 'the encoder got a deadline of its own');
+    assert.equal(working.listeners.size, 0);
+    assert.ok(seen.length === 75 && seen.at(-1) === .99);
+    const stuck = encoder(3, false), failed = assert.rejects(execChecked(stuck as never, [], job, 300, () => {}), /не отвечает/);
+    await pass(12);
+    await failed;
+  } finally { mock.timers.reset(); }
+});

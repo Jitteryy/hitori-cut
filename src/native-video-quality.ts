@@ -20,7 +20,7 @@ export type NativeVideoOptions = {
   width: number; height: number; duration: number; fps: OutputFps;
   /** Explicit renderer framing enables standard 720/1080 output and 30fps. Omission preserves the strict original converter. */
   framing?: NativeFraming;
-  /** Editor cut: render only these source frames, then hold the last one. Gameplay audio is decoded from the original by FFmpeg. */
+  /** A piece of the editor, or its whole recording: render only these source frames, then hold the last one. Gameplay audio, whatever its codec, is decoded from the original by FFmpeg. */
   cut?: { start: number; sourceDuration: number; contentFrames: number; outputFrames: number };
   videoBitrate?: number;
   logoOpacity?: number;
@@ -316,11 +316,12 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
   try {
     report(0, 'Проверка быстрого локального H.264-кодека…');
     const mb = await wait(import('mediabunny'));
-    input = new mb.Input({ formats: [mb.MP4], source: new mb.BlobSource(file, {
+    // Local files only, never HLS/network sources. The converter of downloads copies AAC and stays with MP4. The editor takes
+    // everything a browser plays: without this encoder a longer MKV, MOV or WebM is never finished.
+    input = new mb.Input({ formats: options.framing ? [mb.MP4, mb.QTFF, mb.MATROSKA, mb.WEBM] : [mb.MP4], source: new mb.BlobSource(file, {
       maxCacheSize: 4 * 1024 * 1024,
       handleUnhandledError: error => stop(error),
     }) });
-    // This helper deliberately handles local MP4, never HLS/network sources.
     if (!await wait(input.canRead())) return null;
     const video = await wait(input.getPrimaryVideoTrack());
     if (!video) throw new Error('В файле нет видеопотока.');

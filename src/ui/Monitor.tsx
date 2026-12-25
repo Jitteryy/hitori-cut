@@ -44,7 +44,7 @@ export function Monitor({id,url,label,marks=[],marksName='килл',onVideo,chil
       onTimeUpdate={e=>{setTime(e.currentTarget.currentTime);last.current={id,url,time:e.currentTarget.currentTime};}}
       onLoadedMetadata={e=>{
         const v=e.currentTarget,was=last.current,same=was.id===id&&was.url!==url,at=same&&was.time<v.duration-1?was.time:0;
-        last.current={id,url,time:at};v.volume=level;v.muted=muted;setFailed(false);setLength(v.duration);setTime(at);setPlaying(false);
+        last.current={id,url,time:at};v.volume=level;v.muted=muted;setFailed(false);setLength(v.duration);setTime(at);setPlaying(!v.paused);
         // After a change of the sound the same video goes on from where it was, so the difference is heard at once.
         if(same){v.currentTime=at;void v.play().catch(()=>{});}
       }}/>{failed&&<p className="monitor-failed" role="alert">Браузер не смог открыть это видео. Скачай файл и посмотри его в плеере.</p>}{children}</div>

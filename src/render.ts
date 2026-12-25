@@ -463,7 +463,8 @@ async function loadEncoder(job: Job): Promise<FFmpeg> {
   checkJob(job);
   if (encoder?.loaded) return encoder;
   const { signal } = job.controller;
-  const { FFmpeg } = await answered(import('@ffmpeg/ffmpeg'), signal);
+  const unavailable = (error: unknown) => { checkJob(job); return new Error(`Could not load the local video encoder. Check that ffmpeg assets are cached/available. ${String(error)}`); };
+  const { FFmpeg } = await answered(import('@ffmpeg/ffmpeg'), signal).catch(error => { throw unavailable(error); });
   checkJob(job);
   const ff = new FFmpeg();
   encoder = ff;
@@ -484,8 +485,7 @@ async function loadEncoder(job: Job): Promise<FFmpeg> {
   } catch (error) {
     if (encoder === ff) encoder = null;
     try { ff.terminate(); } catch { /* it never started */ }
-    checkJob(job);
-    throw new Error(`Could not load the local video encoder. Check that ffmpeg assets are cached/available. ${String(error)}`);
+    throw unavailable(error);
   }
   checkJob(job);
   return ff;
@@ -714,7 +714,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         sum + clip.contentFrames / request.settings.fps, 0)) : undefined;
       const introText=request.settings.introTitle?.look==='heavy'?'':activeIntroText(request.settings.introTitle);
       const over=planOverlay(request.settings,request.segments,plan.duration);
-      if(over){overlay=await openOverlay(over,plan.width,plan.height,job.controller.signal);checkJob(job);}
+      if(over){overlay=await answered(openOverlay(over,plan.width,plan.height,job.controller.signal),job.controller.signal);checkJob(job);}
       const introPath=`${root}/intro-title.png`;
       async function prepareIntroLayer(firstFrame:number):Promise<IntroLayer>{
         if(!files.has(introPath)){

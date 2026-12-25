@@ -42,7 +42,7 @@ The upstream Dockerfile/build scripts describe the FFmpeg, x264 and other linked
 
 ## Fonts
 
-Onest, Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest), SIL Open Font License 1.1, and Martian Mono, Copyright 2021 The Martian Mono Project Authors (https://github.com/evilmartians/mono), SIL Open Font License 1.1. Unmodified variable Cyrillic and Latin WOFF2 subsets of Google Fonts are bundled under `public/fonts/`; full licences: `public/licenses/onest-OFL.txt`, `public/licenses/martian-mono-OFL.txt`. Fonts are served locally, not from a runtime CDN.
+Onest, Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest), SIL Open Font License 1.1, and Martian Mono, Copyright 2021 The Martian Mono Project Authors (https://github.com/evilmartians/mono), SIL Open Font License 1.1. Unmodified variable WOFF2 subsets of Google Fonts (Onest Cyrillic and Latin, Martian Mono Latin) are bundled under `public/fonts/`; full licences: `public/licenses/onest-OFL.txt`, `public/licenses/martian-mono-OFL.txt`. Fonts are served locally, not from a runtime CDN.
 
 Icons: paths from Phosphor Icons (https://github.com/phosphor-icons/core), Copyright 2023 Phosphor Icons, MIT, `public/licenses/phosphor-icons-MIT.txt`. Only the ones in use are bundled (`src/ui/glyphs.ts`).
 
@@ -68,11 +68,15 @@ Phrases that are not recorded are read by a small model on the device:
 
 ## Free music of the long video
 
-`public/music/*.ogg` holds eight tunes under CC0 1.0 by HoliznaCC0, Alexander Ehlers (T&T), Joth and Sudocolon, cut into loops. Every tune with the page that proves its licence is in `public/licenses/music-CC0.txt`.
+`public/music/*.ogg` holds eight tunes under CC0 1.0 by HoliznaCC0, Alexander Ehlers (T&T), Joth and Sudocolon, cut into loops. Every tune with the page that proves its licence is in `public/licenses/music-CC0.txt`. One film may use up to three of them; their authors are then named in its description, although CC0 does not ask for it.
 
 ## Cut-out for the YouTube cover
 
 U2-Net (small model `u2netp`) by Xuebin Qin and others, Apache-2.0: https://github.com/xuebinqin/U-2-Net . The unmodified ONNX file comes from https://github.com/danielgatis/rembg/releases/tag/v0.0.0 . The licence is `public/licenses/u2net-Apache-2.0.txt`, size and hash are in `public/models/PROVENANCE.md`. It runs locally in ONNX Runtime Web; no frame leaves the browser.
+
+## Drawn and computed parts of the long video
+
+The posters with their figures and places, the stamps, stickers, comic cards, paper cut-outs and paint are drawn by this project's own code (`src/youtube/cover-poster.ts`, `cover-figures.ts`, `effects-paint.ts`); their letters are Unbounded and Manrope from above. The sounds of the effects are computed in `src/youtube/effects-sound.ts`, the rooms behind the shots in `src/youtube/mix.ts`. No picture, sticker, meme or sound file of anybody else is used for them.
 
 ## Clip judge of the Kuaishou search
 
@@ -97,4 +101,4 @@ If the optional legacy assets are generated, their model files are unchanged; no
 
 Vite, TypeScript, tsx, esbuild and type declarations are development dependencies. Their licenses and exact dependency graph are available in their npm distributions and `package-lock.json`; they are not runtime server services.
 
-No downloaded gameplay, stock footage, songs, paid fonts or third-party logos are shipped with the editor. The gunshots above are the only recorded sounds in it. Test media is synthetic and excluded from the source repository and offline package.
+No downloaded gameplay, stock footage, paid fonts or third-party logos are shipped with the editor. The sounds in it are the gunshots, the eight CC0 tunes and the synthetic narrator named above. Test media is synthetic and excluded from the source repository and offline package.

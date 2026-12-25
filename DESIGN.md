@@ -26,6 +26,9 @@ Every workspace is the same desk: material on the left, the picture in the middl
 - Everything works with the keyboard, focus is always visible, the panels keep their names and roles.
 - On a phone the rail goes to the bottom, the desk becomes one column: picture, tracks, finished videos, settings. Empty tracks and an empty list are not shown there.
 - A film is shown by its cover: in the list, and in the player until play is pressed. What lies in the person's folder already is not asked to be downloaded with a white button.
+- Finished films stand in the list as covers over the whole panel, and their titles go without the tail they all share. Phrases of the narrator are never cut, kills are short ticks on the track.
+- A problem or unfinished work is one short strip: what happened, what comes next, and its buttons in one line. It never lies on the settings.
+- The picture of the videos has its own look (stamps, comic cards, paint, posters). None of it comes into the interface.
 
 ## Fonts and icons
 

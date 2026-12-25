@@ -167,6 +167,11 @@ test('after a stop the next film begins with the clips that are here already', a
   assert.equal(await few.runner.make(CHOICE), false); assert.equal(await few.runner.make(CHOICE), true); const next = few.runner.get().film!.ready.material.map(m => m.clip!.id); assert.equal(next.filter(id => !shown.includes(id)).length, 12 - shown.length);
 });
 
+test('new clips that did not come down are not reported as no new clips', async () => {
+  let dead = false, shown: string[] = []; const w = world(plenty(14), { download: async c => { if (dead && !shown.includes(c.id)) throw new TypeError('Failed to fetch'); return file(c.id); } });
+  await w.runner.make(CHOICE); shown = [...w.used()]; dead = true; assert.ok(shown.length <= 10); assert.equal(await w.runner.make(CHOICE), false); assert.equal(await w.runner.make(CHOICE), true);
+  assert.match(w.runner.get().film!.notes.join(' '), /^Новые ролики сейчас не скачались, поэтому все ролики тут уже были в прошлых видео\. Порядок и слова другие\./);
+});
 test('when the new clips run out, the ones used longest ago come back, and it is said', async () => {
   let fetched = 0; const ids = Array.from({ length: 10 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])), { download: async c => new File([new Uint8Array(10)], `${c.id}.mp4`, { type: 'video/mp4', lastModified: ++fetched }) });
   await w.runner.make(CHOICE); const first = w.runner.get().film!, used = w.used(), order = first.ready.material.map(m => m.id); assert.deepEqual(first.notes, []);

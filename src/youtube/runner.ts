@@ -445,7 +445,7 @@ export function createFilmRunner(deps: Deps) {
       throw stop('empty', `Подходящих роликов в ленте почти нет${aside || deps.aside().size ? ': в остальных чужая надпись или слабая картинка' : ''}. Новые сайт ищет сам, загляни позже или возьми свои записи.`);
     }
     // The person has to know why the film looks familiar or is short.
-    const lost = new Set([...failed, ...[...missed.keys()].filter(late)]).size, notes = [...again.size ? [again.size === material.length ? 'Новых роликов в ленте сейчас нет, поэтому все ролики тут уже были в прошлых видео. Порядок и слова другие.' : `Новых роликов не хватило: ${again.size} из ${material.length} уже были в прошлых видео.`] : [], ...have < WHOLE.film ? [`Чистых роликов хватило только на ${clock(have)}${lost ? `, ещё ${lost} ${plural(lost, 'не скачался', 'не скачались', 'не скачались')}` : ''}, поэтому видео короче 10 минут.`] : []];
+    const absent = new Set([...failed, ...[...missed.keys()].filter(late)]), lost = absent.size, notes = [...again.size ? [again.size === material.length ? `${[...absent].some(id => !before.has(id)) ? 'Новые ролики сейчас не скачались' : 'Новых роликов в ленте сейчас нет'}, поэтому все ролики тут уже были в прошлых видео. Порядок и слова другие.` : `Новых роликов не хватило: ${again.size} из ${material.length} уже были в прошлых видео.`] : [], ...have < WHOLE.film ? [`Чистых роликов хватило только на ${clock(have)}${lost ? `, ещё ${lost} ${plural(lost, 'не скачался', 'не скачались', 'не скачались')}` : ''}, поэтому видео короче 10 минут.`] : []];
     return { mode: 'feed', choice, options: optionsOf(choice, tune), tune, seed, material: arrange(material, seed), names, notes };
   }
 

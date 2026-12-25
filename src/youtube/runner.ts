@@ -57,7 +57,7 @@ export type Film = {
 };
 export type FilmState = { job: Job | null; chain: Chain | null; film: Film | null; problem: Problem | null; notice: string; past: PastFilm[] };
 /** Everything a cover can be drawn from. `seed` is another one for every cover of the same film. */
-export type CoverOrder = { project: YouTubeProject; film: Blob; seconds: number; recordings: ReadonlyMap<string, File>; title: string; facts: Outline['facts']; /** One match from the first to the last minute. */ whole: boolean; /** The cheat is seen in every recording: the feed only has such clips. */ sight: boolean; seed: number };
+export type CoverOrder = { project: YouTubeProject; film: Blob; seconds: number; recordings: ReadonlyMap<string, File>; title: string; facts: Outline['facts']; /** One match from the first to the last minute. */ whole: boolean; /** The cheat is seen in every recording: the feed only has such clips. */ sight: boolean; seed: number; /** The number of the video: covers beside each other are of another kind. */ turn?: number };
 
 export type Deps = {
   kit(): Kit;
@@ -515,7 +515,7 @@ export function createFilmRunner(deps: Deps) {
     const say = (note: string) => { if (state.job) set({ job: { ...state.job, note: chained?.signal.aborted ? LAST : note, progress: null, saving: true } }); };
     const picture = { project, film: made.file, seconds: made.seconds, recordings, title: outline.title, facts: outline.facts, ...told(project, used) };
     let [cover, ...spare]: readonly Blob[] = former?.cover ? [former.cover.blob, ...former.spare] : [], coverProblem: string | undefined;
-    if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed }); } catch (error) { coverProblem = messageOf(error); } }
+    if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed, turn }); } catch (error) { coverProblem = messageOf(error); } }
     // The wordings below the videos take turns.
     const turn = Math.max(0, deps.stock().films - (mode === 'again' ? 1 : 0)), placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit, turn), comment: firstComment(project, material, turn), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
     const older = former && (state.past.find(p => p.id === former.id)?.video ?? former.left);
@@ -642,7 +642,7 @@ export function createFilmRunner(deps: Deps) {
       try {
         const shown = new Set(film.project.shots.map(s => s.sourceId)), used = film.ready.material.filter(m => shown.has(m.id));
         // The ones that were drawn together with the first come before a new drawing.
-        const [cover, ...spare] = film.spare.length ? film.spare : await draw({ project: film.project, film: film.file, seconds: film.seconds, recordings: new Map(used.map(m => [m.id, m.file])), title: film.title, facts: film.outline.facts, ...told(film.project, used), seed: film.ready.seed + film.covers * 101 });
+        const [cover, ...spare] = film.spare.length ? film.spare : await draw({ project: film.project, film: film.file, seconds: film.seconds, recordings: new Map(used.map(m => [m.id, m.file])), title: film.title, facts: film.outline.facts, ...told(film.project, used), seed: film.ready.seed + film.covers * 101, turn: Math.max(0, deps.stock().films - 1) + film.covers });
         if (!cover) throw new Error('Обложка не нарисовалась.');
         if (state.film?.id !== film.id) return false;
         const old = state.film.cover;

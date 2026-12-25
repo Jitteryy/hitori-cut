@@ -5,6 +5,8 @@ import { PEOPLE, type Burst } from './titles';
 export type CoverWords = { top: string; bottom: string };
 /** What is known for sure about the video. What is not known is left out, and then no text speaks of it. */
 export type CoverFacts = {
+  /** The number of the video on the channel: the one beside it gets another kind of cover and other words. */
+  turn?: number;
   /** Eliminations that the video shows. */
   kills?: number;
   /** Minutes in which they were made, not the length of the video when that is another thing. */

@@ -35,8 +35,8 @@ export function readInvite(value: unknown): Invite {
 }
 
 /** The question that was not used for the longest time. `recent` lists the used ones, the newest last. */
-export const chooseHeading = (headings: readonly string[], recent: readonly string[]): string =>
-  (headings.length ? headings : BUILT_IN_HEADINGS).map((text, i) => ({ text, i, used: recent.lastIndexOf(text) })).sort((a, b) => a.used - b.used || a.i - b.i)[0].text;
+export const chooseHeading = (headings: readonly string[], recent: readonly string[], turn = 0): string =>
+  (headings.length ? headings : BUILT_IN_HEADINGS).map((text, i, all) => ({ text, i: (i + all.length - turn % all.length) % all.length, used: recent.lastIndexOf(text) })).sort((a, b) => a.used - b.used || a.i - b.i)[0].text;
 
 /** Long enough to be read, short enough to leave the fight alone. */
 const SHORTEST = 2, LONGEST = 3.1, EARLY = .1;

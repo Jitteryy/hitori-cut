@@ -21,6 +21,10 @@ test('history survives a restart, a damaged note starts over, and a full disk do
   assert.equal(writeMemory(memory,disk),true);assert.deepEqual(readMemory(disk),memory);
   assert.deepEqual(readMemory(store({'hitori-cut:auto-memory:v1':'{"reels":[{"id":5}],"unsuitable":"no"}'})),empty);
   assert.deepEqual(readMemory(store({'hitori-cut:auto-memory:v1':'broken'})),empty);
+  // The number of the first reel, for browsers that share one work.
+  const mine={...memory,turn:41,elsewhere:{['3x'+'a'.repeat(13)]:2}},notes=store();writeMemory(mine,notes);assert.deepEqual(readMemory(notes),mine);assert.equal(joinMemory(mine,memory).turn,41);
+  for(const turn of [-1,1.5,'7',null])assert.ok(!('turn' in readMemory(store({'hitori-cut:auto-memory:v1':JSON.stringify({turn})}))));
+  assert.deepEqual(readMemory(store({'hitori-cut:auto-memory:v1':JSON.stringify({elsewhere:{['3x'+'b'.repeat(13)]:1,['3x'+'c'.repeat(13)]:0,['3x'+'d'.repeat(13)]:'2',other:1}})})).elsewhere,{['3x'+'b'.repeat(13)]:1});
   assert.equal(writeMemory(memory,{getItem:()=>null,setItem:()=>{throw new Error('full');}}),false);
 });
 test('two tabs share one history: nothing of either is lost, and of a reel that both know the first one counts',()=>{

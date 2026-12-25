@@ -151,22 +151,29 @@ function dust(ctx: Context, colour: Three, seed: number, free: (x: number, y: nu
 /* ---------- the player ---------- */
 
 type Player = { canvas: OffscreenCanvas; width: number; height: number; /** From the recording, or drawn. */ real: boolean };
+/** Nobody could be cut out: a soldier from the drawing board, down to the hips. */
+function drawnPlayer(make: Make, tall: number, tint: Tint): Player {
+  const k = tall / 135, { canvas, x, y } = backSprite(make, k * 200, { left: tint.rim, right: tint.other, top: '#8d8272', low: '#1d1a1e', eyes: '#000', edge: 1.6 }), ctx = sheet(make, Math.round(Math.min(k * 130, WIDTH)), Math.round(tall)); ctx.drawImage(canvas, ctx.canvas.width / 2 - x - 8 * k, 203 * k - y); return { canvas: ctx.canvas, width: ctx.canvas.width, height: ctx.canvas.height, real: false };
+}
+const lumaOf3 = (d: Uint8ClampedArray, p: number): number => (d[p] * .3 + d[p + 1] * .59 + d[p + 2] * .11) / 255;
 /** The player on a sheet of his own, at most `tall` high and `wide` wide, graded, with light on his edges. */
 function playerOf(make: Make, scene: Scene | undefined, tall: number, wide: number, tint: Tint, seed: number): Player {
   const figure = scene ? heroOf(scene) : null, from = scene?.hero?.from ?? scene;
-  if (!figure || typeof figure === 'string' || !from) {
-    // Nobody could be cut out: a soldier from the drawing board, down to the hips.
-    const k = tall / 135, { canvas, x, y } = backSprite(make, k * 200, { left: tint.rim, right: tint.other, top: '#3a3534', low: '#0b0a0c', eyes: '#000', edge: 1.3 }), ctx = sheet(make, Math.round(Math.min(k * 130, WIDTH)), Math.round(tall)); ctx.drawImage(canvas, ctx.canvas.width / 2 - x - 8 * k, 203 * k - y); return { canvas: ctx.canvas, width: ctx.canvas.width, height: ctx.canvas.height, real: false };
-  }
+  if (!figure || typeof figure === 'string' || !from) return drawnPlayer(make, tall, tint);
   const unit = figure.box.width / figure.width, fw = (figure.right - figure.left) * unit, fh = (figure.bottom - figure.top) * unit, scale = Math.min(tall / fh, wide / fw, 3.3 * 720 / from.height), k = unit * scale, w = clamp(Math.ceil(fw * scale) + 8, 40, WIDTH), h = clamp(Math.ceil(fh * scale) + 4, 40, HEIGHT), box = { x: 4 - figure.left * k, y: 4 - figure.top * k, width: figure.box.width * scale, height: figure.box.height * scale };
   const ctx = sheet(make, w, h), clean = mended(make, from, figure.box); ctx.drawImage(clean.canvas, 0, 0, clean.canvas.width, clean.canvas.height, box.x, box.y, box.width, box.height);
   const shape = stretch(figure.alpha, figure.width, figure.height, box), own = new Float32Array(w * h), person = ctx.getImageData(0, 0, w, h), { data } = person; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) own[y * w + x] = shape[y * WIDTH + x];
-  grade(person, { strength: 1.25, saturation: 1.5, fine: 1.5, clarity: 1.1, dark: [0, .005, .05], light: [.05, .03, -.02], middle: .33, passes: scale > 1.8 ? 3 : 2 }, own);
+  let bright = 0, white = 0, all = 0; for (let i = 0; i < own.length; i += 5) if (own[i] > .5) { const v = lumaOf3(data, i * 4); bright += v; if (v > .95) white++; all++; }
+  // Some cheats paint the players plain white: there is nothing to see on him.
+  if (white > all * .45) return drawnPlayer(make, tall, tint); const pale = smooth(.5, .72, bright / Math.max(1, all));
+  grade(person, { strength: 1.25 - pale * .75, saturation: 1.5, fine: 1.5, clarity: 1.1 - pale * .5, dark: [0, .005, .05], light: [.05, .03, -.02], middle: .33, passes: scale > 1.8 ? 3 : 2 }, own);
+  // A white suit under the light of a poster would be a hole in the picture: a bright player is darkened until his folds are seen.
+  let sum = 0, seen = 0; for (let i = 0; i < own.length; i += 5) if (own[i] > .5) { sum += lumaOf3(data, i * 4); seen++; } const mean = seen ? sum / seen : 0; if (mean > .44) { const power = Math.log(.36) / Math.log(Math.min(.97, mean)); for (let p = 0; p < data.length; p++) if (p % 4 < 3) data[p] = (data[p] / 255) ** power * 255; }
   const deep = distance(i => own[i] < .5, w, h, 60), last = w * h - 1, warm = parts(tint.rim), cold = parts(tint.other), next = dice(seed);
   for (let i = 0, p = 0; i <= last; i++, p += 4) {
     const a = own[i]; if (!a) { data[p + 3] = 0; continue; } const y = Math.floor(i / w);
     // Which way the nearest edge looks: light from above and from the left is warm, from the right it has the other colour.
-    const gx = deep[Math.min(last, i + 5)] - deep[Math.max(0, i - 5)], gy = deep[Math.min(last, i + 5 * w)] - deep[Math.max(0, i - 5 * w)], near = Math.exp(-deep[i] / (tall * .012)), light = (data[p] * .3 + data[p + 1] * .59 + data[p + 2] * .11) / 255, end = y > h - 12 ? .2 : 1;
+    const gx = deep[Math.min(last, i + 5)] - deep[Math.max(0, i - 5)], gy = deep[Math.min(last, i + 5 * w)] - deep[Math.max(0, i - 5 * w)], near = Math.exp(-deep[i] / (tall * .012)), light = lumaOf3(data, p), end = y > h - 12 ? .2 : 1;
     const a1 = clamp(near * (clamp(.3 + gy / 11) * .9 + clamp(gx / 9) * .75) * (.45 + light * 1.4) * end), a2 = clamp(near * clamp(-gx / 9) * (.4 + light * 1.3) * end), low = 1 - .5 * smooth(.62, 1, y / h), grain = (next() - .5) * 10;
     for (let q = 0; q < 3; q++) { let v = data[p + q] * low + grain; v = 255 - (255 - v) * (1 - a1 * warm[q] / 255); data[p + q] = 255 - (255 - v) * (1 - a2 * cold[q] / 255); } data[p + 3] = a * 255;
   }
@@ -231,13 +238,13 @@ const DRAW: Record<PosterName, (stage: Stage) => number> = {
     const { ctx, make, words, seed, next, hero } = stage, tint = TINTS.fire; evening(ctx, tint, { x: 820, y: 360 }, next); smoke(ctx, make, [255, 150, 60], seed + 1, (_, y) => smooth(.2, .7, y) * .6, true);
     const enemies = crowd(stage, 4, 9, { left: 330, right: WIDTH + 30, far: 500, near: 740 }, { far: 120, near: 350 }, d => ({ left: '#ffc06a', right: '#ff6a26', top: rgb([mix(150, 62, d), mix(74, 52, d), mix(44, 50, d)]), low: rgb([mix(90, 14, d), mix(30, 10, d), mix(20, 12, d)]), eyes: '#ff2a1a', edge: 1.5 }), row => smoke(ctx, make, [190, 66, 20], seed + 10 + row, (_, y) => smooth(.5, .85, y) * .5));
     smoke(ctx, make, tint.haze, seed + 3, (_, y) => smooth(.74, 1, y) * 1.15);
-    const a = drawSolid(ctx, make, { text: words.top, x: 470, y: 152, tall: 112, width: 780, face: STEEL, side: DARK, way: -.4 }, seed + 2), b = drawSolid(ctx, make, { text: words.bottom, x: 450, y: 314, tall: 134, width: 800, face: GOLD, side: tint.side, way: -.4, light: .4 }, seed + 3);
-    dust(ctx, tint.light, seed + 7, away(a, b, hero(640, 540, 255, tint))); return enemies;
+    const a = drawSolid(ctx, make, { text: words.top, x: 520, y: 152, tall: 110, width: 735, face: STEEL, side: DARK, way: -.4 }, seed + 2), b = drawSolid(ctx, make, { text: words.bottom, x: 500, y: 314, tall: 132, width: 755, face: GOLD, side: tint.side, way: -.4, light: .4 }, seed + 3);
+    dust(ctx, tint.light, seed + 7, away(a, b, hero(640, 500, 238, tint))); return enemies;
   },
   board({ ctx, make, words, seed, next, pose, hero }) {
-    const tint = TINTS.fire, count = clamp(Number(/\d+/.exec(words.top)?.[0] ?? 0), 0, MOST_TARGETS), rows = count > 5 ? 2 : 1, first = Math.ceil(count / rows), w = Math.min(rows > 1 ? 168 : 214, 1130 / Math.max(1, first)), h = w * 1.24, busts = POSES.map(p => enemySprite(make, h * 1.5, p, { left: '#dfe8f2', right: '#ffffff', top: '#4a525c', low: '#14171c', eyes: '#ff3a2a', edge: 1.3 })); burst(ctx, tint, 640, 330);
+    const tint = TINTS.fire, count = clamp(Number(/\d+/.exec(words.top)?.[0] ?? 0), 0, MOST_TARGETS), rows = count > 5 ? 2 : 1, first = Math.ceil(count / rows), w = Math.min(rows > 1 ? 168 : 200, 780 / Math.max(1, first)), h = w * 1.24, busts = POSES.map(p => enemySprite(make, h * 1.5, p, { left: '#dfe8f2', right: '#ffffff', top: '#4a525c', low: '#14171c', eyes: '#ff3a2a', edge: 1.3 })); burst(ctx, tint, 640, 330);
     for (let i = 0; i < count; i++) {
-      const row = i < first ? 0 : 1, k = row ? i - first : i, many = row ? count - first : first; ctx.save(); ctx.translate((row ? 505 : 640) + (k - (many - 1) / 2) * w * 1.06, (rows > 1 ? 118 : 190) + row * (h + 14)); ctx.rotate((next() - .5) * .14);
+      const row = i < first ? 0 : 1, k = row ? i - first : i, many = row ? count - first : first; ctx.save(); ctx.translate((row ? 505 : rows > 1 ? 560 : 430) + (k - (many - 1) / 2) * w * 1.06, (rows > 1 ? 118 : 178) + row * (h + 14)); ctx.rotate((next() - .5) * .14);
       ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 10; ctx.fillStyle = '#e9ddc4'; ctx.fillRect(-w / 2, -h / 2, w, h); ctx.restore();
       ctx.save(); ctx.beginPath(); ctx.rect(-w / 2 + 8, -h / 2 + 8, w - 16, h - 16); ctx.clip(); const g = ctx.createRadialGradient(0, -h * .1, 4, 0, 0, h * .7); g.addColorStop(0, '#8d99a6'); g.addColorStop(1, '#2a3038'); ctx.fillStyle = g; ctx.fillRect(-w, -h, w * 2, h * 2); stand(ctx, busts[POSES.indexOf(pose(i))], 0, h * 1.12); ctx.restore();
       ctx.lineCap = 'round'; for (const [colour, line] of [['rgba(40,0,0,.85)', w * .16], ['#f3121e', w * .11]] as const) { ctx.strokeStyle = colour; ctx.lineWidth = line; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(-w * .38 * s, -h * .38); ctx.quadraticCurveTo(4 * s, 5, w * .37 * s, h * .39); ctx.stroke(); } } ctx.restore();

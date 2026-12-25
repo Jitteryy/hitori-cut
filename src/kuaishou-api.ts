@@ -53,12 +53,25 @@ async function askJob(id:string,signal:AbortSignal):Promise<ImportJob|null>{
   if(!response.ok)throw await responseError(response);
   return parseImportJob(answer);
 }
+/**
+ * The answer with the file. After a break `more` requests may follow: the network can be away for some seconds, and the service does not
+ * hear of the break and holds the file until its own write has timed out (12 s). It counts only transfers that begin, so asking costs nothing.
+ */
+async function openJobFile(id:string,signal:AbortSignal,more:number):Promise<Response>{
+  for(;;more--){
+    const response=await fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(id)+'/file',{signal,credentials:'omit',cache:'no-store'}).catch((error:unknown)=>{if(signal.aborted||!more)throw error;return null;});
+    if(response?.ok)return response;
+    if(response&&(response.status!==404||!more))throw await responseError(response);
+    // "Still held" and "gone" are the same 404 here. The question about the job ends with an error when the service no longer knows it.
+    if(response)await askJob(id,signal);
+    await delay(3000,signal);
+  }
+}
 class IncompleteDownload extends Error {}
 async function downloadJobFile(job:ImportJob,signal:AbortSignal,onProgress:(job:ImportJob)=>void):Promise<Blob>{
   for(let attempt=0;attempt<2;attempt++){
     try{
-      const response=await fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(job.id)+'/file',{signal,credentials:'omit',cache:'no-store'});
-      if(!response.ok)throw await responseError(response);
+      const response=await openJobFile(job.id,signal,attempt?8:0);
       const announced=Number(response.headers.get('content-length'))||job.bytes||0;
       if(announced>MAX_IMPORT_BYTES){await response.body?.cancel();throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');}
       const reader=response.body?.getReader();let blob:Blob;

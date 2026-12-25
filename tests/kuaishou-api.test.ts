@@ -133,10 +133,37 @@ test('stops after two file attempts and reports transfer failure, not bad intern
   globalThis.fetch=async(_input,init)=>{
     if(init?.method==='DELETE')return new Response(null,{status:204});
     if(init?.method==='POST'){posts++;return Response.json(job);}
-    files++;throw new TypeError('connection reset');
+    files++;return new Response(new ReadableStream({pull(controller){controller.error(new TypeError('connection reset'));}}),{headers:{'Content-Length':'24'}});
   };
   try{await assert.rejects(importFromKuaishou('https://v.kuaishou.com/test',new AbortController().signal,()=>{},{videoValidation:'caller'}),/Сервер получил ролик, но передача файла оборвалась/);assert.equal(posts,1);assert.equal(files,2);}
   finally{globalThis.fetch=original;}
+});
+test('a file that the service still holds after a break is asked for until it is free',async context=>{
+  context.mock.timers.enable({apis:['setTimeout']});
+  const original=globalThis.fetch,{data,job}=transferFixture();let between:(()=>Response)[]=[],known=true,files=0,asked=0;
+  const held=()=>Response.json({error:'Уже скачивается'},{status:404}),away=()=>{throw new TypeError('Failed to fetch');};
+  globalThis.fetch=async(input,init)=>{
+    if(init?.method==='DELETE')return new Response(null,{status:204});
+    if(init?.method==='POST')return Response.json(job);
+    if(!String(input).endsWith('/file')){asked++;return known?Response.json(job):Response.json({error:'Задание не найдено'},{status:404});}
+    if(++files===1)return new Response(new ReadableStream({pull(controller){controller.error(new TypeError('network changed'));}}),{headers:{'Content-Length':'24'}});
+    const answer=between[files-2];return answer?answer():new Response(data,{headers:{'Content-Length':'24'}});
+  };
+  const run=(list:(()=>Response)[],still=true,signal=new AbortController().signal)=>{
+    between=list;known=still;files=asked=0;const end={text:''};
+    void importFromKuaishou('https://v.kuaishou.com/test',signal,()=>{},{videoValidation:'caller'}).then(({file})=>{end.text=`${file.size} bytes`;},(error:Error)=>{end.text=error.name==='AbortError'?'stopped':error.message;});
+    return end;
+  };
+  try{
+    // No network for some seconds, then the service needs the rest of its 12 s to notice the break.
+    const free=run([away,away,away,held,held]);await pass(context.mock.timers,1000);await pass(context.mock.timers,3000,5);
+    assert.deepEqual([free.text,files,asked],['24 bytes',7,2]);
+    // The service was restarted and does not know the job any more: nothing to wait for.
+    const gone=run([held],false);await pass(context.mock.timers,1000);assert.deepEqual([gone.text,files,asked],['Задание не найдено',2,1]);
+    const never=run(Array(20).fill(held));await pass(context.mock.timers,1000);await pass(context.mock.timers,3000,8);assert.deepEqual([never.text,files],['Уже скачивается',10]);
+    const stop=new AbortController(),stopped=run([held,held],true,stop.signal);await pass(context.mock.timers,1000);stop.abort();await pass(context.mock.timers,3000,2);
+    assert.deepEqual([stopped.text,files],['stopped',2]);
+  }finally{globalThis.fetch=original;context.mock.timers.reset();}
 });
 test('caller cancellation during reconnect prevents the second file request',async()=>{
   const original=globalThis.fetch,{job}=transferFixture(),controller=new AbortController();let files=0;

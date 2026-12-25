@@ -219,6 +219,9 @@ export type ClipCommandOptions = {
 /** Sound that begins later than its picture waits in silence for its own time instead of moving to the start. */
 const ON_TIME = 'aresample=48000:async=1:first_pts=0';
 
+/** A player puts a mono sound on both sides as loud as it is, FFmpeg's own conversion makes it 3 dB quieter. The mono sound is copied here; stereo stays as it is, more channels are mixed down as before. */
+const STEREO = 'channel_layouts=stereo|mono,pan=stereo|FL=FL+FC|FR=FR+FC';
+
 const EDGE_SECONDS = .01;
 function edgeFades(edges: ClipCommandOptions['edges'], seconds: number): string {
   if (!edges || seconds < EDGE_SECONDS * 4) return '';
@@ -236,7 +239,7 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
   const full = settings.keepFullVideo === true;
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
   const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]${ON_TIME},` +
-    `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`;
+    `aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`;
   let video=buildVideoFilter(settings,frames,options.contentFrames,options.sourceRatio===undefined?undefined:{sourceRatio:options.sourceRatio,from:segment.start,punch:segment.punch});
   // Without the graphics card the light of the scene is still corrected.
   if(segment.grade)video=video.replace(/format=yuv420p,setsar=1\[v\]$/,`format=yuv420p,${gradeLut(segment.grade)},setsar=1[v]`);
@@ -280,7 +283,7 @@ export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoB
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push('-filter_complex_threads', '1', '-filter_complex',
-    `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]${ON_TIME},aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,` +
+    `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]${ON_TIME},aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},` +
     `apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`,
     '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2',
     '-t', duration, '-map_metadata', '-1', outputPath);
@@ -322,7 +325,7 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers
   const mixInputs = ['[game]'];
   let audio = `[0:a:0]volume=${number(settings.gameVolume)},${settings.keepFullVideo ? 'apad,' : ''}atrim=duration=${end},asetpts=PTS-STARTPTS[game]`;
   if (musicPath) {
-    audio += ';[1:a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,';
+    audio += `;[1:a:0]aresample=48000,aformat=${STEREO},asetpts=PTS-STARTPTS,`;
     if (ranges?.length) {
       const labels = ranges.map((_, i) => `[r${i}]`);
       if (ranges.length > 1) audio += `asplit=${ranges.length}${labels.join('')};`;
@@ -340,7 +343,7 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers
     const delay = Math.round(layer.start * 48000);
     const length = Math.round(outputDuration * 48000) - delay;
     args.push('-t', end, '-i', layer.path);
-    audio += `;[${1 + Number(!!musicPath) + i}:a:0]aresample=48000,aformat=sample_fmts=flt:channel_layouts=stereo,` +
+    audio += `;[${1 + Number(!!musicPath) + i}:a:0]aresample=48000,aformat=sample_fmts=flt:${STEREO},` +
       `atrim=end_sample=${length},asetpts=N/SR/TB,volume=${number(layer.volume)}[tone${i}]`;
     // Stream silence instead of buffering up to five minutes of samples in adelay.
     if (delay) audio += `;anullsrc=r=48000:cl=stereo,atrim=end_sample=${delay},aformat=sample_fmts=flt[gap${i}];` +

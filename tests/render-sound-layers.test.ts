@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { EditSettings, ExportRequest } from '../src/contracts';
-import { buildConcatManifest, buildFinalCommand, validateExportRequest } from '../src/render';
+import { buildClipCommand, buildConcatManifest, buildFinalCommand, buildNativeClipCommand, validateExportRequest } from '../src/render';
 
 const settings: EditSettings = { keepFullVideo: true, duration: 25, format: 'landscape', fit: 'contain',
   cropX: .5, resolution: 720, fps: 30, musicStart: 0, gameVolume: .4, musicVolume: .7, bpm: null };
@@ -62,6 +62,47 @@ test('bundled WASM: MP4 preserves game and narration under staggered overlapping
         }
         const actual=Math.hypot(x,y)/2400;
         assert.ok(Math.abs(actual-amp)<.004, `at ${start}s, ${hz}Hz amplitude ${actual} vs ${amp}`);
+      }
+    }
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'self', old); else Reflect.deleteProperty(globalThis, 'self');
+  }
+});
+
+test('bundled WASM: a mono recording, song and extra track are as loud in the file as in the editor, on both sides', async () => {
+  const require = createRequire(import.meta.url);
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) });
+    let logs: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => logs.push(message));
+    function run(...args: string[]) {
+      logs = []; ff.reset(); assert.equal(ff.exec(...args), 0, logs.slice(-14).join('\n'));
+    }
+    const mono = (hz: number) => ['-f', 'lavfi', '-i', `aevalsrc=0.1*sin(2*PI*t*${hz}):s=48000`];
+    const loud = { ...settings, gameVolume: 1, musicVolume: 1 };
+    run('-f', 'lavfi', '-i', 'color=s=128x72:r=30', ...mono(200), '-t', '0.5', '-c:v', 'libx264', '-c:a', 'pcm_s16le', 'game.mkv');
+    for (const hz of [500, 800]) run(...mono(hz), '-t', '1', `${hz}.wav`);
+    const piece = { inputPath: 'game.mkv', settings: loud, frames: 15, contentFrames: 15, hasAudio: true,
+      segment: { id: 'clip', sourceId: 'v', start: 0, duration: .5, score: 0, reason: 'manual' as const } };
+    run(...buildClipCommand({ ...piece, outputPath: 'software.mkv' }));
+    run(...buildNativeClipCommand({ ...piece, outputPath: 'clip-0.mov' }));
+    ff.FS.writeFile('cuts.txt', buildConcatManifest(1, [.5]));
+    run(...buildFinalCommand({ listPath: 'cuts.txt', musicPath: '500.wav', outputPath: 'out.mp4', duration: .5, settings: loud,
+      soundLayers: [{ path: '800.wav', start: 0, volume: 1 }] }));
+    for (const [file, tones] of [['software.mkv', [200]], ['clip-0.mov', [200]], ['out.mp4', [200, 500, 800]]] as const) {
+      run('-i', file, '-map', '0:a:0', '-f', 'f32le', '-y', 'both.pcm');
+      const bytes: Uint8Array = ff.FS.readFile('both.pcm');
+      const samples = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      for (const hz of tones) for (const side of [0, 1]) {
+        let x = 0, y = 0;
+        for (let i = 0; i < 14400; ++i) {
+          const v = samples[(4800 + i) * 2 + side], angle = 2 * Math.PI * i * hz / 48000;
+          x += v * Math.sin(angle); y += v * Math.cos(angle);
+        }
+        const actual = Math.hypot(x, y) / 7200;
+        assert.ok(Math.abs(actual - .1) < .004, `${file}, side ${side}, ${hz}Hz amplitude ${actual} vs .1`);
       }
     }
   } finally {

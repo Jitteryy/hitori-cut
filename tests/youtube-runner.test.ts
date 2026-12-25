@@ -92,7 +92,7 @@ test('from the feed it takes as many clips as ten minutes need, nearly whole, an
   const ids = Array.from({ length: 24 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])));
   assert.equal(await w.runner.make(CHOICE), true);
   const film = w.runner.get().film!, used = w.used(), shown = new Set(film.project.shots.map(s => s.sourceId)).size;
-  assert.ok(film.seconds >= 600 && film.seconds < 760, `${film.seconds} s`); assert.ok(used.length >= 7 && used.length <= 9, `${used.length}`); assert.equal(used.length, shown);
+  assert.ok(film.seconds >= 600 && film.seconds < GATHER + 90, `${film.seconds} s`); assert.ok(used.length >= 7 && used.length <= 9, `${used.length}`); assert.equal(used.length, shown);
   assert.deepEqual([...new Set(w.stages)], ['search', 'download', 'scan', 'shots', 'story', 'voice', 'render', 'check']); assert.deepEqual(film.notes, []);
   assert.ok(used.every(id => film.description.includes(id)), 'the source is named');
   // Every clip is there from its beginning to its end and in its own order.

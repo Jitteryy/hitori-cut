@@ -133,7 +133,8 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
     if(!undo||locked)return;
     const {clip,from}=undo,votes=persist(votes=>moveReview(votes,clip,from));
     setUndo(null);setPlaying(true);
-    if(tab==='feed')setFeed(old=>planFeed([...old.slice(0,place).filter(slot=>slot.clip.id!==clip.id),{key:`${clip.id}:back${Date.now()}`,clip,again:false}],clips,votes,seen));
+    // A clip that came from another list goes back there and does not push the one on the screen away.
+    if(tab==='feed'&&from==='fresh')setFeed(old=>planFeed([...old.slice(0,place).filter(slot=>slot.clip.id!==clip.id),{key:`${clip.id}:back${Date.now()}`,clip,again:false}],clips,votes,seen));
   }
   async function edit(item:Candidate){
     if(locked||busy.current)return;

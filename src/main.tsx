@@ -30,7 +30,7 @@ import {IntroTitleControls,IntroTitlePreview} from './IntroTitleControls';
 import {OverlayControls,OverlayPreview} from './OverlayControls';
 import {activeIntroText} from './intro-title';
 import {EditorNotes,EditorStart,FinishedVideo,OpeningReview,TaskProgressPanel} from './EditorStatus';
-import {exportFileName,isLivePreviewPatch} from './editor-ui';
+import {exportFileName,isLivePreviewPatch,recordingIssue} from './editor-ui';
 import {createSourceUrlPool,prepareSourcePreview} from './source-urls';
 import SoundBackup from './SoundBackup';
 import VideoArchive from './VideoArchive';
@@ -335,7 +335,7 @@ function App(){
   useEffect(()=>{
     const hasFiles=(event:DragEvent)=>Array.from(event.dataTransfer?.types||[]).includes('Files');
     const over=(event:DragEvent)=>{if(hasFiles(event))event.preventDefault();};
-    const drop=(event:DragEvent)=>{if(!hasFiles(event))return;const handled=event.defaultPrevented;event.preventDefault();if(handled||busy)return;const files=Array.from(event.dataTransfer?.files||[]);if(tab==='videos'||tab==='auto')return;if(tab==='edit'&&files.length===1&&/\.json$/i.test(files[0].name)){void loadProject(files[0]);return;}if(tab==='edit'&&files.length&&files.every(file=>file.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)))void addFiles(files);else setNotice('Сюда можно перетащить видео. Звук добавь на вкладке «Звуки», он останется в списке.');};
+    const drop=(event:DragEvent)=>{if(!hasFiles(event))return;const handled=event.defaultPrevented;event.preventDefault();if(handled||busy)return;const files=Array.from(event.dataTransfer?.files||[]);if(tab==='videos'||tab==='auto')return;if(tab==='edit'&&files.length===1&&/\.json$/i.test(files[0].name)){void loadProject(files[0]);return;}if(tab==='edit'&&files.length&&files.every(file=>!file.size||!recordingIssue(file)))void addFiles(files);else setNotice('Сюда можно перетащить видео. Звук добавь на вкладке «Звуки», он останется в списке.');};
     window.addEventListener('dragover',over);window.addEventListener('drop',drop);return()=>{window.removeEventListener('dragover',over);window.removeEventListener('drop',drop);};
   });
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;abortRef.current?.abort();sourceUrls.clear();cancelEncoder();};},[sourceUrls]);
@@ -365,7 +365,7 @@ function App(){
         if(accepted.length>=10){failures.push('Можно добавить максимум 10 записей.');break;}
         if(accepted.some(source=>source.id===id))continue;
         if(file.size>1.5*1024**3){failures.push(`${file.name}: больше 1,5 ГБ. Нужен файл меньшего размера, без сокращения длительности.`);continue;}
-        if(!file.size||(!file.type.startsWith('video/')&&!/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name))){failures.push(`${file.name}: нужен видеофайл.`);continue;}
+        const issue=recordingIssue(file);if(issue){failures.push(`${file.name}: ${issue}`);continue;}
         setProgress({progress:index/incoming.length,message:`Читаю ${file.name}`});
         let url:string|undefined;
         try{

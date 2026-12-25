@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch} from '../src/editor-ui';
+import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch,recordingIssue,removedNote} from '../src/editor-ui';
 import {DEFAULT_SETTINGS} from '../src/project';
 test('download names retain source identity, quality and the enabled user logo',()=>{
   assert.equal(exportFileName(['My game.mp4'],DEFAULT_SETTINGS),'My game-1080p60-hsoftt.mp4');
@@ -47,4 +47,17 @@ test('actionable hints distinguish memory, unsupported file reads and output val
   assert.match(exportErrorHint('WORKERFS is unavailable; memory-copy fallback limited')!,/Chrome/);
   assert.match(exportErrorHint('Full output video track verification failed; no partial result')!,/Неполный/);
   assert.equal(exportErrorHint('Автор ограничил доступ к видео'),null);
+});
+test('a video without an ending in its name is tried, an empty file and other kinds are refused in their own words',()=>{
+  const file=(name:string,size=10,type='')=>({name,size,type});
+  for(const good of [file('match.mp4'),file('MATCH.MOV'),file('match',10,'video/mp4'),file('Запись экрана 24 декабря'),file('match')])assert.equal(recordingIssue(good),null,good.name);
+  assert.match(recordingIssue(file('match.mp4',0,'video/mp4'))!,/пустой/);
+  for(const other of [file('song.mp3',10,'audio/mpeg'),file('song',10,'audio/mpeg'),file('notes.txt'),file('match.zip')])assert.match(recordingIssue(other)!,/нужен видеофайл/,other.name);
+});
+test('a deleted piece takes its own sound along, and the words say so',()=>{
+  for(const own of [true,false])assert.match(removedNote(own),/удалён вместе со своим звуком/);
+  assert.match(removedNote(true),/Озвучка и музыка остались/);assert.doesNotMatch(removedNote(false),/осталась|остались|остался/);
+});
+test('a damaged recording is named as damaged and never in the words of the decoder',()=>{
+  for(const raw of ['Decoder error. (Unable to determine size of bitstream buffer.)',"Could not inspect the recording's audio (exit 1). Try a standard MP4, MOV, or WebM file. Conversion failed!"])assert.match(exportErrorHint(raw)!,/Запись повреждена.*с запасом/);
 });

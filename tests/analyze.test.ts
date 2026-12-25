@@ -65,14 +65,14 @@ test('long videos skip full audio decode and degrade to explicit fallback outsid
 });
 
 // DOM/media doubles exercise caps and cleanup without launching a browser.
-function fakeMedia(duration: number) {
+function fakeMedia(duration: number, width = 640) {
   const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const createUrl = URL.createObjectURL;
   const revokeUrl = URL.revokeObjectURL;
   const counts = { seeks: 0, created: 0, revoked: 0, paused: 0 };
   class Media extends EventTarget {
     src = ''; preload = ''; muted = false; playsInline = false;
-    duration = duration; videoWidth = 640; videoHeight = 360;
+    duration = duration; videoWidth = width; videoHeight = 360;
     private time = 0;
     load() { if (this.src) queueMicrotask(() => this.dispatchEvent(new Event('loadedmetadata'))); }
     pause() { counts.paused++; }
@@ -105,6 +105,22 @@ test('motion uses at most 60 seeks and releases owned media URLs', async () => {
     assert.equal(result.audioAvailable, null);
     const info = await getVideoMetadata({} as File);
     assert.deepEqual(info, { duration: 300, width: 640, height: 360 });
+    assert.equal(mock.counts.created, mock.counts.revoked);
+  } finally { mock.restore(); }
+});
+
+test('a screen recording without a stated length is refused in plain Russian', async () => {
+  const mock = fakeMedia(Infinity);
+  try {
+    await assert.rejects(getVideoMetadata({} as File), /не записана его длина/);
+    assert.equal(mock.counts.created, mock.counts.revoked);
+  } finally { mock.restore(); }
+});
+
+test('a file with sound and no picture is refused in plain Russian', async () => {
+  const mock = fakeMedia(10, 0);
+  try {
+    await assert.rejects(getVideoMetadata({} as File), /нет картинки/);
     assert.equal(mock.counts.created, mock.counts.revoked);
   } finally { mock.restore(); }
 });

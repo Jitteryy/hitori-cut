@@ -62,14 +62,14 @@ async function metadata(file: File, kind: 'audio' | 'video', signal?: AbortSigna
   try {
     media.preload = 'metadata';
     await waitMedia(media, 'loadedmetadata', METADATA_TIMEOUT, signal, () => { media.src = url; media.load(); });
-    if (!Number.isFinite(media.duration) || media.duration <= 0) throw new Error('Media has no finite duration');
+    if (!Number.isFinite(media.duration) || media.duration <= 0) throw new Error('в файле не записана его длина. Пересохрани видео в MP4, а звук в MP3.');
     return { duration: media.duration, width: kind === 'video' ? (media as HTMLVideoElement).videoWidth : 0, height: kind === 'video' ? (media as HTMLVideoElement).videoHeight : 0 };
   } finally { release(media, url); }
 }
 
 export async function getVideoMetadata(file: File, signal?: AbortSignal): Promise<{ duration: number; width: number; height: number }> {
   const result = await metadata(file, 'video', signal);
-  if (!result.width || !result.height) throw new Error('The file has no playable video track');
+  if (!result.width || !result.height) throw new Error('в файле нет картинки, только звук.');
   return result;
 }
 

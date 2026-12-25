@@ -145,6 +145,19 @@ class LibraryTests(unittest.TestCase):
         with patch.object(m.http.client.HTTPSConnection, 'request', side_effect=OSError()):
             self.assertTrue(m.still_public(library['items'][0]))
 
+    def test_servers_that_refuse_the_runner_do_not_empty_the_library(self):
+        library, state = run([card(i) for i in range(1, 11)])
+        again, _ = run([], library, state, alive=lambda item: False)
+        self.assertEqual(len(again['items']), 10)
+
+    def test_a_deleted_clip_may_come_back_under_a_new_address(self):
+        library, state = run([card(1), card(2)])
+        library, state = run([], library, state, alive=lambda item: item['id'] != card(1)['id'])
+        self.assertEqual(state['checked'], [card(2)['id'][2:]])
+        moved = card(1, preview=card(1)['preview'].replace('/upic/1.', '/upic/new.'))
+        library, _ = run([moved], library, state)
+        self.assertEqual({item['id']: item['p'] for item in library['items']}[card(1)['id']], 'https://cdn.kwimgs.com/upic/new.mp4')
+
     def test_a_clip_refused_by_a_person_leaves_the_library_and_never_comes_back(self):
         library, state = run([card(1), card(2)])
         with patch.object(m, 'REFUSED', {card(1)['id'], card(3)['id']}):
@@ -197,6 +210,13 @@ class SearchTests(unittest.TestCase):
         library, _ = run([card(1)], find=find)
         self.assertLess(len(asked), 20)
         self.assertEqual(len(library['items']), 1)
+
+    def test_a_search_that_answers_nothing_at_all_is_an_error_not_a_fresh_library(self):
+        def find(query):
+            raise OSError()
+        library, state = run([card(1)])
+        with self.assertRaisesRegex(RuntimeError, 'does not answer'):
+            run([card(1)], library, state, find=find)
 
     def test_a_question_without_an_answer_is_not_asked_again_at_once(self):
         def find(query):

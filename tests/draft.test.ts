@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDraftStorage, EARLIER_DRAFTS_KEY, DRAFT_MAX_BYTES, DRAFT_STORAGE_KEY, type DraftStorage } from '../src/draft';
+import { createDraftStorage, EARLIER_DRAFTS_KEY, DRAFT_MAX_BYTES, DRAFT_STORAGE_KEY, type DraftStorage, openingOver } from '../src/draft';
 import type { VideoSource } from '../src/contracts';
 import { fullVideoSegments } from '../src/full-video';
 import { DEFAULT_SETTINGS, parseProject, serializeProject } from '../src/project';
@@ -178,6 +178,25 @@ test('remove is explicit, idempotent, and limited to the editor draft key', () =
   drafts.removeDraft();
   assert.equal(drafts.readDraft(), null);
   assert.equal(values.get('another-key'), 'keep');
+});
+
+test('another project does not end an unsaved montage by itself: its card stays, a waiting one is asked about', () => {
+  const { drafts } = fixture();
+  const project = JSON.parse(projectJson());
+  project.sources = [{ id: 'source', name: 'clip.mp4', size: 42, lastModified: 1, duration: 10, candidates: [] }];
+  project.segments = [{ id: 'clip', sourceId: 'source', start: 2, duration: 3, score: 0, reason: 'manual' }];
+  project.settings.videoCuts = true;
+  drafts.writeDraft(JSON.stringify(project), 'sound-abc');
+  const offer = drafts.readDraft()!, other = parseProject(projectJson()), empty = { sources: 0, waiting: false };
+  assert.deepEqual(openingOver(empty, offer, other), { ask: false, answered: false });
+  // The file of this very montage answers the card, a later state of it does not.
+  assert.deepEqual(openingOver(empty, offer, parseProject(JSON.stringify(project, null, 2))), { ask: false, answered: true });
+  project.segments[0].duration = 4;
+  assert.equal(openingOver(empty, offer, parseProject(JSON.stringify(project))).answered, false);
+  // A restored montage that waits for its recordings lives in the draft only.
+  assert.equal(openingOver({ sources: 0, waiting: true }, null, other).ask, true);
+  assert.equal(openingOver({ sources: 1, waiting: false }, null, other).ask, true);
+  assert.deepEqual(openingOver(empty, null, other), { ask: false, answered: true });
 });
 
 test('default facade resolves localStorage lazily and handles a throwing getter', async () => {

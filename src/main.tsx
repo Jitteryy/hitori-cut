@@ -14,7 +14,7 @@ import {createEditHistory,grouped,joinSources,reorderSources} from './edit-histo
 import {createSections} from './sections';
 import {previewPosition,stepFrame,reached} from './preview-position';
 import {useMonitorTools} from './MonitorTools';
-import {dropAside,putAside,readDraft,writeDraft,removeDraft} from './draft';
+import {dropAside,openingOver,putAside,readDraft,writeDraft,removeDraft} from './draft';
 import type {EditorDraft} from './draft';
 import {applyPreset,strongOpening,inspectMontage} from './montage-tools';
 import {coversPieces,findSavedSound,findSavedSource,projectSources,reconcileProjectSources} from './relink';
@@ -831,7 +831,7 @@ function App(){
   function answerDraft(){if(draftAside.current){try{dropAside();}catch{/* It is offered once more, nothing is lost. */}}draftAside.current=false;setDraftOffer(null);}
   async function restoreDraft(){
     if(!draftOffer||busy)return;
-    if(sources.length&&!window.confirm('Заменить текущий монтаж сохранённым черновиком? Несохранённые изменения будут потеряны.'))return;
+    if((sources.length||pending)&&!window.confirm('Заменить текущий монтаж сохранённым черновиком? Несохранённые изменения будут потеряны.'))return;
     if(draftOffer.linked){
       try{if(await openSnapshot(draftOffer.linked,draftOffer))return;}
       catch(error){if(!window.confirm(`${messageOf(error)}\nОткрыть только настройки и подключить файлы вручную?`))return;}
@@ -853,9 +853,10 @@ function App(){
     try{
       if(file.size>1024*1024)throw new Error('Проект больше 1 МБ. Выбери JSON, сохранённый в HITORI CUT.');
       const project=parseProject(await file.text());if(controller.signal.aborted)throw new DOMException('Отменено','AbortError');
-      if(sources.length&&!window.confirm('Открыть другой проект вместо текущего? Сохрани текущий проект в JSON, если хочешь вернуться к нему.'))return;
-      if(draftOffer&&!draftAside.current)putAside();draftAside.current=false;
-      connectProject(project);setDraftOffer(null);
+      const {ask,answered}=openingOver({sources:sources.length,waiting:!!pending},draftOffer,project);
+      if(ask&&!window.confirm('Открыть другой проект вместо текущего? Сохрани текущий проект в JSON, если хочешь вернуться к нему.'))return;
+      // An unanswered card stays: the autosave puts its montage aside before it keeps this one.
+      connectProject(project);if(draftOffer&&answered)answerDraft();
     }catch(error){if(controller.signal.aborted)setNotice('Открытие проекта отменено.');else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;if(projectInput.current)projectInput.current.value='';}
   }
 
@@ -912,7 +913,7 @@ function App(){
         <InBar side="right">
           {result&&seenResult===result&&<button type="button" className="btn plain result-again" onClick={()=>{stopPreview();/* after the effect that puts it away */setTimeout(()=>setSeenResult(null));}}><Glyph name="check-circle-fill"/><span>MP4 готов</span></button>}
           <button type="button" className="btn plain desk-key" disabled={busy} title="Открыть проект" aria-label="Открыть проект" onClick={()=>showProjects('open')}><Glyph name="folder-open"/><span>Открыть</span></button>
-          <button type="button" className="btn plain desk-key" disabled={busy||!sources.length} title="Сохранить проект (Ctrl+S)" aria-label="Сохранить проект" onClick={()=>showProjects('save')}><Glyph name="floppy-disk"/><span>Сохранить</span></button>
+          <button type="button" className="btn plain desk-key" disabled={busy||!sources.length&&!pending} title="Сохранить проект (Ctrl+S)" aria-label="Сохранить проект" onClick={()=>showProjects('save')}><Glyph name="floppy-disk"/><span>Сохранить</span></button>
           <button type="button" className="btn plain desk-key" disabled={busy||!sources.length||!!pending} title="Собрать из этих записей готовый ролик с твоей озвучкой. Этот монтаж не изменится" aria-label="Автомонтаж" onClick={()=>startAuto(sources.map(s=>({file:s.file})))}><Glyph name="lightning"/><span>Автомонтаж</span></button>
           {result?<a className="btn solid" href={result.url} download={result.name}><Glyph name="download-simple"/>Скачать MP4</a>:<button type="button" className="btn solid" disabled={busy||!valid} title={valid||busy?'Скачать MP4 (Ctrl+Enter)':checks.find(check=>check.kind==='error')?.message} onClick={()=>void doExport()}><Glyph name="download-simple"/>{job==='export'?`Собираю, ${Math.round(clamp(progress.progress,0,1)*100)}%`:'Скачать MP4'}</button>}
         </InBar>

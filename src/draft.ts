@@ -15,6 +15,10 @@ function validLink(value:unknown):DraftLink|undefined {
   return {id,revision,position,unchanged};
 }
 export type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+/** The autosave has room for one montage. So a waiting project is asked about too, and the card of the last visit goes only when that very montage is opened. */
+export function openingOver(desk: { sources: number; waiting: boolean }, offer: EditorDraft | null, next: Project): { ask: boolean; answered: boolean } {
+  return { ask: desk.sources > 0 || desk.waiting, answered: !offer || JSON.stringify(offer.project) === JSON.stringify(next) };
+}
 
 function checkSize(text: string): void {
   if (text.length > DRAFT_MAX_BYTES || new TextEncoder().encode(text).byteLength > DRAFT_MAX_BYTES) {

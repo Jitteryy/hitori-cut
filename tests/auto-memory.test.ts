@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {EMPTY_KIT,KitProblem,openKit,parseWordsFile,readKit,sortSetupFiles,speechLevel,voiceName,voiceTurns,withVoice,wordsFile,writeKit,type VoiceKit} from '../src/auto/kit';
+import {changedKit,changedWord,EMPTY_KIT,KitProblem,openKit,parseWordsFile,readKit,sortSetupFiles,speechLevel,voiceName,voiceTurns,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from '../src/auto/kit';
 import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,failedClips,forgetRatings,joinMemory,lastUses,linkedClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
 import {BATCH,shortlist} from '../src/auto/pick';
 import {DEFAULT_TASTE} from '../src/auto/plan';
@@ -106,6 +106,23 @@ test('the setup is kept, bad parts are dropped and a new voice does not erase th
   writeKit(renamed,disk);assert.deepEqual(readKit(disk).voices.map(v=>v.off),[true,undefined]);
   const damaged=readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[{soundId:'../x'},voice('c')],music:{soundId:'no'},logoOpacity:7,phrases:[1,'']})}));
   assert.deepEqual([damaged.voices.length,damaged.tunes,damaged.music,damaged.logoOpacity],[1,[],{on:true,volume:1},EMPTY_KIT.logoOpacity]);assert.ok(damaged.phrases.length>5);
+});
+test('a setting changes only itself: narrations and tunes that came in meanwhile stay',()=>{
+  const before:Kit={...EMPTY_KIT,voices:[voice('a'),voice('b')],tunes:[{soundId:id('1'),name:'Первая'}]},now:Kit={...before,voices:[voice('a',{words:[{start:.1,end:.5,text:'исправлено'}]}),voice('b'),voice('c')],tunes:[...before.tunes,{soundId:id('2'),name:'Вторая'}],look:2};
+  const louder=changedKit(before,{...before,music:{on:true,volume:1.5}},now);
+  assert.deepEqual(louder,{...now,music:{on:true,volume:1.5}});
+  // One narration is switched off, one is taken off the list, one is new on the page.
+  const edited=changedKit(before,{...before,voices:[voice('a',{off:true}),voice('d')],tunes:[{soundId:id('3'),name:'Третья'},...before.tunes]},now);
+  assert.deepEqual(edited.voices.map(v=>[v.soundId.at(-1),v.off]),[['a',true],['d',undefined],['c',undefined]]);assert.deepEqual(edited.tunes.map(t=>t.soundId.at(-1)),['3','1','2'],'the chosen tune is the current one');assert.equal(edited.look,2);assert.equal(edited.voices[0].words[0].text,'исправлено');
+  assert.deepEqual(changedKit(before,before,now),now);
+});
+test('a word that is moved never runs into its neighbours, and a narration saved with such words comes back',()=>{
+  const words=[{start:1,end:1.5,text:'раз'},{start:1.5,end:1.52,text:'и'},{start:1.52,end:2,text:'два'}],whole=(list:typeof words)=>list.every((w,i)=>w.end>w.start&&w.start>=(list[i-1]?.end??0));
+  for(const patch of [{text:'но'},{start:1.2},{start:9},{end:1.4},{end:5},{start:0,end:0}])for(const at of [0,1,2])assert.ok(whole(changedWord(words,at,patch,2.1) as typeof words),JSON.stringify([at,patch]));
+  assert.deepEqual(changedWord(words,1,{text:'но'},2.1)[1],{start:1.5,end:1.52,text:'но'},'another text does not move it');assert.deepEqual(changedWord(words,0,{end:1.3},2.1)[0],{start:1,end:1.3,text:'раз'});assert.ok(!('accent' in changedWord(words,0,{accent:undefined},2.1)[0]));
+  // An earlier version could save this, and then the whole narration was gone after a restart.
+  const [back]=readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({turns:true,voices:[voice('a',{words:[{start:1,end:1.5,text:'раз'},{start:1.48,end:1.52,text:'и'},{start:1.52,end:2,text:'два'}]})]})})).voices;
+  assert.deepEqual(back?.words.map(w=>[w.start,w.end,w.text]),[[1,1.5,'раз'],[1.5,1.52,'и'],[1.52,2,'два']]);
 });
 test('an untouched list of titles grows with the site, a changed one stays as it was typed',()=>{
   const read=(phrases:string[])=>readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[voice('a')],phrases})})).phrases;

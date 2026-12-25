@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSPropertie
 import {Ability,useLack} from './Ability';
 import ArchiveFrame from './ArchiveFrame';
 import {runner} from './auto/live';
-import {MAX_LOOK,MIN_LOOK,openKit,readKit,useVoice,voiceCandidates,voiceTurns,writeKit,type Kit,type VoiceKit} from './auto/kit';
+import {changedKit,MAX_LOOK,MIN_LOOK,openKit,readKit,useVoice,voiceCandidates,voiceTurns,writeKit,type Kit,type VoiceKit} from './auto/kit';
 import {DEFAULT_INVITE,DEFAULT_POST,MAX_POST,parseHeadings,postText,type InviteTexts} from './auto/invite';
 import {countRatings,usedClips,type Complaint,type ReelRecord} from './auto/memory';
 import {describeRules} from './auto/ratings';
@@ -64,7 +64,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
   useEffect(()=>()=>{if(past)URL.revokeObjectURL(past.url);},[past]);
   // Whoever watches an earlier reel of a series is not interrupted by the next one.
   useEffect(()=>{if(reel&&!(series&&series.total!==1))setPast(null);},[reel?.id]);
-  function change(next:Kit,note=''){try{writeKit(next);setKit(next);setTrouble(note);}catch(error){setTrouble(messageOf(error));}}
+  function change(wanted:Kit,note=''){try{const next=changedKit(kit,wanted);writeKit(next);setKit(next);setTrouble(note);}catch(error){setTrouble(messageOf(error));}}
   // While only the sound is made again, the reel stays on the screen.
   const busy=!!job||blocked||opening,work=job?.mode==='sound'?null:job;
   function start(task:()=>Promise<boolean>){if(busy)return;setTrouble('');setPast(null);setPage('reel');void task();}

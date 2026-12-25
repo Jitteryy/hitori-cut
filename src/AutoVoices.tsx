@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type InputHTMLAttributes,type ReactNode} from 'react';
 import {Icon} from './AutoIcon';
 import {useLibrary,type useSoundWork} from './AutoSound';
-import {addSetup,addSiteVoices,MAX_VOICES,withVoice,wordsFile,type Kit,type VoiceKit} from './auto/kit';
+import {addSetup,addSiteVoices,changedWord,MAX_VOICES,withVoice,wordsFile,type Kit,type VoiceKit} from './auto/kit';
 import {runner} from './auto/live';
 import {createVoicePack,PACK_TYPE} from './auto/voice-pack';
 import {loadSound} from './sound-library';
@@ -68,13 +68,7 @@ function Words({voice,onChange}:{voice:VoiceKit;onChange:(words:VoiceKit['words'
   const [at,setAt]=useState<number|null>(null),audio=useRef<HTMLAudioElement|null>(null),url=useRef(''),timer=useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(()=>()=>{audio.current?.pause();clearTimeout(timer.current);if(url.current)URL.revokeObjectURL(url.current);},[]);
   const word=at===null?undefined:voice.words[at];
-  function set(patch:Partial<VoiceKit['words'][number]>){
-    if(at===null||!word)return;
-    const low=voice.words[at-1]?.end??0,high=voice.words[at+1]?.start??voice.duration,next={...word,...patch};
-    next.start=Math.min(Math.max(next.start,low),high-.04);next.end=Math.max(next.start+.04,Math.min(next.end,high));
-    if(!next.accent)delete next.accent;
-    onChange(voice.words.map((w,i)=>i===at?next:w));
-  }
+  function set(patch:Partial<VoiceKit['words'][number]>){if(at!==null&&word)onChange(changedWord(voice.words,at,patch,voice.duration));}
   async function listen(){
     if(!word)return;
     try{

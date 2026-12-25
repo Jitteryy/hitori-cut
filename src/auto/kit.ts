@@ -38,10 +38,25 @@ export const EMPTY_KIT: Kit = { voices: [], tunes: [], music: AUTO, shots: AUTO,
 const between = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 const soundId = (value: unknown): value is string => typeof value === 'string' && /^sound-[a-f0-9]{64}$/.test(value);
 const label = (value: unknown) => typeof value === 'string' ? value.trim().slice(0, 160) : '';
+/** An earlier version could move a very short word into the one before it, and then the whole narration was gone after a restart. */
+function apart(words: unknown): unknown {
+  let end = 0;
+  return Array.isArray(words) ? words.map(w => { const next = w && w.start < end && w.end > end ? { ...w, start: end } : w; end = next?.end ?? end; return next; }) : words;
+}
+/** A corrected word stays between its neighbours, also where they leave it hardly any room. */
+export function changedWord(words: readonly SubtitleWord[], at: number, patch: Partial<SubtitleWord>, duration: number): SubtitleWord[] {
+  const low = words[at - 1]?.end ?? 0, high = words[at + 1]?.start ?? duration, least = Math.min(.04, high - low), next = { ...words[at], ...patch };
+  if ((patch.start ?? patch.end) !== undefined && least > 0) {
+    next.start = Math.max(low, Math.min(next.start, high - least));
+    next.end = Math.min(high, Math.max(next.start + least, next.end));
+  }
+  if (!next.accent) delete next.accent;
+  return words.map((w, i) => i === at ? next : w);
+}
 function parseVoice(value: unknown): VoiceKit | null {
   const v = value as Partial<VoiceKit> | null;
   if (!v || !soundId(v.soundId) || !label(v.name) || !between(v.duration, 1, 3600)) return null;
-  try { return { soundId: v.soundId, name: label(v.name), duration: v.duration, level: between(v.level, -100, 0) ? v.level : -18, words: parseVoiceSubtitles({ soundId: v.soundId, words: v.words }).words, ...(v.off === true ? { off: true as const } : {}) }; }
+  try { return { soundId: v.soundId, name: label(v.name), duration: v.duration, level: between(v.level, -100, 0) ? v.level : -18, words: parseVoiceSubtitles({ soundId: v.soundId, words: apart(v.words) }).words, ...(v.off === true ? { off: true as const } : {}) }; }
   catch { return null; }
 }
 function parseTunes(value: unknown): Tune[] {
@@ -72,6 +87,20 @@ export function readKit(store: KitStore | undefined = globalThis.localStorage): 
 export function writeKit(kit: Kit, store: KitStore | undefined = globalThis.localStorage): void {
   try { store?.setItem(KEY, JSON.stringify({ ...kit, turns: true })); }
   catch { throw new Error('Браузер не сохранил настройки автомонтажа. Проверь, что сайту разрешено хранить данные.'); }
+}
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** What the person changed, laid over what is there now. */
+function laidOver<T extends object>(before: T, after: T, now: T): T {
+  const next = { ...now } as Record<string, unknown>, a = before as Record<string, unknown>, b = after as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) if (!same(a[key], b[key])) { if (b[key] === undefined) delete next[key]; else next[key] = b[key]; }
+  return next as T;
+}
+/** The page may have read the settings long ago: a change of hers touches only itself, and narrations or tunes that came in since then stay. */
+export function changedKit(before: Kit, after: Kit, now: Kit = readKit()): Kit {
+  const list = <T extends { soundId: string }>(old: readonly T[], next: readonly T[], here: readonly T[]): T[] => same(old, next) ? [...here] : [
+    ...next.flatMap(item => { const was = old.find(x => x.soundId === item.soundId), is = here.find(x => x.soundId === item.soundId); return !was ? [item] : is ? [laidOver(was, item, is)] : same(was, item) ? [] : [item]; }),
+    ...here.filter(x => ![...old, ...next].some(y => y.soundId === x.soundId))];
+  return { ...laidOver(before, after, now), voices: list(before.voices, after.voices, now.voices).slice(0, MAX_VOICES), tunes: list(before.tunes, after.tunes, now.tunes).slice(0, MAX_TUNES) };
 }
 /** A known narration keeps its place, a new one stands at the end. */
 export const withVoice = (kit: Kit, voice: VoiceKit): Kit => ({ ...kit, voices: kit.voices.some(v => v.soundId === voice.soundId) ? kit.voices.map(v => v.soundId === voice.soundId ? voice : v) : [...kit.voices, voice].slice(0, MAX_VOICES) });
@@ -120,7 +149,7 @@ export function parseWordsFile(text: string): { sound: string; words: SubtitleWo
   try {
     const value = JSON.parse(text);
     if (value?.format !== WORDS_FORMAT || !soundId(value.sound)) return null;
-    return { sound: value.sound, words: parseVoiceSubtitles({ soundId: value.sound, words: value.words }).words };
+    return { sound: value.sound, words: parseVoiceSubtitles({ soundId: value.sound, words: apart(value.words) }).words };
   } catch { return null; }
 }
 

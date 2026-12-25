@@ -50,7 +50,7 @@ export class SoundReader {
     if (!this.iterator) await this.restart(at / RATE - .01);
     if (!this.rate) return;
     let [from, to] = span();
-    if (from < (this.parts[0]?.at ?? Infinity) - 2 && from > 0 || from > this.next + 2 * this.rate) { await this.restart(at / RATE - .01); [from, to] = span(); }
+    if (Math.max(0, from) < (this.parts[0]?.at ?? Infinity) - 2 || from > this.next + 2 * this.rate) { await this.restart(at / RATE - .01); [from, to] = span(); }
     while (!this.ended && this.next < to) {
       await this.pull();
       while (this.parts.length > 1 && this.parts[1].at <= from) this.parts.shift();

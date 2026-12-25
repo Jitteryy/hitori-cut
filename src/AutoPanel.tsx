@@ -22,6 +22,7 @@ import {loadSound,type SavedSound} from './sound-library';
 import {saveFolder} from './save-folder';
 import {FolderChoice,SeriesChoice} from './SaveFolder';
 import {readSeries,writeSeries} from './series';
+import {Slider} from './StudioControls';
 import {Glyph} from './ui/Glyph';
 import {Monitor} from './ui/Monitor';
 import {InBar} from './ui/Shell';
@@ -56,7 +57,11 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
   const [kit,setKit]=useState(readKit),[lost,setLost]=useState(''),[trouble,setTrouble]=useState(''),[opening,setOpening]=useState(false),[over,setOver]=useState(false);
   const [lostTunes,setLostTunes]=useState<{text:string;silent:boolean}|null>(null);
   const [past,setPast]=useState<{record:ReelRecord;url:string}|null>(null),[video,setVideo]=useState<HTMLVideoElement|null>(null),[page,setPage]=useState<'reel'|'sound'|'settings'>('reel');
-  const [count,setCount]=useState(()=>readSeries(SERIES_KEY)),adding=useSoundWork((next,note='')=>{setKit(next);setTrouble(note);setLost('');});
+  const [count,setCount]=useState(()=>readSeries(SERIES_KEY)),adding=useSoundWork((next,note='')=>{
+    setKit(next);setTrouble(note);setLost('');
+    if(waiting&&!ready){onWaited();void(waiting.chosen?runner.edit(waiting.chosen):endurance.start({kind:'reel',of:count}));}
+  // What came in before a stop is there, also the sound of a narration that was lost. Nothing begins by itself then.
+  },()=>{const now=readKit();setKit(now);if(lost)openKit(now,loadSound,voiceTurns(now.voices,memory.reels)).then(()=>setLost(''),()=>{});});
   const turns=useMemo(()=>voiceTurns(kit.voices,memory.reels),[kit.voices,memory.reels]);
   const lack=useLack(reelLack),picker=useRef<HTMLInputElement>(null),voice=turns[0],ready=!!voice&&!lost;
   // The settings may outlive the sound, for example after the browser was cleaned.
@@ -98,7 +103,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
   }
   const narration=useVoiceFile(voice?.soundId),shown=past?{url:past.url,name:past.record.name}:reel;
   if(!ready)return <section className="desk" data-plain aria-labelledby="auto-title" onDragOver={e=>e.preventDefault()} onDrop={drop}>
-    <div className="stage"><Setup kit={kit} lost={lost} lack={lack} blocked={blocked} dropped={adding} onReady={(next,note='')=>{setKit(next);setLost('');setTrouble(note);if(waiting){onWaited();void(waiting.chosen?runner.edit(waiting.chosen):endurance.start({kind:'reel',of:count}));}}}/></div>
+    <div className="stage"><Setup kit={kit} lost={lost} lack={lack} blocked={blocked} work={adding}/></div>
     <Timeline label="Дорожки будущего ролика" seconds={18} rows={planned(null,kit)}/>
   </section>;
   const recent=[...memory.reels].reverse().filter(r=>r.video||r.folder),sounding=job?.mode==='sound',said=trouble||(work?'':problem?.text??notice),going=series?.running?series:null;
@@ -233,16 +238,16 @@ function Past({record,post,onBack}:{record:ReelRecord;post:string;onBack?:()=>vo
   return <div className="auto-finished"><section><h2>{record.title||'Без надписи'}</h2><dl className="facts"><Fact name="Собран">{day(record.at)}</Fact><Fact name="Длина">{seconds(record.duration)}</Fact>{record.told&&<Fact name="Озвучка">{record.told}</Fact>}{record.folder&&<Fact name="Папка">{record.folder}</Fact>}</dl>{onBack&&<button type="button" className="btn" onClick={onBack}>К последнему ролику</button>}</section><Post text={post}/></div>;
 }
 
-/** The first visit: one press, and the big button works. */
-function Setup({kit,lost,lack,blocked,dropped,onReady}:{kit:Kit;lost:string;lack:string|null;blocked:boolean;dropped:ReturnType<typeof useSoundWork>;onReady:(kit:Kit,note?:string)=>void}){
-  const own=useSoundWork(onReady),work=dropped.status||dropped.problem&&!own.status?dropped:own,[sounds,setSounds]=useState<SavedSound[]>([]);
+/** The first visit: one press, and the big button works. Whatever is dropped, picked or pressed here is one work, so only its last words stand under the buttons. */
+function Setup({kit,lost,lack,blocked,work}:{kit:Kit;lost:string;lack:string|null;blocked:boolean;work:ReturnType<typeof useSoundWork>}){
+  const [sounds,setSounds]=useState<SavedSound[]>([]);
   useEffect(()=>{let live=true;void voiceCandidates().then(list=>{if(live)setSounds(list);}).catch(()=>{});return()=>{live=false;};},[]);
-  const saved=(sound:SavedSound)=>void own.run(async(signal,report)=>({kit:await useVoice(sound,await loadSound(sound.id),[],signal,report)}));
+  const saved=(sound:SavedSound)=>void work.run(async(signal,report)=>({kit:await useVoice(sound,await loadSound(sound.id),[],signal,report)}));
   return <div className="start auto-setup">
     <h2 id="auto-title">{lost?'Озвучки пропали из браузера':'Кто говорит в роликах?'}</h2>
     <p>{lost||'Выбрать нужно один раз. Дальше только кнопка: бои, выстрелы, музыку и субтитры сайт подберёт сам.'}</p>
     <Ability lack={lack}/>
-    <PickVoices work={{...work,run:own.run}} main own={!!lost} disabled={blocked}>
+    <PickVoices work={work} main own={!!lost} disabled={blocked}>
       {!work.status&&sounds.length>0&&<div className="chips auto-setup-saved"><small>Уже лежат в этом браузере:</small>{sounds.slice(0,3).map(s=><button type="button" className="chip" key={s.id} disabled={blocked} onClick={()=>saved(s)}>{s.name}, {Math.round(s.duration)} с</button>)}</div>}
       {!work.status&&<small>Голос сайта это 6 готовых озвучек про читы и музыка к ним, вместе 6 МБ. Свой файл это «Озвучки и музыка для сайта» или MP3, можно перетащить сюда.{kit.voices.length===0&&' Слова в MP3 сайт распознает сам, для этого один раз загрузит 225\u00a0МБ.'}</small>}
     </PickVoices>
@@ -257,7 +262,6 @@ function Sound({kit,voice,busy,reel,job,blocked,work,onChange}:{kit:Kit;voice:Vo
   </>;
 }
 const Fold=({name,note,open,children}:{name:string;note?:string;open?:boolean;children:ReactNode})=><details className="fold" open={open}><summary>{name}{note&&<small>{note}</small>}</summary><div>{children}</div></details>;
-const Slide=({name,said,value,min,max,step,onChange}:{name:string;said:string;value:number;min:number;max:number;step:number;onChange:(value:number)=>void})=><label className="field"><span>{name}<output>{said}</output></span><input type="range" min={min} max={max} step={step} value={value} style={{'--v':`${(value-min)/(max-min)*100}%`} as CSSProperties} onChange={e=>onChange(Number(e.target.value))}/></label>;
 const Toggle=({name,note,on,onChange}:{name:string;note?:string;on:boolean;onChange:(on:boolean)=>void})=><label className="toggle"><span>{name}{note&&<small>{note}</small>}</span><input type="checkbox" checked={on} onChange={e=>onChange(e.target.checked)}/></label>;
 
 function Settings({kit,busy,onChange}:{kit:Kit;busy:boolean;onChange:(kit:Kit)=>void}){
@@ -265,8 +269,8 @@ function Settings({kit,busy,onChange}:{kit:Kit;busy:boolean;onChange:(kit:Kit)=>
   return <fieldset disabled={busy} className="auto-settings">
     <Fold name="Картинка" open>
       <label className="field"><span>Кадр</span><select value={kit.frame} onChange={e=>onChange({...kit,frame:e.target.value as Kit['frame']})}><option value="auto">Сам подберу по записи</option><option value="fill">На весь экран</option><option value="whole">Весь кадр и размытый фон</option></select></label>
-      <Slide name="Смотреть на врага до выстрела" said={`${amount(kit.look)} с`} min={MIN_LOOK} max={MAX_LOOK} step={.1} value={kit.look} onChange={look=>onChange({...kit,look})}/>
-      <Slide name="Заметность логотипа" said={`${Math.round(kit.logoOpacity*100)}%`} min={0} max={1} step={.05} value={kit.logoOpacity} onChange={logoOpacity=>onChange({...kit,logoOpacity})}/>
+      <Slider name="Смотреть на врага до выстрела" said={`${amount(kit.look)} с`} min={MIN_LOOK} max={MAX_LOOK} step={.1} value={kit.look} onChange={look=>onChange({...kit,look})}/>
+      <Slider name="Заметность логотипа" said={`${Math.round(kit.logoOpacity*100)}%`} min={0} max={1} step={.05} value={kit.logoOpacity} onChange={logoOpacity=>onChange({...kit,logoOpacity})}/>
       <Toggle name="Приближение на последнем килле" on={kit.effects} onChange={effects=>onChange({...kit,effects})}/>
       <Toggle name="Счётчик киллов наверху" note="Только когда все киллы подтвердила сама игра" on={kit.counter} onChange={counter=>onChange({...kit,counter})}/>
     </Fold>
@@ -311,7 +315,7 @@ function Invitation({kit,onChange}:{kit:Kit;onChange:(kit:Kit)=>void}){
       <label className="field"><span>Вопросы над карточкой, каждый раз новый</span><textarea rows={6} spellCheck={false} value={headings} onChange={e=>setHeadings(e.target.value)} onBlur={()=>{const list=parseHeadings(headings);setHeadings(list.join('\n'));save({headings:list});}}/></label>
     </>}
     <label className="field"><span>Подпись для публикации</span><textarea rows={4} maxLength={MAX_POST} spellCheck={false} value={post} onChange={e=>setPost(e.target.value)} onBlur={()=>{const text=post.trim()||DEFAULT_POST;setPost(text);onChange({...kit,post:text});}}/></label>
-    <small>{'{надпись}'} и {'{призыв}'} возьму из ролика, {'{ссылка}'} и {'{вопрос}'} каждый раз новые.</small>
+    <small>{'{надпись}'} и {'{призыв}'} возьму из ролика, {'{вопрос}'} каждый раз новый.</small>
     <div><button type="button" className="text-button" onClick={()=>{setHeadings(DEFAULT_INVITE.headings.join('\n'));setPost(DEFAULT_POST);onChange({...kit,counter:true,invite:DEFAULT_INVITE,post:DEFAULT_POST});}}>Вернуть, как было</button></div>
   </Fold>;
 }

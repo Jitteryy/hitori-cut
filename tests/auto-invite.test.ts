@@ -8,6 +8,7 @@ import {readMemory,writeMemory} from '../src/auto/memory';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
 import {MAX_OUTRO,MIN_OUTRO,OUTRO_LIMITS,parseOutro} from '../src/outro';
 
+const CHEATS=/(?<![а-яё])чит(?!а[йлюет]|ат)/i;
 const store=(initial:Record<string,string>={})=>{const data=new Map(Object.entries(initial));return {getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}};};
 
 test('every video asks another question, and none returns before all were asked',()=>{
@@ -34,12 +35,21 @@ test('the word that says where to go is coloured while the card is on the screen
 });
 test('the text for publishing takes the title and the question from the video',()=>{
   assert.equal(postText(FIRST_POST,'Кто последний в метро?','Хочешь так же?').split('\n')[0],'Кто последний в метро? Хочешь так же? Ссылка в профиле 🔗');
-  const posts=BUILT_IN_PHRASES.map((phrase,i)=>postText(DEFAULT_POST,phrase,BUILT_IN_HEADINGS[i%BUILT_IN_HEADINGS.length]));
-  for(const post of posts){const [first,second,tags]=post.split('\n');assert.match(first,/профил/);assert.ok(second.length>5&&tags.startsWith('#'));assert.doesNotMatch(post.replace(/\{(?:число|киллы|секунды)\}/g,'7'),/[{}]|бан[^и]|бесплатн|гарант/i);}
-  assert.ok(new Set(posts.map(p=>p.split('\n')[0].split(/[.?] /).pop())).size>=8,'the link is offered in many ways');assert.equal(postText(DEFAULT_POST,'Раз','Два'),postText(DEFAULT_POST,'Раз','Два'),'the page and the folder say the same');
+  const posts=BUILT_IN_PHRASES.filter(p=>!CHEATS.test(p)).map((phrase,i)=>postText(DEFAULT_POST,phrase,BUILT_IN_HEADINGS[i%BUILT_IN_HEADINGS.length]));
+  for(const post of posts){const [first,second,tags]=post.split('\n');assert.ok(first.length>4);assert.ok(second.length>5&&tags.startsWith('#'));assert.doesNotMatch(post.replace(/\{(?:число|киллы|секунды)\}/g,'7'),/[{}]|бан[^и]|бесплатн|гарант/i);}
+  assert.ok(new Set(posts.map(p=>p.split('\n')[1])).size>=6,'another question under every reel');assert.equal(postText(DEFAULT_POST,'Раз','Два'),postText(DEFAULT_POST,'Раз','Два'),'the page and the folder say the same');
   assert.equal(postText('{надпись} {призыв} Дальше','Самое вкусное в конце','Теперь твоя очередь'),'Самое вкусное в конце. Теперь твоя очередь. Дальше');
   assert.equal(postText('{надпись} {призыв} Дальше','Самое вкусное в конце'),'Самое вкусное в конце. Дальше','no question, no gap');
   assert.equal(postText('Просто текст\n#тег','Т','В'),'Просто текст\n#тег');assert.equal(postText('{надпись}','$& $1'),'$& $1.','nothing in a title is a command');
+});
+test('no text below a reel speaks of cheats or leads to their channel',()=>{
+  const before='{надпись} {призыв} {ссылка}\n{вопрос}\n#метророяль #metroroyale #pubgmobile #пабгмобайл';
+  for(const template of [DEFAULT_POST,before,'{вопрос} {ссылка} {призыв} {надпись}'])for(const phrase of [...BUILT_IN_PHRASES,'Мой Telegram: t.me/name'])for(const heading of [...BUILT_IN_HEADINGS,'']){
+    const post=postText(template,phrase,heading);assert.doesNotMatch(post,CHEATS,post);assert.doesNotMatch(post.replace(/\{(?:число|киллы|секунды)\}/g,'7'),/telegram|телеграм|t\.me|профил|ссылк|[{}]/i,post);assert.ok(post.split('\n').some(row=>row.length>5&&!row.startsWith('#')),post);assert.doesNotMatch(post,/^\s|\s$| {2}|\n\n/,JSON.stringify(post));
+  }
+  assert.match(postText(DEFAULT_POST,'Считай вместе со мной: 5 киллов'),/^Считай вместе со мной: 5 киллов\./,'other words with these letters stay');
+  // What earlier versions stored untouched gives way to the present text, and what a person has typed stays theirs.
+  const kept=(post:string)=>readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[],post})})).post;assert.deepEqual([kept(FIRST_POST),kept(before),kept('Моё')],[DEFAULT_POST,DEFAULT_POST,'Моё']);
 });
 test('the settings of the invitation survive, and damaged ones return to the original',()=>{
   const old=store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[],effects:true})});

@@ -14,6 +14,8 @@ export type Taste = {
   knocks: boolean;
   /** One small push into the picture on the last kill. */
   punch: boolean;
+  /** A long film tells a whole fight: from the knock to the end of that enemy, also when nobody is in sight meanwhile. */
+  whole?: boolean;
 };
 export const DEFAULT_LOOK = 1.3;
 export const DEFAULT_TASTE: Taste = { look: DEFAULT_LOOK, maxLook: 2.2, maxLead: 4.8, maxOpening: 2.8, maxTail: 1.3, minConfidence: .6, knocks: true, punch: true };
@@ -73,7 +75,7 @@ export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scen
     if (!usable(event)) continue;
     const group = groups[groups.length - 1], before = group?.[group.length - 1];
     // Nobody waits in front of an empty wall for a line of text.
-    const pause = before ? event.result - before.result : 0, empty = pause > UNSEEN.pause && (event.seen ?? Infinity) < UNSEEN.sight;
+    const pause = before ? event.result - before.result : 0, empty = !taste.whole && pause > UNSEEN.pause && (event.seen ?? Infinity) < UNSEEN.sight;
     if (before && all[i - 1] === before && pause <= TOGETHER && !empty && shotOf(before.result) === shotOf(event.result)) group.push(event);
     else groups.push([event]);
   }

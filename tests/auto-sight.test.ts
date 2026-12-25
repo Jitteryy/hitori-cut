@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { keepsCounting, lit, reelSettings } from '../src/auto/assemble';
 import type { FightEvent } from '../src/auto/events';
 import { chooseLook } from '../src/auto/layout';
-import { findScenes, planEdits, pushBefore, type AutoEdit, type Footage } from '../src/auto/plan';
+import { DEFAULT_TASTE, findScenes, planEdits, pushBefore, type AutoEdit, type Footage } from '../src/auto/plan';
 import { createSight, SIGHTS, withSeen, type Seen } from '../src/auto/sight';
 import { brandGeometry } from '../src/branding';
 import { drawOutro, DEFAULT_OUTRO, outroPlace } from '../src/outro';
@@ -45,8 +45,8 @@ test('every result knows how long its enemy was in sight, and what cannot be kno
 });
 
 test('a scene does not wait in front of an empty wall for a result whose enemy nobody sees', () => {
-  const scenes = (gap: number, seen?: number) => findScenes({ sourceId: 'a', duration: 60, events: [event(10, 'knock', { seen: 2 }), event(10 + gap, 'elimination', seen === undefined ? {} : { seen })], shots: [{ start: 0, end: 60 }] }).map(s => s.events.length);
-  assert.deepEqual(scenes(2.2, .3), [1, 1]); assert.deepEqual(scenes(2.2, 1.5), [2], 'the next one is in sight'); assert.deepEqual(scenes(2.2), [2], 'nothing is known about him'); assert.deepEqual(scenes(.9, 0), [2], 'it follows at once');
+  const scenes = (gap: number, seen?: number, whole = false) => findScenes({ sourceId: 'a', duration: 60, events: [event(10, 'knock', { seen: 2 }), event(10 + gap, 'elimination', seen === undefined ? {} : { seen })], shots: [{ start: 0, end: 60 }] }, { ...DEFAULT_TASTE, whole }).map(s => s.events.length);
+  assert.deepEqual(scenes(2.2, .3), [1, 1]); assert.deepEqual(scenes(2.2, 1.5), [2], 'the next one is in sight'); assert.deepEqual(scenes(2.2), [2], 'nothing is known about him'); assert.deepEqual(scenes(.9, 0), [2], 'it follows at once'); assert.deepEqual(scenes(2.2, .3, true), [2], 'a film tells the whole fight');
 });
 
 const LENGTH = 18.4667, results = [4, 10, 16, 22, 28, 34, 40, 46];

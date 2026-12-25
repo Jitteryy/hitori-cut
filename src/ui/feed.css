@@ -43,7 +43,8 @@
 .strip-frame{position:absolute;inset:0}.strip-frame img{width:100%;height:100%;object-fit:cover;animation:fade var(--calm)}
 .feed-strip button[data-past]{opacity:.45}.feed-strip button:hover{opacity:1}.feed-strip button:disabled{opacity:.45}
 .feed-strip button::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 10%,transparent);transition:box-shadow var(--quick)}.feed-strip button:hover::after{box-shadow:inset 0 0 0 1px var(--text-2)}
-.feed-strip button[aria-current]::after,.feed-strip button:focus-visible::after{box-shadow:inset 0 0 0 2px var(--signal)}.feed-strip button:focus-visible{outline:none}
+/* Cyan is the clip on the stage, so the keyboard has a ring of another colour. */
+.feed-strip button[aria-current]::after{box-shadow:inset 0 0 0 2px var(--signal)}.feed-strip button:focus-visible::after{box-shadow:inset 0 0 0 2px var(--text),inset 0 0 0 4px var(--stage)}.feed-strip button:focus-visible{outline:none}
 .strip-facts,.strip-place{position:absolute;padding:3px 5px;border-radius:3px;background:color-mix(in srgb,var(--stage) 78%,transparent);font:500 9.5px/1 var(--mono);font-stretch:80%}
 .strip-facts{right:4px;bottom:4px;display:flex;gap:6px}.strip-facts>span{display:flex;align-items:center;gap:3px}.strip-place{left:4px;top:4px}
 
@@ -71,11 +72,11 @@
   .feed-views{display:none}.feed-pick{display:block;width:auto;max-width:190px;font-weight:550}.feed-link span{display:none}.feed-link{padding:0 9px}
   .feed{display:flex;flex-direction:column;height:auto;min-height:0}
   /* The first screen is the clip and its keys, the facts are under it. */
-  .feed-stage{height:calc(100dvh - var(--bar) - 60px - env(safe-area-inset-bottom) - 116px);min-height:380px}
+  .feed-stage{height:calc(100dvh - var(--bar) - 60px - env(safe-area-inset-bottom) - 112px);min-height:380px}
   .feed[data-plain]>.feed-stage{height:calc(100dvh - var(--bar) - 60px - env(safe-area-inset-bottom))}
   .feed-slide{padding:8px 0 4px}.feed-frame{border-radius:0}.feed-about{display:block;overflow:hidden;padding:8px 14px 0;color:var(--text-2);font-size:var(--f2);text-overflow:ellipsis;white-space:nowrap}.feed-about b{display:block;color:var(--text);font-size:var(--f3)}.feed-about strong{color:var(--text)}
   .feed-do{grid-template-columns:repeat(3,1fr);padding:12px var(--s3)!important}.feed-edit{grid-column:auto}.feed-do .btn:nth-child(3):last-child{grid-column:span 2}.feed-do .btn:not(.tall){padding:0 6px;gap:6px}
-  .feed-strip{display:none}.feed-track{margin:0 12px}.feed-toast{margin-bottom:58px}
+  .feed-strip{display:none}.feed-used{border-bottom:0}.feed-track{margin:0 12px}.feed-toast{margin-bottom:58px}
   .feed-bar .transport{padding:0 8px}.feed-bar .icon-button{width:32px}.feed-pager{margin-left:2px;padding-left:0;border:0;gap:2px}.transport .feed-pager .icon-button{width:32px}
   .by-link{padding:var(--s5) var(--s4)}.import-form .by-link-sound,.by-link-result{grid-template-columns:minmax(0,1fr)}.by-link-go{flex-wrap:wrap}.by-link-go .tall{flex:1 0 100%}.by-link-results>header{flex-wrap:wrap;justify-content:flex-end}.by-link-line:has(>p){justify-content:flex-end}.by-link-line>p:not(:empty){flex:1 0 100%}
 }

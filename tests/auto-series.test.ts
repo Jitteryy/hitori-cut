@@ -85,20 +85,58 @@ test('stopping in the middle of a reel ends the whole series at once',async()=>{
   while(renders<2)await new Promise(r=>setTimeout(r));
   w.runner.cancel();assert.equal(await work,1);assert.equal(w.runner.get().job,null);assert.equal(w.reels().length,1);
 });
+const turn=()=>new Promise(r=>setImmediate(r));
 test('a reel that is being saved when the series is stopped counts, however long the saving takes',async t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   for(const slow of [false,true]){
     let release=()=>{},saving=false;const gate=new Promise<void>(done=>{release=done;}),w=world(fights(3),{deliver:async()=>{saving=true;await gate;return 'Готовое';}}),work=w.runner.series(5);
-    while(!saving)await new Promise(r=>setImmediate(r));
-    w.runner.cancel();if(slow){t.mock.timers.tick(20_000);assert.ok(w.runner.get().job,'the finished video is still on its way to the folder');}
-    release();assert.equal(await work,1);
+    while(!saving)await turn();
+    w.runner.cancel();
+    // A folder that takes longer does not hold the button: the reel is on the page, and what the folder says later is written down.
+    if(slow){t.mock.timers.tick(10_000);assert.equal(await work,1);const {job,reel}=w.runner.get();assert.deepEqual([job,reel?.saved,reel?.folder,reel?.folderProblem],[null,true,undefined,'Папка не отвечает.']);}
+    release();assert.equal(await work,1);await turn();
     const {job,reel,series,notice}=w.runner.get();
-    assert.deepEqual([job,reel?.folder,series?.running,series?.made],[null,'Готовое',false,w.reels().map(r=>r.id)]);assert.equal(w.reels().length,1);assert.match(notice,/Остановлено\. Готово: 1/);
+    assert.deepEqual([job,reel?.folder,reel?.folderProblem,series?.running,series?.made],[null,'Готовое',undefined,false,w.reels().map(r=>r.id)]);assert.deepEqual(w.reels().map(r=>r.folder),['Готовое']);assert.match(notice,/Остановлено\. Готово: 1/);
   }
-  // Nothing is saved for ever: a folder that never answers gives the button back.
-  const dead=world(fights(3),{deliver:()=>new Promise(()=>{})});void dead.runner.series(5);
-  while(dead.runner.get().job?.stage!=='save'||!/папку/.test(dead.runner.get().job!.note))await new Promise(r=>setImmediate(r));
-  dead.runner.cancel();t.mock.timers.tick(180_000);assert.equal(dead.runner.get().job,null);
+});
+test('a finished reel is not lost after a stop, also when nothing takes it for a long time',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let release=()=>{},saving=false;const placed:string[]=[],gate=new Promise<void>(done=>{release=done;}),until=async(work:Promise<unknown>)=>{let over=false;void work.then(()=>{over=true;});for(let i=0;i<60&&!over;i++){for(let n=0;n<20;n++)await turn();t.mock.timers.tick(10_000);}assert.ok(over,'the work never ends');};
+  const w=world(fights(3),{deliver:async(_b,name)=>{placed.push(name);saving=true;await gate;return 'Готовое';},archive:async()=>{throw new Error('Архив заполнен.');}}),work=w.runner.series(5);
+  while(!saving)await turn();
+  w.runner.cancel();await until(work);assert.equal(await work,1);
+  const {reel,problem,job}=w.runner.get();assert.ok(reel);assert.deepEqual([job,problem?.kind,w.reels().length],[null,'unsaved',1]);
+  // The next press does not put another one in its place, and the folder is not asked twice for the same file.
+  const next=w.runner.series(1);await until(next);assert.equal(await next,0);assert.deepEqual([w.runner.get().reel!.url,w.runner.get().problem?.kind],[reel.url,'unsaved']);
+  release();await turn();assert.deepEqual([w.runner.get().reel!.folder,w.runner.get().problem,w.reels()[0].folder,placed.length],['Готовое',null,'Готовое',1]);
+  assert.equal(await w.runner.series(1),1);assert.equal(placed.length,2);
+});
+test('neither a folder that never answers nor a check that hangs keeps the button for ever',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const over=async(work:Promise<unknown>)=>{let done=false;void work.then(()=>{done=true;});for(let i=0;i<20;i++)await turn();assert.ok(done,'whoever pressed the button is still waiting');};
+  const dead=world(fights(3),{deliver:()=>new Promise(()=>{})}),work=dead.runner.series(1);
+  while(!/папку/.test(dead.runner.get().job?.note??''))await turn();
+  t.mock.timers.tick(120_000);await over(work);
+  const {job,reel}=dead.runner.get();assert.deepEqual([await work,job,reel?.saved,reel?.folderProblem],[1,null,true,'Папка не отвечает.']);
+  // After a stop the place is free for the next press and for other tabs.
+  let hangs=true,held=false;const stuck=world(fights(3),{verify:()=>hangs?new Promise(()=>{}):Promise.resolve({duration:LENGTH,width:1080,height:1920}),claim:async()=>{if(held)return null;held=true;return ()=>{held=false;};}}),first=stuck.runner.series(1);
+  while(!/Проверяю готовый/.test(stuck.runner.get().job?.note??''))await turn();
+  stuck.runner.cancel();t.mock.timers.tick(8000);await over(first);assert.deepEqual([await first,held,stuck.runner.get().job],[0,false,null]);
+  hangs=false;assert.equal(await stuck.runner.series(1),1);
+});
+test('a reel that is saved again lies in the folder once, whatever is pressed meanwhile',async()=>{
+  const start=async()=>{
+    let ready=false;const disk=new Map<string,string>(),copies:string[]=[],slow=()=>new Promise(r=>setTimeout(r,5));
+    const w=world(fights(4),{deliver:async(b,name)=>{if(!ready)return null;await slow();const free=disk.has(name)?name.replace('.mp4',' (2).mp4'):name;disk.set(free,await b.text());return {path:'Готовое',video:onDisk(disk,free)};},archive:async(b,_n,_d,instead)=>{await slow();if(!ready)throw new Error('Архив заполнен.');if(!instead)copies.push(await b.text());return {id:instead??'copy-'+copies.length};},swap:async(_v,mix)=>new Blob([await mix.text()])});
+    await w.runner.series(1);assert.equal(w.runner.get().reel!.saved,false);ready=true;return {w,disk,copies};
+  };
+  // «Попробовать ещё раз», once more, and the big button.
+  const a=await start(),made=(await Promise.all([a.w.runner.series(1),a.w.runner.keep(),a.w.runner.keep()]))[0];
+  assert.deepEqual([made,a.disk.size,a.copies.length,a.w.reels().map(r=>r.folder)],[1,2,2,['Готовое','Готовое']]);
+  const b=await start();await Promise.all([b.w.runner.keep(),b.w.runner.keep(),b.w.runner.series(1)]);assert.deepEqual([b.disk.size,b.copies.length],[2,2]);
+  // The slider while the old sound is still on its way: one file, with the new sound.
+  const c=await start(),[,changed]=await Promise.all([c.w.runner.keep(),c.w.runner.resound({volumes:{shots:.5}})]);
+  assert.deepEqual([changed,[...c.disk.values()],c.w.runner.get().reel!.folder,c.w.runner.get().reel!.saved],[true,['- 0.5 1'],'Готовое',true]);
 });
 test('an unsaved reel of a stopped series is not called safe',async()=>{
   let release=()=>{},saving=false;const gate=new Promise<void>(done=>{release=done;}),w=world(fights(3),{deliver:async()=>null,archive:async()=>{saving=true;await gate;throw new Error('Архив заполнен.');}}),work=w.runner.series(5);

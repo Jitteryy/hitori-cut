@@ -23,8 +23,10 @@ function previewLink(value:unknown){
 }
 function direction(value:unknown){
   if(typeof value!=='string'||!/^[A-Za-z0-9+/]{4,256}={0,2}$/.test(value))return [];
-  const raw=[...atob(value)].map(c=>c.charCodeAt(0)<<24>>24),length=Math.hypot(...raw);
-  return length?raw.map(v=>v/length):[];
+  try{
+    const raw=[...atob(value)].map(c=>c.charCodeAt(0)<<24>>24),length=Math.hypot(...raw);
+    return length?raw.map(v=>v/length):[];
+  }catch{return [];}
 }
 export function parseLibrary(value:unknown,longest=600):Library{
   const {version,updated,checked,rounds,items}=object(value);
@@ -112,11 +114,29 @@ export function planFeed(shown:Slot[],clips:Clip[],feedback:Feedback,seen:Readon
   const open=clips.filter(c=>!hidden.has(c.id));
   for(const clip of rankClips(open.filter(c=>!seen.has(c.id)&&!used.has(c.id)),taste))queue.push({key:clip.id,clip,again:false});
   const target=shown.length+ahead,repeats=open.length?rankClips(open,taste):[];
+  // Slots may have gone away, so the length alone could give the number of a slot that is still here.
+  let turn=queue.reduce((most,slot)=>Math.max(most,Number(slot.key.split(':')[1])||0),queue.length);
   for(let round=1;queue.length<target&&repeats.length;round++){
     const recent=new Set(repeats.length>1?queue.slice(-Math.min(6,repeats.length-1)).map(slot=>slot.clip.id):[]);
-    for(const clip of repeats.filter(c=>!recent.has(c.id)))queue.push({key:`${clip.id}:${queue.length}`,clip,again:true});
+    for(const clip of repeats.filter(c=>!recent.has(c.id)))queue.push({key:`${clip.id}:${++turn}`,clip,again:true});
   }
   return queue;
+}
+/** The feed and the number of the slot on the screen. */
+export type Feed={slots:Slot[];place:number};
+/**
+ * The same feed after a vote, a new find or a dead link. What comes after the screen is planned again, with `more` only
+ * the end is made longer. Slots before the screen may go away: the clip on it keeps the screen and only its number
+ * changes, otherwise a new clip would slip past. When that clip goes away itself, the next one takes its place.
+ */
+export function replan({slots,place}:Feed,clips:Clip[],feedback:Feedback,seen:ReadonlySet<string>,{broken,more}:{broken?:ReadonlySet<string>;more?:boolean}={}):Feed{
+  const next=planFeed(slots.slice(0,more?slots.length:place+1).filter(slot=>!broken?.has(slot.clip.id)),clips,feedback,seen),left=new Set(next);
+  return {slots:next,place:slots.slice(0,place).filter(slot=>left.has(slot)).length};
+}
+/** A refusal is taken back: the clip is on the screen again. */
+export function bringBack({slots,place}:Feed,clip:Clip,clips:Clip[],feedback:Feedback,seen:ReadonlySet<string>):Feed{
+  const before=slots.slice(0,place).filter(slot=>slot.clip.id!==clip.id);
+  return {slots:planFeed([...before,{key:`${clip.id}:back${Date.now()}`,clip,again:false}],clips,feedback,seen),place:before.length};
 }
 export function seenClips():ReadonlySet<string>{return new Set(watchedIds());}
 export function clipsIn(ids:string[]|undefined,clips:Clip[]){

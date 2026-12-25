@@ -145,3 +145,11 @@ test('a whole video is mixed from parts, reading only what is shown', async () =
   near(piece(15, 16), piece(17, 18), .5, 'a phrase without sound pushes nothing down');
   await mixer.close();
 });
+test('music and game are heard from their first sample, also when the sound was read further on before', async () => {
+  const sound = both(tone(8, .3, 400)), reader = new SoundReader(fakeSink(sound, RATE, [])), start = silence(RATE / 10);
+  await reader.read(5 * RATE, RATE / 10, silence(RATE / 10), 0); await reader.read(0, RATE / 10, start, 0); for (const i of [30, 1000, 4000]) near(start[0][i], sound[0][i], .002, 'after a jump back to the start'); await reader.close();
+  const project = { version: 1, width: 1280, height: 720, fps: 30, shots: [shot(20, 44, { sound: 0 })], narration: [], cards: [], cues: [], chapters: [], music: { alone: .16, under: .08 }, gameUnder: .4, logoOpacity: 0, counter: false, outro: null, title: '' } as YouTubeProject, song: [number, number][] = [];
+  const mixer = await openMixer(project, place(project), new Map([['a', new SoundReader(fakeSink(both(tone(60, .2, 400)), RATE, []))]]), [], new SoundReader(fakeSink(both(tone(7, .4, 90)), RATE, song)), 7, () => {}), out: number[] = [];
+  for (let b = await mixer.next(); out.length < mixer.length; b = await mixer.next()) out.push(...b[0]);
+  await mixer.close(); for (let i = .1 * RATE; i < 21 * RATE; i += .02 * RATE) assert.ok(out.slice(i, i + .02 * RATE).some(v => Math.abs(v) > .001), `no music at ${(i / RATE).toFixed(2)} s`);
+});

@@ -8,17 +8,17 @@ import {listSounds,loadSound,type SavedSound} from './sound-library';
 import {Glyph} from './ui/Glyph';
 
 const messageOf=(error:unknown)=>error instanceof Error?error.message:String(error);
-/** One reading of chosen files at a time, with its words for the person. */
-export function useSoundWork(onReady:(kit:Kit,note?:string,tunes?:Tune[])=>void){
-  const [status,setStatus]=useState(''),[problem,setProblem]=useState(''),[note,setNote]=useState(''),work=useRef<AbortController|null>(null),ready=useRef(onReady);
-  ready.current=onReady;
+/** One reading of chosen files at a time, with its words for the person. `onBreak` hears that it was stopped or failed: some of the files may be in by then. */
+export function useSoundWork(onReady:(kit:Kit,note?:string,tunes?:Tune[])=>void,onBreak?:()=>void){
+  const [status,setStatus]=useState(''),[problem,setProblem]=useState(''),[note,setNote]=useState(''),work=useRef<AbortController|null>(null),ready=useRef(onReady),broke=useRef(onBreak);
+  ready.current=onReady;broke.current=onBreak;
   useEffect(()=>()=>work.current?.abort(),[]);
   return {status,problem,note,stop:()=>work.current?.abort(),
     async run(task:(signal:AbortSignal,report:(message:string)=>void)=>Promise<Added>){
       if(work.current)return;
       const controller=work.current=new AbortController();setProblem('');setNote('');setStatus('Открываю…');
       try{const done=await task(controller.signal,setStatus);setNote(done.note??'');ready.current(done.kit,done.note,done.tunes);}
-      catch(error){if(!controller.signal.aborted)setProblem(messageOf(error));}
+      catch(error){if(!controller.signal.aborted)setProblem(messageOf(error));broke.current?.();}
       finally{work.current=null;setStatus('');}
     }};
 }

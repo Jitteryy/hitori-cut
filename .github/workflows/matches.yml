@@ -2,24 +2,24 @@ name: Look for whole matches
 on:
   push:
     branches: [match-index]
-concurrency: match-index-wipe
+concurrency: match-index-rest
 permissions:
   contents: read
 jobs:
-  wipe:
+  rest:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12', cache: pip, cache-dependency-path: scripts/requirements-metro.txt}
       - run: 'python -m pip install -q --only-binary=:all: -r scripts/requirements-metro.txt'
-      - run: python scripts/mask.py ${{ matrix.shard }} 4 extra/mask.json
+      - run: python scripts/second.py ${{ matrix.shard }} 12 33 extra/rest.json
       - name: Lock the result
         if: always()
         run: |
@@ -29,4 +29,4 @@ jobs:
           openssl pkeyutl -encrypt -pubin -inkey extra/pub.pem -in "$RUNNER_TEMP/k" -out locked/key.bin
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: 'wipe-${{ matrix.shard }}', path: locked, retention-days: 1}
+        with: {name: 'rest-${{ matrix.shard }}', path: locked, retention-days: 1}

@@ -54,9 +54,6 @@ def views(frames):
     score, rows = band(frames)
     if rows and score > 3 and abs(rows[0] - (full[0] // 2 - half)) + abs(rows[1] - (full[0] // 2 + half)) > .06 * full[0]:
         result['band'] = (0, *rows, 0, full[1])
-    if h > 1.5 * w:
-        result['left'] = (1, a, b, c, d)
-        result['right'] = (2, a, b, c, d)
     return result
 
 

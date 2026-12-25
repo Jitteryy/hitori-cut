@@ -20,7 +20,7 @@ import { ScanProblem, type Scan } from './scan';
 import { covered } from './screen';
 import type { Range } from './shots';
 import type { ReelSound, ShotsFound, SoundRequest, TrackVolumes } from './sound/contracts';
-import { chooseTitle, plural, type Observed } from './titles';
+import { chooseTitle, plural, spread, type Observed } from './titles';
 
 /** A recording the person chose, or a clip of the feed that still has to be downloaded. */
 export type Chosen = { file: File; clip?: Clip } | { file?: undefined; clip: Clip };
@@ -375,8 +375,9 @@ export function createRunner(deps: Deps) {
     const names = known ?? await look(used, planned, signal);
     // A number is only counted aloud when no other kill is in doubt and it does not stand still.
     const counter = kit.counter && rules.counter && seen.exact && keepsCounting(planned, length);
-    const { phrase, title } = chooseTitle(kit.phrases, seen, state.memory.reels.map(r => r.phrase), state.memory.reels.length);
-    const { on, headings, ...texts } = kit.invite, invite = on ? chooseHeading(headings, state.memory.reels.flatMap(r => r.invite ?? [])) : undefined;
+    // A browser that has made nothing yet begins where the edit itself says, so the reels of two new ones are not called the same.
+    const turn = (state.memory.turn ?? spread(planned.signature)) + state.memory.reels.length, { phrase, title } = chooseTitle(kit.phrases, seen, state.memory.reels.map(r => r.phrase), turn);
+    const { on, headings, ...texts } = kit.invite, invite = on ? chooseHeading(headings, state.memory.reels.flatMap(r => r.invite ?? []), turn) : undefined;
     const outro = invite === undefined ? undefined : { seconds: inviteSeconds(opened.voice.words, length), heading: invite, ...texts };
     const aimed = outro ? pushBefore(planned, length - outro.seconds) : planned, edit = lit(counter ? markKills(aimed) : aimed, names.light);
     const told = outro ? accentInvitation(opened.voice.words, length - outro.seconds) : opened.voice.words;

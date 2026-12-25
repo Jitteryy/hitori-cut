@@ -359,13 +359,21 @@ test('the counter ends with the number of the title, and every video asks anothe
   for(const [i,reel] of [first,second].entries()){
     const {settings,segments}=sent[i],times=killTimes(segments);
     assert.ok(settings.killCounter);assert.equal(times.length,reel.edit.eliminations);assert.equal(settings.introTitle?.look,'heavy');assert.equal(settings.captions?.pairs,true);
-    const said=/\d+/.exec(reel.title.replace(/за \d+.*/,''));if(said)assert.equal(Number(said[0]),times.length);
+    const said=/\d+/.exec(reel.title.replace(/за \d+ секунд[уы]?/i,''));if(said)assert.equal(Number(said[0]),times.length);
     // Every mark is the moment the game shows the kill.
     assert.deepEqual(segments.flatMap(s=>s.kills??[]),reel.edit.scenes.flatMap(s=>s.events).map(e=>e.result));
     assert.equal(settings.outro?.heading,reel.invite);assert.ok(settings.outro!.seconds>=2&&settings.outro!.seconds<=3.1);
   }
   assert.notEqual(first.invite,second.invite);assert.deepEqual(w.memory().reels.map(r=>r.invite),[first.invite,second.invite]);
   const saved=parseProject(w.runner.project()!.json);assert.deepEqual(saved.segments,sent[1].segments);assert.deepEqual(saved.settings.outro,sent[1].settings.outro);
+});
+test('browsers that know nothing of each other give their reels other titles and other questions',async()=>{
+  const nothing=readMemory({getItem:()=>null,setItem:()=>{}}),made=async(times:number[],turn?:number)=>{const w=world({one:scan(times)},turn===undefined?{}:{readMemory:()=>({...nothing,turn})});await w.runner.auto();const {title,invite}=w.runner.get().reel!;return {title,invite};};
+  const told=[];for(const turn of [20,23,26,29,32,35])told.push(await made(RICH,turn));
+  assert.equal(new Set(told.map(r=>r.title)).size,6);assert.equal(new Set(told.map(r=>r.invite)).size,6);
+  // Nobody has told them their number: then the edit itself decides.
+  const alone=[];for(const times of [RICH,[5,9,15,21,30,37,44,50],[3,8,13,19,26,33,41,48],[6,12,17,24,31,36,43,52]])alone.push((await made(times)).title.replace(/\d+/g,'N'));
+  assert.ok(new Set(alone).size>=3,alone.join(' | '));
 });
 test('a kill in doubt is never counted aloud, and both parts can be switched off',async()=>{
   const events=RICH.map((t,i)=>event(t,'elimination',i%2?.74:.9)),doubt=world({mine:scan([],{events})});

@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,stoppedText,previewProblem,isLivePreviewPatch,mayBeRecording,recordingProblem,refusedText,removedNote,afterListRead,giveOut} from '../src/editor-ui';
 import {DEFAULT_SETTINGS} from '../src/project';
+import {applyPreset} from '../src/montage-tools';
 test('download names retain source identity, quality and the enabled user logo',()=>{
   assert.equal(exportFileName(['My game.mp4'],DEFAULT_SETTINGS),'My game-1080p60-hsoftt.mp4');
   assert.equal(exportFileName(['My game.mp4'],{...DEFAULT_SETTINGS,logoOpacity:0}),'My game-1080p60.mp4');
@@ -53,8 +54,12 @@ test('common progress phases use plain Russian; source-specific text is retained
 test('actionable hints distinguish memory, unsupported file reads and output validation, not a generic network error',()=>{
   assert.match(exportErrorHint('memory access out of bounds')!,/памяти/);
   // Stopped by the person: the faster setting is no advice when it is on already.
-  assert.match(stoppedText({resolution:1080,fps:60}),/^Экспорт остановлен\. .*«Быстрый»/);assert.match(stoppedText({resolution:720,fps:60}),/«Быстрый»/);
-  assert.equal(stoppedText({resolution:720,fps:30}),'Экспорт остановлен.');
+  const tall={format:'vertical',fit:'blur'} as const,wide=applyPreset(DEFAULT_SETTINGS,'youtube');
+  assert.match(stoppedText({...tall,resolution:1080,fps:60}),/^Экспорт остановлен\. .*«Быстрый»/);assert.match(stoppedText({...tall,resolution:720,fps:60}),/«Быстрый»/);
+  assert.equal(stoppedText({...tall,resolution:720,fps:30}),'Экспорт остановлен.');assert.equal(stoppedText({...wide,resolution:720,fps:30}),'Экспорт остановлен.');
+  // The ready-made setting would turn a wide video upright and a filled frame into one with a blurred background.
+  assert.equal(applyPreset(wide,'quick').format,'vertical');
+  for(const other of [wide,{...DEFAULT_SETTINGS,fit:'crop' as const}]){assert.doesNotMatch(stoppedText(other),/«Быстрый»/);assert.match(stoppedText(other),/720p и 30 fps.*«Разрешение» и «Плавность»/);}
   // An MP4 with H.264 that breaks in the middle is not helped by the advice to take an MP4 with H.264.
   assert.match(previewProblem(3,'0:07'),/повреждена около 0:07/);assert.doesNotMatch(previewProblem(3,'0:07')+previewProblem(2,'0:07'),/H\.264/);
   assert.match(previewProblem(2,'0:07'),/больше не читается/);assert.match(previewProblem(4,'0:00'),/H\.264/);assert.equal(previewProblem(undefined,'0:00'),previewProblem(4,'0:00'));

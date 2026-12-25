@@ -215,8 +215,6 @@ export type ClipCommandOptions = {
   sourceRatio?: number;
   /** Milliseconds of fade that keep a hard cut in the game sound from clicking. */
   edges?: { start: boolean; end: boolean };
-  /** The browser says that its picture has the full range of brightness, though it was put into the usual one. */
-  narrowed?: boolean;
   /** The part of the recording heard here, when it is not that of the picture: see soundSpans(). */
   sound?: { start: number; duration: number };
 };
@@ -281,10 +279,6 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
   return args;
 }
 
-/** The usual colours of a video, written into the stream and beside it. The pictures themselves are copied. */
-const USUAL_COLOURS = ['-bsf:v', 'h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1',
-  '-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
-
 /** Native video is already framed/encoded. Only decode audio to priming-free PCM. */
 export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoBitrate'>): string[] {
   const { inputPath, outputPath, frames, settings, hasAudio } = options;
@@ -298,7 +292,7 @@ export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoB
   args.push('-filter_complex_threads', '1', '-filter_complex',
     `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]${ON_TIME},aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},` +
     `apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Math.min(Number(pcmEnd), sound.duration))}[a]`,
-    '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', ...(options.narrowed ? USUAL_COLOURS : []), '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2',
+    '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2',
     '-t', duration, '-map_metadata', '-1', outputPath);
   return args;
 }
@@ -784,7 +778,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
         report(0.05 + clipWeight * completed / plan.duration, message);
         const onClipProgress = (fraction: number) => report(0.05 + clipWeight *
           (completed + clip.duration * fraction) / plan.duration, message);
-        let native: File | null = null, narrowed = false;
+        let native: File | null = null;
         if (full && clip.source.file.size <= NATIVE_RENDER_INPUT_LIMIT) {
           if (clarity === undefined) clarity = openClarity(); // One answer for the whole video: null means that this browser has none.
           // Null alone permits software fallback. Codec/data/timeout failures must
@@ -795,7 +789,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
             cut: { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames },
             logoOpacity:request.settings.logoOpacity, logoY:request.settings.logoY, subtitles: request.subtitles, firstOutputFrame: outputFrame,
             introText, introY: request.settings.introTitle?.y, captions: request.settings.captions, overlay,
-            signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9), onNarrowed: () => { narrowed = true; },
+            signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
           });
           checkJob(job);
         }
@@ -821,7 +815,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           ?await prepareIntroLayer(outputFrame):undefined;
         const options = { subtitleLayer, overlayLayer, introLayer, inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
-          sourceRatio: clip.source.width / clip.source.height, edges: edited ? soundEdges(plan.clips, i) : undefined, sound: spans?.[i], narrowed,
+          sourceRatio: clip.source.width / clip.source.height, edges: edited ? soundEdges(plan.clips, i) : undefined, sound: spans?.[i],
           originalAudioPath: native && hasAudio ? `${inputDir}/original` : undefined };
         const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
           job, clip.duration, fraction => onClipProgress(native ? 0.9 + fraction * 0.1 : fraction));

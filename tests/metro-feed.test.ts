@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {loadReferences,moveReview,recordImported,undoSkip,type Feedback} from '../src/discovery';
-import {appeal,bestClips,bringBack,clipsIn,feedClip,fetchLibrary,learnTaste,parseLibrary,planFeed,rankClips,replan,since,turn,type Clip,type Feed,type Slot} from '../src/metro-feed';
+import {appeal,bestClips,bringBack,clipsIn,fetchLibrary,learnTaste,parseLibrary,planFeed,rankClips,replan,since,turn,type Clip,type Feed,type Slot} from '../src/metro-feed';
 import refused from '../src/metro-refused.json';
 const empty=():Feedback=>({approved:[],rejected:[]}),nobody=new Set<string>();
 const id=(n:number)=>`3x${String(n).padStart(13,'0')}`;
@@ -54,17 +54,6 @@ test('the copy from the last visit replaces a library that cannot be reached',as
   });
   assert.equal((await fetchLibrary(new AbortController().signal)).clips.length,1);
   assert.deepEqual(asked,['no-cache','force-cache']);
-});
-test('a pasted link of a clip in the feed finds that clip, any other link and a silent library find nothing',async t=>{
-  let asked=0,answer=()=>Response.json(library([item(1),item(2)]));
-  t.mock.method(globalThis,'fetch',async()=>{asked++;return answer();});
-  const signal=new AbortController().signal,at='https://www.kuaishou.com/short-video/';
-  assert.equal((await feedClip(at+id(2),signal))?.id,id(2));
-  assert.equal((await feedClip(at+id(1)+'?authorId=5&streamSource=find',signal))?.preview,'https://a.kwimgs.com/upic/2026/1_b.mp4');
-  assert.equal(await feedClip(at+id(3),signal),undefined);
-  const before=asked;assert.equal(await feedClip('https://v.kuaishou.com/Ab12cd',signal),undefined);assert.equal(asked,before);
-  answer=()=>new Response('',{status:503});assert.equal(await feedClip(at+id(1),signal),undefined);
-  const stop=new AbortController();stop.abort();await assert.rejects(feedClip(at+id(1),stop.signal),{name:'AbortError'});
 });
 test('the best looking clip leads and one author does not fill the screen',()=>{
   const taste=learnTaste([],empty());

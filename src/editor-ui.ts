@@ -67,8 +67,10 @@ export function refusedText(refused:readonly (readonly [name:string,why:string])
   return Array.from(names,([why,list])=>list.some(Boolean)?`${list.join(', ')}: ${why}`:why).join(' ');
 }
 
-/** Said when the person has stopped the export. The faster setting is worth a word only while it is not on. */
-export const stoppedText=({resolution,fps}:Pick<EditSettings,'resolution'|'fps'>):string=>'Экспорт остановлен.'+(resolution>720||fps>30?' С настройкой «Быстрый» соберу скорее: 720p и 30 fps.':'');
+/** Said when the person has stopped the export. The faster setting is worth a word only while it is not on. The ready-made one also sets
+ * the frame: a wide or a cropped video would come out as another one, so there the two lists are named. */
+export const stoppedText=({resolution,fps,format,fit}:Pick<EditSettings,'resolution'|'fps'|'format'|'fit'>):string=>'Экспорт остановлен.'+(resolution<=720&&fps<=30?'':
+  format==='vertical'&&fit==='blur'?' С настройкой «Быстрый» соберу скорее: 720p и 30 fps.':' Скорее соберу в 720p и 30 fps: их меняют списки «Разрешение» и «Плавность».');
 /** Why the preview stopped, by the code of the media error: 3 breaks inside a recording that played well so far, 2 cannot read the file any more. */
 export function previewProblem(code:number|undefined,at:string):string{
   if(code===3)return `Запись повреждена около ${at}: это место не читается. Вырежи его с запасом в несколько секунд после него или возьми другую копию файла.`;

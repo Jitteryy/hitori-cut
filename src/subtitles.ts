@@ -117,9 +117,16 @@ function rulesOf({words,replacements=[]}:VoiceSubtitles):readonly SubtitleReplac
   return [...replacements,...[...found.values()].filter(rule=>rule!==null)].slice(0,MAX_SUBTITLE_REPLACEMENTS);
 }
 
-/** Never infer a rule from an edit. Only carry rules and unambiguously aligned
- * individual edits over to another recognition of the same recording. */
-export function createRecognizedSubtitles(soundId:string,words:SubtitleWord[],previous?:VoiceSubtitles,saved:readonly SubtitleReplacement[]=[]):VoiceSubtitles {
+/** A word of an automatic montage beside the one that is heard at its place again. The montage hands over no mark on what a person
+ * has corrected or set back, but the same model hears the same: what differs was changed by hand. */
+function madeWord(old:SubtitleWord,heard:SubtitleWord):SubtitleWord {
+  const {text,recognizedText}=old, there=old.start<heard.end&&heard.start<old.end;
+  return !old.manual&&(recognizedText===text||there&&recognizedText===undefined&&text!==heard.text)?{...old,recognizedText:recognizedText??heard.text,manual:true}:old;
+}
+
+/** Never infer a rule from an edit. Only carry rules and unambiguously aligned words, with their
+ * edits and colours, over to another recognition of the same recording. `made`: the words before came from an automatic montage. */
+export function createRecognizedSubtitles(soundId:string,words:SubtitleWord[],previous?:VoiceSubtitles,saved:readonly SubtitleReplacement[]=[],made=false):VoiceSubtitles {
   const track=parseVoiceSubtitles({soundId,words,model:CURRENT_SUBTITLE_MODEL});
   if(previous?.soundId!==soundId){
     if(!saved.length)return track;
@@ -127,10 +134,12 @@ export function createRecognizedSubtitles(soundId:string,words:SubtitleWord[],pr
     const recognized=new Set(track.words.map(word=>wordKey(word.text)));
     return withReplacements(track,saved.filter(({from})=>recognized.has(wordKey(from))));
   }
-  const manualEdits=new Map(previous.words.filter(word=>word.manual).map(word=>[word.start,word]));
-  const restored=track.words.map(word=>{
-    const edited=manualEdits.get(word.start);
-    return edited?.end===word.end&&recognizedSubtitleText(edited)===word.text?edited:word;
+  const before=previous.words, same=made&&previous.model===track.model&&before.length===track.words.length, starts=new Map(before.map(word=>[word.start,word]));
+  const restored=track.words.map((word,i)=>{
+    if(same)return madeWord(before[i],word);
+    // In an automatic montage a word stays until the next one, so its end may lie behind the one that is heard.
+    const old=starts.get(word.start);
+    return old&&recognizedSubtitleText(old)===word.text&&old.end>=word.end&&old.end<=(track.words[i+1]?.start??Infinity)?old:word;
   });
   return withReplacements({...track,words:restored},rulesOf(previous));
 }

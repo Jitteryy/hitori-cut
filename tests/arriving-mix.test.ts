@@ -19,6 +19,11 @@ test('a montage keeps its narration and its volumes when another clip comes',()=
   const {takesSound,settings}=arrivingMix({recordings:1,sound:false},own);
   assert.equal(takesSound,true,'there is no narration to lose');assert.equal('gameVolume' in settings,false);
 });
+test('the game gets quieter under a narration that comes with a clip, as under one chosen from the list',()=>{
+  const game=(gameVolume:number,layered=false)=>arrivingMix({recordings:1,sound:false,gameVolume,layered},own).settings.gameVolume;
+  assert.equal(game(1),.2);assert.equal(game(.7),.7,'set by hand: it stays');assert.equal(game(.2,true),.2,'quiet already under another sound');assert.equal(game(1,true),1,'made loud beside it on purpose');
+  assert.match(readFileSync('src/main.tsx','utf8'),/arrivingMix\(\{recordings:pending\?1:sources\.length,sound:!!music,awaited:!!restoredMusicName\.current,gameVolume:settings\.gameVolume,layered:hasOwnSound\(\)\},separate\)/);
+});
 test('a sound that lay on the track as a layer is not heard twice when it comes as the main one',()=>{
   const page=readFileSync('src/main.tsx','utf8'),taken=page.slice(page.indexOf('mix.takesSound){'));
   assert.match(taken.slice(0,taken.indexOf('else{')),/soundLayers:settingsRef\.current\.soundLayers\?\.filter\(layer=>layer\.soundId!==separate\.id\)/);
@@ -26,6 +31,6 @@ test('a sound that lay on the track as a layer is not heard twice when it comes 
 test('both ways into the editor ask it: a clip by its link and a finished video',()=>{
   const page=readFileSync('src/main.tsx','utf8');
   assert.equal(page.split('arrivingMix({').length-1,2);
-  assert.equal(page.split('sound:!!music,awaited:!!restoredMusicName.current}').length-1,2,'the narration of an opened project counts before its file is added');
+  assert.equal(page.split('sound:!!music,awaited:!!restoredMusicName.current').length-1,2,'the narration of an opened project counts before its file is added');
   assert.doesNotMatch(page,/updateSettings\(\{gameVolume:1\}\)/);
 });

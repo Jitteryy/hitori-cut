@@ -2,23 +2,40 @@ import type {Project,SavedSource} from './project';
 import type {Segment,VideoSource} from './contracts';
 import {fullVideoSegments,validateEditedVideo,validateFullVideo} from './full-video';
 import {validateSegments} from './planner';
-/** Exact IDs first; a unique name/size/duration match supports re-downloaded originals with a new mtime. */
+/** Every recording of the project that this file is and that is not on the desk yet. The feed once added a clip twice when it was taken twice: one file serves both. */
+export function awaitedBy(saved:readonly SavedSource[],desk:readonly {id:string}[],file:Pick<File,'name'|'size'>,id:string,duration:number):SavedSource[]{
+  const used=new Set(desk.map(source=>source.id)),found:SavedSource[]=[];
+  for(let item=findSavedSource(saved,file,id,duration,used);item;item=findSavedSource(saved,file,id,duration,used)){found.push(item);used.add(item.id);}
+  return found;
+}
+/** Exact IDs first; name, size and duration support re-downloaded originals with a new mtime. Where several fit, all of them are this recording. */
 export function findSavedSource(saved:readonly SavedSource[],file:Pick<File,'name'|'size'>,id:string,duration:number,used:ReadonlySet<string>):SavedSource|undefined{
   if(!Number.isFinite(duration)||duration<=0)return;
-  const compatible=(item:SavedSource)=>!used.has(item.id)&&item.name===file.name&&item.size===file.size&&sameLength(item,duration);
-  const exact=saved.find(item=>item.id===id&&compatible(item));if(exact)return exact;
-  const matches=saved.filter(compatible);return matches.length===1?matches[0]:undefined;
+  const compatible=(item:SavedSource)=>!used.has(item.id)&&sameRecording(item,file)&&sameLength(item,duration);
+  const matches=saved.filter(compatible);
+  return matches.find(item=>item.id===id)??matches.find(item=>item.name===file.name)??matches[0];
 }
-/** What the project waits for when a file has only the name of its recording: that one had another size. */
-export function namesake<T extends Pick<SavedSource,'name'|'size'>>(saved:readonly T[],file:Pick<File,'name'|'size'>):T|null{
+/** What the project waits for when a file has only the name of its recording: that one had another size or another length. */
+export function namesake<T extends Pick<SavedSource,'name'|'size'|'duration'>>(saved:readonly T[],file:Pick<File,'name'|'size'>,duration:number):T|null{
   const named=saved.filter(item=>item.name===file.name);
-  return named.length&&!named.some(item=>item.size===file.size)?named[0]:null;
+  return named.length&&!named.some(item=>item.size===file.size&&sameLength(item,duration))?named[0]:null;
 }
-/** One recording, also when it has come down once more: such a copy differs only in its time. */
-export const sameRecording=(a:Pick<File,'name'|'size'>,b:Pick<File,'name'|'size'>):boolean=>a.name===b.name&&a.size===b.size;
+/** Recordings that were added for one of the project and have only its name. They leave when the right one comes, which `came` names:
+ * without cuts every recording on the desk would be in the film. One that was added beside it later is wanted. */
+export function mistaken<T extends {id:string;name:string}>(desk:readonly T[],saved:readonly SavedSource[],came:ReadonlySet<string>):T[]{
+  return desk.filter(source=>!saved.some(item=>item.id===source.id)&&saved.some(item=>came.has(item.id)&&item.name===source.name));
+}
+/** The clip that a file of the feed is, '' for one without its id: the import server gives every download another name. Undefined for any other file. */
+const clipOf=(name:string)=>{const id=/^kuaishou-([a-z0-9]+)\.mp4$/.exec(name)?.[1];return id&&(/^3x[a-z0-9]{13}$/.test(id)?id:'');};
+/** The name without what a browser or a system puts behind that of a second copy: «game (1).mp4», «game — копия.mp4». */
+const bare=(name:string)=>name.normalize('NFC').replace(/(?: ?\(\d+\)| [-–—] (?:копия|copy)(?: ?\(?\d+\)?)?| copy(?: \d+)?)+(?=\.[^.]+$|$)/i,'');
+const sameName=(a:string,b:string)=>{const [x,y]=[bare(a),bare(b)],one=clipOf(x),two=clipOf(y);return x===y||one!==undefined&&two!==undefined&&(!one||!two);};
+/** One recording, also when it has come down once more: such a copy differs in its time and perhaps in its name, never in its size. */
+export const sameRecording=(a:Pick<File,'name'|'size'>,b:Pick<File,'name'|'size'>):boolean=>a.size===b.size&&sameName(a.name,b.name);
 
-/** Browsers measure one file some hundredths of a second apart. The pieces were cut by the length in the project, so a recording takes that one back. */
-const APART=.15,sameLength=(saved:SavedSource,measured:number)=>Math.abs(saved.duration-measured)<=APART;
+/** Browsers measure one file some hundredths of a second apart, and some of them count a sound that outlasts the picture.
+ * The pieces were cut by the length in the project, so a recording takes that one back. */
+const APART=.15,OUTLASTS=1,sameLength=(saved:Pick<SavedSource,'duration'>,measured:number)=>measured-saved.duration>=-APART&&measured-saved.duration<=OUTLASTS;
 
 /** Recordings on the desk that belong to an opened project, in its order. */
 export function projectSources<T extends VideoSource>(desk:readonly T[],saved:readonly SavedSource[]):T[]{

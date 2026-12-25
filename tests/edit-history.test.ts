@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createEditHistory, noRoom, reorderSources, returnedTrack, withoutSource, type EditSnapshot } from '../src/edit-history';
 import {fullVideoSegments,MAX_VIDEO_PIECES,validateEditedVideo,validateFullVideo} from '../src/full-video';
-import { DEFAULT_SETTINGS } from '../src/project';
+import { DEFAULT_SETTINGS, followGameVolume } from '../src/project';
 
 const snapshot = (start = 0): EditSnapshot => ({
   segments: [{ id: 'clip', sourceId: 'source', start, duration: 5, score: 1, reason: 'manual' }],
@@ -386,6 +386,33 @@ test('without a main sound neither its cuts nor its volume come back, and it fin
   history.move(montage(whole, ['a'], { musicRanges: cut, musicVolume: .5 }), on(1, one));
   assert.equal(seen(history.redo()), 'a:0+9');history.undo();
   const first = history.undo()!;assert.equal(first.settings.musicVolume, DEFAULT_SETTINGS.musicVolume);assert.deepEqual(first.settings.musicRanges, cut);
+});
+
+test('the game is as loud in every step as the narration that is here or gone asks for', () => {
+  // As the page does it: under the first own sound the game gets quieter, without the last one it is loud again.
+  const voice = 'sound-' + '1'.repeat(64), whole = [piece('a', 0, 20)], short = [piece('a', 0, 9)], loud = DEFAULT_SETTINGS.gameVolume, quiet = followGameVolume(loud, false, true);
+  const layer = { soundId: 'sound-' + '2'.repeat(64), name: 'Бит', start: 0, volume: .3 }, history = createEditHistory(montage([], []));
+  const steps = () => { const all = []; for (let step = history.undo(); step; step = history.undo()) all.push([seen(step), step.settings.gameVolume]); while (history.redo()); return all; };
+  history.reset(montage(whole, ['a']), on(1)); history.push(montage(short, ['a']));
+  history.move(montage(short, ['a'], { gameVolume: quiet }), on(1, voice));
+  assert.deepEqual(steps(), [['a:0+20', quiet]], 'the press takes the cut back and leaves the game under the narration');
+  history.move(montage(short, ['a']), on(1));
+  assert.deepEqual(steps(), [['a:0+20', loud]], 'nothing lies over the game any more');
+  history.move(montage(short, ['a'], { gameVolume: quiet }), on(1, voice));
+  assert.deepEqual(steps(), [['a:0+20', quiet]], 'the narration is back');
+  // Another sound still lies on the track: without the narration the game stays quiet, but not in the step before that sound.
+  history.push(montage(short, ['a'], { gameVolume: quiet, soundLayers: [layer] }));
+  history.move(montage(short, ['a'], { gameVolume: quiet, soundLayers: [layer] }), on(1));
+  assert.deepEqual(steps(), [['a:0+9', loud], ['a:0+20', loud]]);
+  // A volume set by hand belongs to its step.
+  history.reset(montage(whole, ['a']), on(1)); history.push(montage(whole, ['a'], { gameVolume: .5 })); history.push(montage(short, ['a'], { gameVolume: .5 }));
+  history.move(montage(short, ['a'], { gameVolume: .5 }), on(1, voice));
+  assert.deepEqual(steps(), [['a:0+20', .5], ['a:0+20', quiet]]);
+  // So does a loud game in a project whose narration was still to be added.
+  history.reset(montage(whole, ['a'], { gameVolume: loud }), { ...on(1), awaited: true }); history.push(montage(short, ['a'], { gameVolume: loud }));
+  history.move(montage(short, ['a'], { gameVolume: loud }), on(1, voice));
+  assert.deepEqual(steps(), [['a:0+20', loud]]);
+  assert.match(readFileSync('src/main.tsx', 'utf8'), /sound:mainSound,awaited:!!restoredMusicName\.current\}/);
 });
 
 test('a new recording stands last in the steps before a swap as well', () => {

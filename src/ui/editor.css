@@ -121,7 +121,7 @@
   .edit-desk>.player-cut-dock{order:1}
   #bar-right:has(>.desk-key){gap:2px}#bar-right>.solid{margin-left:4px}#bar-left .bar-title{max-width:none;padding:0;border:0}.result-again>span{display:none}
   .edit-desk .preview-panel{min-height:0}.preview-stage{height:min(48dvh,440px);margin:10px 10px 14px}.preview-panel[data-format=landscape] .preview-stage{height:calc((100vw - 20px)*.5625)}
-  .edit-desk .preview-panel:fullscreen .preview-stage{height:auto}
+  .edit-desk .preview-panel:fullscreen .preview-stage{height:auto}.edit-desk .preview-panel:fullscreen>.output-panel{display:none}
   .frame-number,.focus-toggle{display:none}.montage-transport{grid-template-columns:repeat(3,auto);justify-content:space-between}
   .edit-notes{position:fixed;width:auto;max-width:none;left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));transform:none}
   .output-panel{position:relative;inset:auto;grid-template:auto/minmax(0,1fr);gap:var(--s4);padding:var(--s4)}.output-video{width:100%;height:auto;max-height:56dvh}

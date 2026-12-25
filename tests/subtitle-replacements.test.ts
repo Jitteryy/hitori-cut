@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createDraftStorage} from '../src/draft';
 import {createEditHistory} from '../src/edit-history';
@@ -6,9 +7,11 @@ import {forgetSubtitleReplacement,readSubtitleDictionary,rememberSubtitleReplace
 import {DEFAULT_SETTINGS,parseProject,serializeProject} from '../src/project';
 import {
   CURRENT_SUBTITLE_MODEL,MAX_SUBTITLE_REPLACEMENTS,canReplaceSubtitleWords,createRecognizedSubtitles,
-  editSubtitleWord,parseVoiceSubtitles,removeSubtitleReplacement,replaceSubtitleWords,resetSubtitleWord,
-  subtitleReplacementMatches,
+  editSubtitleWord,parseVoiceSubtitles,recognizedSubtitleText,removeSubtitleReplacement,replaceSubtitleWords,resetSubtitleWord,
+  subtitleReplacementMatches,type SubtitleWord,
 } from '../src/subtitles';
+import {steadyWords,suggestAccents,tidyWords} from '../src/auto/captions';
+import {changedWord} from '../src/auto/kit';
 
 const soundId='sound-'+'a'.repeat(64);
 const words=['патов','ПАТОВ','суперпатов','паков','патов'].map((text,start)=>({text,start,end:start+.5}));
@@ -129,6 +132,29 @@ test('browser dictionary validates all records, limits storage, and does not blo
   assert.throws(()=>rememberSubtitleReplacement({from:'x0',to:'two words'},storage));
   assert.equal(raw,previous);
   assert.equal(rememberSubtitleReplacement({from:'X0',to:'паков'},storage).length,MAX_SUBTITLE_REPLACEMENTS);
+});
+
+test('another recognition of the narration of a reel leaves every word as the person has made it',()=>{
+  const heard=tidyWords('привет во вторых метро роял патов хватит патов нет патов ищи подпишис'.split(' ').map((text,i)=>({text,start:i*.6,end:i*.6+.4}))),length=9;
+  const again=(track:ReturnType<typeof fresh>,words=heard)=>createRecognizedSubtitles(soundId,words,track,[],true);
+  // The way of a reel: the dictionary, colours, corrections in the list of narrations, then every word stays until the next one.
+  let list=suggestAccents(tidyWords(createRecognizedSubtitles(soundId,heard,undefined,[{from:'патов',to:'паков'}]).words));
+  const at=(text:string,from=0)=>list.findIndex((w,i)=>i>=from&&recognizedSubtitleText(w)===text);
+  const change=(i:number,patch:Partial<SubtitleWord>)=>{list=changedWord(list,i,patch,length);};
+  const third=at('патов',at('патов',at('патов')+1)+1);
+  change(at('подпишис'),{text:'подпишись'});change(at('патов'),{text:'патронов'});change(third,{text:'патов'});change(at('метро'),{start:heard[at('метро')].start+.1});
+  const reel=editSubtitleWord(parseVoiceSubtitles({soundId,words:steadyWords(list,length),model:CURRENT_SUBTITLE_MODEL}),at('роял'),'рояль');
+  assert.deepEqual(texts(reel),['привет','во-вторых','метро','рояль','патронов','хватит','паков','нет','патов','ищи','подпишись']);
+  const same=again(reel);
+  assert.deepEqual(texts(same),texts(reel));assert.deepEqual(same.words.map(w=>[w.start,w.end,w.accent]),reel.words.map(w=>[w.start,w.end,w.accent]),'neither its time nor its colour moves');
+  assert.deepEqual(again(same),same);assert.deepEqual(texts(createRecognizedSubtitles(soundId,heard,same,[],false)),texts(reel),'now they are known as corrected');
+  assert.equal(resetSubtitleWord(same,10).words[10].text,'подпишис','what was heard can be had back');
+  // The model hears one word more: the others keep what belongs to them.
+  const more=again(reel,[...heard,{text:'пока',start:8,end:8.5}]);
+  assert.deepEqual(texts(more).slice(2,6),['метро','рояль','патронов','хватит']);assert.equal(more.words[3].end,reel.words[3].end);
+  const coloured={...fresh(),words:fresh().words.map((w,i)=>i===2?{...w,accent:true as const}:w)};
+  assert.deepEqual(createRecognizedSubtitles(soundId,words,coloured),coloured,'an ordinary montage keeps its colours too');
+  assert.match(readFileSync('src/main.tsx','utf8'),/made=!!settings\.captions[\s\S]{0,200}createRecognizedSubtitles\(selectedSoundId,made\?tidyWords\(words\):words,[^;]*,made\);/);
 });
 
 test('words that an automatic montage brings corrected survive another correction and another recognition',()=>{

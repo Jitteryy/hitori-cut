@@ -16,6 +16,12 @@ test('an installation that the browser has ended is told at once, and a stuck on
   const stuck=world();await assert.rejects(copySaved(stuck.worker as never,stuck.messages,20),/остановилась.*с того же места/);
   const over=world();over.worker.state='activated';await copySaved(over.worker as never,over.messages,20);
 });
+test('a large file on a slow line is no stop before the browser itself gives up after five minutes',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const w=world();let end='';void copySaved(w.worker as never,w.messages).then(()=>{end='saved';},error=>{end=error.message;});
+  w.file();t.mock.timers.tick(299_000);await Promise.resolve();await Promise.resolve();assert.equal(end,'','32 MB at 1 Mbit/s take over four minutes');
+  t.mock.timers.tick(120_000);await Promise.resolve();await Promise.resolve();assert.match(end,/остановилась/);
+});
 test('the count of files is only shown while the person waits for it',()=>{
   const page=readFileSync('src/main.tsx','utf8');
   assert.match(page,/event\.data\?\.type==='offline-progress'&&offlineWaiting\.current/);

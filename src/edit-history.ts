@@ -1,4 +1,4 @@
-import { cloneSoundLayers } from './project';
+import { cloneSoundLayers, followGameVolume } from './project';
 import { cloneAudioRanges } from './audio-timeline';
 import { fullVideoSegments, MAX_VIDEO_PIECES, validateEditedVideo } from './full-video';
 import type { EditSettings, Segment } from './contracts';
@@ -114,11 +114,11 @@ function onlyField(a:unknown,b:unknown,path=''):string|null{
 /** What sliders and text fields change. Pieces, cuts of the sound and corrected words always keep a step of their own. */
 const FIELD=/^\/settings\/(?!musicRanges|voiceSubtitles)/;
 
-/** What the steps stand beside: the recordings on the desk and the main sound. */
-export type EditDesk = { recordings: readonly { id: string; duration: number }[]; sound: string | null };
+/** What the steps stand beside: the recordings on the desk and the main sound. `awaited`: a project has one whose file is still to be added. */
+export type EditDesk = { recordings: readonly { id: string; duration: number }[]; sound: string | null; awaited?: boolean };
 /** `made` is the step as it was made and still knows recordings that have left. `shown` fits the desk, null when it cannot.
- * A number as `sound` counts the times without a main sound: each is one of its own. */
-type Step = { made: EditSnapshot; sound: string | number; shown: EditSnapshot | null; look: string };
+ * A number as `sound` counts the times without a main sound: each is one of its own. `quiet`: the step was made under a main sound, here or awaited. */
+type Step = { made: EditSnapshot; sound: string | number; quiet: boolean; shown: EditSnapshot | null; look: string };
 
 /** What the person sees of a step. Two steps in a row with the same look would be a dead press of undo. */
 function lookOf(shown: EditSnapshot, recordings: EditDesk['recordings']): string {
@@ -126,6 +126,8 @@ function lookOf(shown: EditSnapshot, recordings: EditDesk['recordings']): string
   const segments = whole ? shown.sourceOrder!.flatMap(id => recordings.filter(r => r.id === id).map(r => ({ sourceId: id, start: 0, duration: r.duration }))) : shown.segments;
   return JSON.stringify({ ...shown, segments }, (key, value) => ['id', 'score', 'reason', 'videoCuts'].includes(key) || key === 'soundLayers' && !value?.length ? undefined : value);
 }
+/** Other sounds lie on the track. */
+const layered = ({ soundLayers }: EditSettings): boolean => !!soundLayers?.length;
 /** The part of the settings that belongs to the main sound. */
 const mixOf = ({ musicStart, musicRanges, musicVolume, bpm, voiceSubtitles }: EditSettings) => ({ musicStart, musicRanges, musicVolume, bpm, voiceSubtitles });
 
@@ -149,14 +151,15 @@ export function createEditHistory(initial: EditSnapshot, limit = 40) {
   let mix = mixOf(cloneSnapshot(initial).settings);
   /** Pieces that a returning recording brings to the steps made while it was away. */
   const brought = new Map<string, Segment[]>();
-  const stepOf = (shown: EditSnapshot): Step => ({ made: shown, sound: main, shown, look: lookOf(shown, desk.recordings) });
+  const quiet = () => typeof main === 'string' || !!desk.awaited;
+  const stepOf = (shown: EditSnapshot): Step => ({ made: shown, sound: main, quiet: quiet(), shown, look: lookOf(shown, desk.recordings) });
   let steps = [stepOf(cloneSnapshot(initial))];
   let cursor = 0;
   /** The step that a drag or a typed text is still filling: its press and its field. */
   let open: string | null = null;
 
   /** The same step beside the recordings and the sound that are here now. */
-  function refit({ made, sound }: Step): Step {
+  function refit({ made, sound, quiet: under }: Step): Step {
     const { recordings } = desk, before = made.sourceOrder ?? recordings.map(r => r.id), order = before.slice();
     // Behind everything that stands before it on the desk, also where the step had another order.
     recordings.forEach(({ id }, i) => { if (!order.includes(id)) order.splice(Math.max(-1, ...recordings.slice(0, i).map(r => order.indexOf(r.id))) + 1, 0, id); });
@@ -169,14 +172,19 @@ export function createEditHistory(initial: EditSnapshot, limit = 40) {
     }
     made = { ...made, sourceOrder: order };
     // A step made without a sound takes the first one that comes for its own.
-    if (typeof sound === 'number' && typeof main === 'string') { made = { ...made, settings: { ...made.settings, ...mix } }; sound = main; }
+    if (typeof sound === 'number' && typeof main === 'string') {
+      made = { ...made, settings: { ...made.settings, ...mix, gameVolume: followGameVolume(made.settings.gameVolume, under || layered(made.settings), true) } };
+      sound = main; under = true;
+    }
     const here = (id: string) => recordings.some(r => r.id === id), segments = made.segments.filter(clip => here(clip.sourceId)), settings = { ...made.settings };
     // Nothing left of a cut montage: the other recordings show whole, as an empty track cannot be edited.
     if (settings.videoCuts && !segments.length) settings.videoCuts = false;
     if (sound !== main) Object.assign(settings, mix);
     if (settings.soundLayers) settings.soundLayers = settings.soundLayers.filter(layer => layer.soundId !== main);
+    // An undone cut must not make the game loud under a narration that came after it, nor quiet when the narration has left.
+    settings.gameVolume = followGameVolume(settings.gameVolume, under || layered(made.settings), quiet() || layered(settings));
     const shown = settings.videoCuts && validateEditedVideo(recordings, segments, 3010) ? null : cloneSnapshot({ segments, settings, sourceOrder: order.filter(here) });
-    return { made, sound, shown, look: shown ? lookOf(shown, recordings) : '' };
+    return { made, sound, quiet: under, shown, look: shown ? lookOf(shown, recordings) : '' };
   }
   /** The nearest step that looks different from the present one. */
   function nearest(step: -1 | 1): number {

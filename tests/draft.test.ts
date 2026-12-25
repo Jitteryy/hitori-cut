@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createDraftStorage, EARLIER_DRAFTS_KEY, DRAFT_MAX_BYTES, DRAFT_STORAGE_KEY, type DraftStorage, openingOver } from '../src/draft';
+import { createAutosave, createDraftStorage, EARLIER_DRAFTS_KEY, DRAFT_MAX_BYTES, DRAFT_STORAGE_KEY, type DraftStorage, openingOver } from '../src/draft';
 import type { VideoSource } from '../src/contracts';
 import { fullVideoSegments } from '../src/full-video';
 import { DEFAULT_SETTINGS, parseProject, serializeProject } from '../src/project';
@@ -260,6 +260,10 @@ test('a tab that is loaded again offers its own montage, also when another tab h
   assert.equal(kept.readOwn(), null, 'its own is the last one and needs no search');
   assert.deepEqual([bpm(kept.readDraft()), bpm(kept.readAside())], [140, 120]);kept.dropAside();assert.equal(bpm(kept.readAside()), 100);
   assert.equal(createDraftStorage(storage, null).readOwn(), null, 'a browser that keeps nothing for a tab offers the last montage');
+  // Loaded again and again without an answer: the question stays the same.
+  const day = fixture(), page = fixture().storage, mine = createDraftStorage(day.storage, page), theirs = createDraftStorage(day.storage, fixture().storage);
+  mine.readOwn();theirs.readOwn();mine.writeDraft(montage(100, 'one'), null);theirs.writeDraft(montage(120, 'two'), null);
+  for (let time = 0; time < 4; time++) assert.equal(bpm(createDraftStorage(day.storage, page).readOwn()), 100, 'loaded again ' + (time + 1));
   assert.match(readFileSync('src/main.tsx', 'utf8'), /let draft=readOwn\(\)\?\?readDraft\(\);/);
 });
 
@@ -279,7 +283,49 @@ test('a montage thrown away in another tab is kept once more by the tab in which
   open.leaveDraft();assert.deepEqual(kept(), [130, undefined]);
   // A tab that has written nothing has nothing to keep.
   values.clear();createDraftStorage(storage).leaveDraft();assert.deepEqual([...values.keys()], []);
-  assert.match(readFileSync('src/main.tsx', 'utf8'), /const leave=\(\)=>\{if\(!stored\|\|activeProject\)save\(\);else try\{leaveDraft\(\);\}/);
+});
+
+test('a change is written after a pause, at once when a job begins, and when the page is left', async () => {
+  const page = new EventTarget(), said: string[] = [], watch = createAutosave(page as never, () => { said.push('left'); }, 25);
+  const save = (name: string, done = true) => () => { said.push(name); return done; }, leave = () => page.dispatchEvent(new Event('pagehide')), pause = () => new Promise(next => setTimeout(next, 60));
+  const told = () => said.splice(0);
+  // Export is pressed right after a change: it may run for minutes, and the browser may not live to its end.
+  watch(false, save('changed'), false)();let off = watch(true, null, false);assert.deepEqual(told(), ['changed']);
+  leave();assert.deepEqual(told(), ['left'], 'while a job runs the desk may be half of another montage, the last draft is looked after all the same');
+  off();off = watch(false, save('after the job'), false);assert.deepEqual(told(), []);await pause();assert.deepEqual(told(), ['after the job']);
+  leave();assert.deepEqual(told(), ['left'], 'nothing new is not written over what a newer tab has kept');
+  off();off = watch(true, null, false);assert.deepEqual(told(), [], 'nor when a job begins');
+  off();off = watch(false, save('left at once'), false);leave();assert.deepEqual(told(), ['left at once']);
+  off();off = watch(false, save('project'), true);await pause();leave();assert.deepEqual(told(), ['project', 'project'], 'the place in a saved project is written on leaving');
+  off();off = watch(false, save('refused', false), false);await pause();leave();assert.deepEqual(told(), ['refused', 'refused']);
+  off();leave();await pause();assert.deepEqual(told(), []);
+  const text = readFileSync('src/main.tsx', 'utf8');assert.match(text, /return autosave\(busy,busy\?null:save,!!activeProject\);/);
+});
+
+test('a new montage of the same recording is not the old one gone on: that one is kept by its own tab', () => {
+  const { storage, values } = fixture(), kept = () => { const later = createDraftStorage(storage); return [later.readDraft(), later.readAside()].map(draft => draft?.project.settings.bpm); };
+  const open = createDraftStorage(storage), other = createDraftStorage(storage);
+  open.writeDraft(montage(100, 'game'), null);
+  // The other tab throws it away and begins another one of the same recording.
+  other.readDraft();other.removeDraft();other.writeDraft(montage(120, 'game'), null);
+  open.leaveDraft();assert.deepEqual(kept(), [120, 100]);
+  // The same when it was not closed but looked at the page once more: it says that the draft is kept, so it has to be.
+  values.clear();open.writeDraft(montage(100, 'game'), null);other.readDraft();other.removeDraft();other.writeDraft(montage(121, 'game'), null);
+  open.writeDraft(montage(100, 'game'), null);assert.deepEqual(kept(), [100, 121]);
+  // Put aside for the work of the other tab and thrown away there.
+  values.clear();const second = createDraftStorage(storage);open.writeDraft(montage(101, 'game', 'win'), null);
+  second.readDraft();second.putAside();second.writeDraft(montage(130, 'game'), null);second.dropAside();
+  open.leaveDraft();assert.deepEqual(kept(), [130, 101]);
+  // Put aside and opened there after all: that goes on with it, also in a third tab.
+  values.clear();const third = createDraftStorage(storage), fourth = createDraftStorage(storage);open.writeDraft(montage(102, 'game', 'win'), null);
+  third.readDraft();third.putAside();third.writeDraft(montage(140, 'other'), null);third.dropAside(true);third.writeDraft(montage(141, 'game'), null);
+  open.leaveDraft();assert.deepEqual(kept(), [141, undefined]);
+  fourth.readDraft();fourth.writeDraft(montage(142, 'game', 'win'), null);open.leaveDraft();assert.deepEqual(kept(), [142, undefined]);
+  // Then the desk is cleared or another project opened there: what comes after that is new work.
+  fourth.beginDraft();fourth.writeDraft(montage(143, 'game'), null);open.leaveDraft();assert.deepEqual(kept(), [143, 102]);
+  const page = readFileSync('src/main.tsx', 'utf8');
+  assert.match(page, /if\(!busy&&!sources\.length&&!pending\)\{beginDraft\(\);return;\}/);assert.match(page, /function connectProject[\s\S]*?beginDraft\(\);[\s\S]*?function answerDraft\(opened=true\)/);
+  assert.match(page, /draftAside\.current\)answerDraft\(false\);else\{removeDraft\(\);/, 'thrown away is not opened');
 });
 
 test('a saved project left open in an old tab hides nothing, and the answer goes to the right montage', () => {

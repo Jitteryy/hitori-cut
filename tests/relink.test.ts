@@ -1,5 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';
-import {coversPieces,findSavedSound,findSavedSource,projectSources,reconcileProjectSources} from '../src/relink';
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import {awaitedBy,coversPieces,findSavedSound,findSavedSource,projectSources,reconcileProjectSources,sameRecording} from '../src/relink';
 import {DEFAULT_SETTINGS} from '../src/project';
 import {fullVideoSegments,validateEditedVideo} from '../src/full-video';
 import type {VideoSource} from '../src/contracts';
@@ -16,7 +16,35 @@ test('reconnection does not mutate sources, and extras keep their relative order
   const result=reconcileProjectSources(inputs,project);assert.deepEqual(inputs.map(s=>s.id),['X','B','Y','A']);assert.deepEqual(result.sources.map(s=>s.id),['A','B','X','Y']);assert.equal(result.complete,true);
 });
 test('relinks a unique original despite a changed filesystem timestamp',()=>{assert.equal(findSavedSource([a],{name:a.name,size:a.size},'new-key',25,new Set())?.id,a.id);});
-test('ambiguous or different files are never guessed',()=>{assert.equal(findSavedSource([a,{...a,id:'second'}],a,'new',25,new Set()),undefined);for(const file of [{name:'other.mp4',size:1000},{name:a.name,size:999}])assert.equal(findSavedSource([a],file,'new',25,new Set()),undefined);assert.equal(findSavedSource([a],a,'new',30,new Set()),undefined);});
+test('a clip that the import server brings has another name each time and is still the same clip',()=>{
+  const once={name:'kuaishou-1f0c9a7be233.mp4',size:1000},more={name:'kuaishou-b84d10e7c5aa.mp4',size:1000},feed={name:'kuaishou-3xnh7njk2vpqy6k.mp4',size:1000},undated={name:'kuaishou-mjl2x5ke.mp4',size:1000};
+  for(const [first,second] of [[once,more],[once,feed],[feed,once],[undated,feed],[feed,feed]]){
+    assert.ok(sameRecording(first,second),`${first.name} ${second.name}`);
+    assert.equal(findSavedSource([{...a,...first}],second,'new',25,new Set())?.id,a.id,'the draft finds it again');
+  }
+  assert.ok(!sameRecording(feed,{name:'kuaishou-3xabcdefghijklm.mp4',size:1000}),'two clips of the feed keep apart');
+  assert.ok(!sameRecording(once,{...more,size:1001}));assert.ok(!sameRecording(once,{name:'game.mp4',size:1000}));
+});
+test('the second copy of a file is the same recording under the name that the browser or the system gave it',()=>{
+  const game={...a,name:'мой game.mp4'},find=(name:string,size=game.size)=>findSavedSource([game],{name,size},'new',25,new Set())?.id;
+  for(const name of ['мой game (1).mp4','мой game(2).mp4','мой game (1) (3).mp4','мой game — копия.mp4','мой game — копия (2).mp4','мой game - Copy.mp4','мой game - Copy (2).mp4','мой game copy 2.mp4','мой game.mp4'.normalize('NFD')]){
+    assert.equal(find(name),game.id,name);assert.equal(find(name,game.size+1),undefined,name+' of another size');
+    assert.equal(findSavedSource([{...game,name}],game,'new',25,new Set())?.id,game.id,'and the other way round: '+name);
+  }
+  for(const name of ['мой game 2.mp4','мой game (финал).mp4','мой.mp4','мой game (1).mov'])assert.equal(find(name),undefined,name);
+  // Both copies lie in the project: each file goes to its own name.
+  const both=[game,{...game,id:'copy',name:'мой game (1).mp4'}];
+  assert.equal(findSavedSource(both,both[1],'new',25,new Set())?.id,'copy');assert.equal(findSavedSource(both,game,'new',25,new Set())?.id,game.id);
+});
+test('one file brings back a clip that lies in the project twice',()=>{
+  const clip={...a,name:'kuaishou-3xnh7njk2vpqy6k.mp4'},twice=[{...clip,id:'first'},{...a,id:'other',name:'game.mp4'},{...clip,id:'second',lastModified:456}],ids=(...desk:string[])=>awaitedBy(twice,desk.map(id=>({id})),clip,'new',25).map(s=>s.id);
+  assert.deepEqual(ids(),['first','second']);assert.deepEqual(ids('other','first'),['second'],'one of the two is on the desk already');assert.deepEqual(ids('first','second'),[]);
+  assert.deepEqual(awaitedBy(twice,[],clip,'second',25).map(s=>s.id),['second','first'],'its own place first');assert.deepEqual(awaitedBy(twice,[],{...clip,size:1},'new',25),[]);
+  const add=readFileSync('src/main.tsx','utf8').split('async function addFiles')[1].split('function moveSource')[0];
+  assert.match(add,/awaitedBy\(pending\.sources,accepted,file,id,meta\.duration\)/);assert.match(add,/url:i\?sourceUrls\.create\(file\):prepared\.url/,'each of them has an address of its own to give back');
+  assert.match(add,/if\(here&&!pending\?\.sources\.some\(item=>sameRecording\(item,file\)/,'also when the file is here already as the first of the two');
+});
+test('different files are never guessed',()=>{for(const file of [{name:'other.mp4',size:1000},{name:a.name,size:999}])assert.equal(findSavedSource([a],file,'new',25,new Set()),undefined);assert.equal(findSavedSource([a],a,'new',30,new Set()),undefined);});
 test('a cut project comes back whole when this browser measures its recordings a little shorter',()=>{
   const saved=[{...a,id:'A',name:'A.mp4',size:5},{...a,id:'B',name:'B.mp4',size:5,duration:12}];
   const cut=(id:string,sourceId:string,start:number,duration:number)=>({id,sourceId,start,duration,score:1,reason:'manual' as const});

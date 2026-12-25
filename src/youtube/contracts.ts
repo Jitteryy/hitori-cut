@@ -32,6 +32,8 @@ export type Shot = {
   zoom?: { from: number; to: number; x: number; y: number };
   /** Source times of confirmed eliminations of the player. They are counted on the picture. */
   kills?: number[];
+  /** A second look at what was just seen (tricks.ts). Nothing in it is counted again. */
+  again?: true;
   /** Gain of the game's sound, 0..1.5. Slow motion plays the sound of a recording slower, under a held picture and a hurried piece it runs on at its own speed. Clean shots follow the picture (fire.ts). */
   sound: number;
 };
@@ -56,6 +58,7 @@ export type Narration = Line & { at: number; seconds: number };
 export type Card = { kind: 'chapter' | 'accent'; at: number; seconds: number; text: string; /** A smaller line under a chapter title. */ note?: string };
 /** Quiet built-in sounds, made in code. */
 export type Cue = { kind: 'whoosh' | 'hit' | 'pop'; at: number; gain: number };
+export type Calm = { from: number; to: number; what: 'loot' | 'way' };
 export type Chapter = { at: number; title: string };
 
 /** Everything the renderer needs besides the files. Plain data. */
@@ -81,6 +84,8 @@ export type YouTubeProject = {
   title: string;
   /** Whole recordings in their own order: one match or several. */
   whole?: true;
+  /** Seconds of the film in which nobody is fought: a window with things to take, or the way to the next one. Little comic cards go there. */
+  calm?: Calm[];
   /** Montage effects on kills, cuts and slow motion (montage.ts), and how many of them. Absent without them. */
   effects?: 'calm' | 'normal' | 'max';
 };

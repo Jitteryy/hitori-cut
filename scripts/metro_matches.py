@@ -10,6 +10,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import time
@@ -99,7 +100,7 @@ def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=we
                 if sheets:
                     sheet(Path(sheets) / f"{card['id']}.jpg", *seen)
             return 'done', evidence
-        except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError):
+        except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError, struct.error):
             return 'failed', None
     left, looked, found = [], 0, 0
     with ThreadPoolExecutor(WORKERS) as workers:

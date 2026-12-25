@@ -149,7 +149,7 @@ export function reelName(title: string, now: number, kind = 'Автомонта�
 
 export function createRunner(deps: Deps) {
   let state: AutoState = { job: null, reel: null, problem: null, notice: '', memory: deps.readMemory(), series: null };
-  let current: AbortController | null = null, serial = 0, spare: Material[] = [];
+  let current: AbortController | null = null, serial = 0, spare: Material[] = [], keeping: { url: string; done: Promise<void> } | null = null;
   /** The running series, the clips under the hand at the moment, the narration of this attempt, and those that could not be used since the last finished reel. */
   let whole: AbortController | null = null, inWork: string[] = [], speaker = '';
   const unfit = new Set<string>();
@@ -661,9 +661,13 @@ export function createRunner(deps: Deps) {
     async keep(): Promise<void> {
       const reel = state.reel;
       if (!reel || reel.saved) return;
-      const kept = await store(reel);
-      // By now there may be another reel, or this one with another sound.
-      if (state.reel?.url === reel.url) set({ reel: { ...state.reel, ...kept } });
+      // A second click waits for the first one instead of saving another copy.
+      if (keeping?.url !== reel.url) keeping = { url: reel.url, done: store(reel).then(kept => {
+        if (keeping?.url === reel.url) keeping = null;
+        // By now there may be another reel, or this one with another sound.
+        if (state.reel?.url === reel.url) set({ reel: { ...state.reel, ...kept } });
+      }) };
+      await keeping.done;
     },
     rate(id: string, complaint: Complaint): void { remember(toggleComplaint(state.memory, id, complaint)); },
     resetRatings(): void { remember(forgetRatings(state.memory, deps.now())); },

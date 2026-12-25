@@ -1,3 +1,4 @@
+import { browserStorage } from '../browser-storage';
 import { sameFights, type Trace } from './reposts';
 
 /** What was made and what the person said about it. Everything stays in this browser. */
@@ -33,7 +34,7 @@ const text = (value: unknown, max: number) => typeof value === 'string' ? value.
 const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 const rows = (value: unknown, max: number) => Array.isArray(value) ? value.slice(-max) as Record<string, unknown>[] : [];
 
-export function readMemory(store: MemoryStore | undefined = globalThis.localStorage): Memory {
+export function readMemory(store: MemoryStore | undefined = browserStorage()): Memory {
   let raw: Record<string, unknown> = {};
   try { const value = JSON.parse(store?.getItem(KEY) ?? '{}'); if (value && typeof value === 'object' && !Array.isArray(value)) raw = value; } catch { /* A damaged note starts over. */ }
   return {
@@ -51,8 +52,8 @@ export function readMemory(store: MemoryStore | undefined = globalThis.localStor
   };
 }
 /** Private browsing may refuse storage. The edit itself must not fail because of that. */
-export function writeMemory(memory: Memory, store: MemoryStore | undefined = globalThis.localStorage): boolean {
-  try { store?.setItem(KEY, JSON.stringify({ reels: memory.reels.slice(-MAX_REELS), unsuitable: memory.unsuitable.slice(-MAX_UNSUITABLE), used: memory.used.slice(-MAX_USED), forgiven: memory.forgiven, refusals: REFUSALS })); return true; }
+export function writeMemory(memory: Memory, store?: MemoryStore): boolean {
+  try { (store ?? globalThis.localStorage)?.setItem(KEY, JSON.stringify({ reels: memory.reels.slice(-MAX_REELS), unsuitable: memory.unsuitable.slice(-MAX_UNSUITABLE), used: memory.used.slice(-MAX_USED), forgiven: memory.forgiven, refusals: REFUSALS })); return true; }
   catch { return false; }
 }
 

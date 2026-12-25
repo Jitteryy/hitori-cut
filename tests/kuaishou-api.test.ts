@@ -5,6 +5,9 @@ import {downloadClip,extractKuaishouLinks,importClip,parseImportJob,validateVide
 test('extracts genuine public share links from prose, strips punctuation and deduplicates',()=>{
   assert.deepEqual(extractKuaishouLinks('快手：https://v.kuaishou.com/AbCd。 https://v.kuaishou.com/AbCd\nhttps://www.kuaishou.com/short-video/3xyz?x=1.'),['https://v.kuaishou.com/AbCd','https://www.kuaishou.com/short-video/3xyz?x=1']);
 });
+test('links in a row need no space between them, and a comma inside a link stays',()=>{
+  assert.deepEqual(extractKuaishouLinks('https://v.kuaishou.com/a,https://v.kuaishou.com/b;https://v.kuaishou.com/c, https://www.kuaishou.com/short-video/3xyz?ids=1,2'),['https://v.kuaishou.com/a','https://v.kuaishou.com/b','https://v.kuaishou.com/c','https://www.kuaishou.com/short-video/3xyz?ids=1,2']);
+});
 test('accepts complete mobile long-video share messages and Chinese wrappers',()=>{
   assert.deepEqual(extractKuaishouLinks('https://v.kuaishou.com/LongClip 中文描述 "游戏" This work has been played in Kwai and open 【Kwai】to view!'),['https://v.kuaishou.com/LongClip']);
   for(const host of ['v.m.chenzhongtech.com','m.gifshow.com']){
@@ -123,13 +126,13 @@ test('job response validates opaque ids and display-only fields',()=>{
   for(const raw of [null,[],{id:'a'.repeat(32),state:['ready'],progress:1,message:'ok'},{id:'../secret',state:'ready',progress:1,message:'ok'},{id:'x'.repeat(32),state:'ready',progress:NaN,message:'ok'}])assert.throws(()=>parseImportJob(raw));
 });
 // The feed button: a tiny stand-in for the browser's metadata reader, everything else is real.
-function fakeVideoElement(duration:number){
+function fakeVideoElement(duration:number,event='loadedmetadata'){
   const original=(globalThis as {document?:unknown}).document;
   (globalThis as {document?:unknown}).document={createElement(){
     const handlers=new Map<string,()=>void>();
     return {duration,videoWidth:1280,videoHeight:720,preload:'',src:'',pause(){},removeAttribute(){},
       addEventListener(name:string,run:()=>void){handlers.set(name,run);},removeEventListener(name:string){handlers.delete(name);},
-      load(){queueMicrotask(()=>handlers.get('loadedmetadata')?.());}};
+      load(){queueMicrotask(()=>handlers.get(event)?.());}};
   }};
   return ()=>{(globalThis as {document?:unknown}).document=original;};
 }
@@ -153,6 +156,14 @@ test('the feed button takes the file that is already playing and asks the import
     limited=true;
     await assert.rejects(importClip(clip,signal,()=>{}),/Лимит/);
     await assert.rejects(importClip({url:clip.url},signal,()=>{}),/Лимит/);
+  }finally{globalThis.fetch=original;restore();}
+});
+test('a clip that this browser cannot play is refused in Russian, from the feed and from the importer',async()=>{
+  const original=globalThis.fetch,restore=fakeVideoElement(21,'error'),{data,job}=transferFixture();
+  try{
+    globalThis.fetch=async(_input,init)=>init?.method==='DELETE'?new Response(null,{status:204}):init?.method==='POST'?Response.json(job):new Response(data,{headers:{'Content-Length':'24'}});
+    const signal=new AbortController().signal;
+    for(const run of [()=>importClip(clip,signal,()=>{}),()=>importClip({url:clip.url},signal,()=>{}),()=>importFromKuaishou(clip.url,signal,()=>{})])await assert.rejects(run(),/^Error: Файл получен, но браузер не смог проверить видео/);
   }finally{globalThis.fetch=original;restore();}
 });
 test('the importer joins a slow download, the first complete file wins and stopping ends both',async context=>{

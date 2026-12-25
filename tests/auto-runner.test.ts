@@ -249,6 +249,11 @@ test('a full archive does not lose the finished video, and it can be saved later
   full=false;await w.runner.keep();assert.equal(w.runner.get().reel?.saved,true);assert.equal(w.memory().reels[0].video,'video-late');
   await w.runner.keep();assert.equal(w.memory().reels.length,1);
 });
+test('two quick clicks save the finished video once',async()=>{
+  let full=true,copies=0;const w=world({good:scan(RICH)},{archive:async()=>{if(full)throw new Error('Нет места.');await new Promise(resolve=>setImmediate(resolve));return {id:'video-'+ ++copies};}});
+  await w.runner.auto();full=false;await Promise.all([w.runner.keep(),w.runner.keep()]);
+  assert.equal(copies,1);assert.equal(w.runner.get().reel?.saved,true);assert.equal(w.memory().reels[0].video,'video-1');
+});
 test('ratings change the next edit at once and can be forgotten',async()=>{
   const w=world({good:scan(RICH)});await w.runner.auto();const {id}=w.runner.get().reel!;
   w.runner.rate(id,'effects');assert.deepEqual(w.memory().reels[0].complaints,['effects']);

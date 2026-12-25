@@ -1,3 +1,4 @@
+import { browserStorage } from '../browser-storage';
 import { listSounds, loadSound, saveSound, type SavedSound } from '../sound-library';
 import { readSoundDuration } from '../sound-metadata';
 import { createRecognizedSubtitles, parseVoiceSubtitles, type SubtitleWord } from '../subtitles';
@@ -53,7 +54,7 @@ function parseTrack(value: unknown): Track {
   const t = value as Partial<Track> | null | undefined;
   return typeof t?.on === 'boolean' ? { on: t.on, volume: between(t.volume, 0, MAX_TRACK) ? t.volume : 1 } : AUTO;
 }
-export function readKit(store: KitStore | undefined = globalThis.localStorage): Kit {
+export function readKit(store: KitStore | undefined = browserStorage()): Kit {
   let raw: Record<string, unknown> = {};
   try { const value = JSON.parse(store?.getItem(KEY) ?? '{}'); if (value && typeof value === 'object') raw = value; } catch { /* Damaged settings start over; the sounds stay in the library. */ }
   const phrases = Array.isArray(raw.phrases) ? raw.phrases.filter((p): p is string => typeof p === 'string' && !!p.trim()).map(p => p.slice(0, MAX_PHRASE)).slice(0, MAX_PHRASES) : [];
@@ -69,8 +70,8 @@ export function readKit(store: KitStore | undefined = globalThis.localStorage): 
     counter: raw.counter !== false, invite: readInvite(raw.invite), post: typeof raw.post === 'string' && raw.post.trim() ? raw.post.slice(0, MAX_POST) : DEFAULT_POST,
   };
 }
-export function writeKit(kit: Kit, store: KitStore | undefined = globalThis.localStorage): void {
-  try { store?.setItem(KEY, JSON.stringify({ ...kit, turns: true })); }
+export function writeKit(kit: Kit, store?: KitStore): void {
+  try { (store ?? globalThis.localStorage)?.setItem(KEY, JSON.stringify({ ...kit, turns: true })); }
   catch { throw new Error('Браузер не сохранил настройки автомонтажа. Проверь, что сайту разрешено хранить данные.'); }
 }
 /** A known narration keeps its place, a new one stands at the end. */
@@ -268,7 +269,8 @@ export async function useVoice(sound: SavedSound, file: File, words: readonly Fi
     list = suggestAccents(tidyWords(createRecognizedSubtitles(sound.id, heard, undefined, readSubtitleDictionary()).words));
   }
   signal.throwIfAborted();
-  const next = withVoice(readKit(), { soundId: sound.id, name: given.name ?? sound.name, duration: sound.duration, level: known?.level ?? await measureVoice(file), words: list, ...(given.off ? { off: true as const } : {}) });
+  // The settings are read after the wait: they may have changed in the meantime.
+  const level = known?.level ?? await measureVoice(file), next = withVoice(readKit(), { soundId: sound.id, name: given.name ?? sound.name, duration: sound.duration, level, words: list, ...(given.off ? { off: true as const } : {}) });
   signal.throwIfAborted();
   writeKit(next);
   keepForever();

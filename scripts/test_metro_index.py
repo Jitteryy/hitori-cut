@@ -1,5 +1,6 @@
 import json
 import random
+import struct
 import subprocess
 import sys
 import tempfile
@@ -124,6 +125,13 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual([c['id'] for c in state['backlog']], [card(1)['id'], card(2)['id']])
         library, state = run([], state=state)
         self.assertEqual((len(library['items']), state['backlog']), (2, []))
+
+    def test_one_damaged_file_does_not_end_the_round(self):
+        def load(c, *more):
+            return struct.unpack('>I', b'') if c['id'] == card(1)['id'] else clip(90)
+        library, state = run([card(1), card(2)], load=load)
+        self.assertEqual([item['id'] for item in library['items']], [card(2)['id']])
+        self.assertEqual([c['id'] for c in state['backlog']], [card(1)['id']])
 
     def test_total_outage_keeps_the_previous_library(self):
         def broken(c, *more):

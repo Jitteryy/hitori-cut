@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {EMPTY_KIT,KitProblem,openKit,parseWordsFile,readKit,sortSetupFiles,speechLevel,voiceName,voiceTurns,withVoice,wordsFile,writeKit,type VoiceKit} from '../src/auto/kit';
+import {EMPTY_KIT,KitProblem,openKit,parseWordsFile,readKit,sortSetupFiles,speechLevel,useVoice,voiceName,voiceTurns,withVoice,wordsFile,writeKit,type VoiceKit} from '../src/auto/kit';
 import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,failedClips,forgetRatings,lastUses,linkedClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
 import {BATCH,shortlist} from '../src/auto/pick';
 import {DEFAULT_TASTE} from '../src/auto/plan';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
 import {sameFights} from '../src/auto/reposts';
+import {readSeries,writeSeries} from '../src/series';
+import {addAside,readAside,readChoice,readPast,readStock,writeChoice,writePast,writeStock} from '../src/youtube/keep';
 import {BUILT_IN_PHRASES} from '../src/auto/titles';
 import type {Feedback} from '../src/discovery';
 import type {Clip} from '../src/metro-feed';
@@ -175,4 +177,20 @@ test('previews are ranked before anything is downloaded, without copies, used an
   assert.equal(pick(Array.from({length:8},(_,i)=>clip('s'+i,{author:'one'}))).length,3,'one author does not fill the list');
   assert.equal(pick(Array.from({length:30},(_,i)=>clip('m'+i))).length,BATCH);
   assert.deepEqual(pick([clip('soft',{clarity:.7}),clip('sharp',{clarity:.96})],[],feedback,{...none,quality:3}),['sharp']);
+});
+test('a browser that refuses storage altogether leaves the editor working, and only the settings say so',t=>{
+  const before=Object.getOwnPropertyDescriptor(globalThis,'localStorage');t.after(()=>{if(before)Object.defineProperty(globalThis,'localStorage',before);else delete (globalThis as {localStorage?:unknown}).localStorage;});
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,get(){throw new DOMException('The operation is insecure.','SecurityError');}});
+  assert.deepEqual(readMemory(),empty);assert.equal(writeMemory(empty),false);assert.deepEqual(readKit(),readKit(store()));assert.throws(()=>writeKit(EMPTY_KIT),/Браузер не сохранил настройки автомонтажа/);
+  assert.equal(readSeries('series'),1);writeSeries('series',5);
+  assert.deepEqual([readChoice(),readPast(),readStock(),readAside()],[readChoice(store()),[],readStock(store()),new Set()]);
+  writeChoice(readChoice());writePast([]);writeStock(readStock());addAside('clip');
+});
+test('what is changed while the level of a narration is measured stays',async t=>{
+  const own=globalThis as {localStorage?:unknown;OfflineAudioContext?:unknown},before=['localStorage','OfflineAudioContext'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)] as const);
+  t.after(()=>{for(const [name,value] of before)if(value)Object.defineProperty(globalThis,name,value);else delete own[name as keyof typeof own];});
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:store()});
+  Object.defineProperty(globalThis,'OfflineAudioContext',{configurable:true,value:class{async decodeAudioData(){writeKit({...readKit(),post:'Мой текст'});return {numberOfChannels:1,length:48000,sampleRate:48000,duration:1,getChannelData:()=>new Float32Array(48000).fill(.1)};}}});
+  const kit=await useVoice({id:'sound-'+'a'.repeat(64),name:'голос',duration:20} as never,new File([new Uint8Array(8)],'голос.wav'),[],new AbortController().signal,()=>{},{words:[{start:0,end:1,text:'раз'}]});
+  assert.equal(kit.post,'Мой текст');assert.equal(readKit().post,'Мой текст');assert.equal(readKit().voices.length,1);
 });

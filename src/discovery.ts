@@ -52,7 +52,7 @@ export function loadReferences():Reference[]{const r=read(IMPORTS);return Array.
 export function recordImported(url:string,title=''):void{
   const id=canonicalId(url),text=clean(title,320);
   if(!id&&!text)return;
-  try{const refs=loadReferences().filter(r=>id?r.id!==id:r.title!==text);refs.push({id,title:text});localStorage.setItem(IMPORTS,JSON.stringify(refs.slice(-500)));}catch{/* Never interrupt a successful import. */}
+  try{const refs=loadReferences().filter(r=>id?r.id!==id:r.id||r.title!==text);refs.push({id,title:text});localStorage.setItem(IMPORTS,JSON.stringify(refs.slice(-500)));}catch{/* Never interrupt a successful import. */}
 }
 // Watching changes only what comes first on the next visit, never the votes.
 const WATCHED='hitori-cut:feed-seen:v1';

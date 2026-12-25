@@ -5,7 +5,7 @@ const SHARE_HOSTS=new Set(['www.kuaishou.com','kuaishou.com','v.kuaishou.com','m
 export const MAX_IMPORT_BYTES=250*1024**2;
 export function extractKuaishouLinks(text:string):string[]{
   if(text.length>20000)throw new Error('Слишком длинный текст. Вставь до 10 ссылок.');
-  const candidates=text.match(/https?:\/\/[^\s<>"'，。！？；）)\]}【】《》「」『』“”‘’]+/gi)||[];
+  const candidates=text.match(/https?:\/\/(?:(?![,;]https?:)[^\s<>"'，。！？；）)\]}【】《》「」『』“”‘’])+/gi)||[];
   const urls:string[]=[];
   for(const raw of candidates){
     let url:URL;try{url=new URL(raw.replace(/[.,;!?]+$/,''));}catch{continue;}
@@ -81,6 +81,8 @@ async function downloadJobFile(job:ImportJob,signal:AbortSignal,onProgress:(job:
   }
   throw new Error('Не удалось получить файл видео.');
 }
+/** The browser itself says it in English. */
+const UNREADABLE='Файл получен, но браузер не смог проверить видео. Попробуй открыть его в другом браузере.';
 export async function importFromKuaishou(url:string,signal:AbortSignal,onProgress:(job:ImportJob)=>void,options:{videoValidation?:'browser'|'caller'}={}):Promise<{file:File;job:ImportJob;metadata?:{duration:number;width:number;height:number}}>{
   if(signal.aborted)throw new DOMException('Отменено','AbortError');
   const controller=new AbortController();let expired=false;
@@ -113,7 +115,8 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
   }catch(error){
     if(signal.aborted)throw new DOMException('Отменено','AbortError');
     if(expired)throw new Error(phase==='resolve'?'Источник не передал ролик серверу за 11 минут. Запрос остановлен; можно попробовать позже.':'Передача видео заняла больше восьми минут и остановлена. Неполный файл не сохранён.');
-    if(error instanceof TypeError||error instanceof IncompleteDownload)throw new Error(phase==='file'?'Сервер получил ролик, но передача файла оборвалась даже после повторного подключения. Неполный файл не сохранён.':phase==='verify'?'Файл получен, но браузер не смог проверить видео. Попробуй открыть его в другом браузере.':'Не удалось связаться с сервером импорта. Попробуй повторить запрос; монтажёр работает локально.');
+    if(phase==='verify')throw new Error(UNREADABLE);
+    if(error instanceof TypeError||error instanceof IncompleteDownload)throw new Error(phase==='file'?'Сервер получил ролик, но передача файла оборвалась даже после повторного подключения. Неполный файл не сохранён.':'Не удалось связаться с сервером импорта. Попробуй повторить запрос; монтажёр работает локально.');
     throw error;
   }finally{
     clearTimeout(timer);signal.removeEventListener('abort',cancel);controller.abort();
@@ -220,7 +223,7 @@ export async function importClip(item:{url:string;preview?:string},signal:AbortS
   };
   const copy=async(preview:string)=>{
     const file=await downloadPreview(preview,clipFileName(item.url),running,show);
-    return {file,duration:(await getVideoMetadata(file,running)).duration};
+    return {file,duration:(await getVideoMetadata(file,running).catch(()=>{throw new Error(UNREADABLE);})).duration};
   };
   try{
     if(!item.preview)return await server();

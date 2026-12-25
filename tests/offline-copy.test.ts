@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -32,4 +32,15 @@ test('the offline copy leaves the narrator and the music out until a film uses t
     assert.equal(await b.get('/hitori-cut/narrator/hello-1.ogg'), 'net /hitori-cut/narrator/hello-1.ogg', 'the second film needs no connection'); assert.equal(await b.get('/hitori-cut/assets/app.js'), 'net /hitori-cut/assets/app.js');
     await assert.rejects(b.get('/hitori-cut/other.json'), /Failed to fetch/); await assert.rejects(b.get('/hitori-cut/music/tune.ogg'), /Failed to fetch/);
   } finally { rmSync(room, { recursive: true, force: true }); }
+});
+test('the Node launcher serves the networks as scripts, or the browser refuses them', async () => {
+  const room = mkdtempSync(path.join(tmpdir(), 'hitori-serve-')); mkdirSync(path.join(room, 'dist', 'models'), { recursive: true });
+  // The real launcher, only on a free port that it tells.
+  const own = readFileSync(new URL('../serve-local.mjs', import.meta.url), 'utf8'), file = path.join(room, 'serve-local.mjs'), listen = "server.listen(8789,'127.0.0.1',()=>{"; assert.ok(own.includes(listen));
+  writeFileSync(file, own.replace(listen, "server.listen(0,'127.0.0.1',()=>{console.log('PORT '+server.address().port);")); writeFileSync(path.join(room, 'dist', 'models', 'ort.wasm.min.mjs'), 'export {}'); writeFileSync(path.join(room, 'dist', 'app.js'), '');
+  const server = spawn(process.execPath, [file, '--no-open'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    let said = ''; const port = await new Promise<string>((resolve, reject) => { server.on('exit', () => reject(new Error('The launcher ended'))); server.stdout.on('data', part => { said += part; const port = /PORT (\d+)/.exec(said)?.[1]; if (port) resolve(port); }); });
+    for (const name of ['models/ort.wasm.min.mjs', 'app.js']) { const answer = await fetch(`http://127.0.0.1:${port}/hitori-cut/${name}`); assert.equal(answer.status, 200); assert.match(answer.headers.get('content-type')!, /^text\/javascript/, name); assert.equal(answer.headers.get('x-content-type-options'), 'nosniff'); await answer.text(); }
+  } finally { server.kill(); rmSync(room, { recursive: true, force: true }); }
 });

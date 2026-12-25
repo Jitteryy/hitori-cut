@@ -1,3 +1,4 @@
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -74,6 +75,12 @@ class MatchTests(unittest.TestCase):
         for _ in range(2):
             _, state = go(state['whole'], broken, state=state)
         self.assertEqual((state['whole'], state['wholeRetries'], len(state['checked'])), ([], {}, 2))
+
+    def test_a_damaged_recording_does_not_end_the_round(self):
+        def damaged(*_):
+            raise struct.error('unpack requires a buffer of 4 bytes')
+        _, state = go([long_card(1)], damaged)
+        self.assertEqual(state['wholeRetries'], {long_card(1)['id']: 1})
 
     def test_known_matches_stay_until_their_file_is_gone(self):
         matches, state = go([long_card(1)], ALWAYS)

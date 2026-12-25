@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import random
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -316,7 +317,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
             return 'late', None, False
         try:
             return 'done', *examine(card, judge, load)
-        except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError):
+        except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError, struct.error):
             return 'failed', None, False
     with ThreadPoolExecutor(WORKERS) as workers:
         for card, (outcome, evidence, cheat) in zip(todo, workers.map(work, todo)):

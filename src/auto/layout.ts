@@ -47,5 +47,5 @@ export function chooseLook(recorded: readonly { width: number; height: number }[
   // Where no place is free of all of them, the one that covers the fewest.
   const logoY = marks.reduce((best, at) => covered(at) < covered(best) ? at : best, marks[0]);
   const above = window.y / HEIGHT;
-  return { fit, cropX: .5, ...(fit === 'blur' && shape !== undefined ? { pictureShape: Math.round(shape * 1000) / 1000 } : {}), ...(top ? { cutTop: top } : {}), cutBottom: bottom, captions: { y }, ...(logoY === LOGO_Y ? {} : { logoY }), titleY: above > .16 && !counted ? Math.round(above * .62 * 1000) / 1000 : TITLE };
+  return { fit, cropX: .5, ...(fit === 'blur' && shape !== undefined ? { pictureShape: Math.round(shape * 1000) / 1000 } : {}), ...(top ? { cutTop: top } : {}), cutBottom: bottom, captions: { y }, ...(logoY === LOGO_Y ? {} : { logoY }), titleY: above > .16 && !counted ? Math.max(.1, Math.round(above * .62 * 1000) / 1000) : TITLE };
 }

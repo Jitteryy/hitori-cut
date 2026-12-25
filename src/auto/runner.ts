@@ -43,6 +43,7 @@ export type Reel = {
   made: AutoEdit[];
   draft: boolean; saved: boolean; saveProblem?: string; /** Where the file and its text lie by themselves. */ folder?: string; folderProblem?: string; seconds: number;
   /** The person has downloaded this very file or does not need it. */ taken?: true;
+  /** Our own file in that folder: another sound is written into it. */ file?: FileSystemFileHandle; /** «Мои видео» leads to that file and holds no copy. */ linked?: boolean;
 };
 /** It lies nowhere but on the page. */
 const onlyCopy = (reel: Reel | null): boolean => !!reel && !reel.saved && !reel.folder && !reel.taken;
@@ -380,6 +381,7 @@ export function createRunner(deps: Deps) {
     let video: string | undefined, saveProblem: string | undefined;
     // What lies in the person's folder does not lie on the disk a second time.
     if (file && deps.link) video = await deps.link(file, name, output.blob.size, output.duration).then(v => v.id, () => undefined);
+    const linked = !!video;
     if (!video) try { video = (await deps.archive(output.blob, name, output.duration)).id; } catch (error) { saveProblem = messageOf(error); }
     // Only a finished, checked file counts as use of the clip.
     remember(addReel(state.memory, {
@@ -388,25 +390,37 @@ export function createRunner(deps: Deps) {
     }));
     return {
       id, url: deps.url(output.blob), blob: output.blob, name, title, invite, width: output.width, height: output.height, fps, duration: output.duration,
-      edit: framed, ...heard, names, material: used, voice: opened.voice, made: [...made, framed], draft, saved: !!video, saveProblem, folder, folderProblem, seconds: (deps.now() - startedAt) / 1000,
+      edit: framed, ...heard, names, material: used, voice: opened.voice, made: [...made, framed], draft, saved: !!video, saveProblem, folder, folderProblem, file, linked, seconds: (deps.now() - startedAt) / 1000,
     };
   }
 
   /** The file and what to write under it, side by side in the folder of the person. A folder that does not answer never costs the reel. */
-  async function deliver({ blob, name, title, invite }: Pick<Reel, 'blob' | 'name' | 'title' | 'invite'>, kit: Pick<Kit, 'post'>, step?: (stage: Stage, note: string) => void): Promise<Pick<Reel, 'folder' | 'folderProblem'> & { file?: FileSystemFileHandle }> {
+  async function deliver({ blob, name, title, invite }: Pick<Reel, 'blob' | 'name' | 'title' | 'invite'>, kit: Pick<Kit, 'post'>, step?: (stage: Stage, note: string) => void): Promise<Pick<Reel, 'folder' | 'folderProblem' | 'file' | 'linked'>> {
     if (!deps.deliver) return {};
     step?.('save', 'Кладу в твою папку');
     try { const placed = await deps.deliver(blob, name, `Название:\n${title}\n\nОписание, копируй целиком:\n${postText(kit.post, title, invite)}\n`); return typeof placed === 'string' ? { folder: placed } : { folder: placed?.path, file: placed?.video }; }
     catch (error) { return { folderProblem: messageOf(error) }; }
   }
 
-  /** The copy in «Мои видео». The new sound takes the place of the old one there. A reel that lies nowhere yet also goes into the folder, which may have been chosen since. */
-  async function store(reel: Reel): Promise<Pick<Reel, 'saved' | 'saveProblem' | 'folder' | 'folderProblem'>> {
-    const { id, blob, name, duration } = reel, { folder, folderProblem } = onlyCopy(reel) ? await deliver(reel, deps.kit()) : reel;
-    let video: string | undefined, saveProblem: string | undefined;
+  /** Our own file in the folder. The browser writes beside it and swaps the two at the end, so until then the old one stays whole. */
+  async function rewrite(file: FileSystemFileHandle, blob: Blob): Promise<boolean> {
+    try {
+      const out = await file.createWritable();
+      try { await out.write(blob); await out.close(); return true; } catch { await out.abort().catch(() => {}); return false; }
+    } catch { return false; }
+  }
+
+  /** The copy in «Мои видео», and the file in the folder. With another sound the new one takes the place of the old one in both. A reel that lies nowhere yet also goes into the folder, which may have been chosen since. */
+  async function store(reel: Reel, changed = false): Promise<Pick<Reel, 'saved' | 'saveProblem' | 'folder' | 'folderProblem' | 'file' | 'linked'>> {
+    const { id, blob, name, duration } = reel;
+    let { folder, folderProblem, file, linked } = reel, video: string | undefined, saveProblem: string | undefined;
+    // «Мои видео» leads to this very file.
+    if (changed && file && await rewrite(file, blob)) { if (linked) return { saved: true, saveProblem, folder, folderProblem, file, linked }; }
+    // The file was moved or is held by a player: the new one goes there beside it.
+    else if (changed && folder || onlyCopy(reel)) ({ folder, folderProblem, file, linked } = await deliver(reel, deps.kit()));
     try { video = (await deps.archive(blob, name, duration, state.memory.reels.find(r => r.id === id)?.video)).id; } catch (error) { saveProblem = messageOf(error); }
-    remember({ ...state.memory, reels: state.memory.reels.map(r => r.id === id ? { ...r, ...(video ? { video } : {}), ...(folder ? { folder } : {}) } : r) });
-    return { saved: !!video, saveProblem, folder, folderProblem };
+    remember({ ...state.memory, reels: state.memory.reels.map(r => r.id === id ? { ...r, video: video ?? r.video, folder } : r) });
+    return { saved: !!video, saveProblem, folder, folderProblem, file, linked };
   }
 
   /** The best clip of the feed that can carry the whole voice. `any` also takes one with somebody's words over it when nothing clear is left. */
@@ -681,9 +695,9 @@ export function createRunner(deps: Deps) {
         checkLength((await deps.verify(new File([blob], reel.name, { type: 'video/mp4' }), signal)).duration, plan.seconds);
         signal.throwIfAborted();
         finished = true;
-        step('save', 'Обновляю копию в «Моих видео»');
+        step('save', reel.folder ? 'Обновляю файл в твоей папке' : 'Обновляю копию в «Моих видео»');
         // What was downloaded before sounds different.
-        return { ...reel, ...heard, blob, ...await store({ ...reel, blob, taken: undefined }), taken: undefined, url: deps.url(blob) };
+        return { ...reel, ...heard, blob, ...await store({ ...reel, blob, taken: undefined }, true), taken: undefined, url: deps.url(blob) };
       });
     },
     cancel(): void {

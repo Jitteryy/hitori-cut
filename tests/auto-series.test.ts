@@ -130,13 +130,31 @@ test('the screen stays on while something is made, also after the page was hidde
   visible=false;drops[0]();seen[0]();assert.equal(taken,1);visible=true;seen[0]();await tick();assert.equal(taken,2);
   busy=false;listeners[0]();assert.equal(free,1);
 });
+/** A file in the person's folder. `broken` is one that the browser cannot write any more. */
+function onDisk(disk:Map<string,string>,name:string,broken=()=>false){
+  return {name,createWritable:async()=>{if(broken())throw new DOMException('gone','NotFoundError');let next='';return {write:async(blob:Blob)=>{next=await blob.text();},close:async()=>{disk.set(name,next);},abort:async()=>{}};}} as unknown as FileSystemFileHandle;
+}
 test('a reel lies on the disk once: in the folder, with only a way to it in «Мои видео»',async()=>{
-  const file={name:'reel.mp4'} as FileSystemFileHandle,links:string[]=[];let copies=0;
-  const w=world(fights(4),{deliver:async(_b,name)=>({path:'Готовое',video:Object.assign(Object.create(file),{at:name})}),link:async(_f,name)=>{links.push(name);return {id:'link-'+links.length};},archive:async()=>({id:'copy-'+(++copies)})});
+  const file={name:'reel.mp4'} as FileSystemFileHandle,links:string[]=[],disk=new Map<string,string>();let copies=0;
+  const w=world(fights(4),{deliver:async(b,name)=>{disk.set(name,await b.text());return {path:'Готовое',video:onDisk(disk,name)};},link:async(_f,name)=>{links.push(name);return {id:'link-'+links.length};},archive:async()=>({id:'copy-'+(++copies)}),swap:async(_v,mix)=>new Blob(['mp4 with '+await mix.text()])});
   assert.equal(await w.runner.series(3),3);assert.deepEqual([copies,links.length,w.reels().map(r=>r.video)],[0,3,['link-1','link-2','link-3']]);assert.equal(w.runner.get().reel!.saved,true);
-  // Another sound is not in the folder yet, so now there is a copy.
-  assert.equal(await w.runner.resound({volumes:{shots:.5}}),true);assert.equal(copies,1);
+  // Another sound goes into the very same file, and the way to it stays.
+  for(const shots of [.5,.7])assert.equal(await w.runner.resound({volumes:{shots}}),true);
+  const {name,folder,saved}=w.runner.get().reel!;assert.deepEqual([copies,links.length,disk.size,disk.get(name),folder,saved],[0,3,3,'mp4 with - 0.7 1','Готовое',true]);assert.equal(w.reels()[2].video,'link-3');
   const torn=world(fights(4),{deliver:async()=>({path:'Готовое',video:file}),link:async()=>{throw new Error('no');}});assert.equal(await torn.runner.series(1),1);assert.match(torn.reels()[0].video!,/^video-/);
+});
+test('another sound reaches the folder also when the old file cannot be written, and the page never says it lies there when it does not',async()=>{
+  const disk=new Map<string,string>(),copies:[string,string|undefined][]=[];let broken=false,refused=false;
+  const w=world(fights(4),{deliver:async(b,name)=>{if(refused)throw new Error('Папки больше нет.');const free=disk.has(name)?name.replace('.mp4',' (2).mp4'):name;disk.set(free,await b.text());return {path:'Готовое',video:onDisk(disk,free,()=>broken&&free===name)};},link:async()=>({id:'link'}),archive:async(b,_n,_d,instead)=>{copies.push([await b.text(),instead]);return {id:instead??'copy'};},swap:async(_v,mix)=>new Blob([await mix.text()])});
+  await w.runner.series(1);const {name}=w.runner.get().reel!;
+  // The person moved the file: it is put there once more, and not again with every touch of the slider.
+  broken=true;for(const shots of [.5,.6,.7])assert.equal(await w.runner.resound({volumes:{shots}}),true);
+  assert.deepEqual([...disk],[[name,'mp4'],[name.replace('.mp4',' (2).mp4'),'- 0.7 1']]);assert.equal(w.runner.get().reel!.folder,'Готовое');
+  // The old way leads to the old file, so «Мои видео» gets the new sound itself.
+  assert.deepEqual(copies.at(-1),['- 0.7 1','link']);assert.equal(w.reels()[0].video,'link');
+  const gone=world(fights(4),{deliver:async(b,n)=>{if(refused)throw new Error('Папки больше нет.');disk.set(n,await b.text());return {path:'Готовое',video:onDisk(disk,n,()=>refused)};},link:async()=>({id:'link'})});
+  await gone.runner.series(1);refused=true;assert.equal(await gone.runner.resound({volumes:{shots:.5}}),true);
+  const {folder,folderProblem,saved}=gone.runner.get().reel!;assert.deepEqual([folder,folderProblem,saved],[undefined,'Папки больше нет.',true]);
 });
 test('after a crash the series counts on from what was finished',async()=>{
   const w=world(fights(6)),places:number[]=[];w.runner.subscribe(()=>{const s=w.runner.get().series;if(s?.running)places.push(s.made.length);});

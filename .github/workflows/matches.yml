@@ -2,55 +2,24 @@ name: Look for whole matches
 on:
   push:
     branches: [match-index]
-concurrency: match-index-2
+concurrency: match-index-3
 permissions:
   contents: read
-env:
-  SHARDS: 8
 jobs:
-  ask:
+  kwai:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12', cache: pip, cache-dependency-path: scripts/requirements-metro.txt}
       - run: 'python -m pip install -q --only-binary=:all: -r scripts/requirements-metro.txt'
-      - name: Take the published library, read only
-        run: |
-          git fetch -q --depth 1 https://github.com/${{ github.repository }} refs/heads/metro-index
-          mkdir -p data
-          for file in library.json state.json; do git show "FETCH_HEAD:$file" > "data/$file"; done
-      - run: python scripts/wide.py ask ${{ matrix.shard }} 6 14
-      - uses: actions/upload-artifact@v4
-        with: {name: 'cards-${{ matrix.shard }}', path: out, retention-days: 3}
-  judge:
-    needs: ask
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
-    steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.12', cache: pip, cache-dependency-path: scripts/requirements-metro.txt}
-      - run: 'python -m pip install -q --only-binary=:all: -r scripts/requirements-metro.txt'
-      - name: Take the published library, read only
-        run: |
-          git fetch -q --depth 1 https://github.com/${{ github.repository }} refs/heads/metro-index
-          mkdir -p data
-          for file in library.json state.json; do git show "FETCH_HEAD:$file" > "data/$file"; done
-      - uses: actions/download-artifact@v4
-        with: {pattern: 'cards-*', path: cards, merge-multiple: true}
-      - run: python scripts/wide.py judge ${{ matrix.shard }} 8 22 cards
+      - run: python scripts/kwai_judge.py ${{ matrix.shard }} 4 14 extra/kwai.json
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: 'looks-${{ matrix.shard }}', path: out, retention-days: 3}
+        with: {name: 'kwai-${{ matrix.shard }}', path: out, retention-days: 3}

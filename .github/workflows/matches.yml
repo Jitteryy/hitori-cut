@@ -2,7 +2,7 @@ name: Look for whole matches
 on:
   push:
     branches: [match-index]
-concurrency: match-index
+concurrency: match-index-2
 permissions:
   contents: read
 env:
@@ -50,7 +50,6 @@ jobs:
           for file in library.json state.json; do git show "FETCH_HEAD:$file" > "data/$file"; done
       - uses: actions/download-artifact@v4
         with: {pattern: 'cards-*', path: cards, merge-multiple: true}
-      - run: cp extra/*.json cards/ || true
       - run: python scripts/wide.py judge ${{ matrix.shard }} 8 22 cards
       - uses: actions/upload-artifact@v4
         if: always()

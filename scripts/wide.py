@@ -31,9 +31,22 @@ def questions(state):
     return result[:head] + tail
 
 
+def second(state, before):
+    """The second sweep: the wordings of what the first one accepted, names of tools from new captions, then the international game by its own names."""
+    asked = set(state['queries']) | set(before['asked'])
+    rng = random.Random(26)
+    games = ('国际服地铁逃生', 'PUBG地铁逃生', 'pubgmobile地铁逃生')
+    first = [x for item in before['accepted'] for x in q.wordings(item)] + before['names']
+    whole = [f'{rng.choice(games)}{word}{length}' for length in WHOLE for word in (*PAYING, *SLANG)]
+    mixed = [f'{game}{word}{place}' for word in (*PAYING, *rng.sample(SLANG, 40)) for place in CONTEXT for game in games]
+    rng.shuffle(mixed)
+    return [x for x in dict.fromkeys([*first, *whole, *mixed]) if x not in asked]
+
+
 def ask(shard, shards, minutes):
     state = json.loads(Path('data/state.json').read_text(encoding='utf-8'))
-    mine = questions(state)[shard::shards]
+    before = json.loads(Path('extra/before.json').read_text(encoding='utf-8'))
+    mine = second(state, before)[shard::shards]
     end, cards, log, failures, started = time.monotonic() + minutes * 60, {}, [], 0, time.monotonic()
     print('questions', len(mine) * shards, 'mine', len(mine), flush=True)
     with ThreadPoolExecutor(3) as workers:
@@ -86,7 +99,7 @@ def sheet(path, times, frames, looks, cols=6):
 def judge(shard, shards, minutes, folder):
     state = json.loads(Path('data/state.json').read_text(encoding='utf-8'))
     library = json.loads(Path('data/library.json').read_text(encoding='utf-8'))
-    checked = set(state['checked']) | {item['id'][2:] for item in library['items']}
+    checked = set(state['checked']) | {item['id'][2:] for item in library['items']} | set(json.loads(Path('extra/before.json').read_text(encoding='utf-8'))['seen'])
     cards = {}
     for file in sorted(Path(folder).rglob('cards-*.json')):
         for card in json.loads(file.read_text(encoding='utf-8'))['cards']:
@@ -123,8 +136,9 @@ def judge(shard, shards, minutes, folder):
                    'fi': [round(l['fight'], 2) for l in looks], 'pa': [round(l['patrol'], 2) for l in looks], 'at': [round(t, 1) for t in times],
                    'ok': evidence and {**evidence, 'x': round(ratio, 2)}, 'cheat': cheat}
             clear = sum(l['overlay'] >= .5 for l in looks)
-            if evidence or cheat or whole and clear >= 3:
-                sheet(out / 'sheets' / f"{'ok' if evidence else 'no'}-{round(card['duration'])}-{card['id']}.jpg", times, frames, looks)
+            near = clear >= 3 and m.strength(looks) >= .6 and sum(l['metro'] >= .5 for l in looks) >= len(looks) / 2
+            if evidence or cheat or near or whole and clear >= 3:
+                sheet(out / 'sheets' / f"{'ok' if evidence else 'near' if near else 'no'}-{round(card['duration'])}-{card['id']}.jpg", times, frames, looks)
             return card, 'done', row
         except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError) as error:
             return card, f'{type(error).__name__} {error}'[:80], None

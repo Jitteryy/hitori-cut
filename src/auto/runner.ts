@@ -220,6 +220,12 @@ export function createRunner(deps: Deps) {
     return second ? { found: twin, result: second } : { found, result };
   }
 
+  /** The length of a finished video. When it does not open, the advice for recordings of the person would lead nowhere. */
+  const measured = async (blob: Blob, name: string, signal: AbortSignal): Promise<number> => {
+    try { return (await deps.verify(new File([blob], name, { type: 'video/mp4' }), signal)).duration; }
+    catch (error) { if (signal.aborted) throw error; throw new Error('Готовое видео не открылось. Такой файл не выдаю, попробуй ещё раз.'); }
+  };
+
   /** What somebody laid over the pieces of this edit. */
   async function look(material: readonly Material[], edit: AutoEdit, signal: AbortSignal): Promise<Names> {
     let cut = 0, left = false, bars: Names['bars'];
@@ -340,8 +346,8 @@ export function createRunner(deps: Deps) {
     });
     signal.throwIfAborted();
     step('save', 'Проверяю готовый файл');
-    const name = reelName(title, deps.now()), check = await deps.verify(new File([output.blob], name, { type: 'video/mp4' }), signal);
-    checkLength(check.duration, length);
+    const name = reelName(title, deps.now());
+    checkLength(await measured(output.blob, name, signal), length);
     signal.throwIfAborted();
     step('save', 'Сохраняю в «Мои видео»');
     let video: string | undefined, saveProblem: string | undefined;
@@ -639,7 +645,7 @@ export function createRunner(deps: Deps) {
         const blob = await deps.swap(reel.blob, heard.parts.made.mix, plan.seconds, signal, value => step('render', 'Меняю звук в ролике', value));
         signal.throwIfAborted();
         step('save', 'Проверяю готовый файл');
-        checkLength((await deps.verify(new File([blob], reel.name, { type: 'video/mp4' }), signal)).duration, plan.seconds);
+        checkLength(await measured(blob, reel.name, signal), plan.seconds);
         signal.throwIfAborted();
         step('save', 'Обновляю копию в «Моих видео»');
         return { ...reel, ...heard, blob, ...await store({ ...reel, blob }), url: deps.url(blob) };

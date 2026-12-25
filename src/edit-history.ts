@@ -65,6 +65,20 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
   };
 }
 
+/** Settings that are typed or pulled: every letter and every step of a slider arrives as a change of its own. */
+const GRADUAL=new Set(['gameVolume','musicVolume','musicStart','logoOpacity','logoY','cropX','introTitle','captions','pictureShape','cutTop','cutBottom','outro','soundLayers']);
+/** The one gradual setting in which two snapshots differ, or null when anything else has changed as well. */
+function gradualChange(before:EditSnapshot,after:EditSnapshot):string|null{
+  const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b),a=before.settings as Record<string,unknown>,b=after.settings as Record<string,unknown>;
+  if(!same({...before,settings:null},{...after,settings:null}))return null;
+  const changed=[...new Set([...Object.keys(a),...Object.keys(b)])].filter(key=>!same(a[key],b[key]));
+  if(changed.length!==1||!GRADUAL.has(changed[0]))return null;
+  // A sound that is added or removed is a step, only its fader is gradual.
+  const ids=(settings:EditSettings)=>settings.soundLayers?.map(layer=>layer.soundId);
+  return changed[0]==='soundLayers'&&!same(ids(before.settings),ids(after.settings))?null:changed[0];
+}
+const PULL_MS=1000;
+
 /** limit counts retained snapshots, including the current one. All boundaries copy. */
 export function createEditHistory(initial: EditSnapshot, limit = 40) {
   if (!Number.isSafeInteger(limit) || limit < 1) {
@@ -72,15 +86,24 @@ export function createEditHistory(initial: EditSnapshot, limit = 40) {
   }
   let snapshots = [cloneSnapshot(initial)];
   let cursor = 0;
+  let pulled: { setting: string; at: number } | null = null;
 
   return {
     current(): EditSnapshot {
       return cloneSnapshot(snapshots[cursor]);
     },
-    push(snapshot: EditSnapshot): boolean {
+    push(snapshot: EditSnapshot, now = Date.now()): boolean {
       const next = cloneSnapshot(snapshot);
       // Explicit field copies give a stable order even if callers build objects differently.
       if (JSON.stringify(next) === JSON.stringify(snapshots[cursor])) return false;
+      // One title or one pull of a slider is one step for the person. Counted letter by letter it would push an earlier cut out of the history.
+      const setting = gradualChange(snapshots[cursor], next), goesOn = setting !== null && setting === pulled?.setting && now - pulled.at <= PULL_MS;
+      pulled = setting === null ? null : { setting, at: now };
+      if (goesOn) {
+        if (JSON.stringify(next) === JSON.stringify(snapshots[cursor - 1])) { snapshots.pop(); cursor--; pulled = null; }
+        else snapshots[cursor] = next;
+        return true;
+      }
       snapshots = snapshots.slice(0, cursor + 1);
       snapshots.push(next);
       if (snapshots.length > limit) snapshots.splice(0, snapshots.length - limit);
@@ -89,15 +112,18 @@ export function createEditHistory(initial: EditSnapshot, limit = 40) {
     },
     undo(): EditSnapshot | null {
       if (cursor === 0) return null;
+      pulled = null;
       return cloneSnapshot(snapshots[--cursor]);
     },
     redo(): EditSnapshot | null {
       if (cursor === snapshots.length - 1) return null;
+      pulled = null;
       return cloneSnapshot(snapshots[++cursor]);
     },
     reset(snapshot: EditSnapshot): void {
       snapshots = [cloneSnapshot(snapshot)];
       cursor = 0;
+      pulled = null;
     },
     canUndo(): boolean { return cursor > 0; },
     canRedo(): boolean { return cursor < snapshots.length - 1; },

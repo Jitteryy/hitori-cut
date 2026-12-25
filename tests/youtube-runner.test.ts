@@ -157,6 +157,18 @@ test('a broken recording among good ones is left out and named, a shorter video 
   await many.runner.files(Array.from({ length: 18 }, (_, i) => file(`m${i}`)), CHOICE); assert.match(many.runner.get().film!.notes[0], /первые 16/);
 });
 
+test('when no video comes out, every recording that was left out is named with its reason', async () => {
+  const hevc = () => new ScanProblem('codec', 'hevc'), torn = () => new ScanProblem('damaged'), refusal = async (found: Record<string, Scan | ScanProblem>, names = Object.keys(found)) => { const w = world(found, { seconds: async f => f.name === 'long.mp4' ? 3000 : 90 }); assert.equal(await w.runner.files(names.map(n => file(n)), CHOICE), false); return w.runner.get().problem!.text; };
+  // The whole match was there, in the wrong format. Told only about the short clip, the person looks for the fault in the wrong file.
+  assert.equal(await refusal({ clip: scan('clip', 30, [10]), match: hevc(), torn: torn() }), 'В записи «clip.mp4» меньше 45 секунд игры. Возьми запись целой катки. Пропустил запись «match.mp4»: Браузер не читает видео в формате HEVC. Пересохрани ролик в H.264 (обычный MP4) или выбери другой. Пропустил запись «torn.mp4»: Файл повреждён или скачался не полностью. Попробуй ещё раз или выбери другой ролик.');
+  assert.match(await refusal({ torn: torn(), long: scan('long', 100, []), old: hevc() }), /^«torn\.mp4»: Файл повреждён.* «long\.mp4» длиннее 40 минут\..* «old\.mp4»: Браузер не читает видео в формате HEVC/);
+  // A folder full of one wrong format: every name, but the reason once, or it would not fit on the page.
+  const folder = await refusal(Object.fromEntries(Array.from({ length: 18 }, (_, i) => [`m${i}`, hevc()])));
+  assert.ok(folder.startsWith(`${Array.from({ length: 16 }, (_, i) => `«m${i}.mp4»`).join(', ')}: Браузер не читает`), folder); assert.equal(folder.split('Браузер не читает').length, 2); assert.match(folder, /взял первые 16/);
+  assert.match(await refusal({ clip: scan('clip', 30, [10]), a: torn(), b: torn() }), /Пропустил записи «a\.mp4», «b\.mp4»: Файл повреждён/);
+  assert.equal(await refusal({ torn: torn() }), '«torn.mp4»: Файл повреждён или скачался не полностью. Попробуй ещё раз или выбери другой ролик.', 'one file alone needs no more words');
+});
+
 test('the same match saved twice is shown once and counted once', async () => {
   const one = match('one', 1), copy = (id: string, more: Partial<Scan> = {}): Scan => ({ ...one, events: one.events.map(e => ({ ...e, id: `${id}-${e.id}`, sourceId: id, result: e.result + .04 })), ...more });
   // A copy that was saved again, one with a longer end, and another match.
@@ -376,6 +388,18 @@ test('an endless chain is stopped by one press, and what is finished stays', asy
   assert.equal(await w.runner.make(CHOICE, 0), true); assert.equal(films, 2); assert.deepEqual([w.runner.get().chain, w.runner.get().job, w.runner.get().notice, w.runner.get().past.length], [null, null, 'Остановлено. Готово: 2 видео.', 2]);
 });
 
+test('a stop while the finished film is put away is answered at once: this one is kept, and no other follows', async () => {
+  for (const late of [false, true]) {
+    let drawn = () => {}, put: (() => void) | undefined; const w = world(plenty(), { cover: () => new Promise(r => { drawn = () => r([new Blob(['jpeg'])]); }), archive: () => new Promise(r => { put = () => r({ id: 'x' }); }) }), work = w.runner.make(CHOICE, 3);
+    const until = async (there: () => unknown) => { for (let i = 0; i < 1000 && !there(); i++) await new Promise(r => setTimeout(r, 2)); }, note = () => w.runner.get().job!.note;
+    // While the cover is drawn, which may take minutes, or a little later.
+    await until(() => w.runner.get().job?.saving); if (late) { drawn(); await until(() => put); }
+    assert.equal(note(), late ? 'Видео готово, сохраняю' : 'Видео готово, рисую обложку'); w.runner.cancel(); assert.equal(note(), 'Видео готово, сохраню его и остановлюсь'); assert.equal(w.runner.get().chain, null, 'nothing is left to stop');
+    drawn(); await until(() => put); assert.equal(note(), 'Видео готово, сохраню его и остановлюсь', 'the answer stays until the end');
+    put!(); assert.equal(await work, true); const { chain, job, notice, past, film } = w.runner.get(); assert.deepEqual([chain, job, notice, past.length, film!.saved], [null, null, 'Остановлено. Готово: 1 видео.', 1, true]);
+  }
+});
+
 test('every film gets a folder with four files, and only the newest copies stay in the browser', async () => {
   const saved: { inside: string; names: string[] }[] = [], dropped: string[] = [], covers: string[] = [];
   const w = world(plenty(60), { cover: async ({ title, recordings, seed }) => { assert.ok(recordings.size); covers.push(`${title} ${seed}`); return [new Blob(['jpeg'])]; }, save: async (files, inside) => { saved.push({ inside, names: files.map(f => f.name) }); return `Готовое/${inside}`; }, drop: async id => { dropped.push(id); } });
@@ -415,6 +439,21 @@ test('a night without a connection does not end a chain, a connection that never
   assert.equal(await w.runner.make(CHOICE, 2), true); assert.equal(w.runner.get().past.length, 2); assert.equal(pauses.length, 5); assert.ok(pauses.every((ms, i) => !i || ms >= pauses[i - 1]) && pauses[4] >= 5 * 60_000, pauses.join());
   const dead = world(clips, { library: async () => { throw new TypeError('network'); }, pause: async ms => { pauses.push(ms); } }); pauses.length = 0;
   assert.equal(await dead.runner.make(CHOICE, 0), false); assert.deepEqual([dead.runner.get().chain, dead.runner.get().problem!.kind], [null, 'offline']); assert.match(dead.runner.get().problem!.text, /поэтому остановил\. Лента не отвечает/); assert.ok(pauses.reduce((a, b) => a + b, 0) >= 45 * 60_000);
+});
+
+test('a chain without a connection says what does not answer and when it tries again, and is silent about it as soon as work goes on', async () => {
+  // First the list does not come, then the clips do not, then their source gives none: that is not the fault of the person's internet.
+  const noon = 1_798_000_000_000, clips = plenty(), pauses: unknown[] = [], said: string[] = [], at = (ms: number) => new Date(noon + ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); let turn = 0, breaks = 1;
+  const change: Partial<Deps> = { now: () => noon, library: async () => { if (++turn === 1) throw new TypeError('network'); return Object.keys(clips).map(id => clip(id)); }, download: async c => { if (turn === 2) throw new TypeError('network'); if (turn === 3) throw new Error('403'); return file(c.id); },
+    render: async project => { if (breaks-- > 0) throw new Error('Видеокарта отвалилась.'); return { file: new Blob(['mp4']), seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }; } };
+  const w = world(clips, { ...change, pause: async ms => { pauses.push([ms, w.runner.get().job?.stage]); } }); w.runner.subscribe(() => { const { job } = w.runner.get(); if (job?.stage === 'wait') said.push(job.note); });
+  assert.equal(await w.runner.make(CHOICE, 2), true); assert.equal(w.runner.get().past.length, 2); assert.equal(w.runner.get().job, null);
+  // The page presses the button by itself, so it does not ask for that. A film that broke has nothing to do with the connection.
+  assert.deepEqual(said, [`Лента не отвечает. Проверь интернет. Попробую ещё раз в ${at(30_000)}.`, `Ролики не скачались: нет связи с Kuaishou. Проверь интернет. Попробую ещё раз в ${at(60_000)}.`, `Ролики не скачались: Kuaishou не отдаёт файлы. Попробую ещё раз в ${at(120_000)}.`]);
+  assert.deepEqual(pauses, [[30_000, 'wait'], [60_000, 'wait'], [120_000, 'wait'], [2_000, undefined]]);
+  // A stop in the middle of the waiting works at once.
+  turn = 0; const stopped = world(clips, { ...change, pause: async (_ms, signal) => { stopped.runner.cancel(); assert.equal(signal.aborted, true); } });
+  assert.equal(await stopped.runner.make(CHOICE, 0), false); assert.deepEqual([stopped.runner.get().job, stopped.runner.get().chain, stopped.runner.get().problem, stopped.runner.get().notice], [null, null, null, 'Остановлено.']);
 });
 
 test('a clip that breaks the video does not break every video after it', async () => {

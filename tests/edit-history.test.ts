@@ -205,3 +205,29 @@ test('settings and segment order are undoable changes', () => {
   assert.deepEqual(history.undo(), reordered);
   assert.deepEqual(history.undo(), settingsEdit);
 });
+
+test('typing a title or pulling a slider is one step back, so an earlier cut can still be undone',()=>{
+  const whole=snapshot(),cut=snapshot(3);
+  for(const change of [(i:number)=>({introTitle:{enabled:true,text:'Б'.repeat(i+1)}}),(i:number)=>({gameVolume:.2+i/100})]){
+    const history=createEditHistory(whole);
+    history.push(cut,0);
+    for(let i=0;i<50;i++)history.push({...cut,settings:{...cut.settings,...change(i)}},5000+i*50);
+    assert.deepEqual(history.undo(),cut,'the first step back takes the whole title away');
+    assert.deepEqual(history.undo(),whole,'the second one brings the cut piece back');
+    assert.equal(history.canUndo(),false);
+  }
+});
+
+test('separate changes stay separate steps',()=>{
+  const at=(settings:Partial<EditSnapshot['settings']>,start=0)=>({...snapshot(start),settings:{...snapshot().settings,...settings}});
+  const steps=(...pushes:[EditSnapshot,number][])=>{const history=createEditHistory(snapshot());for(const [next,when] of pushes)history.push(next,when);let count=0;while(history.undo())count++;return count;};
+  assert.equal(steps([at({gameVolume:.3}),0],[at({gameVolume:.4}),2000]),2,'a pause');
+  assert.equal(steps([at({gameVolume:.3}),0],[at({gameVolume:.3,musicVolume:.5}),50]),2,'another setting');
+  assert.equal(steps([at({},1),0],[at({},2),50],[at({},3),100]),3,'cuts are never put together');
+  assert.equal(steps([at({resolution:720}),0],[at({resolution:1080,fps:30}),50]),2,'choices are no slider');
+  assert.equal(steps([at({gameVolume:.3}),0],[at({}),50]),0,'pulled there and back is nothing to undo');
+  const history=createEditHistory(snapshot());
+  history.push(at({gameVolume:.3}),0);history.undo();history.push(at({gameVolume:.4}),50);
+  assert.equal(history.undo()?.settings.gameVolume,snapshot().settings.gameVolume);
+  assert.equal(history.canUndo(),false);
+});

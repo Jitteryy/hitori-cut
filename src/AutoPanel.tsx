@@ -19,6 +19,7 @@ import {loadSound,type SavedSound} from './sound-library';
 import {saveFolder} from './save-folder';
 import {FolderChoice,SeriesChoice} from './SaveFolder';
 import {readSeries,writeSeries} from './series';
+import {Slider} from './StudioControls';
 import {Glyph} from './ui/Glyph';
 import {Monitor} from './ui/Monitor';
 import {InBar} from './ui/Shell';
@@ -248,7 +249,6 @@ function Sound({kit,voice,busy,reel,job,blocked,work,onChange}:{kit:Kit;voice:Vo
   </>;
 }
 const Fold=({name,note,open,children}:{name:string;note?:string;open?:boolean;children:ReactNode})=><details className="fold" open={open}><summary>{name}{note&&<small>{note}</small>}</summary><div>{children}</div></details>;
-const Slide=({name,said,value,min,max,step,onChange}:{name:string;said:string;value:number;min:number;max:number;step:number;onChange:(value:number)=>void})=><label className="field"><span>{name}<output>{said}</output></span><input type="range" min={min} max={max} step={step} value={value} style={{'--v':`${(value-min)/(max-min)*100}%`} as CSSProperties} onChange={e=>onChange(Number(e.target.value))}/></label>;
 const Toggle=({name,note,on,onChange}:{name:string;note?:string;on:boolean;onChange:(on:boolean)=>void})=><label className="toggle"><span>{name}{note&&<small>{note}</small>}</span><input type="checkbox" checked={on} onChange={e=>onChange(e.target.checked)}/></label>;
 
 function Settings({kit,busy,onChange}:{kit:Kit;busy:boolean;onChange:(kit:Kit)=>void}){
@@ -256,8 +256,8 @@ function Settings({kit,busy,onChange}:{kit:Kit;busy:boolean;onChange:(kit:Kit)=>
   return <fieldset disabled={busy} className="auto-settings">
     <Fold name="Картинка" open>
       <label className="field"><span>Кадр</span><select value={kit.frame} onChange={e=>onChange({...kit,frame:e.target.value as Kit['frame']})}><option value="auto">Сам подберу по записи</option><option value="fill">На весь экран</option><option value="whole">Весь кадр и размытый фон</option></select></label>
-      <Slide name="Смотреть на врага до выстрела" said={`${amount(kit.look)} с`} min={MIN_LOOK} max={MAX_LOOK} step={.1} value={kit.look} onChange={look=>onChange({...kit,look})}/>
-      <Slide name="Заметность логотипа" said={`${Math.round(kit.logoOpacity*100)}%`} min={0} max={1} step={.05} value={kit.logoOpacity} onChange={logoOpacity=>onChange({...kit,logoOpacity})}/>
+      <Slider name="Смотреть на врага до выстрела" said={`${amount(kit.look)} с`} min={MIN_LOOK} max={MAX_LOOK} step={.1} value={kit.look} onChange={look=>onChange({...kit,look})}/>
+      <Slider name="Заметность логотипа" said={`${Math.round(kit.logoOpacity*100)}%`} min={0} max={1} step={.05} value={kit.logoOpacity} onChange={logoOpacity=>onChange({...kit,logoOpacity})}/>
       <Toggle name="Приближение на последнем килле" on={kit.effects} onChange={effects=>onChange({...kit,effects})}/>
       <Toggle name="Счётчик киллов наверху" note="Только когда все киллы подтвердила сама игра" on={kit.counter} onChange={counter=>onChange({...kit,counter})}/>
     </Fold>

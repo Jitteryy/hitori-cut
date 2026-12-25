@@ -66,11 +66,11 @@ export function FinishedVideo({result,busy,hidden,onVideos,onBack}:{result:Finis
 
 /** What the site has to say, over the stage and never over the tracks. A notice goes away by itself, an error does not. */
 export function EditorNotes({error,notice,onError,onNotice,children}:{error:string;notice:string;onError:()=>void;onNotice:()=>void;children?:ReactNode}){
-  const [held,hold]=useState(false),hint=exportErrorHint(error),plain=error.replace('This media cannot be decoded by this browser','браузер не смог открыть этот файл. Попробуй MP4 с H.264'),away=useRef(onNotice);away.current=onNotice;
+  const [held,hold]=useState(false),hint=exportErrorHint(error),away=useRef(onNotice);away.current=onNotice;
   useEffect(()=>{if(!notice||held)return;const timer=setTimeout(()=>away.current(),4000+notice.length*60);return()=>clearTimeout(timer);},[notice,held]);
   return <div className="edit-notes">
     {children}
-    {error&&<div className="alert error" role="alert"><Glyph name="warning-circle-fill"/><div><span>{hint||plain}</span>{hint&&<details className="export-error-details"><summary className="text-button">Технические подробности</summary><pre>{error}</pre></details>}</div><button type="button" className="icon-button" onClick={onError} aria-label="Закрыть сообщение об ошибке"><Glyph name="x" size={16}/></button></div>}
+    {error&&<div className="alert error" role="alert"><Glyph name="warning-circle-fill"/><div><span>{hint||error}</span>{hint&&<details className="export-error-details"><summary className="text-button">Технические подробности</summary><pre>{error}</pre></details>}</div><button type="button" className="icon-button" onClick={onError} aria-label="Закрыть сообщение об ошибке"><Glyph name="x" size={16}/></button></div>}
     {notice&&<div className="alert notice" role="status" onPointerEnter={()=>hold(true)} onPointerLeave={()=>hold(false)} onFocus={()=>hold(true)} onBlur={()=>hold(false)}><span>{notice}</span><button type="button" className="icon-button" onClick={onNotice} aria-label="Закрыть уведомление"><Glyph name="x" size={16}/></button></div>}
   </div>;
 }

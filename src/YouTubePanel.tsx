@@ -48,7 +48,7 @@ export default function MontageModes({blocked,children}:{/** The editor is savin
 }
 
 const messageOf=(error:unknown)=>error instanceof Error?error.message:String(error);
-const stages:Record<Stage,string>={search:'Смотрю ленту',download:'Собираю катки',scan:'Собираю катки',shots:'Собираю катки',story:'Пишу текст',voice:'Озвучиваю',render:'Собираю видео',check:'Проверяю'};
+const stages:Record<Stage,string>={search:'Смотрю ленту',download:'Собираю катки',scan:'Собираю катки',shots:'Собираю катки',story:'Пишу текст',voice:'Озвучиваю',render:'Собираю видео',check:'Проверяю',wait:'Жду связи'};
 /** What stands on the line under the percents, for a film of the feed, of own recordings, and for one that is made again. */
 const steps:Record<'feed'|'files'|'again',Stage[][]>={feed:[['search'],['download','scan','shots'],['story'],['voice'],['render'],['check']],files:[['scan','shots'],['story'],['voice'],['render'],['check']],again:[['voice'],['shots'],['render'],['check']]};
 const offers:Record<Offer,{text:string;icon:'again'|'cut'}>={retry:{text:'Попробовать ещё раз',icon:'again'},silent:{text:'Собрать без диктора',icon:'cut'}};

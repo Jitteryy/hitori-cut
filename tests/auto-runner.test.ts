@@ -242,6 +242,13 @@ test('a failed or wrong export is not a success',async()=>{
     assert.equal(w.runner.get().problem?.kind,'render');assert.match(w.runner.get().problem!.text,/[а-яё]/i);assert.equal(w.runner.get().reel,null);assert.deepEqual(w.memory().reels,[]);assert.deepEqual(w.used,[]);
   }
 });
+test('a finished reel that does not open is no fault of the recording, so nobody is sent to save it in another format',async()=>{
+  let closed=true;const w=world({good:scan(RICH)},{verify:async()=>{if(closed)throw new Error('Браузер не смог открыть этот файл. Пересохрани его в MP4 с H.264.');return {duration:LENGTH,width:1080,height:1920};}});
+  const said=()=>{const text=w.runner.get().problem!.text;assert.match(text,/Готовое видео/);assert.doesNotMatch(text,/H\.264/);};
+  assert.equal(await w.runner.auto(),false);said();
+  closed=false;await w.runner.edit([{file:file('good')}]);closed=true;
+  assert.equal(await w.runner.resound({volumes:{music:.5}}),false);said();
+});
 test('a full archive does not lose the finished video, and it can be saved later',async()=>{
   let full=true;const w=world({good:scan(RICH)},{archive:async()=>{if(full)throw new Error('Нет места.');return {id:'video-late'};}});
   assert.equal(await w.runner.auto(),true);

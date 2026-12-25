@@ -28,7 +28,7 @@ import { lengthOf, place } from './timeline';
 import type { Promised } from './verify';
 import { filmOf, layOutWhole, outlineWhole } from './whole';
 
-export type Stage = 'search' | 'download' | 'scan' | 'shots' | 'story' | 'voice' | 'render' | 'check';
+export type Stage = 'search' | 'download' | 'scan' | 'shots' | 'story' | 'voice' | 'render' | 'check' | /** Several films, and nothing can be downloaded right now. */ 'wait';
 export type Mode = 'feed' | 'files' | 'again';
 export type Job = { mode: Mode; stage: Stage; note: string; /** Null while the size of the work is unknown. */ progress: number | null; startedAt: number; /** The video is finished and only put away: there is nothing to stop any more. */ saving?: true };
 /** Several films one after another. */
@@ -122,6 +122,8 @@ const GIVE_UP = 3;
 const AWAY = [30, 60, 120, 300, 600, 600, 600, 600].map(seconds => seconds * 1000);
 /** A cover that takes longer is not worth waiting for. */
 const DRAWING = 270_000;
+/** The answer to a stop when the film of a chain is already finished. */
+const LAST = 'Видео готово, сохраню его и остановлюсь';
 /** The check opens a few frames. A decoder that says nothing for so long never will. */
 const CHECKING = 120_000;
 
@@ -274,14 +276,16 @@ export function createFilmRunner(deps: Deps) {
   /** Recordings of the person, in the order they were given. A broken one among good ones is left out and named. */
   async function look(given: readonly File[], choice: Choice, tune: Tune | null, signal: AbortSignal, step: Step): Promise<Ready> {
     const all = [...new Map(given.map(f => [sourceKey(f), f])).values()], list = all.slice(0, LIMITS.recordings), notes = all.length > list.length ? [`За один раз беру до ${LIMITS.recordings} записей, поэтому взял первые ${LIMITS.recordings}.`] : [];
-    const material: Material[] = [], names = new Map<string, Names>(), bad: string[] = [];
+    const material: Material[] = [], names = new Map<string, Names>(), bad = new Map<string, string[]>();
+    /** Files with the same fault share one sentence: a whole folder of them would not fit on the page. */
+    const skip = (file: File, why: string) => bad.set(why, [...bad.get(why) ?? [], `«${file.name}»`]);
     let sum = 0;
     for (const [i, file] of list.entries()) {
       const where = list.length > 1 ? `Запись ${i + 1} из ${list.length}` : '';
       step('scan', where ? `${where}: открываю` : 'Открываю запись');
       const seconds = await deps.seconds?.(file, signal).catch(() => 0) ?? 0;
       signal.throwIfAborted();
-      if (seconds > LIMITS.recordingSeconds + 1) { bad.push(`«${file.name}» длиннее ${LIMITS.recordingSeconds / 60} минут. Обрежь её или раздели на части.`); continue; }
+      if (seconds > LIMITS.recordingSeconds + 1) { skip(file, ` длиннее ${LIMITS.recordingSeconds / 60} минут. Обрежь или раздели на части.`); continue; }
       if (material.length && sum + seconds > MOST) { notes.push(`На одно видео записей слишком много, поэтому взял первые ${material.length}. Из остальных собери ещё одно.`); break; }
       try {
         const { found, names: seen } = await analyse(file, file.name, undefined, signal, step, where), twin = material.findIndex(m => sameMatch(first(m), first(found)));
@@ -296,11 +300,12 @@ export function createFilmRunner(deps: Deps) {
       catch (error) {
         if (signal.aborted || !(error instanceof ScanProblem)) throw error;
         if (error.kind === 'browser') throw stop('codec', error.message);
-        bad.push(`«${file.name}»: ${error.message}`);
+        skip(file, `: ${error.message}`);
       }
     }
-    if (!material.length) throw stop('codec', bad[0]);
-    notes.push(...bad.map(text => `Пропустил запись ${text}`));
+    const skipped = [...bad].map(([why, files]) => [files.length > 1 ? 'записи' : 'запись', files.join(', ') + why]);
+    if (!material.length) throw stop('codec', [...skipped.map(([, text]) => text), ...notes].join(' '));
+    notes.push(...skipped.map(([word, text]) => `Пропустил ${word} ${text}`));
     return { mode: 'files', choice, options: optionsOf(choice, tune), tune, seed: seedOf(deps.now()), material, names, notes };
   }
 
@@ -412,7 +417,8 @@ export function createFilmRunner(deps: Deps) {
     const { choice, material, mode, tune } = plan, former = mode === 'again' ? state.film : null;
     ready = plan; last = () => run(plan.mode, (signal, step, startedAt) => make(plan, signal, step, startedAt));
     if (mode !== 'again') { step('story', choice.narrator ? 'Пишу текст' : 'Складываю план'); await quick(signal); }
-    const write = () => { try { return outlineWhole(material, plan.options, plan.seed); } catch (error) { if (!(error instanceof StoryProblem)) throw error; throw stop('fights', error.message); } };
+    // What was left out belongs to the refusal: the whole match may be among it.
+    const write = () => { try { return outlineWhole(material, plan.options, plan.seed); } catch (error) { if (!(error instanceof StoryProblem)) throw error; throw stop('fights', [error.message, ...plan.notes].join(' ')); } };
     plan.outline ??= write();
     let spoken: Spoken[] = [];
     if (choice.narrator) {
@@ -449,7 +455,7 @@ export function createFilmRunner(deps: Deps) {
     const now = deps.now(), name = reelName(outline.title, now, 'YouTube'), id = `film-${now.toString(36)}-${serial}`;
     // From here on the video is finished: a late stop must not throw it away.
     saving = true;
-    const say = (note: string) => { if (state.job) set({ job: { ...state.job, note, progress: null, saving: true } }); };
+    const say = (note: string) => { if (state.job) set({ job: { ...state.job, note: chained?.signal.aborted ? LAST : note, progress: null, saving: true } }); };
     const picture = { project, film: made.file, seconds: made.seconds, recordings, title: outline.title, facts: outline.facts, ...told(project, used) };
     let [cover, ...spare]: readonly Blob[] = former?.cover ? [former.cover.blob, ...former.spare] : [], coverProblem: string | undefined;
     if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed }); } catch (error) { coverProblem = messageOf(error); } }
@@ -513,7 +519,11 @@ export function createFilmRunner(deps: Deps) {
         // Another try would only meet the same.
         if (why && ['busy', 'codec', 'music', 'empty'].includes(why.kind)) { end({}); return made > 0; }
         if (away ? lost >= AWAY.length : ++failed >= GIVE_UP) { end({ problem: { kind: why?.kind ?? 'render', text: `${away ? 'Почти час ничего не скачивается' : 'Три раза подряд не вышло'}, поэтому остановил.${made ? ` Готово: ${count()}.` : ''} ${why?.text ?? ''}`.trim(), offers: [] } }); return made > 0; }
-        await (deps.pause ?? wait)(away ? AWAY[lost++] : 2_000, signal);
+        const ms = away ? AWAY[lost++] : 2_000;
+        // Up to ten minutes without a word look like a page that hangs. It presses the button by itself, so that part of the advice goes.
+        if (away) set({ job: { mode: 'feed', stage: 'wait', note: `${why!.text.replace(/ и нажми ещё раз| Попробуй позже\./, '')} Попробую ещё раз в ${new Date(deps.now() + ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}.`, progress: null, startedAt: deps.now() } });
+        await (deps.pause ?? wait)(ms, signal);
+        set({ job: null });
         if (signal.aborted) { end({ notice: made ? `Остановлено. Готово: ${count()}.` : 'Остановлено.', problem: null }); return made > 0; }
       }
       end({ notice: `Готово: ${count()}.` });
@@ -572,6 +582,8 @@ export function createFilmRunner(deps: Deps) {
     /** Stops this film and everything that would come after it. A film that is finished already is still put away. */
     cancel(): void {
       chained?.abort();
+      // The cover and the copies may take minutes. No other film follows, so from here on it is a single one and nothing is left to stop.
+      if (chained && state.job?.saving) set({ job: { ...state.job, note: LAST }, chain: null });
       if (!current || current.signal.aborted || !state.job || saving) return;
       const id = serial, { job } = state;
       current.abort();

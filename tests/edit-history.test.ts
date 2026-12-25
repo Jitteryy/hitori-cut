@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createEditHistory, reorderSources, type EditSnapshot } from '../src/edit-history';
-import {validateEditedVideo} from '../src/full-video';
+import { createEditHistory, reorderSources, withoutSource, type EditSnapshot } from '../src/edit-history';
+import {fullVideoSegments,validateEditedVideo,validateFullVideo} from '../src/full-video';
 import { DEFAULT_SETTINGS } from '../src/project';
 
 const snapshot = (start = 0): EditSnapshot => ({
@@ -247,6 +247,15 @@ test('a removed recording leaves the cuts in the others to take back, and brings
   // Its own cuts are here again, each a step.
   for (const step of steps.slice(0, -1).reverse()) assert.equal(seen(history.undo()), seen(montage(step, both)));
   assert.equal(history.undo(), null);
+});
+
+test('removing the only recording with pieces does not leave an empty track, which cannot be saved', () => {
+  const cut = [piece('b', 0, 5), piece('b', 7, 2)], left = withoutSource(cut, 'b', true);
+  assert.deepEqual(left, { segments: [], videoCuts: false });
+  assert.notEqual(validateEditedVideo([footage[0]], left.segments), null, 'as cuts nobody could edit it');
+  assert.equal(validateFullVideo([footage[0]], fullVideoSegments([footage[0]])), null, 'whole it can be edited and saved');
+  assert.deepEqual(withoutSource([piece('a', 0, 9), ...cut], 'b', true), { segments: [piece('a', 0, 9)], videoCuts: true });
+  assert.deepEqual(withoutSource([], 'b', false), { segments: [], videoCuts: false });
 });
 
 test('a montage left without a piece by a removed recording shows the others whole, not an empty track', () => {

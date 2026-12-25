@@ -56,3 +56,8 @@ test('a name under the black bar of a recording is found for the long video as w
   assert.equal((await looked(file, { bars }, true)).names.cut, 0); near((await looked(file, { bars: { top: 0, bottom: 0 }, name }, true)).names.cut, .168);
   assert.deepEqual(film.first, { progress: 0 }, 'it speaks before it opens the recording');
 });
+test('a name written in the black bar itself goes from the long video too', async () => {
+  // The bar ends for the eye where the letters begin, so they stand where the compass would be.
+  const file = await recording(17), bars = { top: .125, bottom: .125 }, inBar = (top: number, bottom: number) => ({ left: .41, right: .59, top: (top - .125) / .75, bottom: (bottom - .125) / .75 });
+  for (const [top, bottom] of [[.07, .105], [.05, .085]]) for (const wide of [true, false]) { const { names } = await looked(file, { bars, name: inBar(top, bottom) }, wide); near(names.cut, bottom + .003); assert.equal(names.left, false); }
+});

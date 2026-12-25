@@ -201,6 +201,14 @@ test('without the look for foreign names no reel is built, and nothing is held a
   assert.equal(await w.runner.edit([{file:file('good')}]),false);assert.deepEqual(told(),['codec',LOST]);
   assert.ok(!w.log.includes('render'),w.log.join());
 });
+test('a clear clip in hand becomes a reel, though a part of the site did not load for the next one',async()=>{
+  // Three kills and knocks are enough for an edit, but not strong enough to stop the search.
+  const weak=scan([],{events:[event(5,'knock'),event(9),event(15,'knock'),event(21),event(30,'knock'),event(37),event(44,'knock')]}),fail=(name:string)=>name.startsWith('second')?lost():undefined;
+  for(const change of [{inspect:async f=>await fail(f.name)??{cut:0,left:false}},{scan:async f=>await fail(f.name)??weak}] as Partial<Deps>[]){
+    const w=world({first:weak,second:scan(RICH)},change);
+    assert.equal(await w.runner.auto(),true,JSON.stringify(w.runner.get().problem));assert.deepEqual(w.memory().reels.map(r=>r.clips),[['first']]);assert.ok(w.log.includes('download second'),w.log.join());assert.deepEqual(w.memory().unsuitable,[]);
+  }
+});
 test('with nothing new in the feed the used clips give another edit, but only on request',async()=>{
   const w=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50])});
   await w.runner.auto();await w.runner.auto();const before=w.memory().reels.map(r=>r.signature);

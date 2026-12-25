@@ -397,3 +397,44 @@ test('the files of a film carry its title, and the text opens in any editor', as
   const files = filesOf({ title: 'Я тут БОГ | Метро Рояль', file: new Blob(['mp4']), covers: [], description: 'Описание', tags: 'метро', subtitles: '' }); assert.deepEqual(files.map(f => f.name), ['Я тут БОГ.mp4', 'Название, описание, теги.txt']);
   const text = Buffer.from(await files[1].blob.arrayBuffer()).toString('utf8'); assert.ok(text.startsWith('\ufeff')); assert.match(text, /Я тут БОГ \| Метро Рояль/); assert.match(text, /Описание/); assert.match(text, /метро/);
 });
+
+test('a chain whose decoder hangs lets go of the button after a stop', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // Every timer of the page runs at once except the eight seconds after a stop.
+  const w = world(plenty(), { scan: () => new Promise(() => {}) }), tick = async () => { for (let i = 0; i < 40; i++) { await Promise.resolve(); t.mock.timers.tick(0); } };
+  void w.runner.make(CHOICE, 0); for (let i = 0; i < 20 && w.runner.get().job?.stage !== 'scan'; i++) await tick();
+  assert.equal(w.runner.get().job?.stage, 'scan'); w.runner.cancel(); t.mock.timers.tick(8001); await tick();
+  assert.deepEqual([w.runner.get().job, w.runner.get().chain, w.runner.get().notice], [null, null, 'Остановлено.']);
+  void w.runner.make(CHOICE, 1); assert.ok(w.runner.get().job, 'the next press works'); w.runner.cancel(); t.mock.timers.tick(8001);
+});
+
+test('a night without a connection does not end a chain, a connection that never comes back does', async () => {
+  let lost = 5; const pauses: number[] = [], clips = plenty(), library = async () => { if (lost-- > 0) throw new TypeError('network'); return Object.keys(clips).map(id => clip(id)); };
+  const w = world(clips, { library, pause: async ms => { pauses.push(ms); } });
+  assert.equal(await w.runner.make(CHOICE, 2), true); assert.equal(w.runner.get().past.length, 2); assert.equal(pauses.length, 5); assert.ok(pauses.every((ms, i) => !i || ms >= pauses[i - 1]) && pauses[4] >= 5 * 60_000, pauses.join());
+  const dead = world(clips, { library: async () => { throw new TypeError('network'); }, pause: async ms => { pauses.push(ms); } }); pauses.length = 0;
+  assert.equal(await dead.runner.make(CHOICE, 0), false); assert.deepEqual([dead.runner.get().chain, dead.runner.get().problem!.kind], [null, 'offline']); assert.match(dead.runner.get().problem!.text, /поэтому остановил\. Лента не отвечает/); assert.ok(pauses.reduce((a, b) => a + b, 0) >= 45 * 60_000);
+});
+
+test('a clip that breaks the video does not break every video after it', async () => {
+  // Few new clips are left, and one of them cannot be put into a film: new ones come first, so it would be in every film.
+  const ids = Array.from({ length: 30 }, (_, i) => ID(i + 1)), bad = ids[0], found = Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)]));
+  const w = world(found, { render: async (project, files) => { if ([...files.recordings.values()].some(f => f.name.includes(bad))) throw new Error('Запись повреждена.'); return { file: new Blob(['mp4']), seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }; } });
+  writeStock(withFilm(readStock(w.disk), { clips: ids.slice(5), title: 'Раньше', at: 10 }), w.disk);
+  assert.equal(await w.runner.make(CHOICE, 3), true); assert.equal(w.runner.get().past.length, 3); assert.ok(!w.used().slice(-20).includes(bad));
+});
+
+test('a repost of a clip from the last film is not taken for a new one', async () => {
+  const ids = Array.from({ length: 24 }, (_, i) => ID(i + 1)), found: Record<string, Scan> = Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)]));
+  // The second half are the same recordings under other IDs.
+  ids.slice(12).forEach((id, i) => { found[id] = { ...found[ids[i]] }; });
+  const known = new Map(ids.map(id => [id, { ...found[id], score: 5, names: { cut: 0, left: false } } as Facts])), w = world(found, { known: async () => known }), twin = (id: string) => ids.indexOf(id) % 12;
+  await w.runner.make(CHOICE); const first = w.used().map(twin); await w.runner.make(CHOICE); const second = w.runner.get().film!.ready.material.map(m => twin(m.clip!.id)), fresh = 12 - new Set(first).size;
+  assert.ok(first.length && second.length); assert.ok(second.filter(n => !first.includes(n)).length >= fresh, `${first} / ${second}`); assert.match(w.runner.get().film!.notes.join(), /уже были в прошлых видео/);
+});
+
+test('a check that never answers does not hold a chain for ever', async t => {
+  const real = AbortSignal.timeout.bind(AbortSignal); t.mock.method(AbortSignal, 'timeout', (ms: number) => real(ms > 60_000 ? 30 : ms));
+  let hangs = 1; const w = world(plenty(), { verify: () => hangs-- > 0 ? new Promise(() => {}) : Promise.resolve() }), work = w.runner.make(CHOICE, 1), slow = new Promise<string>(r => setTimeout(() => r('hangs'), 4000));
+  assert.equal(await Promise.race([work, slow]), false); assert.match(w.runner.get().problem!.text, /провер/); assert.deepEqual(w.runner.get().problem!.offers, ['retry']); assert.equal(await w.runner.retry(), true);
+});

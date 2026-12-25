@@ -1,5 +1,6 @@
 import json
 import random
+import struct
 import subprocess
 import sys
 import tempfile
@@ -119,6 +120,12 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(len(state['backlog']), attempt < 2)
         self.assertEqual((state['checked'], state['retries']), ([card(1)['id'][2:]], {}))
 
+    def test_one_file_with_a_broken_index_does_not_end_the_round(self):
+        def load(c, *more):
+            return clip(90) if c['id'] == card(1)['id'] else struct.unpack('>I', b'')
+        library, state = run([card(1), card(2)], load=load)
+        self.assertEqual(([item['id'] for item in library['items']], [c['id'] for c in state['backlog']]), ([card(1)['id']], [card(2)['id']]))
+
     def test_unfinished_work_moves_to_the_next_round(self):
         _, state = run([card(1), card(2)], seconds=0)
         self.assertEqual([c['id'] for c in state['backlog']], [card(1)['id'], card(2)['id']])
@@ -137,6 +144,13 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual([item['id'] for item in library['items']], [card(2)['id']])
         with patch.object(m.http.client.HTTPSConnection, 'request', side_effect=OSError()):
             self.assertTrue(m.still_public(library['items'][0]))
+
+    def test_a_clip_refused_by_a_person_leaves_the_library_and_never_comes_back(self):
+        library, state = run([card(1), card(2)])
+        with patch.object(m, 'REFUSED', {card(1)['id'], card(3)['id']}):
+            library, state = run([card(1), card(3)], library, state | {'checked': []}, load=lambda *a: self.fail('opened'))
+        self.assertEqual([item['id'] for item in library['items']], [card(2)['id']])
+        self.assertTrue(m.REFUSED and all(m.TOKEN.fullmatch(key) for key in m.REFUSED))
 
     def test_unusable_cards_are_never_opened(self):
         bad = [card(1, duration=4), card(2, duration=481), card(3, preview=card(4)['preview']), card(5, preview='https://evil.test/a.mp4'),

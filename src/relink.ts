@@ -10,6 +10,12 @@ export function findSavedSource(saved:SavedSource[],file:Pick<File,'name'|'size'
   const matches=saved.filter(compatible);return matches.length===1?matches[0]:undefined;
 }
 
+/** The main sound of a draft in the library: by its id, or by its name when only one sound has that name. */
+export function findSavedSound<T extends {id:string;name:string;fileName:string}>(sounds:readonly T[],id:string|null,name:string|null):T|undefined{
+  const named=sounds.filter(item=>item.name===name||item.fileName===name);
+  return sounds.find(item=>item.id===id)??(named.length===1?named[0]:undefined);
+}
+
 /** Both upload and undo-remove must finish the same pending-project recovery. */
 export function reconcileProjectSources<T extends VideoSource>(sources:readonly T[],project:Pick<Project,'sources'|'segments'|'settings'>){
   const ranks=new Map(project.sources.map((source,index)=>[source.id,index]));

@@ -16,11 +16,11 @@ import {useMonitorTools} from './MonitorTools';
 import {readDraft,writeDraft,removeDraft} from './draft';
 import type {EditorDraft} from './draft';
 import {applyPreset,strongOpening,inspectMontage} from './montage-tools';
-import {findSavedSource,reconcileProjectSources} from './relink';
+import {findSavedSound,findSavedSource,reconcileProjectSources} from './relink';
 import {cutVideoRange,fullVideoSegments,validateEditedVideo,validateFullVideo} from './full-video';
 import {keepVideoRange} from './keep-video-range';
 import ProjectShelf,{type ShelfMode} from './ProjectShelf';
-import {listLocalProjects,readLocalProject,relinkDraft,saveLocalProject,type LocalProjectInfo} from './local-projects';
+import {listLocalProjects,readLocalProject,relinkDraft,saveLocalProject,type LocalProjectInfo,type ProjectAudio} from './local-projects';
 import FullVideoTimeline from './FullVideoTimeline';
 import {SubtitleControls,SubtitlePreview} from './SubtitleControls';
 import {createRecognizedSubtitles,mapSubtitleWords,type VoiceSubtitles} from './subtitles';
@@ -707,6 +707,14 @@ function App(){
       return info;
     }finally{setProjectBusy(false);}
   }
+  /** The sound that a draft got after its project was saved, unless the library has lost it or it is too short for the cuts. */
+  async function draftSound({project:{musicName,settings:{musicStart,musicRanges}},soundId}:EditorDraft):Promise<ProjectAudio|null>{
+    try{
+      const sound=musicName?findSavedSound(await listSounds(),soundId,musicName):undefined;if(!sound)return null;
+      audioRanges(sound.duration,musicStart,musicRanges);
+      return {file:await loadSound(sound.id),id:sound.id,duration:sound.duration};
+    }catch{return null;}
+  }
   async function openSnapshot(info:Pick<LocalProjectInfo,'id'>,draft?:EditorDraft,kept=false){
     if(busy)return false;
     if(!draft&&!kept&&(sources.length||pending||music)&&!window.confirm('Открыть сохранённый проект вместо текущего монтажа? Изменения после последнего сохранения будут потеряны.'))return false;
@@ -724,7 +732,8 @@ function App(){
         const {url,image}=await prepareSourcePreview(file,controller.signal,sourceUrls,thumbnail);temp.push(url);
         loaded.push({...source,file,url,width:meta.width,height:meta.height,thumbnail:image,analyzed:!!source.candidates.length,audioAvailable:null});
       }
-      const track=saved.music?{file:saved.music.file,url:sourceUrls.create(saved.music.file),duration:saved.music.duration,name:project.musicName!,analysis:null}:null;
+      const voice=saved.music??(draft?await draftSound(draft):null);
+      const track=voice?{file:voice.file,url:sourceUrls.create(voice.file),duration:voice.duration,name:project.musicName!,analysis:null}:null;
       if(track)temp.push(track.url);
       controller.signal.throwIfAborted();
       // Prepare every new URL before releasing any live media. Failure leaves the desk intact.
@@ -737,11 +746,11 @@ function App(){
       setRemovedSource(null);setDetached(null);setSelectedSegment(null);setPending(null);setFocusMode(false);
       setSources(loaded);setSegments(project.settings.videoCuts?project.segments:[]);setSettings(project.settings);
       setSelectedId(project.segments[previewPosition(project.segments,position,project.settings.fps)?.index??0].sourceId);
-      setMusic(track);setSelectedSoundId(saved.music?.id??null);setProjectLayers(saved.layers);
+      setMusic(track);setSelectedSoundId(voice?.id??null);setProjectLayers(saved.layers);
       baseline.current=JSON.stringify(original.project);
       if(draft||draftOffer&&draftOffer.soundId===(saved.music?.id??null)&&JSON.stringify(draftOffer.project)===baseline.current)setDraftOffer(null);
-      restoredMusicName.current=null;setActiveProject(saved.info);setError('');
-      setNotice(draft?'Правки к проекту восстановлены.':'Проект открыт.');
+      restoredMusicName.current=track?null:project.musicName;setActiveProject(saved.info);setError('');
+      setNotice(draft?`Правки к проекту восстановлены.${project.musicName&&!track?` Звука «${project.musicName}» в библиотеке нет, добавь его заново.`:''}`:'Проект открыт.');
       temp.length=0;window.scrollTo({top:0,behavior:'instant'});return true;
     }finally{
       for(const url of temp)sourceUrls.revoke(url);
@@ -824,8 +833,7 @@ function App(){
     try{
       const complete=connectProject(saved.project);setDraftOffer(null);
       const sounds=await listSounds();if(controller.signal.aborted)return;
-      const matches=sounds.filter(item=>item.name===saved.project.musicName||item.fileName===saved.project.musicName);
-      const sound=sounds.find(item=>item.id===saved.soundId)||(matches.length===1?matches[0]:undefined);
+      const sound=findSavedSound(sounds,saved.soundId,saved.project.musicName);
       if(sound){const file=await loadSound(sound.id);if(!controller.signal.aborted)attachSound(file,sound,true);}
       setDraftStatus(complete?'Черновик восстановлен':'Черновик восстановлен — подключи исходные видео');
     }catch(error){setError('Не всё удалось восстановить: '+messageOf(error));}finally{setJob(null);abortRef.current=null;}

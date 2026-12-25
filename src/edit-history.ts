@@ -13,9 +13,16 @@ function grouped(sources:readonly {id:string}[],segments:readonly Segment[]){
 }
 /** Pieces after the list of recordings changed. An arrangement made on purpose keeps its order, new footage goes last. */
 export function joinSources<T extends {id:string}>(before:readonly T[],next:readonly T[],segments:readonly Segment[],fresh:(source:T)=>readonly Segment[]):Segment[]{
-  const known=(id:string)=>before.some(source=>source.id===id);
-  if(grouped(before,segments))return next.flatMap(source=>known(source.id)?segments.filter(clip=>clip.sourceId===source.id):fresh(source));
-  return [...segments.filter(clip=>next.some(source=>source.id===clip.sourceId)),...next.filter(source=>!known(source.id)).flatMap(fresh)];
+  const known=(id:string)=>before.some(source=>source.id===id),taken=new Set(segments.map(clip=>clip.id));
+  // A recording that comes back brings its old names, and an edit in between may have given them to other pieces.
+  const added=(source:T)=>fresh(source).map(clip=>{
+    let id=clip.id;
+    for(let n=2;taken.has(id);n++)id=`${clip.id}-${n}`;
+    taken.add(id);
+    return id===clip.id?clip:{...clip,id};
+  });
+  if(grouped(before,segments))return next.flatMap(source=>known(source.id)?segments.filter(clip=>clip.sourceId===source.id):added(source));
+  return [...segments.filter(clip=>next.some(source=>source.id===clip.sourceId)),...next.filter(source=>!known(source.id)).flatMap(added)];
 }
 
 /** Move a recording with all its retained fragments, never reconstruct removed footage. */

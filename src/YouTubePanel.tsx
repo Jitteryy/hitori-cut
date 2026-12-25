@@ -135,8 +135,8 @@ function YouTubePanel({blocked}:{blocked:boolean}){
         {at==='order'&&<Order choice={choice} busy={busy} onSound={other&&!old&&!working?()=>again(changedLines(film!)):undefined} onChange={change}/>}
       </div>
     </aside>
-    <Timeline label={shown?'Дорожки видео':'Дорожки будущего видео'} video={shown?.url&&(!working||watching)?video:null} busy={working&&!watching} seconds={seconds} rows={film&&!old&&!working?tracks(film):[
-      {name:'Видео',glyph:'film-strip',kind:'video',empty:working||old?'':'Каждая катка целиком и по порядку',children:old?.url&&<VideoLane url={old.url} seconds={old.record.seconds} pieces={[]}/>},
+    <Timeline label={shown?'Дорожки видео':'Дорожки будущего видео'} video={shown?.url&&(!working||watching)?video:null} busy={working&&!watching} seconds={seconds} rows={film&&!old&&!working?tracks(film):old?.url?[{name:'Видео',glyph:'film-strip',kind:'video',children:<VideoLane url={old.url} seconds={old.record.seconds} pieces={[]}/>}]:[
+      {name:'Видео',glyph:'film-strip',kind:'video',empty:working||old?'':'Каждая катка целиком и по порядку'},
       {name:'Диктор',glyph:'microphone',kind:'voice',empty:working||old?'':'Говорит почти всё видео'},{name:'Музыка',glyph:'music-notes',kind:'music',empty:working||old?'':choice.music?'Тихо под словами, громче между ними':'Без музыки'}]}/>
   </section>;
 }
@@ -206,7 +206,7 @@ function Finished({film,old,busy}:{film?:Film;old?:Old;busy:boolean}){
   const cover=old?old.cover:film?.cover,title=old?old.record.title:film!.title,name=old?old.record.name:film!.name,url=old?old.url:film!.url,folder=old?old.record.folder:film?.folder,trimmed=Object.keys(film?.project.trims??{}).length>0;
   return <div className="auto-finished">
     <section className="film-cover" aria-label="Обложка">{cover?<img src={cover.url} alt={`Обложка: ${title}`} data-drawing={film?.drawing||undefined}/>:<p className="film-cover-none">{film?.coverProblem?`Обложка не вышла: ${film.coverProblem}`:'Обложки к этому видео нет.'}</p>}
-      <div className="pair">{cover&&<a className="btn" href={cover.url} download="Обложка.jpg"><Icon name="down"/>Скачать</a>}{film&&<button type="button" className="btn" disabled={busy||film.drawing} onClick={()=>void runner.recover()}><Icon name="again"/>{film.drawing?'Рисую…':'Другая обложка'}</button>}</div></section>
+      {(cover||film)&&<div className="pair">{cover&&<a className="btn" href={cover.url} download="Обложка.jpg"><Icon name="down"/>Скачать</a>}{film&&<button type="button" className="btn" disabled={busy||film.drawing} onClick={()=>void runner.recover()}><Icon name="again"/>{film.drawing?'Рисую…':'Другая обложка'}</button>}</div>}</section>
     <section><h2>{title}</h2>
       {film?<dl className="facts auto-facts"><Fact name="Длина">{clock(film.seconds)}</Fact><Fact name="Киллы">{film.outline.facts.eliminations}</Fact><Fact name="Каток">{film.outline.facts.recordings}</Fact><Fact name="Видео">{film.width}×{film.height}, {film.fps} к/с</Fact><Fact name="Файл">{sizeLabel(film.file.size)}</Fact>{trimmed&&<Fact name="Сверху">чужое название срезано</Fact>}</dl>:<dl className="facts auto-facts"><Fact name="Длина">{clock(old!.record.seconds)}</Fact></dl>}
       {url&&<a className="btn auto-download" href={url} download={name}><Icon name="down"/>Скачать только видео</a>}

@@ -864,6 +864,46 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(cached_files(self.store), [])
 
 
+class CancelTests(unittest.TestCase):
+    def test_a_deleted_import_lets_the_next_one_begin_at_once(self):
+        class Transport:
+            """A socket without TLS."""
+            def __init__(self, sock):
+                self.sock = sock
+
+            def do_handshake(self):
+                pass
+
+            def __getattr__(self, name):
+                return getattr(self.sock, name)
+
+        client, upstream = socket.socketpair()
+        upstream.settimeout(5)
+        context = Mock()
+        context.wrap_socket.return_value = Transport(client)
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(s, 'public_addresses', return_value=['8.8.8.8', '1.1.1.1']), \
+                patch.object(s.ssl, 'create_default_context', return_value=context), \
+                patch.object(s.socket, 'create_connection', return_value=client) as connect:
+            store = s.Store(folder, s.Network())
+            try:
+                job = store.submit(URL, 'first')
+                # The source has taken the request and does not answer.
+                self.assertIn(b'GET /', upstream.recv(4096))
+                self.assertTrue(store.delete(job['id']))
+                self.assertEqual(upstream.recv(4096), b'')  # Cut at once, not after its timeout.
+                upstream.close()
+                patience = time.monotonic() + 3
+                while store.active and time.monotonic() < patience:
+                    time.sleep(.01)
+                self.assertIsNone(store.active)
+                connect.assert_called_once()  # The second address is not tried any more.
+            finally:
+                upstream.close()
+                store.close()
+                client.close()
+
+
 class SourceBudgetTests(unittest.TestCase):
     def test_media_budget_is_separate_from_page_and_shared_by_all_candidates(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -312,7 +312,7 @@ def vanished(items, alive, now):
             item.pop('g', None)
     # Refused clips with a mark were expected, the others tell whether the servers refuse everything.
     fresh, lost = sum(item['id'] not in marked for item, _ in answers), len(refused - marked)
-    if lost > max(3, fresh // 4) or len(refused) > 3 and lost == fresh > 0:
+    if lost > max(3, fresh // 4) or len(refused) > 3 and lost == fresh:
         return []
     for item in items:
         if item['id'] in refused - marked:

@@ -172,6 +172,16 @@ class LibraryTests(unittest.TestCase):
         self.assertFalse(m.vanished(rows, lambda item: False, NOW + 7200))
         self.assertEqual(['g' in row for row in rows], [True, True, False, False, False])
 
+    def test_more_than_a_quarter_of_the_answers_is_an_outage(self):
+        def ask(refused, marked=0, silent=0, served=30):
+            rows = [{'id': card(i)['id']} | ({'g': NOW} if i < marked else {}) for i in range(marked + refused + served + silent)]
+            answers = {row['id']: False if i < marked + refused else True if i < marked + refused + served else None for i, row in enumerate(rows)}
+            gone = m.vanished(rows, lambda item: answers[item['id']], NOW + 7200)
+            return len(gone), sum(row.get('g') == NOW + 7200 for row in rows)
+        self.assertEqual((ask(10), ask(11), ask(11, silent=20)), ((0, 10), (0, 0), (0, 0)))
+        self.assertEqual(ask(5, marked=12), (12, 5), 'clips with a mark were expected to be refused')
+        self.assertEqual(ask(0, marked=14, silent=43, served=0), (0, 0), 'nobody was served, so nothing speaks for a deletion')
+
     def test_only_a_clear_answer_changes_what_is_known_of_a_clip(self):
         rows = [{'id': card(i)['id']} for i in range(40)]
         rows[0]['g'] = rows[1]['g'] = NOW
@@ -179,7 +189,7 @@ class LibraryTests(unittest.TestCase):
         self.assertFalse(m.vanished(rows, lambda item: {rows[0]['id']: True, rows[1]['id']: None}.get(item['id'], False), NOW + 7200))
         self.assertEqual([i for i, row in enumerate(rows) if 'g' in row], [1])
         # A line that fails for most of them hides how many of the others were refused.
-        self.assertFalse(m.vanished(rows, lambda item: False if item['id'] in {row['id'] for row in rows[1:12]} else None, NOW + 14400))
+        self.assertFalse(m.vanished(rows, lambda item: False if item['id'] in {row['id'] for row in rows[1:11]} else None, NOW + 14400))
         for status, public in (206, True), (200, True), (403, False), (404, False), (410, False), (429, None), (503, None):
             with patch.object(m.http.client, 'HTTPSConnection') as connection:
                 connection.return_value.getresponse.return_value.status = status

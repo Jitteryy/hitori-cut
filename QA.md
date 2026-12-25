@@ -7,6 +7,10 @@
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
 
+## Repairs of export, editor, offline copy, series and feed (v2.3.1)
+
+All tests, the types and the build ran on GitHub machines on the joined state. The repairs were written side by side and each has its own test. Not tried by hand: the offline copy on a full disk, and a lost connection in the middle of a real film.
+
 ## Films people stay for, and work that survives a crash (v2.3.0)
 
 **Two whole films** were made with the one button from the public feed, in Chrome on GitHub machines without a graphics card (720p30), from the joined state shortly before the release. 11:24 out of 13 clips with 67 kills took 40 minutes, 10:38 out of 8 clips with 63 kills took 35. Loudness −14.0 LUFS, peak −1.6 dBFS or lower, the page needed up to 227 MB. Title, named chapters, tags, first comment, subtitles and three covers were there. One beginning, one set of covers and both texts were looked at, not the whole films.

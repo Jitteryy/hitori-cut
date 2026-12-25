@@ -789,6 +789,23 @@ class StoreTests(unittest.TestCase):
             release.set()
             self.store.queue.join()
 
+    def test_free_space_is_counted_for_every_pending_job(self):
+        entered, release = threading.Event(), threading.Event()
+        def block(*args):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return PAGE
+        self.net.page = block
+        try:
+            with patch.object(s.shutil, 'disk_usage', return_value=Mock(free=2 * s.MEDIA_LIMIT)):
+                self.store.submit(URL, 'first')
+                self.assertTrue(entered.wait(2))
+                with self.assertRaisesRegex(s.AdmissionFailure, 'места'):
+                    self.store.submit(URL, 'second')
+        finally:
+            release.set()
+            self.store.queue.join()
+
     def test_delete_active_cannot_publish(self):
         entered, release = threading.Event(), threading.Event()
         def block(*args):

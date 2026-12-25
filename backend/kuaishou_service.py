@@ -940,7 +940,10 @@ class Store:
                 raise AdmissionFailure('Кэш занят. Удалите предыдущий импорт или подождите.', 503)
             if sum(job['state'] == 'queued' and key != self.active for key, job in self.jobs.items()) >= 2:
                 raise AdmissionFailure('Очередь заполнена. Попробуйте позже.', 503)
-            if shutil.disk_usage(self.root).free < MEDIA_LIMIT + 64 * 1024 * 1024:
+            # The jobs ahead have not written their files yet, or only a part of them.
+            ahead = sum(MEDIA_LIMIT - job.get('bytes', 0) for job in self.jobs.values()
+                        if job['state'] in ('queued', 'resolving', 'downloading'))
+            if shutil.disk_usage(self.root).free < ahead + MEDIA_LIMIT + 64 * 1024 * 1024:
                 raise AdmissionFailure('Недостаточно места для безопасного импорта.', 503)
             job_id = secrets.token_hex(24)
             job = {'id': job_id, 'state': 'queued', 'progress': 0,

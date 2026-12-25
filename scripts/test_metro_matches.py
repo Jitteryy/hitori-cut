@@ -81,7 +81,9 @@ class MatchTests(unittest.TestCase):
         matches, state = go([long_card(1)], ALWAYS)
         again, state = go([long_card(1)], lambda *_: self.fail('opened'), matches, state, now=NOW + 60)
         self.assertEqual((again['items'][0]['n'], again['checked'], len(again['rounds'])), (NOW, 1, 2))
-        self.assertEqual(go([], ALWAYS, again, alive=lambda item: False)[0]['items'], [])
+        once, _ = go([], ALWAYS, again, alive=lambda item: False)
+        self.assertEqual(len(once['items']), 1, 'one refusal is no proof')
+        self.assertEqual(go([], ALWAYS, once, alive=lambda item: False)[0]['items'], [])
 
     def test_a_match_refused_by_a_person_never_comes_back(self):
         matches, state = go([long_card(1)], ALWAYS)

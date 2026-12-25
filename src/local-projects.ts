@@ -117,7 +117,8 @@ export async function readLocalProject(id:string):Promise<LocalProject>{
   const videos=project.sources.map((source,i)=>new File([body.videos[i]],source.name,{type:body.videos[i].type,lastModified:source.lastModified}));
   return {info,project,videos,music:body.music,layers:body.layers,position:body.position};
 }
-/** A lightweight draft may reuse only media from the exact snapshot it was edited from. */
+/** A lightweight draft may reuse only media from the exact snapshot it was edited from.
+ * Its main sound may be another one by now: then `music` is null and the caller looks for that sound, the videos are here all the same. */
 export function relinkDraft(saved:LocalProject,draft:EditorDraft):LocalProject|null {
   const {linked,project,soundId}=draft;
   if(!linked||linked.id!==saved.info.id||linked.revision!==saved.info.revision||!project.settings.keepFullVideo||!project.sources.length)return null;
@@ -127,8 +128,9 @@ export function relinkDraft(saved:LocalProject,draft:EditorDraft):LocalProject|n
     if(index<0)return null;
     videos.push(saved.videos[index]);
   }
-  const music=project.musicName?saved.music:null;
-  if(project.musicName&&(!music||music.id!==soundId||project.musicName!==saved.project.musicName))return null;
+  // A sound that got a new name in the library is still the same one. Without an id only the name tells.
+  const same=saved.music?.id===soundId&&(soundId!==null||project.musicName===saved.project.musicName);
+  const music=project.musicName&&same?saved.music:null;
   if(music)audioRanges(music.duration,project.settings.musicStart,project.settings.musicRanges);
   return {...saved,project,videos,music,position:linked.position};
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fragmentToken, incomingPack, restoreLocalPack, senderOrigin} from '../src/local-sound-pack';
+import {fragmentToken, incomingPack, restoreLocalPack, savingOrder, senderOrigin} from '../src/local-sound-pack';
 import {createSoundBackup, SOUND_BACKUP_LIMIT} from '../src/sound-backup';
 import {boundedBackup, trustedNavigation} from '../src/local-sound-transfer';
 
@@ -32,6 +32,22 @@ test('only a matching attempt can supply a Blob', () => {
   assert.equal(incomingPack(event, opened, token.slice(1)), null);
   assert.equal(incomingPack({...event, origin: senderOrigin + '.example'}, opened, token), null);
   assert.deepEqual(incomingPack({...event, data: {...data, backup: 'not bytes'}}, opened, token), {backup:null});
+});
+
+test('restored sounds stand in the library in the order they had, the newest first', async () => {
+  const files = ['new', 'middle', 'old'].map(name => new File([name], name + '.wav', {type:'audio/wav'}));
+  const sounds = files.map((file, i) => ({id:file.name, fileName:file.name, name:file.name, duration:5, size:file.size, createdAt:9 - i, type:file.type}));
+  const pack = await createSoundBackup(sounds, async id => files.find(file => file.name === id)!);
+  let saved: typeof sounds = [];
+  await restoreLocalPack(pack, {readSoundDuration: async () => 5,
+    // The library lists the sound that was saved last at the top.
+    listSounds: async () => [...saved].sort((a, b) => b.createdAt - a.createdAt),
+    saveSound: async (file: File, duration: number, name?: string) => {
+      const sound = {id:'sound-' + file.name, fileName:file.name, name:name!, duration, size:file.size, createdAt:100 + saved.length, type:file.type};
+      saved = [...saved, sound]; return sound;
+    }});
+  assert.deepEqual(saved.sort((a, b) => b.createdAt - a.createdAt).map(sound => sound.name), ['new.wav', 'middle.wav', 'old.wav']);
+  assert.deepEqual(savingOrder(['new', 'middle', 'old']), ['old', 'middle', 'new']);
 });
 
 test('restore saves one copy, measures duration, and preserves existing names', async () => {

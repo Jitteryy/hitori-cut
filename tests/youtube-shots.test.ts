@@ -8,7 +8,7 @@ import { createLoudness, type Loudness } from '../src/auto/gunfire';
 import type { Shot, YouTubeProject } from '../src/youtube/contracts';
 import { leadsOf, steady } from '../src/youtube/film';
 import { learn, shotsOf, silentOnes, unread, type Fire, type Watched } from '../src/youtube/fire';
-import { CEILING, createEar, HOP, loudness, oneShot, RATE, silence } from '../src/youtube/mix';
+import { CEILING, createEar, HOP, loudness, oneShot, RATE, SHOTS, silence } from '../src/youtube/mix';
 import { openMixer, pack, SoundReader } from '../src/youtube/sound';
 import { place, sourceTime } from '../src/youtube/timeline';
 import { rifle } from './fixtures/made-up-sound';
@@ -131,7 +131,8 @@ test('shots laid down in blocks are the same samples as in one go', () => {
 test('with clean shots the recording is never listened to, and nothing sounds between them', async () => {
   const p = project([shot(3, 13)]), { out } = await mixed(p, [{ time: 2, gun: 'mk14' }, { time: 6, gun: 'mk14' }]);
   const heard = (a: number, b: number) => out.subarray(a * RATE, b * RATE).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-  assert.equal(heard(0, 1.99), 0); assert.ok(heard(2, 2.05) > .1); assert.equal(heard(2.7, 5.99), 0); assert.ok(heard(6, 6.05) > .1); assert.equal(heard(6.7, 10), 0);
+  // The room behind a shot dies away: 55 dB down after .7 s, 90 dB down after 1.4 s.
+  assert.equal(heard(0, 1.99), 0); assert.ok(heard(2, 2.05) > .1); assert.ok(heard(2.7, 5.99) < .0018); assert.ok(heard(3.4, 5.99) < .00003); assert.ok(heard(6, 6.05) > .1); assert.ok(heard(6.7, 10) < .0018);
   // The old way still reads it.
   let opened = 0; const sink = { async *samples() { opened++; } } as unknown as AudioSampleSink; await openMixer(p, place(p), new Map([['a', new SoundReader(sink)]]), [], null, 0, () => {}); assert.ok(opened > 0);
 });
@@ -140,8 +141,9 @@ test('a shot is equally loud in a storm and alone: over the voice between phrase
   const p = project([shot(0, 40)], { narration: [said(2, 8), said(20, 8)] }), few = await mixed(p, [{ time: 5, gun: 'mk14' }, { time: 15, gun: 'mk14' }]), many = await mixed(p, every(.125, 1, 39));
   for (const { power, levels, out } of [few, many]) {
     const voice = units(power.subarray(21 * 200, 27 * 200).reduce((a, b) => a + b) / 1200), at = Math.round(15 * RATE / HOP), under = levels.game[5 * 200] / levels.game[at];
-    assert.ok(loud(power, 15) - voice > 1 && loud(power, 15) - voice < 5.5, `${loud(power, 15)} against ${voice}`); assert.ok(Math.abs(20 * Math.log10(under) + 13.2) < .1);
-    assert.ok(Math.abs(loudness(power) + 14) < 1, `${loudness(power)}`); assert.ok(out.every(v => Math.abs(v) <= CEILING + 1e-6));
+    assert.ok(loud(power, 15) - voice > 1 && loud(power, 15) - voice < 5.5, `${loud(power, 15)} against ${voice}`); assert.ok(Math.abs(20 * Math.log10(under / (p.gameUnder * SHOTS.under))) < .1, `${20 * Math.log10(under)} dB`);
+    // Eight shots a second without a pause cost up to 2 dB: the peaks between the samples stay under the ceiling.
+    assert.ok(loudness(power) > -16 && loudness(power) < -13, `${loudness(power)}`); assert.ok(out.every(v => Math.abs(v) <= CEILING + 1e-6));
   }
   assert.ok(Math.abs(few.levels.game[15 * 200] / many.levels.game[15 * 200] - 1) < .1);
 });

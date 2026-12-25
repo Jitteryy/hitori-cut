@@ -297,11 +297,23 @@ def still_public(item):
         connection.close()
 
 
-def vanished(items, alive):
-    """Ids of deleted clips. When many seem to be gone at once, the servers refuse this runner and nothing is believed."""
+def vanished(items, alive, now):
+    """Ids of deleted clips. When many seem to be gone at once, the servers refuse this runner and nothing is believed.
+
+    A server may refuse a single file for other reasons too. So the first refusal only leaves the mark `g`, and the
+    clip is gone when the next round is refused as well: that is another runner with another address.
+    """
     with ThreadPoolExecutor(8) as workers:
-        lost = [item['id'] for item, public in zip(items, workers.map(alive, items)) if not public]
-    return lost if len(lost) <= max(3, len(items) // 4) else []
+        refused = {item['id'] for item, public in zip(items, workers.map(alive, items)) if not public}
+    marked = {item['id'] for item in items if 'g' in item}
+    if len(refused - marked) > max(3, (len(items) - len(marked)) // 4):
+        return []
+    for item in items:
+        if item['id'] not in refused:
+            item.pop('g', None)
+        elif item['id'] not in marked:
+            item['g'] = now
+    return refused & marked
 
 
 def build(library, state, judge, now, seconds, rng=random, find=search, feed=None, load=clip_frames, alive=still_public):
@@ -357,9 +369,9 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
     ideas = [query for query in dict.fromkeys([*state.get('ideas', ()), *(query for card in todo for query in metro_queries.leftovers(card))])
              if query not in stats]
 
-    # Authors delete clips. Re-check the entries that were verified longest ago.
-    oldest = sorted(items.values(), key=lambda item: item.get('k', item['n']))[:60]
-    lost = vanished(oldest, alive)
+    # Authors delete clips. Re-check the entries that were refused last time and those that were verified longest ago.
+    oldest = sorted(items.values(), key=lambda item: ('g' not in item, item.get('k', item['n'])))[:60]
+    lost = vanished(oldest, alive, now)
     for item in oldest:
         item['k'] = now
     for key in lost:

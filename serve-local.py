@@ -35,6 +35,11 @@ class Handler(SimpleHTTPRequestHandler):
             return str(ROOT / '__not_found__')
         return str(target)
 
+    def end_headers(self):
+        # The next version will lie at the same address: the browser has to ask every time and gets 304 for what is the same.
+        self.send_header('Cache-Control', 'no-cache')
+        super().end_headers()
+
     def list_directory(self, path):
         self.send_error(404)
         return None

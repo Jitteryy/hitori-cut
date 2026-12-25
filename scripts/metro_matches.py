@@ -114,7 +114,7 @@ def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=we
             if evidence:
                 items[key] = m.entry(card, evidence, now)
                 found += 1
-    for key in m.vanished([*items.values()], alive):
+    for key in m.vanished([*items.values()], alive, now):
         del items[key]
         checked.pop(key[2:], None)
     waiting = {card['id'] for card in left}

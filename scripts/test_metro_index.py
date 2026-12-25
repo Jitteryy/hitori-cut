@@ -140,10 +140,26 @@ class LibraryTests(unittest.TestCase):
 
     def test_deleted_clips_leave_the_library_but_an_outage_does_not_empty_it(self):
         library, state = run([card(1), card(2)])
-        library, _ = run([], library, state, alive=lambda item: item['id'] != card(1)['id'])
+        for hour in 1, 2:
+            library, state = run([], library, state, alive=lambda item: item['id'] != card(1)['id'], now=NOW + hour * 3600)
         self.assertEqual([item['id'] for item in library['items']], [card(2)['id']])
         with patch.object(m.http.client.HTTPSConnection, 'request', side_effect=OSError()):
             self.assertTrue(m.still_public(library['items'][0]))
+
+    def test_a_server_that_refuses_once_takes_no_clip_away(self):
+        def refuse(item):
+            return item['id'] != card(1)['id']
+        library, state = run([card(1), card(2)])
+        for hour, alive in enumerate((refuse, lambda item: True, refuse), 1):
+            library, state = run([], library, state, alive=alive, now=NOW + hour * 3600)
+            self.assertEqual(len(library['items']), 2, 'a second refusal counts only right after the first one')
+
+    def test_a_refused_clip_is_asked_for_again_in_the_very_next_round(self):
+        rows = [{'id': card(i)['id'], 't': '', 'd': 30, 'p': f'https://cdn.kwimgs.com/upic/{i}.mp4', 'n': NOW} for i in range(200)]
+        library = {'items': rows}
+        for hour in 1, 2:
+            library, _ = run([card(999)], library, alive=lambda item: item['id'] != card(0)['id'], now=NOW + hour * 3600)
+        self.assertEqual([len(library['items']), card(0)['id'] in {item['id'] for item in library['items']}], [200, False])
 
     def test_servers_that_refuse_the_runner_do_not_empty_the_library(self):
         library, state = run([card(i) for i in range(1, 11)])
@@ -152,7 +168,8 @@ class LibraryTests(unittest.TestCase):
 
     def test_a_deleted_clip_may_come_back_under_a_new_address(self):
         library, state = run([card(1), card(2)])
-        library, state = run([], library, state, alive=lambda item: item['id'] != card(1)['id'])
+        for hour in 1, 2:
+            library, state = run([], library, state, alive=lambda item: item['id'] != card(1)['id'], now=NOW + hour * 3600)
         self.assertEqual(state['checked'], [card(2)['id'][2:]])
         moved = card(1, preview=card(1)['preview'].replace('/upic/1.', '/upic/new.'))
         library, _ = run([moved], library, state)

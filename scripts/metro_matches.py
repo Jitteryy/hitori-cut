@@ -114,10 +114,9 @@ def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=we
             if evidence:
                 items[key] = m.entry(card, evidence, now)
                 found += 1
-    with ThreadPoolExecutor(8) as workers:
-        for item, public in zip([*items.values()], workers.map(alive, [*items.values()])):
-            if not public:
-                del items[item['id']]
+    for key in m.vanished([*items.values()], alive):
+        del items[key]
+        checked.pop(key[2:], None)
     waiting = {card['id'] for card in left}
     state.update(checked=list(checked)[-m.CHECKED_LIMIT:], whole=left, wholeRetries={key: count for key, count in retries.items() if key in waiting})
     rounds = [row for row in matches.get('rounds', []) if now - row[0] < 7 * 86400][-300:]

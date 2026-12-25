@@ -48,6 +48,7 @@ ENGLISH = ('metro royale hack', 'metro royale esp', 'metro royale cheat', 'pubg 
            'metro royale vip mod', 'pubgm metro hack gameplay', 'pubg mobile metro royale esp hack', 'metro royale solo vs squad hack')
 
 # People who post one such clip may post more. Further words after the name brought nothing in 466 searches.
+# A question with a name shows four unseen clips on average, a mixture of words only one.
 AUTHOR = ('地铁逃生', '')
 
 METRO = re.compile(r'地铁|地鐵|metro', re.I)
@@ -80,6 +81,10 @@ def shelves(count, rng):
 
 def usable(author):
     return len(author) > 1 and not JUNK.search(author)
+
+
+def person(author):
+    return f'{author} {AUTHOR[0]}'
 
 
 def ideas(title):

@@ -19,6 +19,9 @@ export const WIDE = 1.2;
 /** The hello takes so long, and nobody should die under it. So long is the goodbye. */
 const HELLO = 8.5, BYE = 10;
 
+/** So many seconds of a short clip are enough for a word about it and for its kills. */
+const FULL = 8.5;
+
 export type Choosable = { clip: Clip; /** The time of its last film. */ last?: number };
 const ownKills = (scan: Pick<Facts, 'events'>) => scan.events.filter(e => e.own && confirmed(e)).map(e => e.result).sort((a, b) => a - b);
 const brought = new WeakMap<Facts, number>();
@@ -33,8 +36,8 @@ export function lineUp(clips: readonly Clip[], known: ReadonlyMap<string, Facts>
     if (spoiled.has(clip.id) || ratio < WIDE) return [];
     if (facts && !ownKills(facts).length) return [];
     if (facts && (!crisp(facts, facts.names) || !nameless(facts.names))) { aside++; return []; }
-    // A clip of a few seconds is over before he has said that it begins.
-    const seconds = facts?.duration ?? clip.duration; if (seconds < 14) return [];
+    // A clip of a few seconds is over before he has said that it begins, unless one kill follows the other.
+    const seconds = facts?.duration ?? clip.duration; if (seconds < 14 && !(facts && ownKills(facts).length > 1 && brings(facts) >= FULL)) return [];
     const worth = (facts ? Math.min(12, ownKills(facts).length) / 4 + 2 * brings(facts) / seconds : 2) + (ratio > 1.55 ? 1 : 0) + clip.clarity + Math.min(1, seconds / 45) - Math.max(0, seconds - 120) / 60 - 5 * (facts?.names?.cut ?? 0);
     return [{ clip, last, value: worth * .5 + next() * 3 }];
   });

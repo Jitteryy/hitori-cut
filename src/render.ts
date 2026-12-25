@@ -292,10 +292,11 @@ export function buildConcatManifest(clipCount: number, durations?: readonly numb
   if (durations && (durations.length !== clipCount || durations.some(value => !Number.isFinite(value) || value <= 0))) {
     throw new Error('Invalid concat durations.');
   }
-  // Explicit frame-derived durations avoid accumulating the Matroska muxer's
-  // millisecond-rounded duration estimates across many cuts.
+  // QuickTime pieces keep the exact clock of a frame. Matroska rounds it to whole milliseconds,
+  // and frames of the finished file lasted 16 or 17 ms by turns.
+  // Explicit frame-derived durations keep the joints exact across many cuts.
   // Only generated names, never names or paths from a user file.
-  return Array.from({ length: clipCount }, (_, i) => `file 'clip-${i}.mkv'` +
+  return Array.from({ length: clipCount }, (_, i) => `file 'clip-${i}.mov'` +
     (durations ? `\nduration ${number(durations[i])}` : '')).join('\n') + '\n';
 }
 
@@ -706,7 +707,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           if (!audioBySource.has(clip.source.id)) audioBySource.set(clip.source.id, await probeAudio(input));
           hasAudio = audioBySource.get(clip.source.id)!;
         }
-        const output = `${root}/clip-${i}.mkv`;
+        const output = `${root}/clip-${i}.mov`;
         files.add(output);
         const message = edited ? `Обрабатываю фрагмент ${i + 1}/${plan.clips.length}…` : full ? `Обрабатываю запись целиком ${i + 1}/${plan.clips.length}…`
           : `Rendering cut ${i + 1}/${plan.clips.length}…`;
@@ -799,7 +800,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       }
       // Delete intermediates before transferring final bytes out of WASM.
       await releaseInput();
-      for (let i = 0; i < plan.clips.length; i++) await remove(`${root}/clip-${i}.mkv`);
+      for (let i = 0; i < plan.clips.length; i++) await remove(`${root}/clip-${i}.mov`);
       const data = await ff.readFile(output);
       checkJob(job);
       if (!(data instanceof Uint8Array) || data.byteLength === 0) throw new Error('The encoder produced an empty MP4.');

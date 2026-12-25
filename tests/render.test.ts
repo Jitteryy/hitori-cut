@@ -391,7 +391,7 @@ test('crop uses user horizontal position at left, center and right', () => {
 });
 
 test('clip command seeks and decodes only selected input range, encodes high quality H264', () => {
-  const args = buildClipCommand({ inputPath: '/render/input/input', outputPath: '/render/clip-0.mkv',
+  const args = buildClipCommand({ inputPath: '/render/input/input', outputPath: '/render/clip-0.mov',
     segment: segment({ start: 107.25, duration: 2.5 }), settings: settings({ fps: 60 }), frames: 150, hasAudio: true });
   assert.equal(option(args, '-ss'), '107.25');
   assert.equal(option(args, '-t'), '2.5');
@@ -407,7 +407,7 @@ test('clip command seeks and decodes only selected input range, encodes high qua
   assert.equal(option(args, '-ar'), '48000');
   assert.equal(option(args, '-ac'), '2');
   assert.match(option(args, '-filter_complex')!, /\[0:a:0\].*apad,atrim=duration=2.5\[a\]/);
-  assert.equal(args.at(-1), '/render/clip-0.mkv');
+  assert.equal(args.at(-1), '/render/clip-0.mov');
 });
 
 test('silent sources have a real stereo silence track, no optional-audio filter references', () => {
@@ -420,10 +420,10 @@ test('silent sources have a real stereo silence track, no optional-audio filter 
 });
 
 test('concat manifest has only safe internal names in cut order', () => {
-  assert.equal(buildConcatManifest(3), "file 'clip-0.mkv'\nfile 'clip-1.mkv'\nfile 'clip-2.mkv'\n");
+  assert.equal(buildConcatManifest(3), "file 'clip-0.mov'\nfile 'clip-1.mov'\nfile 'clip-2.mov'\n");
   for (const count of [0, -1, 1.5, 121, NaN]) assert.throws(() => buildConcatManifest(count));
   assert.equal(buildConcatManifest(2, [0.4, 13 / 30]),
-    "file 'clip-0.mkv'\nduration 0.4\nfile 'clip-1.mkv'\nduration 0.43333333\n");
+    "file 'clip-0.mov'\nduration 0.4\nfile 'clip-1.mov'\nduration 0.43333333\n");
   assert.throws(() => buildConcatManifest(2, [1]));
   assert.throws(() => buildConcatManifest(1, [NaN]));
 });
@@ -495,4 +495,8 @@ test('sound that begins later than its picture keeps its own time in both encode
     assert.match(sound, /^\[[01]:a:0\]aresample=48000:async=1:first_pts=0,/);
     assert.doesNotMatch(sound, /asetpts/);
   }
+});
+
+test('pieces are kept in QuickTime: its clock holds a sixtieth of a second exactly, Matroska rounds it to milliseconds', () => {
+  assert.equal(buildConcatManifest(2, [1 / 60, .5]), "file 'clip-0.mov'\nduration 0.01666667\nfile 'clip-1.mov'\nduration 0.5\n");
 });

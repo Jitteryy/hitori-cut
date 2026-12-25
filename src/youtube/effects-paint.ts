@@ -169,7 +169,7 @@ function paintBars(ctx: Context, size: number, width: number, height: number, sh
 /* ---------- paint ---------- */
 
 /** A dry brush pulled over the picture: many hairs, some shorter than others, with drops around both ends. */
-function brush(ctx: Context, x: number, y: number, width: number, height: number, colours: readonly string[], seed: number, u: number): void {
+export function brush(ctx: Context, x: number, y: number, width: number, height: number, colours: readonly string[], seed: number, u: number): void {
   const roll = dice(seed), hairs = Math.max(20, Math.round(height / (2.1 * u))), knots = Array.from({ length: 20 }, () => roll());
   /** A slowly changing number, so that neighbouring hairs end close to each other. */
   const slow = (v: number, set: number) => { const at = v * 8, n = Math.floor(at), t = at - n, s = t * t * (3 - 2 * t); return mix(knots[(n + set * 7) % 20], knots[(n + 1 + set * 7) % 20], s); };

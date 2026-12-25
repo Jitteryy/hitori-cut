@@ -4,6 +4,10 @@ import { goesOn, killMoments, type Place } from './timeline';
 
 /** A word for the plan of effects: the same video always gets the same one. */
 export const seedOf = (text: string): number => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.codePointAt(0)!, 16777619); return h >>> 0; };
+/** Two recordings are two clocks: this many seconds lie between them, so eliminations of different matches never make a streak. */
+const ANOTHER = 1e5;
+/** A jump inside one recording as long as this is another place for the viewer. Shorter ones only take a breath out and are not decorated. */
+export const FAR = 6;
 /** Shorter than this, neighbouring pieces of one speed make no stretch of their own. */
 const SHORT = .05;
 
@@ -11,12 +15,13 @@ const SHORT = .05;
 export function factsOf(project: Pick<YouTubeProject, 'narration' | 'cards' | 'outro' | 'fps'>, places: readonly Place[]): Facts {
   const last = places[places.length - 1], seconds = last ? last.start + last.seconds : 0, kills = killMoments(places);
   // A streak is counted by the clock of the match: the quiet minutes between two kills may be missing in the video.
-  const real = kills.map(at => { const spot = places.find(p => at >= p.start - 1e-6 && at < p.start + p.seconds + 1e-6) ?? last, inside = spot.shot.kills ?? [], near = spot.shot.from + (at - spot.exact) * (spot.shot.hold === undefined ? spot.shot.speed : 0); return inside.length ? inside.reduce((a, b) => Math.abs(b - near) < Math.abs(a - near) ? b : a) : near; });
+  const reels = [...new Set(places.map(p => p.shot.sourceId))];
+  const real = kills.map(at => { const spot = places.find(p => at >= p.start - 1e-6 && at < p.start + p.seconds + 1e-6) ?? last, inside = spot.shot.kills ?? [], near = spot.shot.from + (at - spot.exact) * (spot.shot.hold === undefined ? spot.shot.speed : 0); return reels.indexOf(spot.shot.sourceId) * ANOTHER + (inside.length ? inside.reduce((a, b) => Math.abs(b - near) < Math.abs(a - near) ? b : a) : near); });
   const slow: { from: number; to: number }[] = [];
   for (const { shot, start, seconds: length } of places) if (shot.hold === undefined && shot.speed < .8 && length > SHORT) { const before = slow[slow.length - 1]; if (before && start - before.to < SHORT) before.to = start + length; else slow.push({ from: start, to: start + length }); }
   return {
     seconds, kills, real, slow,
-    cuts: places.flatMap((p, i) => i && !goesOn(places[i - 1].shot, p.shot) ? [p.start] : []),
+    cuts: places.flatMap((p, i) => { const before = places[i - 1]?.shot; return before && !goesOn(before, p.shot) && (before.sourceId !== p.shot.sourceId || Math.abs(p.shot.from - (before.hold === undefined ? before.to : before.from)) >= FAR) ? [p.start] : []; }),
     speech: project.narration.map(({ at, seconds, style }) => ({ at, seconds, loud: style === 'lively' ? .7 : 0 })),
     // Under the invitation nothing else is read.
     words: [...project.cards.map(({ at, seconds }) => ({ at, seconds })), ...(project.outro ? [{ at: Math.max(0, seconds - project.outro.seconds), seconds: project.outro.seconds }] : [])],

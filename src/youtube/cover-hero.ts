@@ -125,5 +125,5 @@ function headOf(body: Uint8Array, w: number, left: number, right: number, top: n
   const tall = bottom - top + 1, mean = (deep: number, a: number, b: number) => { let sum = 0, n = 0; for (let y = top; y < top + deep; y++) for (let x = Math.max(left, Math.round(a)); x <= Math.min(right, b); x++) if (body[y * w + x]) { sum += x; n++; } return { x: n ? sum / n : (left + right) / 2, wide: n / deep }; };
   const peak = mean(Math.max(2, Math.round(tall * .06)), left, right), deep = Math.max(3, Math.round(tall * .24)), lump = mean(deep, peak.x - tall * .2, peak.x + tall * .2), r = clamp(lump.wide * .62, tall * .1, tall * .19);
   let high = 0; const row = top + Math.round(tall * .13); for (let x = left; x <= right; x++) high += body[row * w + x];
-  return { x: lump.x, y: top + r, r, clear: high < (right - left + 1) * .46 && high < tall * .5 };
+  return { x: lump.x, y: top + r, r, clear: high < (right - left + 1) * .3 && high < tall * .4 };
 }

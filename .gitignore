@@ -6,6 +6,7 @@ public/onnx/
 public/models/gigaam-*/
 public/models/ort-*/
 public/models/voice-*/
+public/models/cutout-*/
 backend/data/
 __pycache__/
 *.pyc

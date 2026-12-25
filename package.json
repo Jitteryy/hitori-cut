@@ -9,8 +9,8 @@
     "preview": "vite preview --host 127.0.0.1 --port 5178",
     "test": "tsx --test tests/*.test.ts",
     "postinstall": "node scripts/vendor-ffmpeg.mjs && node scripts/vendor-native.mjs",
-    "predev": "node scripts/vendor-asr.mjs && node scripts/vendor-voice.mjs",
-    "prebuild": "node scripts/vendor-asr.mjs && node scripts/vendor-voice.mjs"
+    "predev": "node scripts/vendor-asr.mjs && node scripts/vendor-voice.mjs && node scripts/vendor-hero.mjs",
+    "prebuild": "node scripts/vendor-asr.mjs && node scripts/vendor-voice.mjs && node scripts/vendor-hero.mjs"
   },
   "dependencies": {
     "@audio/neural-separate": "0.7.1",

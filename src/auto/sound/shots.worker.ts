@@ -1,5 +1,6 @@
 import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input, VideoSampleSink } from 'mediabunny';
 import { flashesIn, GLOW, glowBox, lightOf, withFlashes } from './flash';
+import { partDrawer } from './part';
 import type { Seen } from './place-shots';
 import { createPanelSearch, createShotCounter, DIGITS, digitsOf, LINES, type Box, type Panel } from './shotcounter';
 import { AROUND, type ShotsMessage, type ShotsOrder } from './shots';
@@ -50,6 +51,7 @@ async function look({ file, pieces, joints }: ShotsOrder['jobs'][number], progre
     }
     const places = panels.map(p => scaled(digitsOf(p))), glow = glowBox(width, height), row = DIGITS.height * panels.length, size = DIGITS.width * DIGITS.height * 4, bright = GLOW.width * GLOW.height * 4, form = SHAPE.width * SHAPE.height * 4;
     const crops = panels.length ? sheet(DIGITS.width, row * SHEET) : null, light = sheet(GLOW.width, GLOW.height * SHEET), forms = panels.length ? sheet(SHAPE.width, SHAPE.height * panels.length * SHEET) : null, times: number[] = [], steps: number[] = [];
+    const drawDigits = places.map(() => partDrawer(crops!)), drawLight = partDrawer(light), drawForms = panels.map(() => partDrawer(forms!));
     let read: { start: number; end: number; times: number[]; crops: Uint8ClampedArray[][]; light: Float32Array[]; shapes: Uint8ClampedArray[][] }[] = [], held = 0, looks = 0;
     const count = (): Seen[] => {
       const frame = [...steps].sort((a, b) => a - b)[steps.length >> 1] ?? 1 / 30, counter = createShotCounter(panels, frame);
@@ -81,9 +83,9 @@ async function look({ file, pieces, joints }: ShotsOrder['jobs'][number], progre
       for await (const sample of sink.samples(piece.start, piece.end)) {
         const { timestamp } = sample;
         try {
-          places.forEach((place, p) => sample.draw(crops!, ...place, 0, times.length * row + p * DIGITS.height, DIGITS.width, DIGITS.height));
-          sample.draw(light, glow.x, glow.y, glow.width, glow.height, 0, times.length * GLOW.height, GLOW.width, GLOW.height);
-          if (forms && timestamp >= shape && timestamp < end) { shape = timestamp + SHAPES; panels.forEach((panel, p) => sample.draw(forms, ...scaled(panel), 0, (looks * panels.length + p) * SHAPE.height, SHAPE.width, SHAPE.height)); looks++; }
+          places.forEach((place, p) => drawDigits[p](sample, place, [0, times.length * row + p * DIGITS.height, DIGITS.width, DIGITS.height]));
+          drawLight(sample, [glow.x, glow.y, glow.width, glow.height], [0, times.length * GLOW.height, GLOW.width, GLOW.height]);
+          if (forms && timestamp >= shape && timestamp < end) { shape = timestamp + SHAPES; panels.forEach((panel, p) => drawForms[p](sample, scaled(panel), [0, (looks * panels.length + p) * SHAPE.height, SHAPE.width, SHAPE.height])); looks++; }
         } finally { sample.close(); }
         if (timestamp > last) steps.push(timestamp - last);
         last = timestamp;

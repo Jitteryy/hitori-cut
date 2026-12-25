@@ -1,0 +1,36 @@
+# The old and the new reader of the ammo counter in turn. Never of main. Only numbers go to the log.
+name: speed
+on:
+  push:
+    branches: ['speed3-*']
+permissions:
+  contents: read
+concurrency:
+  group: speed-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm rebuild esbuild && npm install --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+      - run: command -v ffmpeg > /dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null; }
+      - if: matrix.part == 1
+        run: npx playwright-core install --with-deps firefox webkit > /dev/null 2>&1 || echo 'no other browsers'
+      - name: Made-up recordings with ten bits, turned and of an odd size
+        run: |
+          mkdir -p /tmp/speed && cd /tmp/speed && make() { ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=$2:r=30:d=12,noise=alls=12:allf=t" $4 -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -b:v 6M -pix_fmt $3 "made-$1.webm" || echo "no $1"; }
+          make hdr 1920x1080 yuv420p10le '-color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc' & make odd 1279x719 yuv420p '' & make plain 1920x1080 yuv420p '' & wait; ls -la
+      - run: node .github/trial/speed/run.mjs ${{ matrix.part }}

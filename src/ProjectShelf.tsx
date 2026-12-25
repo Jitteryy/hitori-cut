@@ -82,7 +82,7 @@ export default function ProjectShelf({mode,active,busy,starting,defaultName,sour
       {!mode&&problem&&<p className="sound-error" role="alert">{problem.text}</p>}
       {!mode&&operation&&<p role="status">{operation}</p>}
     </section>,host)}
-    <dialog ref={ref} className="project-shelf" aria-labelledby="shelf-title" onCancel={e=>{e.preventDefault();if(!locked)onCancel();}} onClose={()=>{if(!mode)return;if(locked)ref.current?.showModal();else onCancel();}} onKeyDown={e=>{e.stopPropagation();if((e.ctrlKey||e.metaKey)&&['KeyS','KeyO'].includes(e.code))e.preventDefault();}} onClick={e=>{if(e.currentTarget===e.target&&!locked)onCancel();}}>
+    <dialog ref={ref} className="project-shelf" aria-labelledby="shelf-title" onCancel={e=>{e.preventDefault();if(!locked)onCancel();}} onKeyDown={e=>{e.stopPropagation();if((e.ctrlKey||e.metaKey)&&['KeyS','KeyO'].includes(e.code))e.preventDefault();}} onClick={e=>{if(e.currentTarget===e.target&&!locked)onCancel();}}>
       <div>
         <header><h2 id="shelf-title">{mode==='save'?'Сохранить проект':'Мои проекты'}</h2><button type="button" disabled={locked} className="dismiss-tool" aria-label="Закрыть" onClick={onCancel}><Glyph name="x"/></button></header>
         {mode==='save'?<form className="shelf-body" onSubmit={e=>{e.preventDefault();save(active??undefined);}}>

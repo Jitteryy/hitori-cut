@@ -130,19 +130,3 @@ test('browser dictionary validates all records, limits storage, and does not blo
   assert.equal(raw,previous);
   assert.equal(rememberSubtitleReplacement({from:'X0',to:'паков'},storage).length,MAX_SUBTITLE_REPLACEMENTS);
 });
-
-test('words that an automatic montage brings corrected survive another correction and another recognition',()=>{
-  // It hands over the words that the dictionary has corrected, without the rules behind them.
-  const {replacements:rules,...made}=createRecognizedSubtitles(soundId,words,undefined,[{from:'патов',to:'паков'}]);
-  assert.equal(rules?.length,1);assert.deepEqual(texts(made),['паков','паков','суперпатов','паков','паков']);
-  const everywhere=replaceSubtitleWords(made,2,'суперпаков');
-  assert.deepEqual(texts(everywhere),['паков','паков','суперпаков','паков','паков']);
-  assert.deepEqual(texts(removeSubtitleReplacement(everywhere,'суперпатов')),texts(made),'only the words of that rule go back');
-  assert.deepEqual(texts(resetSubtitleWord(editSubtitleWord(made,2,'пачек'),2)),texts(made));
-  const again=createRecognizedSubtitles(soundId,words,made);
-  assert.deepEqual(texts(again),texts(made));assert.deepEqual(again.replacements,rules);
-  assert.deepEqual(texts(removeSubtitleReplacement(again,'патов')),words.map(w=>w.text),'the rule can be taken back again');
-  // Two different corrections of one word are no rule.
-  const mixed={...made,words:made.words.map((w,i)=>i?w:{...w,text:'пачек'})};
-  assert.equal(createRecognizedSubtitles(soundId,words,mixed).replacements,undefined);
-});

@@ -33,11 +33,15 @@ def memory(_, ours, theirs):
     for query, row in ours.get('queries', {}).items():
         queries[query] = max(row, queries.get(query, row), key=lambda one: (one[1], one[0]))
 
+    # What another rule has looked at counts for nothing.
+    rule = max(part.get('rule', 1) for part in (theirs, ours))
+    looked = dict.fromkeys(key for part in (theirs, ours) if part.get('rule', 1) == rule for key in part.get('looked', []))
+
     def cards(name):
         return [card for key, card in {card['id']: card for part in (theirs, ours) for card in part.get(name, [])}.items() if key[2:] not in checked]
     return {**theirs, **ours, 'checked': list(checked), 'queries': queries, 'leads': {**theirs.get('leads', {}), **ours.get('leads', {})},
             'ideas': [query for query in dict.fromkeys([*theirs.get('ideas', []), *ours.get('ideas', [])]) if query not in queries],
-            'near': {**theirs.get('near', {}), **ours.get('near', {})}, 'looked': list(dict.fromkeys([*theirs.get('looked', []), *ours.get('looked', [])])),
+            'near': {**theirs.get('near', {}), **ours.get('near', {})}, 'looked': list(looked), 'rule': rule,
             'people': {query: count for query, count in {**theirs.get('people', {}), **ours.get('people', {})}.items() if query not in queries},
             'whole': cards('whole'), 'backlog': cards('backlog')}
 

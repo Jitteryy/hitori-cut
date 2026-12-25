@@ -8,7 +8,7 @@ import {chooseLook} from '../src/auto/layout';
 import {confirmed,DEFAULT_TASTE,differs,DRAFT_TASTES,familiar,findScenes,grounded,planEdits,shortage,type Footage} from '../src/auto/plan';
 import type {Scan} from '../src/auto/scan';
 import {validateEditedVideo} from '../src/full-video';
-import {BUILT_IN_PHRASES,chooseTitle,isBuiltIn,MAX_PHRASES,namesKills,parsePhrases,phraseFits,plural,spread,titleLines,type Observed} from '../src/auto/titles';
+import {BUILT_IN_PHRASES,chooseTitle,isBuiltIn,MAX_PHRASES,parsePhrases,phraseFits,plural,titleLines,type Observed} from '../src/auto/titles';
 import {PUNCH_SECONDS,pictureStyle,pictureWindow,punchScale} from '../src/picture';
 import {parseProject,serializeProject,sourceKey} from '../src/project';
 import {buildFinalCommand,buildVideoFilter,validateExportRequest} from '../src/render';
@@ -224,45 +224,23 @@ test('a claim about the first, the last or three in a row is checked against the
   for(const [text,key] of [['Трое подряд, не моргай','triple'],['Начинаю сразу с килла','quick'],['Досмотри до последнего килла','ending'],['Двое в одном прицеле','double']] as const)assert.deepEqual([phraseFits(text,seen()),phraseFits(text,seen({[key]:true}))],[false,true],text);
   assert.equal(phraseFits('Раз, два, кто третий?',seen({double:true,triple:true})),false,'the third one is right there');
 });
-/** The titles that only an edit with this in it may have. */
-const only=(key:keyof Observed)=>BUILT_IN_PHRASES.filter(p=>!phraseFits(p,seen())&&phraseFits(p,seen({[key]:true})));
-test('a title that gives a number of kills, also in words, needs every kill to be sure, because the counter comes with it',()=>{
-  const all={double:true,triple:true,quick:true,ending:true,knocks:3};
-  for(const text of BUILT_IN_PHRASES)if(namesKills(text))assert.deepEqual([phraseFits(text,seen(all)),phraseFits(text,seen({...all,exact:false}))],[true,false],text);
-  assert.ok(namesKills('Два килла подряд, засекай')&&namesKills('Минус {число} за {секунды}'));
-  // No other title counts kills: «килл» with a word for a number would be read as one.
-  for(const text of BUILT_IN_PHRASES)if(/килл(?:а|ов)/i.test(text)&&!namesKills(text))assert.match(text,/с килла|последнего килла/,text);
-});
 test('the title says what is most special about the edit',()=>{
   const first=(extra:Partial<Observed>,seed=0,used:string[]=[])=>chooseTitle(BUILT_IN_PHRASES,seen(extra),used,seed).phrase,many={eliminations:8,double:true,quick:true,ending:true,knocks:2};
   for(let seed=0;seed<60;seed+=7){
     assert.match(first(many,seed),/\{/,'eight kills are named');
-    assert.ok(only('triple').includes(first({...many,exact:false,triple:true},seed)),'three in a row when the number is in doubt');
-    assert.ok(!only('double').includes(first({...many,exact:false},seed)),'two in a row are nothing next to eight');
-    const four=first({eliminations:4,double:true},seed);assert.ok(/\{/.test(four)||only('double').includes(four),four);
+    assert.match(first({...many,exact:false,triple:true},seed),/Трое|третий/,'three in a row when the number is in doubt');
+    assert.doesNotMatch(first({...many,exact:false},seed),/Парой|Двое|Раз, два|второй следом|Два килла/,'two in a row are nothing next to eight');
+    assert.match(first({eliminations:4,double:true},seed),/Парой|Двое|Раз, два|второй следом|Два килла/);
     assert.doesNotMatch(first({eliminations:2,exact:false,overlay:false,quick:true},seed),/метро/i);
   }
   const used:string[]=[];for(let i=0;i<20;i++)used.push(first(many,i,used));
   assert.equal(new Set(used).size,20);assert.equal(used.slice(0,3).filter(p=>p.includes('{')).length,3);
 });
-test('reels one after another are never called the same, even when each comes out of a browser that knows no other',()=>{
-  const bare={overlay:false,metro:false},title=(extra:Partial<Observed>,turn:number)=>chooseTitle(BUILT_IN_PHRASES,seen(extra),[],turn).phrase;
-  const edits:Partial<Observed>[]=[{eliminations:8,double:true,knocks:1},{eliminations:5,double:true,knocks:4},{eliminations:5,double:true,triple:true},{eliminations:3},{eliminations:2,exact:false,double:true},{eliminations:2,exact:false,double:true,triple:true},
-    ...[{quick:true},{ending:true},{knocks:2},{overlay:true},{metro:true},{}].map(extra=>({...bare,eliminations:1,...extra}))];
-  for(const edit of edits)for(const from of [0,20,74])assert.equal(new Set(Array.from({length:12},(_,i)=>title(edit,from+i))).size,12,JSON.stringify(edit));
-  // Many kills are the usual case: there the stock lasts four times as long.
-  assert.equal(new Set(Array.from({length:48},(_,i)=>title({eliminations:8},i))).size,48);
-  const row=Array.from({length:200},(_,i)=>title(edits[i*7%5],i));
-  row.forEach((phrase,i)=>assert.ok(!row.slice(Math.max(0,i-11),i).includes(phrase),`${i}: ${phrase}`));
-  // One browser goes through all that fit before one comes again, wherever it begins.
-  const used:string[]=[];for(let i=0;i<48;i++)used.push(chooseTitle(BUILT_IN_PHRASES,seen({eliminations:8}),used,spread('3x:1.20|3x:9.41')+i).phrase);assert.equal(new Set(used).size,48);
-  assert.ok(new Set(['a:1.20|a:9.41','a:2.55|a:7.30','b:1.20|b:9.41','b:4.02|b:8.88'].map(s=>title({eliminations:5,double:true},spread(s)))).size>2,'a new browser begins where the edit says');
-});
 test('the list of titles from the first version gives way to the present one, an edited list stays',()=>{
-  assert.equal(isBuiltIn(BUILT_IN_PHRASES),true);assert.equal(isBuiltIn(BUILT_IN_PHRASES.slice(0,22)),true);assert.equal(isBuiltIn(BUILT_IN_PHRASES.slice(-78)),true,'the list before this one');
+  assert.equal(isBuiltIn(BUILT_IN_PHRASES),true);assert.equal(isBuiltIn(BUILT_IN_PHRASES.slice(0,22)),true);
   assert.equal(isBuiltIn(BUILT_IN_PHRASES.slice(0,9)),false,'the person removed some lines');assert.equal(isBuiltIn([...BUILT_IN_PHRASES.slice(0,21),'Моя строка тут']),false);
   assert.equal(isBuiltIn(['Конечная, всем выйти из метро',...BUILT_IN_PHRASES.slice(0,55)]),true,'the list of the version before');
-  assert.ok(BUILT_IN_PHRASES.length>=150&&BUILT_IN_PHRASES.length<=MAX_PHRASES);assert.equal(new Set(BUILT_IN_PHRASES).size,BUILT_IN_PHRASES.length);
+  assert.ok(BUILT_IN_PHRASES.length>=70&&BUILT_IN_PHRASES.length<=MAX_PHRASES);assert.equal(new Set(BUILT_IN_PHRASES).size,BUILT_IN_PHRASES.length);
 });
 test('the person\'s own list is cleaned, and an empty one returns the original',()=>{
   assert.deepEqual(parsePhrases('  Раз два три \n\nраз два три\nДругая   строка '),['Раз два три','Другая строка']);

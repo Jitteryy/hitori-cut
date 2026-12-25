@@ -5,8 +5,6 @@ import { GRID, same, stillRanges, type Look, type StillsMessage } from './stills
 const post = (message: StillsMessage) => (self as unknown as { postMessage(m: StillsMessage): void }).postMessage(message);
 /** Seconds between two close looks, to a key frame so far away that a whole loading picture fits in between, and without a move that are more than a short rest of the player. */
 const STEP = .5, FAR = 3, REST = 1.5;
-/** Pictures without a move take hardly a tenth of the bytes of a game that runs. */
-const LIGHT = .3;
 
 onmessage = async ({ data: { file } }: MessageEvent<{ file: File }>) => {
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: 8 * 1024 * 1024 }) });
@@ -33,12 +31,6 @@ onmessage = async ({ data: { file } }: MessageEvent<{ file: File }>) => {
       }
       return out;
     };
-    /** Bytes of a picture between these seconds, key frames aside. Nothing is opened for that. */
-    const weight = async (from: number, to: number): Promise<number> => {
-      let bytes = 0, n = 0;
-      for (let p = await packets.getPacket(from, only); p && p.timestamp < to; p = await packets.getNextPacket(p, only)) if (p.type === 'delta') { bytes += p.byteLength; n++; }
-      return n ? bytes / n : Infinity;
-    };
     const all: number[] = [], every = (from: number, to: number) => Array.from({ length: Math.floor((to - from) / STEP) + 1 }, (_, k) => from + k * STEP);
     for (let p = await packets.getFirstPacket(only); p; p = await packets.getNextKeyPacket(p, only)) all.push(p.timestamp);
     const lonely = new Set(all.filter((at, i) => (all[i + 1] ?? duration) - at >= FAR)), keys: number[] = [];
@@ -51,9 +43,9 @@ onmessage = async ({ data: { file } }: MessageEvent<{ file: File }>) => {
       if (!same(rough[i - 1].grid, rough[i].grid) || still.some(s => s.start < rough[i].time && s.end > rough[i - 1].time)) continue;
       const { time, grid } = rough[i - 1];
       if (rough[i].time - time < STEP + .1) {
-        // Half a second without a move is nothing special: first only as long as it lasts. If that is not enough, the same picture has to stand before the key frame. After a short rest it is only looked for where hardly anything moved.
+        // Half a second without a move is nothing special: first only as long as it lasts. If that is not enough, the same picture has to stand before the key frame.
         const calm = await look(every(time, Math.min(duration, time + FAR)), true), end = calm[calm.length - 1], before = end ? end.time - FAR : 0;
-        if (!end || !same(grid, end.grid) && (before < 0 || end.time - time < REST && await weight(before, time) > LIGHT * await weight(end.time, end.time + 1) || !(await look([before])).some(l => same(grid, l.grid)))) continue;
+        if (!end || !same(grid, end.grid) && (end.time - time < REST || before < 0 || !(await look([before])).some(l => same(grid, l.grid)))) continue;
       }
       // From here on in small steps, as far to both sides as the picture stands still.
       let from = Math.max(0, time - reach), to = Math.min(duration, rough[i].time + reach), found: Range[] = [];

@@ -316,10 +316,6 @@ export type FinalCommandOptions = {
   settings: EditSettings; duration: number;
 };
 
-/** The waves between the samples rise higher than the samples, and the encoder adds to them: loud shots came out 5 dB over the top and crackled.
- * The limiter sees them at four times the rate and leaves them room. */
-const CEILING = 'aresample=192000,alimiter=limit=0.84:level=0:latency=1,aresample=48000';
-
 export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers = [], settings, duration }: FinalCommandOptions): string[] {
   // Defense in depth: manual trim/container tolerances must never allow a
   // requested output longer than the product's hard thirty-second ceiling.
@@ -361,12 +357,11 @@ export function buildFinalCommand({ listPath, outputPath, musicPath, soundLayers
       `[gap${i}][tone${i}]concat=n=2:v=0:a=1[layer${i}]`;
     mixInputs.push(delay ? `[layer${i}]` : `[tone${i}]`);
   }
-  // A finished track that plays alone, like the mix of an automatic reel, stays as it was made, sample for sample.
-  const finished = !settings.gameVolume && !activeLayers.length;
   if (mixInputs.length > 1) {
-    audio += `;${mixInputs.join('')}amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0:normalize=0,${finished ? 'alimiter=limit=0.95:level=0:latency=1' : CEILING}[a]`;
+    audio += `;${mixInputs.join('')}amix=inputs=${mixInputs.length}:duration=first:dropout_transition=0:normalize=0,` +
+      'alimiter=limit=0.95:level=0:latency=1[a]';
   } else {
-    audio += `;[game]${finished ? 'anull' : CEILING}[a]`;
+    audio += ';[game]anull[a]';
   }
   args.push('-filter_complex_threads', '1', '-filter_complex', audio, '-map', '0:v:0', '-map', '[a]',
     '-c:v', 'copy', '-c:a', 'aac', '-b:a', settings.keepFullVideo === true && outputDuration <= 60 ? '256k' : '192k', '-ar', '48000', '-ac', '2',

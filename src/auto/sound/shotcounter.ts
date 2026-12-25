@@ -345,8 +345,7 @@ export function burstsOf(track: Track, frame: number): Burst[] {
     if (!last || !next || !period || b.period && Math.abs(b.period - period) > period * .12 || Math.max(from - last.time, next.time - to) > period + frame * 1.5) continue;
     const step = (next.even - last.even) / (rounds + 1); if (Math.abs(step - period) * (rounds + 1) > period * .35) continue;
     const under = Array.from({ length: rounds }, (_, k): Shot => { const time = last.even + (k + 1) * step; return { time, even: time, left: last.left - k - 1, confidence: Math.min(last.confidence, next.confidence) }; });
-    // The part before the title may be four shots long. All of them together tell the rhythm far better.
-    const all = [...a.shots, ...under, ...b.shots]; bursts.splice(i - 1, 2, steady(all) ?? { period, shots: all });
+    bursts.splice(i - 1, 2, { period, shots: [...a.shots, ...under, ...b.shots] });
   }
   return bursts;
 }

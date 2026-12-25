@@ -73,7 +73,7 @@ function faded(light: readonly number[], dies: (seconds: number) => boolean): nu
 /** What is left of a recording without its loading pictures, black moments and empty ends. */
 function shown({ scan, still = [] }: Material): Range[] {
   const own = scan.events.filter(e => e.own).map(e => e.result), full = Math.floor(scan.duration / LIGHT_STEP), rest = scan.duration - full * LIGHT_STEP;
-  const into = faded(scan.light, s => own.some(t => t < s + 1)), out = faded(scan.light.slice(0, full).reverse(), s => own.some(t => t > scan.duration - rest - s - 1));
+  const into = faded(scan.light, s => own.some(t => t < s + 1)), out = faded(scan.light.slice(0, full).reverse(), s => own.some(t => t > scan.duration - rest - s - .4));
   let left: Range[] = [{ start: into, end: scan.duration - (out ? rest + out : .05) }];
   const dark: Range[] = scan.light.flatMap((level, i) => level < 10 ? [{ start: i * LIGHT_STEP, end: (i + 1) * LIGHT_STEP }] : []);
   // A still picture is found to half a second; where the whole picture changes at once is known to the frame.

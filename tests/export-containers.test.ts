@@ -42,6 +42,14 @@ test('the fast encoder of the editor opens MP4, MOV, MKV and WebM, whatever thei
     encoder = 0;
     assert.equal(await nativeEncodeVideo(files.get('a.mkv')!, { width: 1080, height: 1080, duration: 1, fps: 60 }), null);
     assert.equal(encoder, 0);
+    // A step that hangs is noticed after 45 seconds. The whole work of the editor has no deadline: five minutes at 60 fps take a weak computer longer than eight.
+    const longest = async (options: Parameters<typeof nativeEncodeVideo>[1]) => {
+      const waits: number[] = [], restoreTimer = stubs({ setTimeout: (_work: () => void, delay = 0) => { waits.push(delay); return 0; } });
+      try { await nativeEncodeVideo(files.get('a.mp4')!, options); } finally { restoreTimer(); }
+      return Math.max(...waits);
+    };
+    assert.equal(await longest({ width: 1080, height: 1920, duration: 1, fps: 30, framing, cut: whole, logoOpacity: 0 }), 45_000);
+    assert.equal(await longest({ width: 1080, height: 1080, duration: 1, fps: 60 }), 480_000);
   } finally { restore(); }
 });
 

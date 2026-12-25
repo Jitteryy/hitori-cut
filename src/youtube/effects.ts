@@ -82,6 +82,8 @@ type Kinds = {
   /** Paint runs over the picture, and behind it another match begins at `cut`. */
   wipe: { cut: number; number: number; seed: number };
   /** `clock`: the time of the film runs under the words. `until`: seconds are counted down to this moment. */
+  /** The whole film as one line with a mark for every kill: `marks` and `share` are places on it, `count` of them are behind us. */
+  road: { count: number; marks: readonly number[]; share: number; x: number; y: number; width: number; height: number };
   comic: { text: string; icon: Icon; clock?: boolean; until?: number; x: number; y: number; width: number; height: number; turn: number };
 };
 export type Kind = keyof Kinds;
@@ -156,7 +158,7 @@ export function areaOf(e: Effect | Draft): Area | null {
   if (e.kind === 'sticker') return around(e, e.size * .62, e.size * 1.1);
   if (e.kind === 'ring') return around(e.to, LABEL.width, LABEL.height);
   if (e.kind === 'goal' || e.kind === 'combo') return GOAL_SPOT;
-  if (e.kind === 'comic') return around(e, e.width, e.height);
+  if (e.kind === 'comic' || e.kind === 'road') return around(e, e.width, e.height);
   return null;
 }
 /** Under the counter of the kills. */
@@ -183,7 +185,9 @@ const COMICS: Record<'loot' | 'soon' | 'way' | 'any', readonly string[]> = {
   any: ['ВСЁ ИДЁТ ПО ПЛАНУ', 'МНЕ ДАЖЕ НЕ СТРАШНО', 'Я НИКУДА НЕ ТОРОПЛЮСЬ', 'ТЕРПЕНИЕ. СЕЙЧАС БУДЕТ', 'ЭТО ДАЖЕ НЕ РАЗМИНКА'],
 };
 /** The left one stands beside the window of the loot, which the game opens on the right. */
-const COMIC_SPOTS = { left: { x: .185, y: .36 }, right: { x: .815, y: .42 } } as const, COMIC = { width: .29, height: .2, seconds: 2.6, apart: 17 } as const;
+const COMIC_SPOTS = { left: { x: .185, y: .36 }, right: { x: .815, y: .42 } } as const, COMIC = { width: .29, height: .2, seconds: 2.6 } as const;
+/** The line of the film stands above the crosshair. Not before so many seconds, and so many between two of them. */
+const ROAD = { x: .5, y: .2, width: .5, height: .17, seconds: 4, first: 55, apart: 130 } as const;
 
 /* ---------- the plan ---------- */
 
@@ -194,21 +198,22 @@ const FREE: readonly Kind[] = ['ring', 'goal', 'combo', 'replay', 'freeze', 'wip
 /** Most in any minute. A large channel keeps far below what is possible. The caller's marks and the goal are not limited: they come only with something new. */
 export const PER_MINUTE: Record<Exclude<Kind, Free>, Record<Energy, number>> = {
   punch: { calm: 3, normal: 4, max: 7 }, shake: { calm: 2, normal: 3, max: 5 }, flash: { calm: 1, normal: 2, max: 3 }, streaks: { calm: 0, normal: 2, max: 3 }, stamp: { calm: 2, normal: 3, max: 4 }, sticker: { calm: 1, normal: 1, max: 2 },
-  close: { calm: 0, normal: 3, max: 4 }, comic: { calm: 1, normal: 3, max: 3 },
+  close: { calm: 0, normal: 3, max: 4 }, comic: { calm: 1, normal: 3, max: 3 }, road: { calm: 1, normal: 1, max: 1 },
   whip: { calm: 1, normal: 2, max: 3 }, bars: { calm: 1, normal: 1, max: 2 }, grey: { calm: 1, normal: 1, max: 1 }, heat: { calm: 1, normal: 2, max: 2 },
 };
 /** Shorter than this an effect looks like a mistake. */
-const SHORTEST: Partial<Record<Kind, number>> = { punch: .4, stamp: .7, sticker: .7, goal: .04, bars: .7, grey: .8, ring: .8, heat: .8, close: .3, combo: .25, comic: 1.6, freeze: .3, replay: 1, wipe: .9 };
+const SHORTEST: Partial<Record<Kind, number>> = { punch: .4, stamp: .7, sticker: .7, goal: .04, bars: .7, grey: .8, ring: .8, heat: .8, close: .3, combo: .25, comic: 1.6, road: 2.4, freeze: .3, replay: 1, wipe: .9 };
 /** Two of a kind keep this far apart, counted from the end of the first. */
-const APART: Partial<Record<Kind, number>> = { shake: .5, flash: 1, streaks: 1, whip: 6, grey: 12, bars: 12, heat: 1.5, close: 8, comic: 17, wipe: 1 };
+const APART: Partial<Record<Kind, number>> = { shake: .5, flash: 1, streaks: 1, whip: 6, grey: 12, bars: 12, heat: 1.5, close: 8, comic: 17, road: ROAD.apart, wipe: 1 };
 /** What never happens at the same time: two texts, a cheer during a fail, a slide during a hit. */
 const RIVALS: Partial<Record<Kind, readonly Kind[]>> = {
-  comic: ['ring', 'stamp', 'sticker', 'combo', 'goal', 'whip', 'grey', 'bars', 'freeze', 'close', 'streaks', 'flash'], combo: ['goal', 'comic', 'grey', 'whip'], close: ['punch', 'whip', 'grey', 'comic', 'freeze'], freeze: ['comic', 'whip', 'grey', 'close'],
+  road: ['ring', 'stamp', 'sticker', 'combo', 'comic', 'whip', 'grey', 'bars', 'freeze', 'close', 'streaks', 'flash'],
+  comic: ['road', 'ring', 'stamp', 'sticker', 'combo', 'goal', 'whip', 'grey', 'bars', 'freeze', 'close', 'streaks', 'flash'], combo: ['goal', 'comic', 'grey', 'whip'], close: ['punch', 'whip', 'grey', 'comic', 'freeze'], freeze: ['comic', 'whip', 'grey', 'close'],
   ring: ['stamp', 'bars', 'whip', 'streaks'], stamp: ['ring', 'grey', 'whip'], bars: ['ring', 'grey', 'whip'], grey: ['stamp', 'bars', 'flash', 'streaks', 'sticker', 'heat', 'whip', 'punch', 'shake'],
   whip: ['punch', 'shake', 'stamp', 'ring', 'bars', 'grey', 'sticker', 'flash', 'streaks'], flash: ['grey', 'whip'], streaks: ['grey', 'ring', 'whip'], sticker: ['grey', 'whip'], heat: ['grey'], punch: ['grey', 'whip'], shake: ['grey', 'whip'],
 };
 /** Drawn in this order, from below to above. */
-const LAYERS: readonly Kind[] = ['whip', 'punch', 'close', 'shake', 'grey', 'freeze', 'heat', 'streaks', 'flash', 'bars', 'replay', 'goal', 'combo', 'comic', 'sticker', 'ring', 'stamp', 'wipe'];
+const LAYERS: readonly Kind[] = ['whip', 'punch', 'close', 'shake', 'grey', 'freeze', 'heat', 'streaks', 'flash', 'bars', 'replay', 'goal', 'combo', 'comic', 'road', 'sticker', 'ring', 'stamp', 'wipe'];
 /** A second look and the paint between two matches have their seconds for themselves. */
 const ALONE: readonly Kind[] = ['replay', 'wipe'];
 /** The paint covers the picture so long before and after the cut, and all of it takes that long. */
@@ -346,6 +351,8 @@ export function planEffects(facts: Facts, { seed, energy }: Options): Effect[] {
   const quietAt = (at: number, long: number) => !kills.some(k => k > at - 2.2 && k < at + long + .8) && !words.some(w => meets(spanOf(w), { from: at, to: at + long })) && at > 6;
   const comic = (at: number, text: string, icon: Icon, spot: keyof typeof COMIC_SPOTS, more: { clock?: boolean; until?: number } = {}, long: number = COMIC.seconds) => quietAt(at, long) && add({ kind: 'comic', at, seconds: long, why: 'calm', power: .4, text, icon, ...more, ...COMIC_SPOTS[goal ? 'right' : spot], width: COMIC.width, height: COMIC.height, turn: (spot === 'left' ? -1 : 1) * (.03 + .02 * deal()) });
   const card = (at: number, hand: keyof typeof hands) => { if (comic(at, next(hand), hand === 'way' ? 'eye' : hand === 'any' ? 'skull' : 'bag', hand === 'way' || hand === 'any' ? 'right' : 'left')) hands[hand].shift(); };
+  /** How much is behind us and how much is still to come. It wants a few of both. */
+  const road = (at: number) => { const count = kills.filter(k => k <= at).length; return count > 2 && kills.length - count > 2 && at > ROAD.first && quietAt(at, ROAD.seconds) && add({ kind: 'road', at, seconds: ROAD.seconds, why: 'calm', power: .5, count, marks: kills.map(k => k / seconds), share: at / seconds, x: ROAD.x, y: ROAD.y, width: ROAD.width, height: ROAD.height }); };
   let clocks = -Infinity, counts = -Infinity;
   for (const { from, to, what } of calm) {
     if (what === 'loot') { for (let at = from + .7; at < to - 1.5; at += 40) card(at, 'loot'); continue; }
@@ -354,12 +361,13 @@ export function planEffects(facts: Facts, { seed, energy }: Options): Effect[] {
     if (energy !== 'calm' && victim !== undefined && victim - to < 9 && to - from > 7 && to - counts > 100 && !facts.matches?.some(m => m.at > to - 7 && m.at < victim)) { const at = Math.max(from + 1, victim - 10); if (victim - at > 5 && comic(at, 'ЧЕЙ-ТО КОНЕЦ ЧЕРЕЗ', 'skull', 'right', { until: victim }, Math.min(5, victim - at - 2.2))) counts = at; }
     if (chest && to - from > 5) card(Math.max(from + .6, to - 3.4), 'soon');
     for (let at = from + 2; at < to - 3; at += 21) {
+      if (road(at)) continue;
       if (at - clocks > 170 && at > 90 && comic(at, 'БЕЗ ЖАЛОСТИ', 'clock', 'right', { clock: true })) clocks = at; else card(at, 'way');
     }
   }
 
   // No long stretch without anything, whatever the game does there.
-  if (facts.calm) { const busy = plan.filter(e => e.kind !== 'heat').map(spanOf).sort((a, b) => a.from - b.from); let free = 0; for (const { from, to } of [...busy, { from: seconds, to: seconds }]) { for (let at = free + 12; at < from - 9; at += 20) card(at, 'any'); free = Math.max(free, to); } }
+  if (facts.calm) { const busy = plan.filter(e => e.kind !== 'heat').map(spanOf).sort((a, b) => a.from - b.from); let free = 0; for (const { from, to } of [...busy, { from: seconds, to: seconds }]) { for (let at = free + 11; at < from - 8; at += 20) if (!road(at)) card(at, 'any'); free = Math.max(free, to); } }
 
   /* The picture leans in on a shouted phrase when nothing else happens. */
   let pushes = 0;
@@ -533,6 +541,7 @@ export type Overlay = { index: number } & (
   | { kind: 'goal'; alpha: number; away: number; pop: number; fill: number } | { kind: 'sticker'; scale: number; turn: number } | { kind: 'ring'; circle: number; arrow: number; label: number; alpha: number }
   | { kind: 'stamp'; /** How far the paint is drawn, and how far it is gone again. */ paint: number; gone: number; word: number; scale: number; /** A gleam runs over the letters: -1 when there is none. */ gleam: number }
   | { kind: 'freeze'; alpha: number; scale: number; sheet: number } | { kind: 'replay'; show: number; bar: number } | { kind: 'combo'; alpha: number; away: number; pop: number; burn: number }
+  | { kind: 'road'; show: number; /** How far the line is drawn. */ grow: number }
   | { kind: 'comic'; scale: number; turn: number; /** Seconds on the card, -1 without. */ count: number } | { kind: 'wipe'; /** Shares of the width: 0 covers the picture. */ x: number; word: number }
 );
 const near = (v: number) => step(v, 1 / 64), fine = (v: number) => step(v, 1 / 256);
@@ -547,6 +556,7 @@ function poseOf(e: Effect, index: number, age: number): Overlay | null {
     case 'replay': return { kind: 'replay', index, show: near(Math.min(out3((age + .02) / .2), clamp(left / .1))), bar: near(clamp(age / Math.max(.1, e.still))) };
     case 'combo': return { kind: 'combo', index, alpha: near(Math.min(e.joined ? 1 : clamp(age / .08 + .4), e.stays ? 1 : clamp(left / .25))), away: e.joined ? 0 : near(1 - out3(age / .2)), pop: near(age < .4 ? .42 * Math.exp(-age * 9) * Math.cos(age * 15) : 0), burn: near(clamp(1 - age / e.burn)) };
     case 'comic': return { kind: 'comic', index, scale: near(left < .13 ? 1 - in3(1 - left / .13) : clamp(spring(age + .025, 16, 10), 0, 1.2)), turn: near(e.turn + .25 * Math.exp(-age * 12) * Math.sign(e.turn) + .012 * (Math.floor(age / .3) % 2 ? 1 : -1)), count: e.clock ? Math.floor(e.at + age + EARLY) : e.until !== undefined ? Math.ceil(e.until - e.at - age - EARLY) : -1 };
+    case 'road': return { kind: 'road', index, show: near(Math.min(out3((age + .02) / .22), clamp(left / .2))), grow: near(both3((age - .1) / .9)) };
     case 'wipe': return { kind: 'wipe', index, x: fine(age < WIPE.into ? -1.36 * (1 - out3(age / WIPE.into)) : left < WIPE.away ? 1.36 * in3(1 - left / WIPE.away) : 0), word: near(left < WIPE.away ? 1 : age < WIPE.into - .06 ? 0 : landing(age - WIPE.into + .06)) };
     case 'heat': return { kind: 'heat', index, alpha: near(heatAt(e, age)) };
     // Never one bright frame: the light sinks over an eighth of a second.

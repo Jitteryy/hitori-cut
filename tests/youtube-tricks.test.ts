@@ -59,6 +59,11 @@ test('comic cards come only where nobody falls, never twice the same, and their 
   const clock = cards.find(c => c.clock)!; assert.equal(shown(clock, clock.at + .5), Math.floor(clock.at + .5)); const down = cards.find(c => c.until !== undefined)!; assert.ok(kills.includes(down.until!)); assert.equal(shown(down, down.at + .5), Math.ceil(down.until! - down.at - .5));
   assert.equal(of(planEffects({ seconds: 320, kills }, { seed: 3, energy: 'normal' }), 'comic').length, 0, 'nobody has looked, so nothing is said');
 });
+test('the line of the film counts what is behind and what is still to come', () => {
+  const kills = [20, 40, 58, 140, 200, 260, 330, 380], calm: Facts['calm'] = [{ from: 70, to: 130, what: 'way' }, { from: 270, to: 320, what: 'way' }], facts = { seconds: 400, kills, calm }, plan = planEffects(facts, { seed: 3, energy: 'normal' }), roads = of(plan, 'road');
+  assert.equal(roads.length, 2); assert.ok(roads[1].at - roads[0].at > 130); for (const r of roads) { assert.equal(r.count, kills.filter(k => k <= r.at).length); assert.ok(r.count > 2 && kills.length - r.count > 2); assert.deepEqual(r.marks, kills.map(k => k / 400)); assert.ok(Math.abs(r.share - r.at / 400) < 1e-9 && r.marks.filter(m => m <= r.share).length === r.count); const area = areaOf(r)!; assert.ok(area.bottom < FIGHT.crosshair.top && area.left > .2); assert.ok(!plan.some(e => e !== r && areaOf(e) && meet(e, r))); }
+  assert.equal(of(planEffects({ ...facts, kills: [20, 380] }, { seed: 3, energy: 'normal' }), 'road').length, 0);
+});
 test('every kill gets an answer, and the sounds of the tricks stay under the voice', () => {
   const kills = Array.from({ length: 40 }, (_, i) => 12 + i * 15 + (i % 4 === 3 ? -12 : 0)), plan = planEffects({ seconds: 640, kills }, { seed: 9, energy: 'normal' }), silent = kills.filter(k => !plan.some(e => Math.abs(e.at - k) < .2)); assert.ok(silent.length <= 2, silent.join());
   for (const c of of(plan, 'close')) assert.ok(c.seconds >= .3 && c.seconds <= .5); const project = withTricks(film()), fx = montageOf(project, place(project)), quiet = effectCues(fx, []), under = effectCues(fx, [{ at: 0, seconds: 999 }]);

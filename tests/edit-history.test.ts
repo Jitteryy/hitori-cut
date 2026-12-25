@@ -282,6 +282,43 @@ test('another main sound keeps the cuts of the picture to take back and never ge
   assert.deepEqual(steps, [['a:0+10', 1, 1], ['a:0+20', 1, 1], ['a:0+20', 1, 0], ['a:0+20', 0, 0]], 'the sound that is back has its cuts to take back too');
 });
 
+test('a cut undone while a recording was away can be redone when it is back', () => {
+  const both = ['a', 'b'], whole = [piece('a', 0, 20), piece('b', 0, 12)], history = createEditHistory(montage([], []));
+  history.reset(montage(whole, both), on(2));
+  history.push(montage([piece('a', 0, 9), piece('b', 0, 12)], both));
+  history.move(montage([piece('a', 0, 9)], ['a']), on(1));
+  assert.equal(seen(history.undo()), 'a:0+20', 'the removal is no step, the press takes the cut');
+  history.returning('b', [piece('b', 0, 12)]);history.move(montage(whole, both), on(2));
+  assert.equal(seen(history.redo()), 'a:0+9 b:0+12');assert.equal(history.redo(), null);
+  // Volumes that came together with a recording are a step of their own, before the undone cut.
+  history.undo();history.move(montage([...whole, piece('c', 0, 8)], ['a', 'b', 'c'], { gameVolume: 1 }), on(3));
+  assert.equal(history.undo()!.settings.gameVolume, DEFAULT_SETTINGS.gameVolume);assert.equal(history.redo()!.settings.gameVolume, 1);
+  assert.equal(seen(history.redo()), 'a:0+9 b:0+12 c:0+8');
+});
+
+test('without a main sound neither its cuts nor its volume come back, and it finds both again', () => {
+  const one = 'sound-' + '1'.repeat(64), cut = [{ start: 3, duration: 4 }], whole = [piece('a', 0, 20)], short = [piece('a', 0, 9)], history = createEditHistory(montage([], []));
+  // A project opened before its sound keeps the cuts for it.
+  history.reset(montage(whole, ['a'], { musicRanges: cut }), on(1));
+  history.move(montage(whole, ['a'], { musicRanges: cut }), on(1, one));
+  history.push(montage(whole, ['a'], { musicRanges: cut, musicVolume: .5 }));history.push(montage(short, ['a'], { musicRanges: cut, musicVolume: .5 }));
+  history.move(montage(short, ['a'], { musicVolume: .5 }), on(1));
+  const back = history.undo()!;
+  assert.equal(seen(back), 'a:0+20');assert.equal(back.settings.musicRanges, undefined);assert.equal(history.undo(), null, 'the volume of a sound that is not there is a dead press');
+  history.move(montage(whole, ['a'], { musicRanges: cut, musicVolume: .5 }), on(1, one));
+  assert.equal(seen(history.redo()), 'a:0+9');history.undo();
+  const first = history.undo()!;assert.equal(first.settings.musicVolume, DEFAULT_SETTINGS.musicVolume);assert.deepEqual(first.settings.musicRanges, cut);
+});
+
+test('a new recording stands last in the steps before a swap as well', () => {
+  const history = createEditHistory(montage([], [])), [a, b, c] = footage;
+  history.reset(montage([piece('a', 0, 20), piece('b', 0, 12)], ['a', 'b']), on(2));
+  history.push(montage([piece('b', 0, 12), piece('a', 0, 20)], ['b', 'a']));
+  history.move(montage([piece('b', 0, 12), piece('a', 0, 20), piece('c', 0, 8)], ['b', 'a', 'c']), { recordings: [b, a, c], sound: null });
+  const back = history.undo()!;
+  assert.deepEqual(back.sourceOrder, ['a', 'b', 'c']);assert.equal(seen(back), 'a:0+20 b:0+12 c:0+8');
+});
+
 test('a step that cannot stand beside the new recording is passed over', () => {
   const many = Array.from({ length: 100 }, (_, i) => piece('a', i / 5, .2, 'p' + i)), history = createEditHistory(montage([], []));
   history.reset(montage([piece('a', 0, 20)], ['a']), on(1));

@@ -45,6 +45,13 @@ test('a saved recording opens when its sound outlasts the picture, and not when 
   assert.equal(coversPieces('a',pieces,24.96),true,'the last frame may be stated a little shorter');assert.equal(coversPieces('a',pieces,24.8),false);
   assert.equal(coversPieces('a',pieces.slice(0,2),8),true,'only what the montage shows has to be there');assert.equal(coversPieces('gone',pieces,1),true);
 });
+test('a recording taken although it was measured shorter opens from the saved project as well',()=>{
+  const saved=[{...a,id:'A'}],project={sources:saved,segments:fullVideoSegments(saved),settings:DEFAULT_SETTINGS};
+  for(const measured of [24.85,24.9,24.96]){
+    const {sources,complete}=reconcileProjectSources([{...source('A'),duration:measured}],project);assert.equal(complete,true);
+    assert.equal(coversPieces('A',fullVideoSegments(sources),measured),true,String(measured));
+  }
+});
 test('the sound of a draft is found by its id, else by a name that only one sound has',()=>{
   const sounds=[{id:'1',name:'Голос',fileName:'voice.wav'},{id:'2',name:'Бит',fileName:'beat.mp3'},{id:'3',name:'Бит',fileName:'other.mp3'}];
   assert.equal(findSavedSound(sounds,'2','Новое имя')?.id,'2');assert.equal(findSavedSound(sounds,'gone','voice.wav')?.id,'1');assert.equal(findSavedSound(sounds,null,'Голос')?.id,'1');

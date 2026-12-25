@@ -1,8 +1,6 @@
 import type { ShotsFound, SoundPiece } from './contracts';
 import { arrange, type Seen } from './place-shots';
 
-/** So much is read on both sides of a piece, in seconds: the rhythm of a burst is clearer when all of it is seen. */
-export const AROUND = .25;
 export type ShotsOrder = { jobs: { file: File; pieces: { start: number; end: number }[]; joints: readonly number[] }[] };
 export type ShotsMessage = { type: 'progress'; progress: number } | { type: 'job'; index: number; seen: Seen[] | null } | { type: 'done'; problem?: undefined };
 

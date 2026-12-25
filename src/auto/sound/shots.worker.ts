@@ -1,20 +1,16 @@
 import { ALL_FORMATS, BlobSource, EncodedPacketSink, Input, VideoSampleSink } from 'mediabunny';
-import { flashesIn, GLOW, glowBox, lightOf, withFlashes } from './flash';
+import { GLOW, glowBox, lightOf } from './flash';
 import type { Seen } from './place-shots';
-import { createPanelSearch, createShotCounter, DIGITS, digitsOf, LINES, type Box, type Panel } from './shotcounter';
-import { AROUND, type ShotsMessage, type ShotsOrder } from './shots';
-import { SHAPE, weaponOf } from './weapon';
-import { KNOWN } from './weapon.shapes';
+import { AROUND, countShots, GROUP, KEYS, looksAt, SHAPES, type Watched } from './read-shots';
+import { createPanelSearch, DIGITS, digitsOf, LINES, type Box, type Panel } from './shotcounter';
+import type { ShotsMessage, ShotsOrder } from './shots';
+import { SHAPE } from './weapon';
 
 // Reads the ammo counter in the pieces of the reel, on this device. Nothing but the times of the shots leaves this thread.
 // The pieces are read twice: some looks for the place of the counter, then every picture, but only the counter itself and the light in the middle.
 const post = (message: ShotsMessage) => (self as unknown as { postMessage(m: ShotsMessage): void }).postMessage(message);
-/** Looks at a piece to find the weapon. They are judged in groups, because a notice may lie on the weapon for half a piece. */
-const LOOKS = 18, GROUP = 6;
-/** Looks at the whole recording when the pieces show no weapon. */
-const KEYS = 36;
-/** Frames that are read back from the graphics card together, and seconds from one look at the weapon's shape to the next. */
-const SHEET = 32, SHAPES = .25;
+/** Frames that are read back from the graphics card together. */
+const SHEET = 32;
 /** So many small pictures of the counter, ten kilobytes each, are waited for before they are read. A reel stays below that, a long video would fill the memory. */
 const HELD = 6000;
 /** Not willReadFrequently: the frame stays on the graphics card, only the small picture is read back. */
@@ -39,7 +35,7 @@ async function look({ file, pieces, joints }: ShotsOrder['jobs'][number], progre
       return search.finish();
     };
     // The pieces come in the order of the recording, so nothing is decoded twice.
-    const moments = pieces.flatMap(({ start, end }) => Array.from({ length: LOOKS }, (_, i) => start + (end - start) * (i + .5) / LOOKS));
+    const moments = pieces.flatMap(looksAt);
     let panels = await find(moments, false, 0, .2);
     if (!panels.length) {
       // A faint counter shows itself in many looks. Key frames cost one picture each. A few players keep the weapon somewhere else.
@@ -50,21 +46,10 @@ async function look({ file, pieces, joints }: ShotsOrder['jobs'][number], progre
     }
     const places = panels.map(p => scaled(digitsOf(p))), glow = glowBox(width, height), row = DIGITS.height * panels.length, size = DIGITS.width * DIGITS.height * 4, bright = GLOW.width * GLOW.height * 4, form = SHAPE.width * SHAPE.height * 4;
     const crops = panels.length ? sheet(DIGITS.width, row * SHEET) : null, light = sheet(GLOW.width, GLOW.height * SHEET), forms = panels.length ? sheet(SHAPE.width, SHAPE.height * panels.length * SHEET) : null, times: number[] = [], steps: number[] = [];
-    let read: { start: number; end: number; times: number[]; crops: Uint8ClampedArray[][]; light: Float32Array[]; shapes: Uint8ClampedArray[][] }[] = [], held = 0, looks = 0;
-    const count = (): Seen[] => {
-      const frame = [...steps].sort((a, b) => a - b)[steps.length >> 1] ?? 1 / 30, counter = createShotCounter(panels, frame);
-      for (const piece of read) { counter.piece(piece.start, piece.end); piece.times.forEach((time, i) => counter.add(time, piece.crops[i])); piece.crops = []; }
-      return counter.finish(joints).map((piece, i) => {
-        // The counter is right whenever it can be read, also when it stands still. Light counts only without one: it may belong to somebody else.
-        const { panel, bursts: counted, numbers } = piece, rows = flashesIn(read[i].light, read[i].times, frame), bursts = withFlashes(piece, rows);
-        if (!panel) return { from: rows.length ? 'flash' : null, bursts, weapon: null };
-        const { kind, sure } = weaponOf(read[i].shapes[panels.indexOf(panel)] ?? [], KNOWN, counted, numbers.reduce((a, b) => Math.max(a, b), 0));
-        const [x, y, w, h] = scaled(digitsOf(panel));
-        return { from: 'counter', bursts, weapon: { kind, sure }, rounds: { left: x / width, top: (y + h * .1) / height, right: (x + w) / width, bottom: (y + h * .95) / height } };
-      });
-    }, all: Seen[] = [];
+    let read: Watched[] = [], held = 0, looks = 0;
+    const all: Seen[] = [];
     for (const [n, { start, end }] of pieces.entries()) {
-      const piece: typeof read[number] = { start: Math.max(0, start - AROUND), end: end + AROUND, times: [], crops: [], light: [], shapes: panels.map(() => []) };
+      const piece: Watched = { start: Math.max(0, start - AROUND), end: end + AROUND, times: [], crops: [], light: [], shapes: panels.map(() => []) };
       read.push(piece);
       const take = () => {
         if (!times.length) return;
@@ -91,7 +76,7 @@ async function look({ file, pieces, joints }: ShotsOrder['jobs'][number], progre
       }
       take();
       held += piece.times.length * panels.length;
-      if (held >= HELD || n === pieces.length - 1) { all.push(...count()); read = []; held = 0; progress(.3 + .7 * (n + 1) / pieces.length); }
+      if (held >= HELD || n === pieces.length - 1) { all.push(...countShots(panels, read, steps, joints, width, height)); read = []; held = 0; progress(.3 + .7 * (n + 1) / pieces.length); }
     }
     return all;
   } finally { input.dispose(); }

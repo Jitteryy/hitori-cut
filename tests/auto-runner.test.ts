@@ -346,3 +346,12 @@ test('stopping while the sound is made, and a sound that fails, end before the p
 test('file names are safe on Windows and never repeat within a second',()=>{
   assert.equal(reelName('Кто: последний? <в> метро...',new Date(2026,11,24,3,4,5).getTime()),'Автомонтаж 24.12.2026 03-04-05 Кто последний в метро.mp4');
 });
+test('a clip that is known to the last shot goes straight into the reel',async()=>{
+  const found=scan(RICH),shots=RICH.map(t=>({time:t-.4,even:t-.4,left:9,confidence:1})),size=file('good').size;
+  const w=world({good:found},{exact:async()=>({size,scan:found,dated:found,names:{cut:0,left:false},still:[],watched:[{start:0,end:60,seen:{from:'counter',weapon:null,bursts:[{period:0,shots}]}}]})});
+  assert.equal(await w.runner.auto(),true);assert.deepEqual(w.log,['download good','sound','render']);
+  assert.equal(w.sounds[0].known?.by,'counter');assert.ok(w.sounds[0].known!.shots.length>=4);
+  // A file of another length is a stranger.
+  const other=world({good:found},{exact:async()=>({size:size+1,scan:scan([]),dated:scan([]),names:{cut:0,left:false},still:[],watched:[]})});
+  assert.equal(await other.runner.auto(),true);assert.deepEqual(other.log,['download good','scan good.mp4','sound','render']);assert.equal(other.sounds[0].known,undefined);
+});

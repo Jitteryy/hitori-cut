@@ -4,9 +4,9 @@ import { loadSubtitleFont } from './subtitle-font';
 import { frameSubtitle } from './subtitle-export';
 import {drawBrandLogo,loadBrandBytes,logoOpacity} from './branding';
 import {introTitleOpacity,introTitleStrip,paintIntroTitle} from './intro-title';
-import {MAX_CUT,pictureWindow,punchScale,type Rect} from './picture';
+import {MAX_CUT,panCrop,panShift,pictureWindow,punchScale,type Rect} from './picture';
 import {overlayKey,type OverlayPainter} from './overlay';
-import type {OutputFps,Punch} from './contracts';
+import type {OutputFps,Pan,Punch} from './contracts';
 import {isOutputFps} from './edited-timing';
 import {ENLARGED,type Clarity} from './clarity';
 import {gradeFilter,type Grade} from './grade';
@@ -35,6 +35,8 @@ export type NativeVideoOptions = {
   overlay?: Pick<OverlayPainter, 'at' | 'draw'>;
   /** One small push into the picture, at a time of the source. */
   punch?: Punch;
+  /** The window goes after an enemy at the side, by times of the source. */
+  pan?: Pan;
   /** Enlarges the picture on the graphics card. Without it the canvas does it, only softer. */
   clarity?: Clarity | null;
   /** The light of this piece. */
@@ -108,7 +110,7 @@ const inside = (rect: Rect, width: number, height: number): Rect => { const x = 
 export function drawNativeFrame(sample: Pick<VideoSample, 'draw'>,
   context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
   width: number, height: number, sourceWidth: number, sourceHeight: number, framing?: NativeFraming, zoom = 1,
-  { clarity, grade }: Pick<NativeVideoOptions, 'clarity' | 'grade'> = {}): void {
+  { clarity, grade }: Pick<NativeVideoOptions, 'clarity' | 'grade'> = {}, shift = 0): void {
   // Everything is laid out for what stays of the recording; the rest is drawn above and below that place and never seen.
   const cut = framing?.cutTop ?? 0, stays = 1 - cut - (framing?.cutBottom ?? 0), seen = sourceHeight * stays;
   const light = gradeFilter(grade);
@@ -132,12 +134,12 @@ export function drawNativeFrame(sample: Pick<VideoSample, 'draw'>,
       context.filter = 'none';
     }
     if (zoom === 1 && (framing.fit === 'crop' || stays === 1 && (framing.fit !== 'blur' || framing.shape === undefined))) {
-      const rect = nativeDrawRect(width, height, sourceWidth, seen, framing.fit === 'crop' ? 'crop' : 'contain', framing.cropX);
+      const rect = nativeDrawRect(width, height, sourceWidth, seen, framing.fit === 'crop' ? 'crop' : 'contain', panCrop(framing.cropX, shift, sourceWidth / seen, width / height));
       show(rect.x, rect.y, rect.width, rect.height, inside(rect, width, height));
     } else {
       // The window stays, the picture inside it moves closer.
       const window = pictureWindow(width, height, sourceWidth, seen, framing.fit, framing.shape);
-      const rect = nativeDrawRect(window.width, window.height, sourceWidth, seen, 'crop', framing.cropX);
+      const rect = nativeDrawRect(window.width, window.height, sourceWidth, seen, 'crop', panCrop(framing.cropX, shift, sourceWidth / seen, window.width / window.height));
       context.beginPath(); context.rect(window.x, window.y, window.width, window.height); context.clip();
       const x = window.x + rect.x - (window.width / 2 - rect.x) * (zoom - 1), y = window.y + rect.y - (window.height / 2 - rect.y) * (zoom - 1);
       show(x, y, rect.width * zoom, rect.height * zoom, window);
@@ -402,7 +404,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     }
     let drawn: VideoSample | undefined;
     let drawnSubtitle: SubtitlePose | undefined;
-    let drawnTitleAlpha=0,drawnZoom=1,drawnOverlay='';
+    let drawnTitleAlpha=0,drawnZoom=1,drawnShift=0,drawnOverlay='';
     const message = `Быстрый локальный H.264: ${options.width}×${options.height}, ${fps} fps, вся запись. Недостающие кадры повторяются.`;
     for (let index = 0; index < frameCount; index++) {
       check();
@@ -415,12 +417,12 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
       }
       const outputFrame=firstOutputFrame+index;
       const caption = frameSubtitle(options.subtitles, outputFrame, fps, options.captions);
-      const zoom = punchScale(options.punch, sourceTime);
+      const zoom = punchScale(options.punch, sourceTime), shift = panShift(options.pan, sourceTime);
       const titleAlpha=titleCanvas?introTitleOpacity(outputFrame/fps):0;
       const over=options.overlay?.at(outputFrame/fps),overKey=over?overlayKey(over):'';
-      if (drawn !== current || !samePose(drawnSubtitle, caption) || drawnTitleAlpha!==titleAlpha || drawnZoom!==zoom || drawnOverlay!==overKey) {
-        drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing, zoom, options);
-        drawnZoom=zoom;
+      if (drawn !== current || !samePose(drawnSubtitle, caption) || drawnTitleAlpha!==titleAlpha || drawnZoom!==zoom || drawnShift!==shift || drawnOverlay!==overKey) {
+        drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing, zoom, options, shift);
+        drawnZoom=zoom;drawnShift=shift;
         if(logo)drawBrandLogo(context,logo,options.width,options.height,opacity,options.logoY);
         if(titleCanvas&&titleAlpha>0){
           context.save();context.globalAlpha=titleAlpha;context.drawImage(titleCanvas,0,titleY);context.restore();

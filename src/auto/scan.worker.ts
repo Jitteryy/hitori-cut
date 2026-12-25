@@ -108,12 +108,14 @@ async function listen(input: Input, duration: number): Promise<Loudness | null> 
       try {
         meter ??= createLoudness(sample.sampleRate);
         meter.skip(Math.min(duration, sample.timestamp));
+        // What a coder needs to get going lies before the beginning, and nobody hears it.
+        const early = Math.min(sample.numberOfFrames, Math.max(0, Math.round(-sample.timestamp * sample.sampleRate)));
         const mono = new Float32Array(sample.numberOfFrames), plane = new Float32Array(sample.numberOfFrames), channels = Math.min(2, sample.numberOfChannels);
         for (let c = 0; c < channels; c++) {
           sample.copyTo(plane, { planeIndex: c, format: 'f32-planar' });
           for (let i = 0; i < mono.length; i++) mono[i] += plane[i] / channels;
         }
-        meter.add(mono);
+        meter.add(mono.subarray(early));
         const now = performance.now();
         if (now - told > 800) { told = now; post({ type: 'progress', progress: HEARD * Math.min(1, sample.timestamp / duration) }); }
       } finally { sample.close(); }

@@ -1,0 +1,69 @@
+# Trial runs of unfinished work, never of main: S/ni-work/test-on-github.sh pushes a clone to a branch trial-<name>.
+name: tests
+on:
+  push:
+    branches: ['trial-*']
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Tests
+        run: |
+          set +e
+          # In a fence of its own: a test that eats all the memory is stopped alone and named. Without it the whole machine goes down, exit 143 and not a word why.
+          (while sleep 2; do ps -eo rss=,args= --sort=-rss | grep -v ' ps ' | head -1 | cut -c1-200; done > most.txt) & watch=$!
+          sudo -E systemd-run --quiet --scope --uid=$(id -u) --gid=$(id -g) -p MemoryMax=10G -p MemorySwapMax=0 env "PATH=$PATH" "HOME=$HOME" \
+            npx tsx --test --test-timeout=240000 $(ls tests/*.test.ts | awk -v p=${{ matrix.part }} 'NR%3==p') > out.txt 2>&1; code=$?
+          kill $watch; echo "most memory: $(sort -n most.txt | tail -1 | sed -E 's/^ *([0-9]+)[0-9]{3} .*(tests\/[^ ]+).*/\1 MB \2/' | cut -c1-160)"
+          grep -E '^ℹ (tests|pass|fail|duration_ms) ' out.txt
+          echo '=====FAILURES'
+          # Everything from the list of failures on; without a list the run itself broke down.
+          if test $code != 0; then if grep -q 'failing tests' out.txt; then sed -n '/failing tests/,$p' out.txt | head -300; else tail -60 out.txt; fi; fi
+          echo '=====END'
+          exit $code
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/cache/restore@v4
+        with:
+          path: public/models/gigaam-*/
+          key: gigaam-${{ hashFiles('src/gigaam-assets.json') }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: public/models/voice-*/
+          key: voice-${{ hashFiles('src/youtube/voice-assets.json') }}
+      - name: Types, build and the tests of the server
+        run: |
+          set +e
+          { npx tsc --noEmit && npm run build && python3 -m unittest discover -s backend -p 'test_*.py'; } > out.txt 2>&1; code=$?
+          echo '=====FAILURES'
+          test $code = 0 || tail -80 out.txt
+          echo '=====END'
+          exit $code

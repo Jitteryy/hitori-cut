@@ -32,6 +32,12 @@ test('nobody dies under the hello, and the goodbye has room after the last kill'
   assert.equal(openings.size, 2); assert.equal(arrange(material.slice(0, 1), 1).length, 1);
 });
 
+test('clips of one author stand side by side, the strongest is the last one, and the weakest never comes right after the first', () => {
+  const clip = (id: string, author: string, kills: number[]) => ({ id, clip: { author }, scan: facts(id, kills) }) as unknown as Material, spread = (n: number) => Array.from({ length: n }, (_, i) => 12 + i * 60 / n);
+  const material = [clip('a1', 'a', spread(4)), clip('b1', 'b', spread(5)), clip('weak', 'c', [20]), clip('a2', 'a', spread(5)), clip('d', 'd', spread(6)), clip('best', 'e', [12, 30, 32, 34, 36, 38, 50, 52, 54, 56])];
+  for (let seed = 1; seed < 30; seed++) { const order = arrange(material, seed).map(m => m.id); assert.equal(Math.abs(order.indexOf('a1') - order.indexOf('a2')), 1, order.join()); assert.ok(order[0] === 'best' || order[5] === 'best', order.join()); assert.notEqual(order[1], 'weak', order.join()); assert.equal(new Set(order).size, 6); }
+});
+
 test('no title is given twice, every number in it is true, and it fits', () => {
   const taken: string[] = [];
   for (let seed = 1; seed <= 120; seed++) {

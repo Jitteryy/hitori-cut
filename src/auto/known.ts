@@ -1,4 +1,5 @@
 import type { Evidence, FightEvent, FightKind } from './events';
+import { within } from './game';
 import type { Names } from './names';
 import type { Scan } from './scan';
 import type { Range } from './shots';
@@ -13,7 +14,7 @@ export type Facts = Pick<Scan, 'duration' | 'width' | 'height' | 'fps' | 'clutte
   /** What somebody laid over the pieces of that edit. */
   names?: Names };
 /** Raise it when the rules change: every clip is then looked through again, and until then older numbers still help to choose. */
-export const RULES = 5;
+export const RULES = 6;
 const KINDS: readonly FightKind[] = ['elimination', 'knock', 'action', 'unclear'];
 const LIBRARY = 'https://raw.githubusercontent.com/Jitteryy/hitori-cut/metro-fights/fights.json';
 
@@ -45,7 +46,8 @@ export function asCounted(scan: Scan, facts: Facts | undefined): Scan | undefine
   const sure = facts.events.filter(e => e.own && (e.kind === 'elimination' || e.kind === 'knock')), met = sure.filter(twin).length;
   if (met < 2 || met < sure.length * .8) return undefined;
   // A kill is as sure as the better of the two looks at it.
-  return { ...scan, shots: facts.shots, jumps: facts.jumps, events: facts.events.map(e => ({ ...e, sourceId: scan.events[0].sourceId, confidence: Math.max(e.confidence, e.own && twin(e)?.confidence || 0) })) };
+  // What the page has seen to be no game stays out, whatever the older look says.
+  return { ...scan, shots: within(facts.shots, scan.game), jumps: facts.jumps, events: facts.events.filter(e => !scan.game || scan.game.some(g => e.result > g.start && e.result < g.end)).map(e => ({ ...e, sourceId: scan.events[0].sourceId, confidence: Math.max(e.confidence, e.own && twin(e)?.confidence || 0) })) };
 }
 
 const number = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && v >= min && v <= max;

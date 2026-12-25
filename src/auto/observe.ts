@@ -1,4 +1,5 @@
 import { fightEvents, type FightEvent, type Sample } from './events';
+import { createGame, GAME_LOOKS, within } from './game';
 import { gunshots, type Loudness } from './gunfire';
 import { createPanels } from './panels';
 import { NOTICE_AREA, readPlates, type Crop } from './plates';
@@ -20,7 +21,7 @@ export function createObserver(id: string, width: number, height: number) {
   /** The part of the frame that `read` wants. The size of the letters follows the height, so in a narrow picture a long sentence takes more of the width. */
   const left = Math.min(notice.x, Math.max(0, Math.round(frame.width / 2 - frame.height * SENTENCE_REACH))), right = Math.max(notice.x + notice.width, Math.min(frame.width, Math.round(frame.width / 2 + frame.height * SENTENCE_REACH)));
   const crop = { x: left, y: notice.y, width: right - left, height: notice.height };
-  const looker = createLooker(), overlay = createOverlay(width / height), screen = createScreen(width / height), panels = createPanels(width / height), readSentence = createSentenceReader(), sight = createSight(width, height), samples: Sample[] = [];
+  const looker = createLooker(), overlay = createOverlay(width / height), screen = createScreen(width / height), panels = createPanels(width / height), readSentence = createSentenceReader(), sight = createSight(width, height), game = createGame(), samples: Sample[] = [];
   return {
     frame, crop,
     /** The whole frame small, the part of it that `mark` wants. */
@@ -30,6 +31,7 @@ export function createObserver(id: string, width: number, height: number) {
     /** A grey picture of the whole frame, LOOK.width by LOOK.height. */
     look(time: number, grey: Uint8Array): void {
       if (looker.looks.length % 3 === 0) { overlay.add(grey); screen.add(time, grey); panels.add(time, grey); }
+      if (looker.looks.length % (LOOKS / GAME_LOOKS) === 0) game.add(time, grey);
       looker.add(time, grey);
     },
     read(time: number, data: Uint8ClampedArray): void {
@@ -39,12 +41,14 @@ export function createObserver(id: string, width: number, height: number) {
     /** Null when there was nothing to look at. */
     finish(duration: number, fps: number, sound: Loudness | null): Scan | null {
       if (!samples.length) return null;
-      const { shots: whole, cuts, jumps } = findShots(looker.looks, duration), shots = without(whole, screen.hidden());
-      const loot = panels.open(), events = fightEvents(id, { samples, shots, cuts: cuts.map(c => c.time), gunshots: gunshots(sound), width: frame.width, height: frame.height });
+      const { shots: whole, cuts, jumps } = findShots(looker.looks, duration), seen = without(whole, screen.hidden());
+      const loot = panels.open(), marks = sight.finish(), noticed = fightEvents(id, { samples, shots: seen, cuts: cuts.map(c => c.time), gunshots: gunshots(sound), width: frame.width, height: frame.height }), words = screen.words(usualRows(noticed));
+      // A line of the game that shows up in an advert is nobody's kill in this clip.
+      const played = game.played(noticed, seen, jumps, duration, words.times), events = noticed.filter(e => !played || played.some(g => e.result > g.start - .1 && e.result < g.end + .1)), shots = within(seen, played);
       return {
         duration, width, height, fps, sound, clutter: overlay.share(),
         shots, cuts: cuts.map(c => c.time), jumps, light: brightness(looker.looks, duration),
-        events: withSeen(events, sight.finish()), words: screen.words(usualRows(events)), ...(loot.length ? { loot } : {}),
+        events: withSeen(events, marks), ...(marks.length ? { marks } : {}), words, game: played, ...(loot.length ? { loot } : {}),
       };
     },
   };

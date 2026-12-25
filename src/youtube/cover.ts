@@ -184,7 +184,7 @@ export function placeWords(box: Box, { width, height }: { width: number; height:
 /* ---------- the picture ---------- */
 
 const defaultMake: Make = (width, height) => new OffscreenCanvas(width, height);
-const sheet = (make: Make, width: number, height: number): Context => { const ctx = make(width, height).getContext('2d', { willReadFrequently: true }) as Context | null; if (!ctx) throw new Error('Браузер не дал холст для обложки.'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; return ctx; };
+export const sheet = (make: Make, width: number, height: number): Context => { const ctx = make(width, height).getContext('2d', { willReadFrequently: true }) as Context | null; if (!ctx) throw new Error('Браузер не дал холст для обложки.'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; return ctx; };
 
 type Picture = { picture: CanvasImageSource; width: number; height: number };
 /** A copy of a picture for looking at. */
@@ -194,7 +194,7 @@ const mapOf = (make: Make, of: Picture, avoid?: readonly Part[], fixed?: Fixed):
 // A cut-out is cleaned once, however many covers are made with it.
 const cleaned = new WeakMap<Cut, Figure | Mess>();
 const once = (cut: Cut, floor?: number): Figure | Mess => { let figure = cleaned.get(cut); if (!figure) cleaned.set(cut, figure = cleanCut(cut, floor)); return figure; };
-function heroOf({ hero, height }: Scene): Figure | Mess | null {
+export function heroOf({ hero, height }: Scene): Figure | Mess | null {
   if (!hero) return null;
   return once(hero, ((hero.from?.height ?? height) * (hero.floor ?? FLOOR) - hero.box.y) * (hero.height ?? hero.box.height) / hero.box.height);
 }
@@ -242,19 +242,19 @@ function quiet(make: Make, ground: Pixels, view: Box, { avoid = [], fixed, width
  * A part of a frame without the squares of its compression. Enlarged two or three times they would be the first thing one sees, so they go
  * before that, at the size they were made: flat places become flat, edges stay, and colours, which a video keeps at half the size, are calmed twice as far.
  */
-function mended(make: Make, { picture }: Picture, box: Box): Context {
+export function mended(make: Make, { picture }: Picture, box: Box): Context {
   const w = Math.max(1, Math.round(box.width)), h = Math.max(1, Math.round(box.height)), ctx = sheet(make, w, h); ctx.drawImage(picture, box.x, box.y, box.width, box.height, 0, 0, w, h);
   const pixels = ctx.getImageData(0, 0, w, h), { data } = pixels, luma = lumaOf(pixels), even = guided(guided(luma, luma, w, h, 2, .0016), luma, w, h, 1, .0008), plane = new Float32Array(w * h);
   for (let q = 0; q < 3; q++) { for (let i = 0; i < plane.length; i++) plane[i] = data[i * 4 + q] / 255 - luma[i]; const calm = guided(plane, even, w, h, 4, .0012); for (let i = 0; i < plane.length; i++) data[i * 4 + q] = (even[i] + calm[i]) * 255; }
   ctx.putImageData(pixels as ImageData, 0, 0); return ctx;
 }
 /** Smooth random hills, 0..1, for flames. */
-function hills(width: number, height: number, cell: number, seed: number): (x: number, y: number) => number {
+export function hills(width: number, height: number, cell: number, seed: number): (x: number, y: number) => number {
   const w = Math.ceil(width / cell) + 2, h = Math.ceil(height / cell) + 2, next = dice(seed), at = Float32Array.from({ length: w * h }, () => next());
   return (x, y) => { const fx = clamp(x / cell, 0, w - 1.001), fy = clamp(y / cell, 0, h - 1.001), x0 = Math.floor(fx), y0 = Math.floor(fy), tx = smooth(0, 1, fx - x0), ty = smooth(0, 1, fy - y0), i = y0 * w + x0; return mix(mix(at[i], at[i + 1], tx), mix(at[i + w], at[i + w + 1], tx), ty); };
 }
 /** A plane stretched over a box of the cover, smooth between its values. */
-function stretch(from: Float32Array, fw: number, fh: number, box: Box): Float32Array {
+export function stretch(from: Float32Array, fw: number, fh: number, box: Box): Float32Array {
   const out = new Float32Array(WIDTH * HEIGHT), kx = fw / box.width, ky = fh / box.height;
   for (let y = Math.max(0, Math.floor(box.y)); y < Math.min(HEIGHT, box.y + box.height); y++) {
     const v = clamp((y + .5 - box.y) * ky - .5, 0, fh - 1), y0 = Math.floor(v), y1 = Math.min(fh - 1, y0 + 1), ty = v - y0;

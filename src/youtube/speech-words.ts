@@ -43,7 +43,11 @@ const ENDINGS: readonly [string, [Case, Gender | 'pl'][]][] = [
   ['го ого его ьего', [['gen', 'm']]], ['му ому ему ьему', [['dat', 'm']]], ['м', [['ins', 'm'], ['prep', 'm']]], ['ом ем ьем', [['prep', 'm']]], ['ым им ьим', [['ins', 'm']]], ['х ых их', [['gen', 'pl'], ['prep', 'pl']]], ['ми ыми ими', [['ins', 'pl']]],
 ];
 /** They end like nouns, but say nothing about the number before them. */
-const OTHERS = new Set('тогда когда всегда иногда никогда сюда туда куда сразу снова сначала потом рядом кругом дома вчера сегодня завтра если даже тоже также после вообще лучше дальше раньше позже почему потому нельзя'.split(' '));
+const OTHERS = new Set('тогда когда всегда иногда никогда сюда туда куда сразу снова сначала потом рядом кругом дома вчера сегодня завтра если даже тоже также после вообще лучше дальше раньше позже почему потому нельзя слева справа сбоку сверху снизу сзади спереди впереди позади внутри снаружи издалека пока едва хотя слегка сперва почти чтобы пешком бегом верхом ползком целиком меня тебя себя'.split(' '));
+/** «Топ 1 беру», «1 сижу»: verbs end like «пулю», so where no preposition promises a thing, only these are things. */
+const THING = /(?:[бкптц]у|ию)$|^(?:игру|дыру|кобуру|камеру|машину|стену|зону|мину|арену|базу|крысу|трассу|голову|победу|команду|награду|засаду|звезду|пулю|неделю|землю|броню|деревню|обойму|крышу|кучу|удачу|задачу|ногу|дорогу|книгу)$/;
+/** «У 1 были гранаты» is no «без 1 пули». */
+const DID = /^(?!(?:пу|це|неде|зем|кап|пет|моде|ро|дуэ|мыс|бо|ми)ли$).+ли$/;
 /** One thing as it is, though the word ends like «патроном» or «пулей». */
 const WHOLE = /^(?:шлем|при[её]м|подъ[её]м|об[ъь][её]м|про[её]м|гром|разгром|погром|альбом|диплом|перелом|симптом|трофей|герой|музей|злодей)$/;
 /** «Убил 1 врага»: men have another form than things, and it looks like «1 катка». */
@@ -64,7 +68,7 @@ function figures(text: string): string {
       const key = word ? plain(word) : '', known = NOUNS.find(([, , forms]) => forms.some(f => plain(f) === key));
       // «из 2-х», «5-ти минут»: how many, not which one.
       if (/^(?:р?[её]|у)?х$/.test(ending) && n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) || /^[тм]и$/.test(ending) && n > 4 && n < 31) return rest(cardinal(n, 'gen'));
-      if (/^[ыои]?й$/.test(ending) && n && n < 1e4 && (known ? known[0] === 'f' : key.length > 3 && /[еиы]$/.test(key) && !OTHERS.has(key))) return rest(ordinal(n, 'gen', 'f'));
+      if (/^[ыои]?й$/.test(ending) && n && n < 1e4 && (known ? known[0] === 'f' : key.length > 3 && (cases[0] === 'nom' ? /(?:ы|[кг]и|ии)$/ : /[еиы]$/).test(key) && !OTHERS.has(key))) return rest(ordinal(n, 'gen', 'f'));
       const readings = ENDINGS.find(([all]) => all.split(' ').includes(ending))?.[1], fits = readings && (cases.flatMap(c => readings.filter(r => r[0] === c))[0] ?? readings[0]);
       return rest(fits && n < 1e4 && n ? ordinal(n, ...fits) : `${cardinal(n, 'gen').replaceAll(' ', '').replaceAll('+', '')}${ending}`);
     }
@@ -90,8 +94,9 @@ function figures(text: string): string {
     // An unknown noun says by its ending how to count: два килла, две цели, двумя выстрелами.
     const last = n % 10, few = last > 1 && last < 5 && (n % 100 < 12 || n % 100 > 14), one = last === 1 && n % 100 !== 11, key = word && word.length > 3 ? plain(word) : '';
     const oblique = one ? null : /[аяыи]ми$/.test(key) ? 'ins' : /[ая]м$/.test(key) ? 'dat' : /[ая]х$/.test(key) ? 'prep' : few && /[оеё]в$/.test(key) ? 'gen' : null;
-    // «с 1 патроном», «1 катка», «за 1 катку»: a single one agrees with its noun.
-    const single: [Case, Gender] | null = !one || !key || OTHERS.has(key) || WHOLE.test(key) ? null : MEN.has(key) ? ['gen', 'm'] : /[оеё]м$/.test(key) ? ['ins', 'm'] : /[оеё]й$/.test(key) && cases.includes('ins') ? ['ins', 'f'] : /[ыи]$/.test(key) && cases.includes('gen') ? ['gen', 'f'] : /[ая]$/.test(key) && cases[0] === 'nom' ? ['nom', 'f'] : /[^оа][ую]$/.test(key) && !cases.includes('dat') ? ['acc', 'f'] : null;
+    // «с 1 патроном», «1 катка», «за 1 катку»: a single one agrees with its noun. Without a preposition the next word may be a verb.
+    const free = cases[0] === 'nom', single: [Case, Gender] | null = !one || !key || OTHERS.has(key) || WHOLE.test(key) ? null : MEN.has(key) ? ['gen', 'm'] : MEN.has(key.replace(/у$/, 'а')) ? ['dat', 'm'] : /ом$/.test(key) && (free || cases.includes('ins')) ? ['ins', 'm'] : /[оеё]м$/.test(key) && cases.includes('prep') ? ['prep', 'm']
+      : /[оеё]й$/.test(key) && cases.includes('ins') ? ['ins', 'f'] : /[ыи]$/.test(key) && cases.includes('gen') && !DID.test(key) ? ['gen', 'f'] : /[ая]$/.test(key) && free ? ['nom', 'f'] : /[^оа][ую]$/.test(key) && (free ? THING.test(key) : cases.includes('acc') && !cases.includes('dat')) ? ['acc', 'f'] : null;
     if (single) return rest(cardinal(n, ...single));
     return rest(cardinal(n, oblique ?? counting(cases, n, by), few && /[ыи]$/.test(key) ? 'f' : one && /о$/.test(key) ? 'n' : 'm'));
   });

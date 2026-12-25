@@ -25,7 +25,7 @@ import { COPIES, recent, withFilm, withVoice, type Choice, type PastFilm, type S
 import { isSiteTune } from './music-library';
 import { plural } from './numbers';
 import { estimate } from './phrases';
-import { arrange, brings, GATHER, lineUp, WIDE, type Choosable } from './picks';
+import { arrange, brings, GATHER, lineUp, supposed, WIDE, type Choosable } from './picks';
 import { chapterList, description, firstComment, srt, tagsOf, textFile } from './texts';
 import { lengthOf, place } from './timeline';
 import type { Promised } from './verify';
@@ -358,9 +358,11 @@ export function createFilmRunner(deps: Deps) {
     let library: Clip[], matches: Clip[], known: ReadonlyMap<string, Facts> = new Map();
     try { [library, known, matches] = await Promise.all([deps.library(signal), deps.known?.(signal) ?? known, deps.matches?.(signal).catch(error => { if (signal.aborted) throw error; return []; }) ?? []]); }
     catch (error) { if (signal.aborted) throw error; throw stop('offline', 'Лента не отвечает. Проверь интернет и нажми ещё раз.', 'retry'); }
-    const { clips: before } = deps.stock(), memory = deps.memory(), rejected = new Set(deps.feedback().rejected);
+    const { clips: before, films: made } = deps.stock(), memory = deps.memory(), rejected = new Set(deps.feedback().rejected);
     const spoiled = new Set([...deps.aside(), ...rejected, ...avoidedClips({ ...memory, reels: [], used: [] }, deps.now())]);
-    const whole = matches.filter(c => c.duration >= WHOLE.recording && c.duration <= LIMITS.recordingSeconds && c.ratio >= WIDE && !before.has(c.id) && !spoiled.has(c.id) && !unlucky.has(c.id)).slice(0, 2), { queue: clips, aside } = lineUp(library, known, before, spoiled, seed);
+    // Another number, another film, also where nothing but the number is remembered: whole matches first, one for each film.
+    const past = !before.size && made ? supposed(library, known, spoiled, made) : null, passed = past ? made : 0;
+    const whole = matches.filter(c => c.duration >= WHOLE.recording && c.duration <= LIMITS.recordingSeconds && c.ratio >= WIDE && !before.has(c.id) && !spoiled.has(c.id) && !unlucky.has(c.id)).slice(passed, passed + 2), { queue: clips, aside } = lineUp(library, known, past?.used ?? before, spoiled, past?.seed ?? seed);
     const late = (id: string) => deps.now() - (missed.get(id) ?? -Infinity) < MISSED, behind = new Set(clips.flatMap(({ clip: { id } }) => unlucky.has(id) || late(id) ? [id] : []));
     // Every press has another order, so what an earlier try has fetched already would hardly come up again.
     const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips.sort((a, b) => Number(behind.has(a.clip.id)) - Number(behind.has(b.clip.id)) || (a.last ?? 0) - (b.last ?? 0) || Number(files.has(b.clip.id)) - Number(files.has(a.clip.id)))];
@@ -440,7 +442,7 @@ export function createFilmRunner(deps: Deps) {
         const long = filmOf(found).whole;
         if (item.whole && long < WHOLE.recording) { deps.putAside(item.clip.id); files.delete(item.clip.id); share = 0; continue; }
         material.push(found); have += long; live += lively(found);
-        if (item.last !== undefined) again.add(item.clip.id);
+        if (item.last !== undefined && !past) again.add(item.clip.id);
         if (item.whole || live >= GATHER || material.length >= LIMITS.recordings) break;
       }
     } finally { rest.abort(); }
@@ -452,7 +454,7 @@ export function createFilmRunner(deps: Deps) {
     }
     // The person has to know why the film looks familiar or is short.
     const absent = new Set([...failed, ...[...missed.keys()].filter(late)]), lost = absent.size, notes = [...again.size ? [again.size === material.length ? `${[...absent].some(id => !before.has(id)) ? 'Новые ролики сейчас не скачались' : 'Новых роликов в ленте сейчас нет'}, поэтому все ролики тут уже были в прошлых видео. Порядок и слова другие.` : `Новых роликов не хватило: ${again.size} из ${material.length} уже были в прошлых видео.`] : [], ...have < WHOLE.film ? [`Чистых роликов хватило только на ${clock(have)}${lost ? `, ещё ${lost} ${plural(lost, 'не скачался', 'не скачались', 'не скачались')}` : ''}, поэтому видео короче 10 минут.`] : []];
-    return { mode: 'feed', choice, options: optionsOf(choice, tune), tune, seed, material: arrange(material, seed), names, notes };
+    return { mode: 'feed', choice, options: optionsOf(choice, tune), tune, seed, material: arrange(material, past?.seed ?? seed, past?.opened), names, notes };
   }
 
   /** The shots of the pieces that are in the video. Only what no earlier video of this session has shown is read. */

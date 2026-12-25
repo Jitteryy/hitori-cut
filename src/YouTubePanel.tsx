@@ -103,6 +103,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
   const seconds=old?old.record.seconds:film?film.seconds:WHOLE.film,bundle=():Ready[]=>old?old.file?filesOf({...old.record,file:old.file,cover:old.cover?.blob}):[]:film?filesOf({...film,cover:film.cover?.blob}):[];
   const go=<button type="button" className="btn solid tall auto-go" disabled={busy} title="Сам возьму катки, озвучу, соберу и нарисую обложку" onClick={()=>void make()}><Icon name="star"/>{series===1?shown?'Сделать ещё видео':'Сделать видео':series?`Сделать ${series} видео`:'Делать без остановки'}</button>;
   const own=<button type="button" className="btn plain" disabled={busy} title={`До ${LIMITS.recordings} файлов, можно целые катки`} onClick={()=>picker.current?.click()}><Icon name="file"/>Из своих записей</button>;
+  const rows=<><SeriesChoice value={series} disabled={busy} onChange={n=>{setSeries(n);writeSeries(SERIES,n);}}/><FolderChoice key={asked} disabled={busy}/></>;
   const watching=!!old&&working;
   return <section className="desk film" aria-labelledby="film-title" data-over={over||undefined}
     onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();if(!busy)setOver(true);}}} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node&&e.currentTarget.contains(e.relatedTarget)))setOver(false);}} onDrop={drop}>
@@ -111,14 +112,14 @@ function YouTubePanel({blocked}:{blocked:boolean}){
     {shown?.url&&(!working||watching)&&<InBar side="right">{(old?old.record.folder:film?.folder)?<p className="bar-note"><Glyph name="check" size={15}/><span>Всё лежит в папке «{old?old.record.folder:film!.folder}»</span></p>:film&&!old&&film.saved&&<p className="bar-note"><Glyph name="check" size={15}/><span>Собрано за {elapsedLabel(film.took*1000)}, копия в «Моих видео»</span></p>}
       <button type="button" className="btn solid film-all" title="Видео, обложка, тексты и субтитры" onClick={()=>void downloadAll(bundle())}><Icon name="down"/>Скачать всё</button></InBar>}
     <aside className="bin" aria-label="Готовые видео">
-      {(shown||working)&&<div className="bin-make auto-actions one">{go}{own}</div>}
+      {shown&&!working&&<div className="bin-make auto-actions one">{go}{own}<div className="bin-more">{rows}</div></div>}
       <div className="bin-title"><h2>Готовые видео</h2>{recent.length>0&&<span>{recent.length}</span>}</div>
       {recent.length?<ul className="bin-list" data-wide>{recent.map(p=><li key={p.id}><button type="button" aria-current={shown&&(!working||watching)?p.id===(old?old.record.id:film?.id):undefined} onClick={()=>{if(p.id===film?.id&&!working){setOld(null);setPage('video');}else void open(p);}}><Thumb film={p}/><span><strong>{p.title}</strong><small>{clock(p.seconds)}, {new Date(p.at).toLocaleString('ru-RU',{day:'numeric',month:'short'})}{p.video?'':p.folder?', в папке':', только тексты'}</small></span></button></li>)}</ul>:<p className="bin-none">Здесь появятся видео, которые соберёт сайт.</p>}
     </aside>
     <div className="stage" id="film-stage">
       {working&&!watching?<Working narrator={job?.mode==='again'&&film?film.ready.choice.narrator:choice.narrator}/>:shown?.url?<Monitor id={old?old.record.id:film!.id} url={shown.url} label="Готовое видео" marks={old?[]:film!.project.chapters.map(c=>c.at)} marksName="раздел" onVideo={setVideo}/>:
         old?<div className="start"><h2>{old.record.folder?'Видео лежит в папке':'Этого видео тут уже нет'}</h2><p>{old.record.folder?`Папка «${old.record.folder}». Обложка и тексты к нему ещё и справа.`:'В «Моих видео» копии больше нет, а обложка и тексты остались справа.'}</p></div>:
-        <div className="start"><h2>Видео для YouTube</h2><p>Жми и жди. Сам возьму катки с читами, нагло озвучу от первого лица, соберу 10 минут и больше, нарисую обложку, напишу название и описание.</p><div className="start-keys auto-actions">{go}{own}</div><small>Одно видео собирается примерно полчаса. Свои записи можно перетащить сюда.</small></div>}
+        <div className="start"><h2>Видео для YouTube</h2><p>Жми и жди. Сам возьму катки с читами, нагло озвучу от первого лица, соберу 10 минут и больше, нарисую обложку, напишу название и описание.</p><div className="start-keys auto-actions">{go}{own}</div><div className="start-more">{rows}</div><small>Одно видео собирается примерно полчаса.</small></div>}
       {watching&&<button type="button" className="btn film-back" onClick={()=>setOld(null)}><Icon name="next"/>{chain?.of?`Собираю ${chain.number} из ${chain.of}`:'Собираю следующее'}{job?.progress!=null&&<b>{Math.round(job.progress*100)}%</b>}</button>}
       {!!said&&<div className="stage-note" role={trouble||problem?'alert':'status'}><p className={trouble||problem?'auto-problem':'auto-note'}>{said}</p><div>
         {!trouble&&!working&&problem?.offers.map(o=><button type="button" className="btn" key={o} disabled={busy} onClick={()=>start(o==='retry'?runner.retry:runner.silent)}><Icon name={offers[o].icon}/>{offers[o].text}</button>)}
@@ -131,7 +132,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
         {at==='video'&&shown&&<Finished key={old?old.record.id:film!.id} film={old?undefined:film!} old={old??undefined} busy={working}/>}
         {at==='texts'&&shown&&<Texts key={old?old.record.id:film!.id} {...(old?old.record:film!)}/>}
         {at==='words'&&film&&<Words key={`words-${film.id}`} film={film} busy={busy} sound={other} onAgain={again}/>}
-        {at==='order'&&<Order key={asked} choice={choice} series={series} busy={busy} onSeries={n=>{setSeries(n);writeSeries(SERIES,n);}} onSound={other&&!old&&!working?()=>again(changedLines(film!)):undefined} onChange={change}/>}
+        {at==='order'&&<Order choice={choice} busy={busy} onSound={other&&!old&&!working?()=>again(changedLines(film!)):undefined} onChange={change}/>}
       </div>
     </aside>
     <Timeline label={shown?'Дорожки видео':'Дорожки будущего видео'} video={shown?.url&&(!working||watching)?video:null} busy={working&&!watching} seconds={seconds} rows={film&&!old&&!working?tracks(film):[
@@ -172,15 +173,14 @@ function TuneChoice({value,onChange}:{value:string|null;onChange:(music:string|n
     {mine?<p>За известную песню YouTube может кинуть жалобу или забрать деньги с видео.</p>:value==='auto'&&!SITE_TUNES.length?<p>Мелодий пока нет, видео выйдет без музыки. Можно добавить свою.</p>:null}
   </div>;
 }
-function Order({choice,series,busy,onSeries,onSound,onChange}:{choice:Choice;series:Series;busy:boolean;onSeries:(n:Series)=>void;/** The finished video once more with the sound chosen here. */onSound?:()=>void;onChange:(patch:Partial<Choice>)=>void}){
+function Order({choice,busy,onSound,onChange}:{choice:Choice;busy:boolean;/** The finished video once more with the sound chosen here. */onSound?:()=>void;onChange:(patch:Partial<Choice>)=>void}){
   return <fieldset disabled={busy} className="film-order"><legend className="sr-only">Каким будет видео</legend>
-    <section><SeriesChoice value={series} disabled={busy} onChange={onSeries}/>{series!==1&&<p>{series?'Соберу одно за другим, каждое из других каток и с другими словами.':'Буду собирать одно за другим, пока не остановишь.'}</p>}
-      <FolderChoice disabled={busy}/>{canSaveToFolder()&&<p>Каждому видео там своя папка: MP4, обложка, тексты и субтитры. В «Моих видео» тогда остаются {COPIES} последних.</p>}</section>
     <section><TuneChoice value={choice.music} onChange={music=>onChange({music})}/>
       <label className="field"><span>Звук игры</span><select value={choice.recorded?'recorded':''} aria-describedby={choice.recorded?'film-recorded':undefined} onChange={e=>onChange({recorded:e.target.value==='recorded'||undefined})}><option value="">Только выстрелы</option><option value="recorded">Как в записи</option></select></label>
       {choice.recorded&&<p id="film-recorded">Вместе с игрой будет слышно всё, что есть в записи: чужую музыку и голоса тоже.</p>}
       <label className="field"><span>Качество</span><select value={choice.quality} onChange={e=>onChange({quality:e.target.value as Choice['quality']})}><option value="best">1080p, лучшее</option><option value="light">720p, быстрее</option></select></label>
       {onSound&&<button type="button" className="btn film-sound" onClick={onSound}><Icon name="again"/>Пересобрать с этим звуком</button>}</section>
+    {canSaveToFolder()&&<section><h3>Что ляжет в папку</h3><p>Каждому видео своя папка: MP4, обложка, тексты и субтитры. В «Моих видео» тогда остаются {COPIES} последних.</p></section>}
     <section><h3>Перед загрузкой</h3><p>Голос синтетический: YouTube спросит про ИИ, отметь это честно. А правила PUBG Mobile запрещают видео про читы, на основной канал лучше не выкладывать.</p></section>
   </fieldset>;
 }

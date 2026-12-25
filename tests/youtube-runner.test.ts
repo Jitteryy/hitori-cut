@@ -136,12 +136,13 @@ test('no more is downloaded than needed, and dead sources end the search soon', 
 });
 
 test('when the new clips run out, the ones used longest ago come back, and it is said', async () => {
-  const ids = Array.from({ length: 10 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])));
+  let fetched = 0; const ids = Array.from({ length: 10 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])), { download: async c => new File([new Uint8Array(10)], `${c.id}.mp4`, { type: 'video/mp4', lastModified: ++fetched }) });
   await w.runner.make(CHOICE); const first = w.runner.get().film!, used = w.used(), order = first.ready.material.map(m => m.id); assert.deepEqual(first.notes, []);
   assert.equal(await w.runner.make(CHOICE), true); const second = w.runner.get().film!;
   assert.match(second.notes.join(), /^Новых роликов не хватило: \d из \d уже были в прошлых видео\.$/); assert.ok(ids.filter(id => !used.includes(id)).every(id => second.ready.material.some(m => m.clip!.id === id)), 'the new ones are all in it');
   await w.runner.make(CHOICE); const third = w.runner.get().film!; assert.match(third.notes.join(), /Новых роликов в ленте сейчас нет/); assert.notDeepEqual(third.ready.material.map(m => m.id), order);
   assert.equal(new Set(readStock(w.disk).titles).size, 3);
+  assert.equal(w.log.filter(l => l.startsWith('scan')).length, ids.length, 'a clip is looked through once, however often it is fetched');
 });
 
 test('a broken recording among good ones is left out and named, a shorter video says why', async () => {

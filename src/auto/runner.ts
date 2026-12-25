@@ -463,9 +463,9 @@ export function createRunner(deps: Deps) {
   }
 
   /** Our own file in the folder. The browser writes beside it and swaps the two at the end, so until then the old one stays whole. */
-  async function rewrite(file: FileSystemFileHandle, blob: Blob): Promise<'done' | 'failed' | 'late'> {
+  async function rewrite(file: FileSystemFileHandle, blob: Blob, afterAll: () => void): Promise<'done' | 'failed' | 'late'> {
     const work = (async () => { const out = await file.createWritable(); try { await out.write(blob); await out.close(); } catch (error) { await out.abort().catch(() => {}); throw error; } })();
-    try { await within(work, FOLDER_SILENT); return 'done'; } catch (error) { return error instanceof Late ? 'late' : 'failed'; }
+    try { await within(work, FOLDER_SILENT); return 'done'; } catch (error) { if (!(error instanceof Late)) return 'failed'; void work.then(afterAll, () => {}); return 'late'; }
   }
 
   /** The copy in «Мои видео», and the file in the folder. With another sound the new one takes the place of the old one in both. A reel that lies nowhere yet also goes into the folder, which may have been chosen since. */
@@ -478,7 +478,7 @@ export function createRunner(deps: Deps) {
   async function put(reel: Reel, changed: boolean): Promise<Kept> {
     const { id, blob } = reel;
     let { folder, folderProblem, file, linked } = reel;
-    const written = changed && file ? await rewrite(file, blob) : 'failed';
+    const written = changed && file ? await rewrite(file, blob, () => arrived(id, blob, { folder: reel.folder, file: reel.file })) : 'failed';
     // «Мои видео» leads to this very file.
     if (written === 'done' && linked) return { saved: true, saveProblem: undefined, folder, folderProblem, file, linked };
     // A folder that does not answer would not take a second file either.
@@ -812,7 +812,8 @@ export function createRunner(deps: Deps) {
     },
     async keep(): Promise<void> {
       const reel = state.reel;
-      if (!reel || reel.saved) return;
+      // Its new sound is being put away right now, and the old one is not wanted beside it.
+      if (!reel || reel.saved || finished && state.job?.mode === 'sound') return;
       // A second click waits for the first one instead of saving another copy.
       if (keeping?.url !== reel.url) keeping = { url: reel.url, done: store(reel).then(kept => {
         if (keeping?.url === reel.url) keeping = null;

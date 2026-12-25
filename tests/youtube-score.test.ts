@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { MusicMap } from '../src/auto/sound/music-start';
 import { createColour, createLimiter, createRoom, gain, HISS, HOP, LOOP_FADE, RATE, silence, soften, type Stereo } from '../src/youtube/mix';
-import { dropsOf, follow, MOOD, pieceGain, planMusic, sidestep, songOf, turnsOf, type Song } from '../src/youtube/score';
+import { dropsOf, follow, MOOD, pieceGain, planMusic, rideOf, sidestep, songOf, turnsOf, type Song } from '../src/youtube/score';
 import { accents } from '../src/youtube/sound';
 
 const LOOP = LOOP_FADE / RATE;
@@ -41,8 +41,20 @@ test('a break of the tune is jumped over on the bar and never begins a match', (
 test('the music is low and dark where nothing happens, swells before a kill, holds its breath and drops', () => {
   const { level, dark } = follow({ seconds: 120, kills: [60] }, [60], [.5], 120 * 200 + 1), at = (t: number) => Math.round(t * 200), db = (t: number) => 20 * Math.log10(level[at(t)]);
   assert.ok(Math.abs(db(40) - MOOD.calm) < .01 && dark[at(40)] === 1); assert.ok(db(57) > db(56) && db(59) > db(57)); assert.ok(db(59.8) < -12); assert.ok(Math.abs(db(60) - MOOD.drop) < .1 && dark[at(60)] < .01); assert.ok(Math.abs(db(90) - MOOD.calm) < .01); assert.ok(level[at(120)] === 0 && level[at(118.7)] < level[at(117)]);
-  const steps = level.reduce((most, v, i) => i ? Math.max(most, Math.abs(v - level[i - 1])) : 0, 0); assert.ok(steps < 1.2, 'only a drop jumps');
+  const steps = level.reduce((most, v, i) => i ? Math.max(most, Math.abs(v - level[i - 1])) : 0, 0); assert.ok(steps < 1.3, 'only a drop jumps');
   const flat = new Float32Array(400).fill(1); sidestep(flat, [{ at: 1, by: 6 }]); assert.equal(flat[150], 1); assert.ok(Math.abs(20 * Math.log10(Math.min(...flat)) + 6) < .3); assert.ok(flat[260] > .97);
+});
+test('the soft parts of a tune are lifted slowly, the loud ones stay as they are', () => {
+  const power = Float32Array.from({ length: 60 * 200 }, (_, i) => i > 20 * 200 && i < 40 * 200 ? 1e-4 : 1e-2), ride = rideOf(power, -20.7), db = (t: number) => 20 * Math.log10(ride[t * 200]);
+  assert.equal(db(10), 0); assert.ok(Math.abs(db(30) - 12) < .1, String(db(30))); assert.equal(db(50), 0); for (let i = 1; i < ride.length; i++) assert.ok(Math.abs(20 * Math.log10(ride[i] / ride[i - 1])) < .5, 'no step');
+});
+test('peaks between the samples stay under the ceiling as well', () => {
+  // A quarter of the rate, shifted by an eighth: every sample is 3 dB under the wave itself.
+  const n = RATE, sound: Stereo = [0, 1].map(() => Float32Array.from({ length: n }, (_, i) => .78 * Math.SQRT2 * Math.sin(Math.PI / 2 * i + Math.PI / 4))) as Stereo; const l = createLimiter(n), parts: number[] = []; for (let at = 0; at < n; at += 7000) parts.push(...l.push([sound[0].slice(at, at + 7000), sound[1].slice(at, at + 7000)])[0]);
+  const wave = Math.max(...parts.slice(5000, 40_000).map(Math.abs)) * Math.SQRT2; assert.ok(wave < gain(-1.7) && wave > gain(-2.6), String(20 * Math.log10(wave)));
+});
+test('under a second look the music goes down and comes back at once', () => {
+  const { level, dark } = follow({ seconds: 60, kills: [20], stops: [{ from: 22, to: 26 }] }, [], [], 60 * 200 + 1), db = (t: number) => 20 * Math.log10(level[Math.round(t * 200)]); assert.ok(db(24) < db(21.9) - 7 && dark[24 * 200] === 1); assert.ok(db(26.05) > db(25.9) + 7);
 });
 test('the shot of a kill stands out and no two of a burst are alike', () => {
   const shots = Array.from({ length: 8 }, (_, i) => ({ time: 5 + i * .1, gain: 1 })), out = accents(shots, [5.9]); assert.equal(out.indexOf(Math.max(...out)), 7); assert.ok(Math.abs(20 * Math.log10(out[7]) - 3.5) < 1e-6); out.slice(1).forEach((g, i) => assert.notEqual(g, out[i]));

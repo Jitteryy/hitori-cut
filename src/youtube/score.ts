@@ -7,7 +7,7 @@ import { gain, HOP, LOOP_FADE, RATE, soft } from './mix';
  */
 
 /** Seconds of the finished film. */
-export type Story = { seconds: number; /** Where another match begins. */ starts: readonly number[]; kills: readonly number[]; /** The largest moments, `power` 0..1. */ tops: readonly { at: number; power: number }[] };
+export type Story = { seconds: number; /** Where another match begins. */ starts: readonly number[]; kills: readonly number[]; /** The largest moments, `power` 0..1. */ tops: readonly { at: number; power: number }[]; /** Where the greeting begins when something was shown before it. */ hello?: number; /** Second looks and held pictures: the film stops there, and so does the music. */ stops?: readonly { from: number; to: number }[] };
 export type Bar = { at: number; /** How much happens in the eight bars from here on, 0..1. */ drive: number; /** How suddenly it begins, 0..1. */ rise: number };
 /** A tune as it is used: it goes round from `to` to `from`, both of its own seconds. Without a steady beat there are no bars. */
 export type Song = { from: number; to: number; beat: number; bars: readonly Bar[]; /** Breaks in which the tune itself is silent: it is left on the bar before one and entered on the bar behind it. */ breaks: readonly { from: number; to: number }[] };
@@ -57,8 +57,8 @@ export function dropsOf({ seconds, tops }: Pick<Story, 'seconds' | 'tops'>, turn
 }
 
 /** The whole film as stretches of its tunes, in order. Only neighbours overlap, for the length of a fade. */
-export function planMusic({ seconds }: Pick<Story, 'seconds'>, songs: readonly Song[], turns: readonly number[], drops: readonly number[]): Piece[] {
-  const marks = [...turns.map((at, i) => ({ at, song: i % songs.length, drop: i === 0 })), ...drops.map(at => ({ at, song: -1, drop: true }))].sort((a, b) => a.at - b.at), out: Piece[] = [], used = songs.map(() => new Map<number, number>());
+export function planMusic({ seconds, hello }: Pick<Story, 'seconds' | 'hello'>, songs: readonly Song[], turns: readonly number[], drops: readonly number[]): Piece[] {
+  const marks = [...turns.map((at, i) => ({ at, song: i % songs.length, drop: i === 0 || at === hello })), ...drops.map(at => ({ at, song: -1, drop: true }))].sort((a, b) => a.at - b.at), out: Piece[] = [], used = songs.map(() => new Map<number, number>());
   let song = 0;
   marks.forEach((mark, i) => {
     if (mark.song >= 0) song = mark.song;
@@ -77,22 +77,33 @@ export function planMusic({ seconds }: Pick<Story, 'seconds'>, songs: readonly S
   });
   return out.filter(p => p.seconds > .02);
 }
+/** Loudness units under the whole tune that its soft parts may stay, and the most they are lifted. Under a film they would be holes. */
+const SOFT = 3, LIFT = 12;
+/** A slow hand on the tune's own soft parts: a gain for every hop of it. `power`: its loudness power, `whole`: its loudness. */
+export function rideOf(power: ArrayLike<number>, whole: number): Float32Array {
+  const n = power.length, reach = Math.round(1.5 * RATE / HOP), sums = new Float64Array(n + 1), least = 10 ** ((whole - SOFT + .691) / 10);
+  for (let i = 0; i < n; i++) sums[i + 1] = sums[i] + power[i];
+  return Float32Array.from({ length: n }, (_, i) => { const from = Math.max(0, i - reach), to = Math.min(n, i + reach + 1), here = (sums[to] - sums[from]) / (to - from); return here >= least ? 1 : Math.min(gain(LIFT), Math.sqrt(least / Math.max(here, 1e-12))); });
+}
 /** Gain of a stretch at `time` seconds from its beginning. Two different places add up like noise, so their powers are kept. */
 export const pieceGain = ({ seconds, fadeIn, fadeOut }: Piece, time: number): number =>
   (time < fadeIn ? Math.sin(Math.PI / 2 * Math.max(0, time) / fadeIn) : 1) * (time > seconds - fadeOut ? Math.cos(Math.PI / 2 * Math.min(1, (time - seconds + fadeOut) / fadeOut)) : 1);
 
 /** Decibels: how low the music goes where nothing happens, how far it rises on a drop, and the breath before one. */
-export const MOOD = { calm: -4, drop: 2.5, breath: -15 } as const;
+/** `stop`: under a second look and a held picture. */
+export const MOOD = { calm: -3, drop: 3, breath: -15, stop: -9 } as const;
 /** Seconds in which it swells before a kill and sinks again behind it, how long a drop stays, how long the end takes. */
 const SWELL = 4.5, SINK = 8, STAY = 9, OPENING = 6, FINISH = 2.6;
 /** How the music follows: a gain at every border of a hop, and how dark it is there, 0 open to 1. `beats`: seconds of a beat at every drop. */
-export function follow({ seconds, kills }: Pick<Story, 'seconds' | 'kills'>, drops: readonly number[], beats: readonly number[], borders: number): { level: Float32Array; dark: Float32Array } {
+export function follow({ seconds, kills, hello = 0, stops = [] }: Pick<Story, 'seconds' | 'kills' | 'hello' | 'stops'>, drops: readonly number[], beats: readonly number[], borders: number): { level: Float32Array; dark: Float32Array } {
   const level = new Float32Array(borders), dark = new Float32Array(borders), strong = new Float32Array(borders), at = (t: number) => t * RATE / HOP;
   const paint = (out: Float32Array, from: number, to: number, value: (t: number) => number) => { for (let i = Math.max(0, Math.ceil(at(from))); i < Math.min(borders, at(to)); i++) out[i] = Math.max(out[i], value(i * HOP / RATE)); };
-  paint(dark, 0, OPENING, t => soft((OPENING - t) / 3));
+  paint(dark, 0, hello + OPENING, t => soft((hello + OPENING - t) / 3));
   for (const k of kills) { paint(dark, k - SWELL, k, t => soft((t - k) / SWELL + 1)); paint(dark, k, k + SINK, t => soft(1.4 - 1.4 * (t - k) / SINK)); }
   for (const d of drops) paint(strong, d, d + STAY, t => soft((STAY - t + d) / 4));
   for (let i = 0; i < borders; i++) { const e = dark[i]; level[i] = gain(MOOD.calm * (1 - e) + MOOD.drop * strong[i]) * soft((seconds - i * HOP / RATE) / FINISH); dark[i] = 1 - e; }
+  // Like under water while the film stands, and all of it back at once when it goes on.
+  for (const { from, to } of stops) for (let i = Math.max(0, Math.ceil(at(from))); i < Math.min(borders, at(to)); i++) { const t = i * HOP / RATE, s = soft((t - from) / .15) * soft((to - t) / .05); level[i] *= gain(MOOD.stop * s); dark[i] = Math.max(dark[i], s); }
   drops.forEach((d, n) => { const long = Math.min(.6, Math.max(.3, beats[n] || .45)), low = gain(MOOD.breath); for (let i = Math.max(0, Math.ceil(at(d - long))); i < Math.min(borders, at(d)); i++) { const t = (d - i * HOP / RATE); level[i] *= low + (1 - low) * soft((t - long + .08) / .08); } });
   return { level, dark };
 }

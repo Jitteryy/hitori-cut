@@ -6,8 +6,9 @@ import type { Guns } from '../auto/sound/reel-sound';
 import { shotSeconds, type Shot, type Spoken, type YouTubeProject } from './contracts';
 import { balance, blend, createColour, createEar, createLimiter, createRoom, cueSound, edgeGain, gain, HOP, lay, LEVEL, loudness, oneShot, RATE, resamplerFor, silence, speaking, stretch, voice, type Levels, type Stereo, type Talk } from './mix';
 import { effectCues, effectSound } from './effects-sound';
-import { montageOf } from './montage';
-import { dropsOf, follow, pieceGain, planMusic, sidestep, songOf, turnsOf, type Piece, type Song } from './score';
+import { landHits, powerOfAll, stressOf, type Hit, type Placed } from './impact';
+import { aheadOf, montageOf } from './montage';
+import { dropsOf, follow, pieceGain, planMusic, rideOf, sidestep, songOf, turnsOf, type Piece, type Song } from './score';
 import { framesOf, killMoments, type Place } from './timeline';
 
 /** Reads any place of a sound track as 48 kHz stereo and keeps only what the next block needs. Going on where the last block ended costs no new start. */
@@ -91,7 +92,7 @@ export type Track = { reader: SoundReader; seconds: number };
 /** The beat of a tune is looked for in a small copy of it: every third sample, one channel, no more than five minutes. */
 const SMALL = 3, MAPPED = 300;
 /** Listens to a tune once: how loud it is, where it really begins and ends, its bars. Null when less than two seconds of it sound. */
-async function learn({ reader, seconds }: Track, most: number, tell: (samples: number) => void): Promise<{ song: Song; level: number; readers: SoundReader[] } | null> {
+async function learn({ reader, seconds }: Track, most: number, tell: (samples: number) => void): Promise<{ song: Song; level: number; ride: Float32Array; readers: SoundReader[] } | null> {
   const size = Math.floor(Math.min(seconds * RATE, most)), ear = createEar(size), small = new Float32Array(Math.floor(Math.min(size, MAPPED * RATE) / SMALL));
   for (let at = 0; at < size; at += BLOCK) {
     const count = Math.min(BLOCK, size - at), block = silence(count), [l, r] = block;
@@ -107,7 +108,7 @@ async function learn({ reader, seconds }: Track, most: number, tell: (samples: n
   for (let i = from, sum = 0; i < to; i++) { sum += power[i] - (i - from >= wide ? power[i - wide] : 0); if (i - from >= wide && sum / wide < least) { const at = (i - wide) * HOP / RATE, end = i * HOP / RATE, last = silent.at(-1); if (last && at - last.to < 4) last.to = end; else silent.push({ from: at, to: end }); } }
   // A tune without a beat simply goes round.
   try { map = mapMusic([small, small], RATE / SMALL); } catch { /* Too short for a map. */ }
-  return { song: songOf(map, from * HOP / RATE, Math.min(size, to * HOP) / RATE, silent), level: gain(Math.min(16, Math.max(-30, LEVEL.music - whole))), readers: [reader, reader.twin()] };
+  return { song: songOf(map, from * HOP / RATE, Math.min(size, to * HOP) / RATE, silent), level: gain(Math.min(16, Math.max(-30, LEVEL.music - whole))), ride: rideOf(power, whole), readers: [reader, reader.twin()] };
 }
 /** The shot that brought a kill down stands out, and the ones of a burst are never all alike. */
 export function accents(shots: readonly { time: number; gain: number }[], kills: readonly number[]): number[] {
@@ -124,7 +125,8 @@ export type Game = ReadonlyMap<string, SoundReader | null> | { shots: readonly R
  */
 export async function openMixer(project: YouTubeProject, places: readonly Place[], game: Game, said: readonly Said[], music: SoundReader | null, musicSeconds: number, onHeard: (share: number) => void, /** More tunes: another one for another match. */ more: readonly Track[] = []): Promise<Mixer> {
   const length = Math.round(framesOf(places) * RATE / project.fps), hops = Math.ceil(length / HOP), clean = 'shots' in game ? game : null, tracks = 'shots' in game ? new Map<string, SoundReader | null>() : game;
-  const pieces = gamePieces(places, project.fps).filter(p => tracks.get(p.place.shot.sourceId)), kills = killMoments(places), fired = clean?.shots.map(({ time, gun, gain: own = 0 }) => ({ time, gun, gain: gain(own) }));
+  const early = (aheadOf(places) ?? []).map(k => (k - places[0].shot.from) / places[0].shot.speed), hello = early.length ? places[1].start : 0;
+  const pieces = gamePieces(places, project.fps).filter(p => tracks.get(p.place.shot.sourceId)), kills = [...early, ...killMoments(places)], fired = clean?.shots.map(({ time, gun, gain: own = 0 }) => ({ time, gun, gain: gain(own) }));
   if (fired) accents(fired, kills).forEach((g, i) => { fired[i].gain = g; });
   const readGame = async (at: number, count: number, out: Stereo) => {
     if (clean) { playShots(out[0], fired!, clean.guns.sprite, clean.guns.kit, 1, at); out[1].set(out[0]); return; }
@@ -155,24 +157,25 @@ export async function openMixer(project: YouTubeProject, places: readonly Place[
   const songs: NonNullable<Awaited<ReturnType<typeof learn>>>[] = [];
   let listened = length;
   for (const tune of tunes) { const song = await learn(tune, most, count => { listened += count; onHeard(Math.min(1, listened / total)); }); if (song) songs.push(song); }
-  const film = length / RATE, effects = montageOf(project, places), starts = places.flatMap((p, i) => i && p.shot.sourceId !== places[i - 1].shot.sourceId ? [p.start] : []);
+  const film = length / RATE, effects = montageOf(project, places), starts = places.flatMap((p, i) => i && (p.shot.sourceId !== places[i - 1].shot.sourceId || p.start === hello) ? [p.start] : []);
   // The largest hits of the picture are the largest ones of the music, and without effects every kill may be one.
   const tops = effects.length ? effects.flatMap(e => e.kind === 'punch' && e.why !== 'word' ? [{ at: e.at, power: e.power }] : []) : kills.map((at, i) => ({ at, power: i && at - kills[i - 1] < 4 ? .9 : .7 }));
   const turns = turnsOf({ seconds: film, starts, kills }), drops = songs.length ? dropsOf({ seconds: film, tops }, turns) : [], stretches: { piece: Piece; reader: SoundReader }[] = [], turn = songs.map(() => 0);
-  if (songs.length) for (const piece of planMusic({ seconds: film }, songs.map(s => s.song), turns, drops)) stretches.push({ piece, reader: songs[piece.song].readers[turn[piece.song]++ % 2] });
+  if (songs.length) for (const piece of planMusic({ seconds: film, hello }, songs.map(s => s.song), turns, drops)) stretches.push({ piece, reader: songs[piece.song].readers[turn[piece.song]++ % 2] });
   const readMusic = async (at: number, count: number, out: Stereo) => {
     for (const { piece, reader } of stretches) {
-      const start = Math.round(piece.at * RATE), from = Math.max(at, start), to = Math.min(at + count, start + Math.round(piece.seconds * RATE)), { level } = songs[piece.song];
+      const start = Math.round(piece.at * RATE), from = Math.max(at, start), to = Math.min(at + count, start + Math.round(piece.seconds * RATE)), { level, ride } = songs[piece.song], first = Math.round(piece.from * RATE) - start;
       if (from >= to) continue;
       const part = silence(to - from);
-      await reader.read(Math.round(piece.from * RATE) + from - start, to - from, part, 0);
-      for (let i = 0; i < to - from; i++) { const g = level * pieceGain(piece, (from + i - start + .5) / RATE); out[0][from - at + i] += part[0][i] * g; out[1][from - at + i] += part[1][i] * g; }
+      await reader.read(first + from, to - from, part, 0);
+      for (let i = 0; i < to - from; i++) { const h = (first + from + i) / HOP, n = Math.floor(h), a = ride[n] ?? 1, g = level * (a + ((ride[n + 1] ?? a) - a) * (h - n)) * pieceGain(piece, (from + i - start + .5) / RATE); out[0][from - at + i] += part[0][i] * g; out[1][from - at + i] += part[1][i] * g; }
     }
   };
 
   // Phrases are made ready one after another and forgotten; the second time they come out the same.
   const lines = project.narration.flatMap(line => { const own = said.find(s => s.id === line.id); return own?.pcm.size ? [{ start: Math.round(line.at * RATE), own }] : []; });
-  const say = async ({ rate, pcm }: Said) => voice(new Float32Array(await pcm.arrayBuffer()), rate);
+  const stress = new Map(lines.map(({ start, own }) => [own, gain(stressOf({ at: start / RATE, seconds: own.pcm.size / 4 / own.rate }, kills))]));
+  const say = async (own: Said) => { const sound = voice(new Float32Array(await own.pcm.arrayBuffer()), own.rate), g = stress.get(own) ?? 1; for (let i = 0; i < sound.length; i++) sound[i] *= g; return sound; };
   const talk: Talk[] = [], speech = new Float32Array(hops);
   for (const { start, own } of lines) {
     const sound = await say(own), listener = createEar(sound.length);
@@ -185,15 +188,18 @@ export async function openMixer(project: YouTubeProject, places: readonly Place[
   const extra = effectCues(effects, project.narration), near = (at: number, ...kinds: string[]) => extra.some(e => kinds.includes(e.kind) && Math.abs(e.at - at) < .35), speaks = (from: number, to: number) => talk.some(t => t.at < to && t.at + t.seconds > from);
   // A drop is led in when nobody speaks before it, and another match begins with something deep.
   const lead = drops.filter(at => !near(at, 'riser') && !speaks(at - 1.4, at)).map(at => ({ kind: 'riser' as const, at, gain: .8 })), deep = starts.filter(at => !near(at, 'boom', 'slam')).map(at => ({ kind: 'boom' as const, at, gain: speaks(at, at + .6) ? .4 : .7 }));
-  const cues = [
+  const loose: Placed[] = [
     ...project.cues.filter(c => !(c.kind === 'whoosh' && near(c.at, 'whip')) && !(c.kind === 'hit' && near(c.at, 'boom', 'slam'))).map(({ kind, at, gain }) => ({ ...cueSound(kind), at, gain })),
     ...[...extra, ...lead, ...deep].map(({ kind, at, gain }) => ({ ...effectSound(kind), at, gain })),
-  ].map(({ sound, lead, at, gain }) => ({ sound, start: Math.round(at * RATE) - lead, gain }));
-  const heard = ear.heard(), share = speaking(talk, hops + 1), { level, dark } = follow({ seconds: film, kills }, drops, drops.map(at => { const p = stretches.find(s => Math.abs(s.piece.at - at) < .02); return p ? songs[p.piece.song].song.beat : 0; }), hops + 1);
+  ].map(({ sound, lead, at, gain }) => ({ sound, start: Math.round(at * RATE) - lead, at, gain }));
+  // How large a kill is says the picture; one that has nothing there is an ordinary one.
+  const hits: Hit[] = kills.map(at => ({ at, power: Math.max(.3, ...effects.filter(e => Math.abs(e.at - at) < .1 && e.kind !== 'goal' && e.kind !== 'road').map(e => e.power)) }));
+  let cues = loose;
+  const heard = ear.heard(), share = speaking(talk, hops + 1), { level, dark } = follow({ seconds: film, kills, hello, stops: places.filter(p => p.shot.again || p.shot.hold !== undefined).map(p => ({ from: p.start, to: p.start + p.seconds })) }, drops, drops.map(at => { const p = stretches.find(s => Math.abs(s.piece.at - at) < .02); return p ? songs[p.piece.song].song.beat : 0; }), hops + 1);
   sidestep(level, [...[...extra, ...deep].filter(c => c.kind === 'boom' || c.kind === 'slam').map(c => ({ at: c.at, by: 5 * Math.min(1, c.gain + .3) })), ...(fired ?? []).map(s => ({ at: s.time, by: 2.5 }))]);
-  const levels = balance({ hops, game: heard, owner, wanted, gameUnder: project.gameUnder, ...(fired ? { shot: oneShot(heard.power, fired) } : {}), music: songs.length && project.music ? { loudness: LEVEL.music, ...project.music, level } : null, talk, speech });
+  const levels = balance({ hops, game: heard, owner, wanted, gameUnder: project.gameUnder, ...(fired ? { shot: oneShot(heard.power, fired) } : {}), music: songs.length && project.music ? { loudness: LEVEL.music, ...project.music, level } : null, talk, speech, short: under => powerOfAll(cues = landHits(hits, loose, under), hops) });
 
-  const limiter = createLimiter(length), front = createLimiter(length), colour = createColour(share, dark), room = createRoom(sample => starts.filter(s => s * RATE <= sample).length);
+  const limiter = createLimiter(length), front = createLimiter(length), colour = createColour(share, dark), aside = createColour(share), room = createRoom(sample => starts.filter(s => s * RATE <= sample).length);
   const spoken = new Map<Said, Float32Array>();
   let position = 0;
   return {
@@ -203,6 +209,8 @@ export async function openMixer(project: YouTubeProject, places: readonly Place[
       const at = position, count = Math.min(BLOCK, length - at), out = silence(count), raw = silence(count), voices = silence(count);
       await readGame(at, count, raw); blend(out, raw, levels.game, at);
       if (clean) room(out, at);
+      for (const { sound, start, gain } of cues) lay(out, at, sound, start, gain);
+      aside(out, at);
       if (levels.music) { raw[0].fill(0); raw[1].fill(0); await readMusic(at, count, raw); colour(raw, at); blend(out, raw, levels.music, at); }
       for (const [i, { start, own }] of lines.entries()) {
         if (start >= at + count || start + talk[i].seconds * RATE <= at) { if (start < at) spoken.delete(own); continue; }
@@ -210,7 +218,6 @@ export async function openMixer(project: YouTubeProject, places: readonly Place[
         if (!sound) spoken.set(own, sound = await say(own));
         lay(voices, at, sound, start);
       }
-      for (const { sound, start, gain } of cues) lay(out, at, sound, start, gain);
       for (const channel of [...out, ...voices]) for (let i = 0; i < count; i++) channel[i] *= levels.whole;
       position += count;
       // First the rest makes room for the voice, then the sum is held under the ceiling.

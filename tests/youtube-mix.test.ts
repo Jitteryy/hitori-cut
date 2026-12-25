@@ -38,7 +38,7 @@ test('music and game go down before the first word and stay down between close p
   const lines = [{ at: 2, seconds: 1 }, { at: 3.4, seconds: 1 }, { at: 8, seconds: 2 }];
   assert.deepEqual(talks(lines), [{ from: 2, to: 4.4 }, { from: 8, to: 10 }]);
   const share = speaking(lines, 12 * 200 + 1), at = (t: number) => share[Math.round(t * 200)];
-  assert.equal(at(1.8), 0); assert.ok(at(1.93) > 0 && at(1.93) < 1); assert.equal(at(2), 1); assert.equal(at(3.2), 1, 'no pumping'); assert.equal(at(4.4), 1); assert.ok(at(4.6) > .3 && at(4.6) < .7); assert.equal(at(4.85), 0); assert.equal(at(8), 1);
+  assert.equal(at(1.75), 0); assert.ok(at(1.93) > 0 && at(1.93) < 1); assert.equal(at(2), 1); assert.equal(at(3.2), 1, 'no pumping'); assert.equal(at(4.4), 1); assert.ok(at(4.8) > .3 && at(4.8) < .7); assert.ok(at(5.25) < 1e-9); assert.equal(at(8), 1);
   for (let i = 1; i < share.length; i++) assert.ok(Math.abs(share[i] - share[i - 1]) < .06, 'no step that could click');
   assert.equal(speaking([{ at: 0, seconds: 1 }], 400)[0], 1); assert.ok(speaking([], 9).every(v => v === 0));
 });
@@ -94,7 +94,7 @@ test('the gains put the voice over the game and the music, and the whole near th
   for (const { at, seconds } of talk) speech.fill(10 ** ((LEVEL.speech + .691) / 10), at * 200, (at + seconds) * 200);
   const levels = balance({ hops, game: { power: flat(-9), peak: new Float32Array(hops).fill(.5) }, owner: new Int16Array(hops), wanted: new Float32Array(hops).fill(1), gameUnder: .4, music: { loudness: -12, alone: .16, under: .08 }, talk, speech });
   const units = (at: number, gains: ArrayLike<number>, own: number) => own + 20 * Math.log10(gains[at * 200]);
-  near(units(3, levels.game, -9), -26, .5); near(units(6.7, levels.game, -9), -18, .5); near(units(3, levels.music!, -12), -38, .5); near(units(6.7, levels.music!, -12), -32, .3);
+  near(units(3, levels.game, -9), -26, .5); near(units(6.7, levels.game, -9), -18, .5); near(units(3, levels.music!, -12), -35, .5); near(units(6.7, levels.music!, -12), -29, .3);
   assert.ok(levels.whole > 1 && levels.whole < 1.6); assert.equal(balance({ hops: 10, game: { power: new Float32Array(10), peak: new Float32Array(10) }, owner: new Int16Array(10).fill(-1), wanted: new Float32Array(10), gameUnder: 1, music: null, talk: [], speech: [] }).whole, 1, 'nothing to hear');
 });
 

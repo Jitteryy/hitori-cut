@@ -1,5 +1,5 @@
 import type { Grade } from '../grade';
-import type { Borders } from './borders';
+import { GAME_LINE, STATUS_LINE, type Borders } from './borders';
 import type { Area } from './events';
 import type { Range } from './shots';
 
@@ -19,6 +19,8 @@ export type Names = {
   lone?: number;
   /** Only from a look at the whole width: where somebody's words stay in the picture, as shares of the recording. */
   stays?: Area[];
+  /** Only from a look at the whole width: small green lines of another cheat in a lower corner, as shares of the recording. They are small enough to be covered. */
+  covers?: Area[];
   /** Black bars of the recording above and below the game, as shares of its height. Not part of a look at the whole width. */
   bars?: Bars;
   /** The light of every piece that was looked at, by the time it starts at. */
@@ -45,6 +47,8 @@ const UPPER = .35, MAP = .6;
 const EDGE = 28;
 /** Something that is there in fewer pieces is a message of the game or a line of the story. */
 const LASTING = .6;
+/** Cheats write their status in pure green. The game has nothing of that colour but the sign of a way out right under the compass; grass and smoke are far from it. */
+const GREEN = 50;
 /** With more than this standing still around the crosshair nobody moved, and the piece says nothing. */
 const STILL = .05;
 
@@ -61,9 +65,17 @@ export function windowsOf(width: number, height: number): { x: number; width: nu
 /** The moments to look at inside one piece. */
 export const momentsOf = ({ start, end }: Range): number[] => Array.from({ length: LOOKS_A_PIECE }, (_, i) => start + (end - start) * (i + .5) / LOOKS_A_PIECE);
 
+/** Every window has its own shares: these are the ones of the recording. */
+export function placed(names: Names, places: readonly { x: number; width: number }[], width: number): Names {
+  const whole = (list: readonly Area[]): Area[] => list.map(({ left, right, ...rest }) => { const n = Math.floor(left / 2), { x, width: wide } = places[n], at = (v: number) => (x + (v - n * 2) * wide) / width; return { left: at(left), right: at(right), ...rest }; });
+  return { ...names, ...(names.stays ? { stays: whole(names.stays) } : {}), ...(names.covers ? { covers: whole(names.covers) } : {}) };
+}
+
 /** With several `windows` the picture is shown almost whole, and nothing is cut away on the word of a single piece. */
 export function createNames(windows = 1) {
   const { width, height } = WINDOW, wide = windows > 1, seen: Group[][] = [], held = Array.from({ length: windows }, () => new Uint8Array(width * height));
+  /** How often a point was not green in this piece, and the green lines of every piece, by window. */
+  const pale = held.map(sum => new Uint8Array(sum.length)), green: Group[][][] = [];
   let steady: Uint8Array[] | null = null, looks = 0, pieces = 0;
   /** What stood still in the piece that is over now. */
   const close = () => {
@@ -72,18 +84,21 @@ export function createNames(windows = 1) {
     pieces++;
     for (const [n, sum] of held.entries()) for (let i = 0; i < sum.length; i++) sum[i] += steady[n][i];
     seen.push(groups(steady[0]));
+    // One look may be a flash or a cut.
+    green.push(pale.map(misses => groups(misses.map(n => Number(n <= 1))).filter(lettered)));
     steady = null;
   };
   return {
     /** From here on the looks belong to another piece. */
-    piece(): void { close(); steady = held.map(() => new Uint8Array(width * height).fill(1)); looks = 0; },
+    piece(): void { close(); steady = held.map(() => new Uint8Array(width * height).fill(1)); looks = 0; for (const misses of pale) misses.fill(0); },
     /** WINDOW.width by WINDOW.height points, four bytes each. Every look begins with the middle window, the first one. */
     add(data: Uint8ClampedArray, window = 0): void {
       const still = steady?.[window];
       if (!still) return;
       if (!window) looks++;
-      const row = width * 4, step = (at: number, next: number) => Math.max(Math.abs(data[at] - data[next]), Math.abs(data[at + 1] - data[next + 1]), Math.abs(data[at + 2] - data[next + 2])) > EDGE;
+      const row = width * 4, misses = pale[window], step = (at: number, next: number) => Math.max(Math.abs(data[at] - data[next]), Math.abs(data[at + 1] - data[next + 1]), Math.abs(data[at + 2] - data[next + 2])) > EDGE;
       for (let y = 0, i = 0, at = 0; y < height; y++) for (let x = 0; x < width; x++, i++, at += 4) if (still[i] && !(x < width - 1 && step(at, at + 4) || y < height - 1 && step(at, at + row))) still[i] = 0;
+      for (let i = 0, at = 0; i < misses.length; i++, at += 4) if (data[at + 1] - Math.max(data[at], data[at + 2]) <= GREEN) misses[i]++;
     },
     /** `bars` are the black ones above and below the game: they are only known when everything was looked at. */
     finish(bars: Bars = { top: 0, bottom: 0 }): Names {
@@ -95,11 +110,16 @@ export function createNames(windows = 1) {
       const lists = seen.map(list => inside(list).filter(g => g.bottom > COMPASS && !(wide && marker(g)))), lone = Math.max(...lists.map(list => below(list)));
       const cut = wide ? Math.max(repeated(lists), below(lasting.filter(g => pieces > 1 && g.bottom > COMPASS && !marker(g)))) : Math.max(lone, below(lasting));
       // A little air, so that no rest of a letter stays at the edge.
-      const airy = (edge: number) => edge && Math.round((row(edge) + .003) * 1000) / 1000, low = lasting.filter(g => g.bottom > REACH && g.bottom <= BUTTONS && (g.top < UPPER ? menu(g) : foreign(g))), middle: Names = { cut: airy(cut), left: low.length > 0 };
-      if (!wide) return middle;
+      const airy = (edge: number) => edge && Math.round((row(edge) + .003) * 1000) / 1000, low = lasting.filter(g => g.bottom > REACH && g.bottom <= BUTTONS && (g.top < UPPER ? menu(g) : foreign(g)));
+      // A line of a cheat is there in most of the pieces. Now and then it jumps, so every place of it counts. At the top and at the lower edge it is cut away.
+      const lines = green.map(all => all.map(list => inside(list).filter(g => g.top > REACH && g.top + g.bottom < 2 * (1 - (wide ? GAME_LINE : STATUS_LINE))))), told = lines.filter(all => all.some(list => list.length)).length >= Math.max(2, pieces * LASTING) ? lines : [];
+      const middle: Names = { cut: airy(cut), left: low.length > 0 };
+      // A phone shows the middle only, and there nothing can be covered.
+      if (!wide) return told.length ? { ...middle, left: true } : middle;
       // Every window has its own shares; the worker knows where the windows stand.
       const stays = [low, ...sides.map(side => side.filter(g => badge(g) && g.bottom > REACH))].flatMap((list, window) => list.map(({ left, top, right, bottom }) => ({ left: left + window * 2, top: row(top), right: right + window * 2, bottom: row(bottom) })));
-      Object.assign(middle, { lone: airy(lone), ...(stays.length ? { stays } : {}) });
+      const covers = told.flatMap(all => all.flatMap((list, window) => list.map(({ left, top, right, bottom }) => ({ left: left + window * 2, top: row(top), right: right + window * 2, bottom: row(bottom) }))));
+      Object.assign(middle, { lone: airy(lone), ...(stays.length ? { stays } : {}), ...(covers.length ? { covers } : {}) });
       if (!beside.length) return middle;
       const whole: Names = { ...middle, cut: airy(Math.max(cut, ...beside.filter(g => g.bottom <= REACH).map(g => g.bottom))), left: middle.left || beside.some(g => g.bottom > REACH) };
       return nameless(middle) && !nameless(whole) ? { ...whole, beside: true } : whole;
@@ -128,6 +148,23 @@ const marker = (g: Group): boolean => g.width <= 32 && g.height <= 26 && g.botto
 function repeated(pieces: readonly (readonly Group[])[]): number {
   const again = (g: Group, i: number) => Math.max(0, ...pieces.flatMap((list, k) => k === i ? [] : list.filter(o => written(o) && Math.min(o.bottom, g.bottom) - Math.max(o.top, g.top) > .5 * Math.min(o.bottom - o.top, g.bottom - g.top) && Math.min(o.right, g.right) > Math.max(o.left, g.left)).map(o => o.bottom)));
   return Math.max(0, ...pieces.map((list, i) => below(list.flatMap(g => { if (!written(g)) return [g]; const bottom = Math.min(g.bottom, again(g, i)); return bottom > g.top ? [{ ...g, bottom }] : []; }), false)));
+}
+/** A line of small letters, or a few of them that touch: no round badge, no thin bar and no patch of one colour. */
+const lettered = (g: Group): boolean => g.width >= 24 && g.height >= 5 && g.height <= 64 && g.points >= 40 && g.dense <= .8;
+/** The crosshair, the notices and the weapons are between these; what is covered stays beside and below. */
+const SIDES = { left: .34, right: .66 }, CORNER = { width: .34, height: .32 }, AROUND = { x: .012, y: .016 };
+/** Lines in a lower corner become one small box each. In any other place they cannot be hidden, and the recording counts as one with a foreign name. All in shares of the recording. */
+export function covering({ covers: lines = [], ...names }: Names): Names {
+  if (!lines.length) return names;
+  const boxes: Area[] = [];
+  for (const line of lines) {
+    let box = { ...line };
+    for (let i = boxes.length - 1; i >= 0; i--) { const b = boxes[i]; if (b.left < box.right + .02 && b.right > box.left - .02 && b.top < box.bottom + .04 && b.bottom > box.top - .04) { box = { left: Math.min(b.left, box.left), top: Math.min(b.top, box.top), right: Math.max(b.right, box.right), bottom: Math.max(b.bottom, box.bottom) }; boxes.splice(i, 1); i = boxes.length; } }
+    boxes.push(box);
+  }
+  const small = boxes.filter(b => (b.right <= SIDES.left || b.left >= SIDES.right) && b.top >= UPPER && b.right - b.left <= CORNER.width && b.bottom - b.top <= CORNER.height), hidden = (a: Area) => small.some(b => a.left > b.left - .02 && a.right < b.right + .02 && a.top > b.top - .02 && a.bottom < b.bottom + .02);
+  const covers = small.map(b => ({ left: Math.max(0, b.left - AROUND.x), top: b.top - AROUND.y, right: Math.min(1, b.right + AROUND.x), bottom: Math.min(1, b.bottom + AROUND.y) }));
+  return { ...names, left: boxes.length > small.length || names.left && !(names.stays?.length && names.stays.every(hidden)), ...(covers.length ? { covers } : {}) };
 }
 /** The menu of another cheat that hangs below. */
 const menu = (g: Group): boolean => g.left < .7 && g.points >= 180 && g.dense >= .3 || g.left < MAP && g.points >= 230;

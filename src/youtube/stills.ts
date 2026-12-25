@@ -23,6 +23,28 @@ export function stillRanges(looks: readonly Look[], least = 3): Range[] {
   return out;
 }
 
+/** Seconds between two close looks, and between two key frames when a recording has hardly any. */
+const STEP = .5, RARE = 4;
+/** The search itself. `keys` are the times of the key frames, `look` opens the pictures at some moments. */
+export async function searchStills(keys: readonly number[], duration: number, look: (times: readonly number[]) => Promise<Look[]>): Promise<Range[]> {
+  if (duration / keys.length > 12) keys = Array.from({ length: Math.ceil(duration / RARE) }, (_, i) => i * RARE);
+  const rough = await look(keys), still: Range[] = [], reach = Math.max(4, 2 * duration / keys.length);
+  for (let i = 1; i < rough.length; i++) {
+    if (!same(rough[i - 1].grid, rough[i].grid) || still.some(s => s.start < rough[i].time && s.end > rough[i - 1].time)) continue;
+    // From here on in small steps, as far to both sides as the picture stands still.
+    let from = Math.max(0, rough[i - 1].time - reach), to = Math.min(duration, rough[i].time + reach), found: Range[] = [];
+    for (let round = 0; round < 20; round++) {
+      const times = Array.from({ length: Math.floor((to - from) / STEP) + 1 }, (_, k) => from + k * STEP);
+      found = stillRanges(await look(times));
+      const more = found.some(s => s.end > to - 1.5 * STEP) && to < duration - STEP, less = found.some(s => s.start < from + 1.5 * STEP) && from > STEP;
+      if (!more && !less) break;
+      if (more) to = Math.min(duration, to + reach); if (less) from = Math.max(0, from - reach);
+    }
+    still.push(...found);
+  }
+  return still.sort((a, b) => a.start - b.start);
+}
+
 /** Never an error: a recording that cannot be looked at this way simply keeps its loading pictures. */
 export function findStills(file: File, signal: AbortSignal): Promise<Range[]> {
   const aborted = () => new DOMException('Разбор остановлен.', 'AbortError');

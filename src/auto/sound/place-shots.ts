@@ -7,6 +7,22 @@ import type { Weapon, WeaponKind } from './weapon';
 
 /** What was seen in one piece. `from` is null when neither a counter nor flashes were there; a counter that stands still gives no bursts. */
 export type Seen = { from: 'counter' | 'flash' | null; bursts: Burst[]; weapon: Pick<Weapon, 'kind' | 'sure'> | null; /** Where the number of rounds stands, in shares of the recording. */ rounds?: Area };
+/** What was seen in a stretch of a recording. Its shots count only between `start` and `end`; the reader looks a little further for the rhythm. */
+export type Watched = { start: number; end: number; seen: Seen };
+/** Two readings may differ by a hair about a shot on their border. Heard twice it becomes one again, lost it would be missing. */
+const BORDER = .008;
+/** What was seen between two moments, from all readings that reach there. */
+export function seenIn(known: readonly Watched[], start: number, end: number): Seen {
+  const parts = known.filter(w => w.start < end && w.end > start).map(w => ({ ...w.seen, bursts: w.seen.bursts.flatMap(b => { const shots = b.shots.filter(s => s.time >= w.start - BORDER && s.time < w.end + BORDER); return shots.length ? [{ ...b, shots }] : []; }) }));
+  const from = parts.some(p => p.from === 'counter') ? 'counter' : parts.some(p => p.from) ? 'flash' : null, weapon = parts.flatMap(p => p.weapon ?? []).sort((a, b) => b.sure - a.sure)[0] ?? null, rounds = parts.find(p => p.rounds)?.rounds;
+  return { from, bursts: parts.flatMap(p => p.bursts), weapon, ...(rounds ? { rounds } : {}) };
+}
+/** The shots of a reel out of what is already known about its recordings. Null when one of them was never read. */
+export function placeKnown(pieces: readonly SoundPiece[], known: ReadonlyMap<File, readonly Watched[]>): ShotsFound | null {
+  const files = [...new Set(pieces.map(p => p.file))];
+  if (!files.length || !files.every(f => known.has(f))) return null;
+  return arrange(pieces, files.map(file => { const own = pieces.flatMap((p, i) => p.file === file ? [i] : []); return { own, seen: own.map(i => seenIn(known.get(file)!, pieces[i].start, pieces[i].start + pieces[i].duration)) }; }));
+}
 /** Two pieces that touch may both show the picture of one shot. */
 const ONE_SHOT = .035;
 

@@ -1,6 +1,6 @@
 import type { Loudness } from '../auto/gunfire';
 import type { ShotsFound, SoundPiece } from '../auto/sound/contracts';
-import { arrange, type Seen } from '../auto/sound/place-shots';
+import { arrange, seenIn, type Seen, type Watched } from '../auto/sound/place-shots';
 import type { Shot } from './contracts';
 import { goesOn, type Place } from './timeline';
 
@@ -10,8 +10,7 @@ import { goesOn, type Place } from './timeline';
  */
 
 export type Stretch = { start: number; end: number };
-/** What was seen in a stretch. Its shots count only between `start` and `end`; the reader looks a little further for the rhythm. */
-export type Watched = Stretch & { seen: Seen };
+export type { Watched };
 /** By the id of the recording. */
 export type Fire = ReadonlyMap<string, readonly Watched[]>;
 
@@ -19,12 +18,12 @@ export type Fire = ReadonlyMap<string, readonly Watched[]>;
 const fires = (shot: Shot | undefined): shot is Shot => !!shot && shot.hold === undefined && shot.sound > 0;
 /** Seconds that are read beyond a cut, a gap that is read along, the longest reading in one go, and the shortest one that may still show where the counter is. */
 const BEYOND = .05, GAP = .5, LONGEST = 20, LEAST = 4;
-/** Two readings may differ by a hair about a shot on their border. Heard twice it becomes one again, lost it would be missing. */
-const BORDER = .008;
 
 /** What is left of some stretches when others are taken away. */
 const without = <T extends Stretch>(list: readonly T[], away: readonly Stretch[]): T[] =>
   away.reduce<T[]>((rest, { start, end }) => rest.flatMap(s => [{ ...s, end: Math.min(s.end, start) }, { ...s, start: Math.max(s.start, end) }].filter(s => s.end - s.start > 1e-6)), [...list]);
+/** Long readings in pieces of an even length. */
+export const stretches = (whole: readonly Stretch[]): Stretch[] => whole.flatMap(({ start, end }) => { const n = Math.ceil((end - start) / LONGEST), step = (end - start) / n; return Array.from({ length: n }, (_, i) => ({ start: start + i * step, end: i === n - 1 ? end : start + (i + 1) * step })); });
 /** What still has to be read for these shots, in the order of every recording. A moment that is shown twice is read once. */
 export function unread(shots: readonly Shot[], known: Fire): Map<string, Stretch[]> {
   const all = new Map<string, Stretch[]>();
@@ -34,7 +33,7 @@ export function unread(shots: readonly Shot[], known: Fire): Map<string, Stretch
       return without([whole], known.get(id) ?? []).map(({ start, end }) => { const from = Math.max(whole.start, Math.min(start, end - LEAST)); return { start: from, end: Math.min(whole.end, Math.max(end, from + LEAST)) }; });
     }).sort((a, b) => a.start - b.start), whole: Stretch[] = [];
     for (const s of open) { const last = whole.at(-1); if (last && s.start - last.end < GAP) last.end = Math.max(last.end, s.end); else whole.push({ ...s }); }
-    const parts = whole.flatMap(({ start, end }) => { const n = Math.ceil((end - start) / LONGEST), step = (end - start) / n; return Array.from({ length: n }, (_, i) => ({ start: start + i * step, end: i === n - 1 ? end : start + (i + 1) * step })); });
+    const parts = stretches(whole);
     if (parts.length) all.set(id, parts);
   }
   return all;
@@ -42,13 +41,6 @@ export function unread(shots: readonly Shot[], known: Fire): Map<string, Stretch
 /** New readings only fill what was not known: a short one may miss the counter that a longer one has found. So no shot is known twice either. */
 export function learn(known: readonly Watched[], fresh: readonly Watched[]): Watched[] {
   return [...known, ...without(fresh, known)].sort((a, b) => a.start - b.start);
-}
-
-/** What was seen between two moments, from all readings that reach there. */
-function seenIn(known: readonly Watched[], start: number, end: number): Seen {
-  const parts = known.filter(w => w.start < end && w.end > start).map(w => ({ ...w.seen, bursts: w.seen.bursts.flatMap(b => { const shots = b.shots.filter(s => s.time >= w.start - BORDER && s.time < w.end + BORDER); return shots.length ? [{ ...b, shots }] : []; }) }));
-  const from = parts.some(p => p.from === 'counter') ? 'counter' : parts.some(p => p.from) ? 'flash' : null, weapon = parts.flatMap(p => p.weapon ?? []).sort((a, b) => b.sure - a.sure)[0] ?? null;
-  return { from, bursts: parts.flatMap(p => p.bursts), weapon };
 }
 
 /**

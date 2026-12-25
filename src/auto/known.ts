@@ -17,7 +17,7 @@ export const RULES = 5;
 const KINDS: readonly FightKind[] = ['elimination', 'knock', 'action', 'unclear'];
 const LIBRARY = 'https://raw.githubusercontent.com/Jitteryy/hitori-cut/metro-fights/fights.json';
 
-const short = (v: number, digits = 2) => Math.round(v * 10 ** digits) / 10 ** digits;
+export const short = (v: number, digits = 2) => Math.round(v * 10 ** digits) / 10 ** digits;
 /** One clip as short lists of numbers. */
 export function packFacts({ duration, width, height, fps, clutter, words, shots, jumps, light, events, score, names }: Facts): unknown {
   const ranges = (list: readonly Range[]) => list.map(r => [short(r.start), short(r.end)]);
@@ -49,8 +49,8 @@ export function asCounted(scan: Scan, facts: Facts | undefined): Scan | undefine
 }
 
 const number = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && v >= min && v <= max;
-const list = (v: unknown, most: number): unknown[] => { if (!Array.isArray(v) || v.length > most) throw new Error('list'); return v; };
-const need = (v: unknown, min: number, max: number): number => { if (!number(v, min, max)) throw new Error('number'); return v; };
+export const list = (v: unknown, most: number): unknown[] => { if (!Array.isArray(v) || v.length > most) throw new Error('list'); return v; };
+export const need = (v: unknown, min: number, max: number): number => { if (!number(v, min, max)) throw new Error('number'); return v; };
 function readFacts(id: string, value: unknown): Facts {
   const { d, w, h, f, c, q, n, o, s, j, l, e, v, b } = value as Record<string, unknown>, duration = need(d, 1, 700), at = (v: unknown) => need(v, 0, duration + 1);
   const ranges = (v: unknown): Range[] => list(v, 400).map(r => { const [start, end] = list(r, 2); return { start: at(start), end: at(end) }; });
@@ -66,11 +66,13 @@ function readFacts(id: string, value: unknown): Facts {
     }),
   };
 }
+/** The name of a clip of the feed. */
+export const ENTRY = /^3x[a-z0-9]{13}$/;
 /** A damaged clip is left out: the page then simply knows nothing about it. */
 export function parseFacts(value: unknown): Map<string, Facts> {
   const found = new Map<string, Facts>(), clips = (value as { version?: unknown; clips?: unknown } | null)?.version === 1 ? (value as { clips?: unknown }).clips : null;
   if (clips && typeof clips === 'object') for (const [id, row] of Object.entries(clips).slice(-3000)) {
-    if (!/^3x[a-z0-9]{13}$/.test(id) || !row || typeof row !== 'object' || !('e' in row)) continue;
+    if (!ENTRY.test(id) || !row || typeof row !== 'object' || !('e' in row)) continue;
     try { found.set(id, readFacts(id, row)); } catch { /* The clip stays unknown. */ }
   }
   return found;

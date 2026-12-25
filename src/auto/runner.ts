@@ -9,7 +9,7 @@ import { KitProblem, kitVolumes, type Kit, type KitFiles, type VoiceKit } from '
 import { asCounted, withSight, type Facts } from './known';
 import { addReel, addUnsuitable, addUsed, alreadyUsed, avoidedClips, countRatings, forgetRatings, linkedClips, poorClips, toggleComplaint, usedClips, type Complaint, type Memory, type Unsuitable } from './memory';
 import { BATCH, BATCHES, shortlist } from './pick';
-import { confirmed, differs, DRAFT_TASTES, familiar, grounded, planEdits, shortage, type AutoEdit, type Footage, type Shown, type Taste } from './plan';
+import { confirmed, differs, DRAFT_TASTES, familiar, grounded, planEdits, pushBefore, shortage, type AutoEdit, type Footage, type Shown, type Taste } from './plan';
 import { rulesFrom, type Rules } from './ratings';
 import type { Trace } from './reposts';
 import { nameless, type Names } from './names';
@@ -290,7 +290,7 @@ export function createRunner(deps: Deps) {
     const { phrase, title } = chooseTitle(kit.phrases, seen, state.memory.reels.map(r => r.phrase), state.memory.reels.length);
     const { on, headings, ...texts } = kit.invite, invite = on ? chooseHeading(headings, state.memory.reels.flatMap(r => r.invite ?? [])) : undefined;
     const outro = invite === undefined ? undefined : { seconds: inviteSeconds(opened.voice.words, length), heading: invite, ...texts };
-    const edit = lit(counter ? markKills(planned) : planned, names.light);
+    const aimed = outro ? pushBefore(planned, length - outro.seconds) : planned, edit = lit(counter ? markKills(aimed) : aimed, names.light);
     const told = outro ? accentInvitation(opened.voice.words, length - outro.seconds) : opened.voice.words;
     const words = steadyWords(told, opened.voice.duration).map(({ accent, ...word }) => accent && rules.accents ? { ...word, accent } : word);
     const voice: Voice = { ...opened.voice, words };

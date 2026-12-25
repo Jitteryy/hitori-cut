@@ -196,13 +196,23 @@ function build(order: readonly Scene[], frames: number, fps: number, taste: Tast
     const start = Math.max(0, scene.first - parts[i].lead);
     return { id: `auto-${i + 1}`, sourceId: scene.sourceId, start: Math.round(start * 1e6) / 1e6, duration: count / fps, score: Math.round(scene.strength * 1000), reason: 'motion' };
   });
-  const last = order[order.length - 1], final = segments[segments.length - 1], hit = last.events[last.events.length - 1];
-  if (taste.punch && order.length > 1 && hit.kind !== 'action') {
-    const at = Math.max(final.start + .2, Math.min(hit.action, hit.result - .06));
-    if (final.start + final.duration - at > .35) final.punch = { at: Math.round(at * 1e4) / 1e4, scale: PUNCH };
-  }
+  if (taste.punch && order.length > 1) segments[segments.length - 1].punch = pushFor(order[order.length - 1], segments[segments.length - 1]);
   const events = order.flatMap(s => s.events), count = (kind: FightEvent['kind']) => events.filter(e => e.kind === kind).length;
   return { segments, scenes: [...order], eliminations: count('elimination'), knocks: count('knock'), guesses: count('action'), payoff: parts[0].lead, signature: order.map(s => s.key).join('|'), score };
+}
+
+/** A small push into the picture at the last hit of a scene. */
+function pushFor(scene: Scene, piece: Segment): Segment['punch'] {
+  const hit = scene.events[scene.events.length - 1], at = Math.max(piece.start + .2, Math.min(hit.action, hit.result - .06));
+  return hit.kind !== 'action' && piece.start + piece.duration - at > .35 ? { at: Math.round(at * 1e4) / 1e4, scale: PUNCH } : undefined;
+}
+/** The one push goes to the strongest scene that ends before `until`: over the last seconds the invitation asks for the attention. */
+export function pushBefore(edit: AutoEdit, until: number): AutoEdit {
+  if (!edit.segments.some(s => s.punch)) return edit;
+  let passed = 0;
+  const found = edit.segments.map((piece, i) => { const scene = edit.scenes[i], at = passed + scene.last - piece.start; passed += piece.duration; return { i, at, strength: scene.strength, punch: i ? pushFor(scene, piece) : undefined }; }).filter(f => f.punch && f.at < until - .2).sort((a, b) => b.strength - a.strength)[0];
+  if (!found) return edit;
+  return { ...edit, segments: edit.segments.map(({ punch: _, ...piece }, i) => i === found.i ? { ...piece, punch: found.punch } : piece) };
 }
 
 /** The price of showing one result twice. */

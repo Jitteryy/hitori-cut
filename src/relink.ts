@@ -10,7 +10,7 @@ export function findSavedSource(saved:readonly SavedSource[],file:Pick<File,'nam
   const matches=saved.filter(compatible);return matches.length===1?matches[0]:undefined;
 }
 /** Browsers measure one file some hundredths of a second apart. The pieces were cut by the length in the project, so a recording takes that one back. */
-const sameLength=(saved:SavedSource,measured:number)=>Math.abs(saved.duration-measured)<=.15;
+const APART=.15,sameLength=(saved:SavedSource,measured:number)=>Math.abs(saved.duration-measured)<=APART;
 
 /** Recordings on the desk that belong to an opened project, in its order. */
 export function projectSources<T extends VideoSource>(desk:readonly T[],saved:readonly SavedSource[]):T[]{
@@ -21,9 +21,10 @@ export function projectSources<T extends VideoSource>(desk:readonly T[],saved:re
   return saved.flatMap(item=>found.find(source=>source.id===item.id)??[]);
 }
 
-/** A copy kept with a project is the same file. Its sound may outlast the picture, so only a file that ends before its pieces do is refused. */
+/** A copy kept with a project is the same file. Its sound may outlast the picture, so only a file that ends before its pieces do is refused.
+ * What was near enough to be added to the project has to be near enough to open it again. */
 export function coversPieces(id:string,pieces:readonly Segment[],measured:number):boolean{
-  return pieces.every(piece=>piece.sourceId!==id||piece.start+piece.duration<=measured+.05);
+  return pieces.every(piece=>piece.sourceId!==id||piece.start+piece.duration-measured<=APART+1e-9);
 }
 
 /** The main sound of a draft in the library: by its id, or by its name when only one sound has that name. */

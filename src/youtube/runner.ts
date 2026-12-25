@@ -340,7 +340,7 @@ export function createFilmRunner(deps: Deps) {
     // Every press has another order, so what an earlier try has fetched already would hardly come up again.
     const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips.sort((a, b) => Number(behind.has(a.clip.id)) - Number(behind.has(b.clip.id)) || (a.last ?? 0) - (b.last ?? 0) || Number(files.has(b.clip.id)) - Number(files.has(a.clip.id)))];
     const material: Material[] = [], names = new Map<string, Names>(), again = new Set<string>(), failed = new Set<string>(), silent: string[] = [], rest = new AbortController(), running = AbortSignal.any([signal, rest.signal]);
-    let have = 0, live = 0, tried = 0, /** Failures since the last file came down. */ row = 0, offline = false, received = false, share = 0;
+    let have = 0, live = 0, tried = 0, /** Failures since the last file came down. */ row = 0, offline = false, share = 0;
     const traces = [...before].flatMap(([id, at]) => { const facts = known.get(id); return facts ? [{ at, trace: traceOf(facts) }] : []; });
     /** A repost under another ID is the clip that was shown: it waits until the new ones are over. */
     const pick = () => {
@@ -382,7 +382,8 @@ export function createFilmRunner(deps: Deps) {
         failed.add(clip.id); missed.set(clip.id, deps.now());
         return null;
       }
-      if (!item.held) { received = true; row = 0; missed.delete(clip.id); }
+      // The source is well, so whatever it refused before is gone: for a day nobody asks for it. The last ones may only have met a bad moment.
+      if (!item.held) { row = 0; missed.delete(clip.id); for (const id of silent.splice(0)) note({ id, at: deps.now(), why: 'file' }); }
       const useless = () => { files.delete(clip.id); return null; };
       // The connection has nothing to do while this clip is looked through.
       if (!item.whole && live + hoped(clip) < GATHER && material.length + 1 < LIMITS.recordings) ahead = load();
@@ -417,7 +418,7 @@ export function createFilmRunner(deps: Deps) {
         if (item.whole || live >= GATHER || material.length >= LIMITS.recordings) break;
       }
     } finally { rest.abort(); }
-    for (const id of silent) note({ id, at: deps.now(), why: received ? 'file' : 'busy' });
+    for (const id of silent) note({ id, at: deps.now(), why: 'busy' });
     // What is here already waits for the next try: a short film would only hide that the connection was lost.
     if (have < WHOLE.film && row > 2 || have < WHOLE.film / 4 && failed.size > 2) throw stop('download', offline ? 'Ролики не скачались: нет связи с Kuaishou. Проверь интернет и нажми ещё раз.' : 'Ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже.', 'retry');
     if (have < WHOLE.film / 4) {

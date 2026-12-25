@@ -150,6 +150,13 @@ test('clips that never come down do not stand in the way for ever, and the film 
   assert.ok(tries < 4, `${tries} tries`); assert.match(w.runner.get().film!.notes.join(), /^Чистых роликов хватило только на [67]:\d\d, ещё 4 не скачались, поэтому видео короче 10 минут\.$/);
 });
 
+test('a source that begins to refuse does not take the rest of the feed away for a day', async () => {
+  // The third file is gone. After the sixth nothing is given any more.
+  let asked = 0; const ids: string[] = [], w = world(plenty(), { download: async c => { ids.push(c.id); asked++; if (asked === 3 || asked > 6) throw new Error('Kuaishou больше не отдаёт этот ролик.'); return file(c.id); } });
+  assert.equal(await w.runner.make(CHOICE), false); assert.match(w.runner.get().problem!.text, /Kuaishou не отдаёт файлы/); assert.equal(asked, 10);
+  assert.deepEqual(w.memory().unsuitable.map(u => [u.id, u.why]), [[ids[2], 'file'], ...ids.slice(6).map(id => [id, 'busy'])]);
+  asked = -Infinity; assert.equal(await w.runner.make(CHOICE), true); assert.deepEqual(w.runner.get().film!.notes, []);
+});
 test('after a stop the next film begins with the clips that are here already', async () => {
   let stops = 1, time = 1_798_000_000_000; const asked: string[] = [], now = () => time += 700, w = world(plenty(), { now, download: async c => { asked.push(c.id); return file(c.id); } });
   w.runner.subscribe(() => { if (stops && asked.length === 5 && w.runner.get().job?.stage === 'scan') { stops--; w.runner.cancel(); } });

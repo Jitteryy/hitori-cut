@@ -52,6 +52,10 @@ export function closeUp(width: number, height: number, trim = 0): { x: number; y
   return { x: (width - wide) / 2, y: top, width: wide, height: tall };
 }
 
+/** The mark of the shop. A cover without it is better than none. */
+export const markOf = (signal: AbortSignal, load: (signal?: AbortSignal) => Promise<Uint8Array<ArrayBuffer>> = loadBrandBytes, open: (file: Blob) => Promise<ImageBitmap> = createImageBitmap): Promise<ImageBitmap | null> =>
+  load(signal).then(bytes => open(new Blob([bytes], { type: 'image/png' }))).catch(() => { signal.throwIfAborted(); return null; });
+
 export async function plainCover({ project, recordings, title, facts, sight, seed }: CoverOrder, signal: AbortSignal): Promise<Blob> {
   const next = dice(seed), shots = project.shots.flatMap(s => (s.kills ?? []).map(at => ({ id: s.sourceId, at }))), places = shots.length ? shots : project.shots.map(s => ({ id: s.sourceId, at: (s.from + s.to) / 2 }));
   // Another cover of the same film looks at other kills.
@@ -78,7 +82,7 @@ export async function plainCover({ project, recordings, title, facts, sight, see
   }
   if (!best) throw new Error('Для обложки не нашлось кадра.');
   await loadSubtitleFont();
-  const logo = await createImageBitmap(new Blob([await loadBrandBytes(signal)], { type: 'image/png' })).catch(() => null);
+  const logo = await markOf(signal);
   const out = paint(best.ctx.canvas, plainWords(facts, seed, sight, title), COLOURS[Math.floor(next() * COLOURS.length)], logo);
   logo?.close();
   const blob = await new Promise<Blob | null>(done => out.canvas.toBlob(done, 'image/jpeg', .92));

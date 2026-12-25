@@ -3,8 +3,9 @@ import test from 'node:test';
 import {continuousFootage,removeClip,splitClip,trimClip,trimLimits} from '../src/clip-edit';
 import type {Segment} from '../src/contracts';
 import {joinSources,reorderSources} from '../src/edit-history';
-import {validateEditedVideo} from '../src/full-video';
+import {cutVideoRange,fullVideoSegments,validateEditedVideo} from '../src/full-video';
 import {introTitleStrip} from '../src/intro-title';
+import {DEFAULT_SETTINGS,parseProject} from '../src/project';
 import {subtitlePoseAt,subtitleStrip} from '../src/subtitles';
 
 const piece=(id:string,sourceId:string,start:number,duration:number,extra:Partial<Segment>={}):Segment=>({id,sourceId,start,duration,score:1,reason:'motion',...extra});
@@ -47,6 +48,32 @@ test('adding or removing a recording does not shuffle an arranged edit',()=>{
   assert.deepEqual(joinSources([a,b],[b,a,c],plain,fresh).map(s=>s.id),['b','a','new-c']);
   assert.deepEqual(reorderSources([a,b],arranged,0,1)?.segments.map(s=>s.id),['1','2','3','4']);
   assert.deepEqual(reorderSources([a,b],plain,0,1)?.segments.map(s=>s.id),['b','a']);
+});
+test('a recording that comes back takes free ids when cuts made meanwhile have taken its own',()=>{
+  const [a,b]=sources,save=(segments:Segment[])=>parseProject(JSON.stringify({version:1,settings:{...DEFAULT_SETTINGS,videoCuts:true},musicName:null,sources:sources.map(s=>({...s,name:s.id,size:100,lastModified:100,candidates:[]})),segments}));
+  const split=(s:Segment[],at:number)=>splitClip(sources,s,at).segments,cut=(s:Segment[],at:number)=>cutVideoRange(s,at,at+1);
+  for(const edit of [split,cut]){
+    // «Убрать» a, one more cut in b, «Вернуть» a.
+    const track=edit(fullVideoSegments(sources),20),kept=track.filter(s=>s.sourceId==='a'),left=edit(track.filter(s=>s.sourceId==='b'),10);
+    assert.equal(kept[1].id,left[1].id,'both count from one');
+    const back=joinSources([b],[a,b],left,()=>kept);
+    assert.equal(validateEditedVideo(sources,back),null);assert.deepEqual(save(back).segments,back);
+    assert.deepEqual(back.slice(2),left,'what is on the track keeps its ids');
+    assert.deepEqual(back.slice(0,2).map(s=>[s.sourceId,s.start,s.duration]),kept.map(s=>[s.sourceId,s.start,s.duration]));
+    // The same again: a goes and comes a second time.
+    const again=edit(left,4),twice=joinSources([b],[a,b],again,()=>back.slice(0,2));
+    assert.equal(validateEditedVideo(sources,twice),null);assert.equal(twice.length,5);
+  }
+});
+test('a recording taken out of an arranged edit comes back to where its pieces stood',()=>{
+  const back=(id:string,work=(left:Segment[])=>left)=>{const [gone,left]=[true,false].map(mine=>arranged.filter(s=>(s.sourceId===id)===mine));return joinSources(sources.filter(s=>s.id!==id),sources,work(left),()=>gone,arranged);};
+  for(const id of ['a','b'])assert.deepEqual(back(id),arranged);
+  // Behind the last piece of the footage it followed, whatever happened to that meanwhile.
+  assert.deepEqual(back('b',left=>splitClip(sources,left,1.5).segments).map(s=>[s.sourceId,s.start]),[['a',40],['a',41.5],['b',5],['a',10],['b',20]]);
+  assert.deepEqual(back('b',left=>trimClip(sources,left,'1','right',1).segments).map(s=>s.id),['1','2','3','4']);
+  assert.deepEqual(back('b',left=>left.slice(1)).map(s=>s.id),['2','3','4']);
+  assert.deepEqual(back('b',left=>left.slice(0,1)).map(s=>s.id),['1','2','4']);
+  assert.deepEqual(back('b',left=>[...left,piece('full-c','c',0,9)]).map(s=>s.id),['1','2','3','4','full-c']);
 });
 test('a settling caption grows a little, comes to rest and keeps its colour; the old look is untouched',()=>{
   const words=[{start:1,end:1.5,text:'раз',accent:true as const},{start:1.5,end:2,text:'два'}],style={y:.75};

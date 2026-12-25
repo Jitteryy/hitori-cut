@@ -167,6 +167,11 @@ test('after a stop the next film begins with the clips that are here already', a
   assert.equal(await few.runner.make(CHOICE), false); assert.equal(await few.runner.make(CHOICE), true); const next = few.runner.get().film!.ready.material.map(m => m.clip!.id); assert.equal(next.filter(id => !shown.includes(id)).length, 12 - shown.length);
 });
 
+test('the list shows another cover as soon as that one is kept', async () => {
+  const marks: unknown[] = [], entry = () => w.runner.get().past.at(-1)!, w = world({ one: match('one', 1) }, { cover: async () => [new Blob(['a']), new Blob(['b'])], keepCover: async () => { marks.push(w.runner.get().past.length && entry().covers); } });
+  await w.runner.files([file('one')], CHOICE); const before = entry(); assert.equal(await w.runner.recover(), true); assert.deepEqual([marks.length, marks[1]], [2, before.covers], 'not before it is there');
+  assert.equal(entry().id, before.id); assert.notEqual(entry().covers, before.covers); assert.equal(readPast(w.disk).at(-1)!.covers, entry().covers); const second = entry().covers; await w.runner.recover(); assert.notEqual(entry().covers, second);
+});
 test('new clips that did not come down are not reported as no new clips', async () => {
   let dead = false, shown: string[] = []; const w = world(plenty(14), { download: async c => { if (dead && !shown.includes(c.id)) throw new TypeError('Failed to fetch'); return file(c.id); } });
   await w.runner.make(CHOICE); shown = [...w.used()]; dead = true; assert.ok(shown.length <= 10); assert.equal(await w.runner.make(CHOICE), false); assert.equal(await w.runner.make(CHOICE), true);
@@ -192,6 +197,18 @@ test('a broken recording among good ones is left out and named, a shorter video 
   assert.equal(await bad.runner.files([file('torn'), file('old')], CHOICE), false); assert.match(bad.runner.get().problem!.text, /«torn\.mp4»/); assert.equal(bad.runner.get().film, null);
   const many = world(Object.fromEntries(Array.from({ length: 18 }, (_, i) => [`m${i}`, match(`m${i}`, i)])));
   await many.runner.files(Array.from({ length: 18 }, (_, i) => file(`m${i}`)), CHOICE); assert.match(many.runner.get().film!.notes[0], /первые 16/);
+});
+
+test('when no video comes out, every recording that was left out is named with its reason', async () => {
+  const hevc = () => new ScanProblem('codec', 'hevc'), torn = () => new ScanProblem('damaged'), refusal = async (found: Record<string, Scan | ScanProblem>, names = Object.keys(found)) => { const w = world(found, { seconds: async f => f.name === 'long.mp4' ? 3000 : 90 }); assert.equal(await w.runner.files(names.map(n => file(n)), CHOICE), false); return w.runner.get().problem!.text; };
+  // The whole match was there, in the wrong format. Told only about the short clip, the person looks for the fault in the wrong file.
+  assert.equal(await refusal({ clip: scan('clip', 30, [10]), match: hevc(), torn: torn() }), 'В записи «clip.mp4» меньше 45 секунд игры. Возьми запись целой катки. Пропустил запись «match.mp4»: Браузер не читает видео в формате HEVC. Пересохрани ролик в H.264 (обычный MP4) или выбери другой. Пропустил запись «torn.mp4»: Файл повреждён или скачался не полностью. Попробуй ещё раз или выбери другой ролик.');
+  assert.match(await refusal({ torn: torn(), long: scan('long', 100, []), old: hevc() }), /^«torn\.mp4»: Файл повреждён.* «long\.mp4» длиннее 40 минут\..* «old\.mp4»: Браузер не читает видео в формате HEVC/);
+  // A folder full of one wrong format: every name, but the reason once, or it would not fit on the page.
+  const folder = await refusal(Object.fromEntries(Array.from({ length: 18 }, (_, i) => [`m${i}`, hevc()])));
+  assert.ok(folder.startsWith(`${Array.from({ length: 16 }, (_, i) => `«m${i}.mp4»`).join(', ')}: Браузер не читает`), folder); assert.equal(folder.split('Браузер не читает').length, 2); assert.match(folder, /взял первые 16/);
+  assert.match(await refusal({ clip: scan('clip', 30, [10]), a: torn(), b: torn() }), /Пропустил записи «a\.mp4», «b\.mp4»: Файл повреждён/);
+  assert.equal(await refusal({ torn: torn() }), '«torn.mp4»: Файл повреждён или скачался не полностью. Попробуй ещё раз или выбери другой ролик.', 'one file alone needs no more words');
 });
 
 test('the same match saved twice is shown once and counted once', async () => {
@@ -425,6 +442,18 @@ test('a film that fails is tried again and then replaced, three in a row end the
 test('an endless chain is stopped by one press, and what is finished stays', async () => {
   const w = world(plenty()); let films = 0; w.runner.subscribe(() => { const { chain } = w.runner.get(); if (chain && chain.made === 2 && w.runner.get().job?.stage === 'scan') w.runner.cancel(); films = Math.max(films, chain?.made ?? 0); });
   assert.equal(await w.runner.make(CHOICE, 0), true); assert.equal(films, 2); assert.deepEqual([w.runner.get().chain, w.runner.get().job, w.runner.get().notice, w.runner.get().past.length], [null, null, 'Остановлено. Готово: 2 видео.', 2]);
+});
+
+test('a stop while the finished film is put away is answered at once: this one is kept, and no other follows', async () => {
+  for (const late of [false, true]) {
+    let drawn = () => {}, put: (() => void) | undefined; const w = world(plenty(), { cover: () => new Promise(r => { drawn = () => r([new Blob(['jpeg'])]); }), archive: () => new Promise(r => { put = () => r({ id: 'x' }); }) }), work = w.runner.make(CHOICE, 3);
+    const until = async (there: () => unknown) => { for (let i = 0; i < 1000 && !there(); i++) await new Promise(r => setTimeout(r, 2)); }, note = () => w.runner.get().job!.note;
+    // While the cover is drawn, which may take minutes, or a little later.
+    await until(() => w.runner.get().job?.saving); if (late) { drawn(); await until(() => put); }
+    assert.equal(note(), late ? 'Видео готово, сохраняю' : 'Видео готово, рисую обложку'); w.runner.cancel(); assert.equal(note(), 'Видео готово, сохраню его и остановлюсь'); assert.equal(w.runner.get().chain, null, 'nothing is left to stop');
+    drawn(); await until(() => put); assert.equal(note(), 'Видео готово, сохраню его и остановлюсь', 'the answer stays until the end');
+    put!(); assert.equal(await work, true); const { chain, job, notice, past, film } = w.runner.get(); assert.deepEqual([chain, job, notice, past.length, film!.saved], [null, null, 'Остановлено. Готово: 1 видео.', 1, true]);
+  }
 });
 
 test('every film gets a folder with four files, and only the newest copies stay in the browser', async () => {

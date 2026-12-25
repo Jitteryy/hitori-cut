@@ -279,9 +279,10 @@ export function mixdown({ voice: speech, shots: fire, music: tune, seconds, volu
   // ---- music
   const music = fitted(volume.music > 0 ? tune : null, length);
   let musicGain = 0;
-  if (!silent(music)) {
-    const played = weighted(music);
-    musicGain = reference - gatedLoudness(played);
+  const played = weighted(music), tuneLevel = gatedLoudness(played);
+  // Where not one moment is louder than -70 there is only hiss, and lifting it to the level of a tune would drown the voice.
+  if (tuneLevel > -100) {
+    musicGain = reference - tuneLevel;
     const scale = gainOf(musicGain);
     // Middle and side: the narration stands in the middle, so the tune may be wider, but its bass stays in one point.
     const [middle, side] = music, edge = Math.exp(-2 * Math.PI * 250 / RATE);

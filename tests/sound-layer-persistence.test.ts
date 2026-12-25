@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createDraftStorage} from '../src/draft';
 import {createEditHistory} from '../src/edit-history';
-import {DEFAULT_SETTINGS, parseProject, serializeProject} from '../src/project';
+import {DEFAULT_SETTINGS, layerStart, parseProject, serializeProject} from '../src/project';
 
 const id=(digit:string)=>'sound-'+digit.repeat(64);
 const layers=()=>[
@@ -69,4 +69,13 @@ test('history snapshots copy layer decisions at push, undo and redo boundaries',
   assert.deepEqual(redone.settings.soundLayers,[{...layers()[0],volume:1},layers()[1]]);
   redone.settings.soundLayers![1].name='changed externally';
   assert.equal(history.current().settings.soundLayers![1].name,'FX');
+});
+
+test('a start typed for a laid-over sound always stays within what the history and a project can keep',()=>{
+  for(const [typed,montage,kept] of [[350,400,300],[310,330,300],[20,12,12],[-4,60,0],[7.5,60,7.5]]){
+    const start=layerStart(typed,montage),typedLayers=[{...layers()[0],start}],state={segments:[],settings:{...settings(),soundLayers:typedLayers}};
+    assert.equal(start,kept);
+    assert.deepEqual(createEditHistory(state).current().settings.soundLayers,typedLayers);
+    assert.deepEqual(parseProject(serializeProject([],[],state.settings,null)).settings.soundLayers,typedLayers);
+  }
 });

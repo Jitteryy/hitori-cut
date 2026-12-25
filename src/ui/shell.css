@@ -29,7 +29,8 @@
 
 @media(max-width:860px){
   :root{--bar:50px}
-  #root{display:block;height:auto;overflow:visible;padding-bottom:calc(60px + env(safe-area-inset-bottom))}
+  /* Something too wide is cut at the edge: it must not widen the page and take the bar and the rail out of sight. */
+  #root{display:block;height:auto;overflow:clip visible;padding-bottom:calc(60px + env(safe-area-inset-bottom))}
   .topbar{position:sticky;top:0;z-index:30;height:var(--bar);background:var(--app);padding-right:var(--s2);gap:var(--s2)}
   .wordmark svg{width:46px;padding:0 0 0 14px;box-sizing:border-box}.wordmark span,.bar-note{display:none}
   .rail{position:fixed;inset:auto 0 0;z-index:30;flex-direction:row;justify-content:space-around;height:calc(60px + env(safe-area-inset-bottom));padding:2px 4px env(safe-area-inset-bottom);border:0;border-top:1px solid var(--edge);background:var(--app)}
@@ -39,3 +40,4 @@
   .offline-status{left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));max-width:none}
 }
 @media(max-width:460px){.switch>button{padding:0 9px}.switch .glyph{display:none}}
+@media(max-width:330px){.rail-button{width:62px}}

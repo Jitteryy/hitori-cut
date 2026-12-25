@@ -8,10 +8,11 @@ import struct
 from urllib.parse import urlsplit
 
 HEAD = 256 * 1024
-INDEX_LIMIT = 4 * 1024 * 1024
+INDEX_LIMIT = 16 * 1024 * 1024
 FRAME_LIMIT = 1024 * 1024
-SAMPLE_LIMIT = 60000
 CLIP_LIMIT = 8 * 1024 * 1024
+# Forty minutes at 60 frames a second.
+SAMPLE_LIMIT = 150000
 START = b'\0\0\0\1'
 
 
@@ -191,9 +192,9 @@ def spread(samples, duration, count):
     return sorted(chosen.values())
 
 
-def key_frames(url, count, skip=()):
+def key_frames(url, count, skip=(), budget=CLIP_LIMIT):
     """Return (codec, Annex B stream, times, duration, picture ratio) for up to `count` frames not in `skip`."""
-    reader = Reader(url)
+    reader = Reader(url, limit=budget)
     try:
         (codec, prefix, units, ratio), samples, duration = key_samples(read_index(reader))
         if not samples or not 0 < duration < 3600:

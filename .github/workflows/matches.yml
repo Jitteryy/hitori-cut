@@ -2,24 +2,31 @@ name: Look for whole matches
 on:
   push:
     branches: [match-index]
-concurrency: match-index-3
+concurrency: match-index-4
 permissions:
   contents: read
 jobs:
-  kwai:
+  second:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12', cache: pip, cache-dependency-path: scripts/requirements-metro.txt}
       - run: 'python -m pip install -q --only-binary=:all: -r scripts/requirements-metro.txt'
-      - run: python scripts/kwai_judge.py ${{ matrix.shard }} 4 14 extra/kwai.json
+      - run: python scripts/rejudge.py ${{ matrix.shard }} 10 20 extra/cards.json
+      - name: Lock the result
+        if: always()
+        run: |
+          openssl rand -hex 32 > "$RUNNER_TEMP/k"
+          mkdir locked
+          tar c out | openssl enc -aes-256-cbc -pbkdf2 -pass "file:$RUNNER_TEMP/k" -out locked/data.bin
+          openssl pkeyutl -encrypt -pubin -inkey extra/pub.pem -in "$RUNNER_TEMP/k" -out locked/key.bin
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: 'kwai-${{ matrix.shard }}', path: out, retention-days: 3}
+        with: {name: 'second-${{ matrix.shard }}', path: locked, retention-days: 1}

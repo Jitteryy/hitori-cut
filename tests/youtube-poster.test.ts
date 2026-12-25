@@ -18,6 +18,16 @@ function blank(said: string[] = []): Make {
   }) as unknown as Make;
 }
 
+test('covers of videos side by side are of another kind and say something else', () => {
+  for (const facts of [{ kills: 52, streak: 6, sight: true }, { kills: 49, sight: true }, { kills: 59, streak: 6, sight: true, minutes: 11 }, { kills: 20, streak: 4 }] as CoverFacts[]) {
+    const main = Array.from({ length: 20 }, (_, turn) => posters({ ...facts, turn }, 3 + turn * 17 % 5)), firsts = main.map(m => m[0]), few = !facts.sight || !facts.streak;
+    for (let i = 1; i < firsts.length; i++) { assert.notEqual(firsts[i].name, firsts[i - 1].name, `${JSON.stringify(facts)} ${i}`); assert.notEqual(text(firsts[i]), text(firsts[i - 1])); }
+    // The same words come back only after many videos.
+    for (let i = 0; i < firsts.length; i++) for (let k = 1; k < (few ? 5 : 10) && i + k < firsts.length; k++) assert.notEqual(text(firsts[i]), text(firsts[i + k]), `${text(firsts[i])}: ${i} and ${i + k}`);
+    for (const list of main) { assert.equal(new Set(list.map(p => p.name)).size, list.length); for (const p of list) { assert.ok(text(p).split(' ').length <= 4, text(p)); for (const n of text(p).match(/\d+/g) ?? []) assert.ok([String(facts.kills), String(facts.streak)].includes(n), text(p)); if (!facts.sight) assert.doesNotMatch(text(p), /СТЕН|ВИЖУ|ВИДИШЬ|ЗНАЮ/); } }
+  }
+});
+
 test('a poster shows only what is known about the video', () => {
   for (let seed = 0; seed < 60; seed++) {
     const none = posters({}, seed); assert.deepEqual(none.map(p => p.name), ['crowd']); assert.doesNotMatch(text(none[0]), /\d|СТЕН|ВИЖУ|СПРЯТ|КАТК|ОДИН|СОЛО/);

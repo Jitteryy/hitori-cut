@@ -6,8 +6,10 @@ what to check first and rule out other games and the game's own report review. T
 a clip in: only pictures decide what gets into the library.
 """
 import base64
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import http.client
+from itertools import islice
 import json
 import math
 import os
@@ -46,10 +48,13 @@ BROKEN = ValueError, OSError, http.client.HTTPException, subprocess.SubprocessEr
 # Recordings of this length may be a whole match. They need another look: see metro_matches.py.
 WHOLE = 480, 2400
 FRAMES, DETAIL = 12, 24
-WORKERS = 16
+# They mostly wait for a server on the other side of the world.
+WORKERS = 32
 # GitHub starts only a tenth of the scheduled runs, so one round uses its time: three searches at once answer 75 questions a minute.
 QUERIES = 1200
-LIBRARY_LIMIT, CHECKED_LIMIT, BACKLOG_LIMIT, QUERY_LIMIT, LEAD_LIMIT, IDEA_LIMIT, WHOLE_LIMIT = 3000, 150000, 900, 30000, 200, 4000, 600
+# So many questions are asked before the names in the answers are looked at, and so many new clips are enough for one round and the next.
+WAVE, ENOUGH = 200, 4000
+LIBRARY_LIMIT, CHECKED_LIMIT, BACKLOG_LIMIT, QUERY_LIMIT, LEAD_LIMIT, IDEA_LIMIT, WHOLE_LIMIT, PEOPLE_LIMIT = 3000, 150000, 3000, 30000, 200, 4000, 600, 8000
 METRO = re.compile(r'地铁|地鐵|metro|метро', re.I)
 MOD = re.compile(r'改文件|战神|上色|染色|[红绿白黄紫粉蓝]体|绘制|透视|透視|方框|射线|骨骼|内核|直装|免越狱|追踪|外挂|开挂|自瞄|科技|辅助|\besp\b|hack|cheat|wallhack|подсветк|чит', re.I)
 ACTION = re.compile(r'实战|打架|打图|击杀|灭队|反杀|一穿四|乱杀|清图|1v[234]|gameplay|kills?|геймплей|килл', re.I)
@@ -74,6 +79,18 @@ def priority(card):
     text = unicodedata.normalize('NFKC', card['title'])
     return (3 * bool(METRO.search(text)) + 2 * bool(MOD.search(text)) + bool(ACTION.search(text))
             - 2 * bool(TALK.search(text)) + (card['duration'] <= 60))
+
+
+def about(title, author=''):
+    """Whether a caption is about this game. Lessons in geometry have drawn lines and the words for them as well."""
+    return bool(GAME.search(f'{title} {author}') or METRO.search(f'{title} {author}') and not OTHER.search(title))
+
+
+def poster(card):
+    """The question for further clips of somebody who writes about cheats in this game, or None."""
+    author, text = card.get('author', ''), unicodedata.normalize('NFKC', f"{card['title']} {card.get('author', '')}")
+    if about(text) and MOD.search(text) and not TALK.search(text) and not REVIEW.search(text) and metro_queries.usable(author):
+        return metro_queries.person(author)
 
 
 # --- Search -------------------------------------------------------------------------------
@@ -125,6 +142,30 @@ def gather(queries, deadline, find=search, feed=None):
     if failures < 12:
         answers.update(dict.fromkeys(silent, ()))
     return cards, answers
+
+
+def ask(questions, people, stats, deadline, find, feed, new):
+    """A whole round of questions, wave by wave. Whoever posts clips with the words of cheats is asked for by name in the next wave.
+
+    `people` maps such a question to the number of those clips and grows on the way. `new` tells whether a clip is worth a look.
+    """
+    cards, answers, asked, rest = {}, {}, set(), iter(questions)
+    while True:
+        room = min(WAVE, QUERIES - len(asked))
+        names = [query for query in sorted(people, key=people.get, reverse=True) if query not in stats and query not in asked][:room * 3 // 4]
+        asked.update(names)
+        wave = names + list(islice((query for query in rest if query not in asked), room - len(names)))
+        asked.update(wave)
+        found, said = gather(wave, deadline, find, feed)
+        answers.update(said)
+        for query, count in Counter(filter(None, map(poster, found.values()))).items():
+            people[query] = max(count, people.get(query, 0))
+        for key, card in found.items():
+            cards.setdefault(key, card)
+        if len(said) <= len(wave) / 2 or len(asked) >= QUERIES or time.monotonic() >= deadline or sum(map(new, cards.values())) >= ENOUGH:
+            return cards, answers
+        # The importer has one list, and it was read at the beginning.
+        feed = list
 
 
 # --- Pictures -----------------------------------------------------------------------------
@@ -297,7 +338,7 @@ def still_public(item):
         connection.close()
 
 
-def vanished(items, alive, now):
+def vanished(items, alive, now, others=()):
     """Ids of deleted clips. When many seem to be gone at once, the servers refuse this runner and nothing is believed.
 
     A server may refuse a single file for other reasons too. So the first refusal only leaves the mark `g`, and the
@@ -307,6 +348,11 @@ def vanished(items, alive, now):
         answers = [(item, public) for item, public in zip(items, workers.map(alive, items)) if public is not None]
     marked = {item['id'] for item in items if 'g' in item}
     refused = {item['id'] for item, public in answers if not public}
+    # A short list that is refused as a whole tells nothing by itself. Clips of another list show whether anything is served.
+    if others and refused and len(refused) == len(answers) <= 3:
+        with ThreadPoolExecutor(8) as workers:
+            if not any(workers.map(alive, others)):
+                return []
     for item, public in answers:
         if public:
             item.pop('g', None)
@@ -327,14 +373,18 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
     checked = dict.fromkeys(state.get('checked', []))
     stats = state.get('queries', {})
     # A cheat in another mode is not for the feed, but its author may have posted a Metro clip too.
-    leads = state.get('leads', {})
+    leads = {key: lead for key, lead in state.get('leads', {}).items() if about(lead['t'], lead['a'])}
     questions = metro_queries.plan(stats, [*items.values(), *leads.values()], now, QUERIES, rng, state.get('ideas', ()))
-    cards, answers = gather(questions, started + seconds * .4, find, feed)
+    people = dict(state.get('people', {}))
+
+    def new(card):
+        return card['id'][2:] not in checked and card['id'] not in items and eligible(card)
+    cards, answers = ask(questions, people, stats, started + seconds * .4, find, feed, new)
     waiting = {card['id'] for card in state.get('backlog', [])}
     for card in state.get('backlog', []):
         cards.setdefault(card['id'], card)
-    todo = sorted((card for key, card in cards.items() if key[2:] not in checked and key not in items and eligible(card)),
-                  key=priority, reverse=True)
+    # Many a good clip has no words at all. Then the name counts.
+    todo = sorted(filter(new, cards.values()), key=lambda card: priority(card) + 2 * (metro_queries.person(card.get('author', '')) in people), reverse=True)
     if not answers and not todo:
         raise RuntimeError('The search does not answer; keeping the previous library')
     # The site tells when the search was here last. Work left over from an earlier round is no search, and only moves
@@ -371,13 +421,14 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
             if evidence:
                 items[key] = entry(card, evidence, now)
                 found.append(key)
-            elif cheat:
+            elif cheat and about(card['title'], card.get('author', '')):
                 leads[key] = {'t': card['title'][:200], 'a': card.get('author', '')[:60], 'n': now}
     if len(todo) > 20 and failed == len(todo):
         raise RuntimeError('No previews decoded; keeping the previous library')
     for query, ids in answers.items():
         uses, _, seen, good, _ = stats.get(query, [0] * 5)
-        stats[query] = [uses + 1, now, seen + sum(key in fresh for key in ids), good + sum(key in found for key in ids),
+        # The same six clips come again for most questions. What was new long ago must not keep such a question in front.
+        stats[query] = [uses + 1, now, seen // 2 + sum(key in fresh for key in ids), good + sum(key in found for key in ids),
                         sum(key in items or key in leads for key in ids)]
     ideas = [query for query in dict.fromkeys([*state.get('ideas', ()), *(query for card in todo for query in metro_queries.leftovers(card))])
              if query not in stats]
@@ -402,6 +453,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
              'queries': dict(sorted(stats.items(), key=lambda pair: pair[1][1])[-QUERY_LIMIT:]),
              'leads': dict(sorted(leads.items(), key=lambda pair: pair[1]['n'])[-LEAD_LIMIT:]),
              'ideas': sorted(rng.sample(ideas, len(ideas)), key=metro_queries.named, reverse=True)[:IDEA_LIMIT],
+             'people': dict(sorted(((query, count) for query, count in people.items() if query not in stats), key=lambda pair: -pair[1])[:PEOPLE_LIMIT]),
              'retries': {key: count for key, count in retries.items() if key in known},
              # Counted by metro_matches.py, kept between the steps.
              'wholeRetries': state.get('wholeRetries', {}),
@@ -418,7 +470,7 @@ def main(folder):
     library, state = build(library, state, Judge(), int(time.time()), seconds)
     stamp, asked, looked, found = library['rounds'][-1]
     print(f'searches {asked}, clips checked {looked}, new hits {found}, library {before} -> {len(library["items"])}, '
-          f'waiting {len(state["backlog"])}, long recordings waiting {len(state["whole"])}, checked in total {library["checked"]}')
+          f'waiting {len(state["backlog"])}, long recordings waiting {len(state["whole"])}, names waiting {len(state["people"])}, checked in total {library["checked"]}')
     for path, value in ((library_file, library), (state_file, state)):
         path.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
 

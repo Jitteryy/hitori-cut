@@ -1,3 +1,4 @@
+import json
 import struct
 import tempfile
 import unittest
@@ -84,6 +85,23 @@ class MatchTests(unittest.TestCase):
         once, _ = go([], ALWAYS, again, alive=lambda item: False)
         self.assertEqual(len(once['items']), 1, 'one refusal is no proof')
         self.assertEqual(go([], ALWAYS, once, alive=lambda item: False)[0]['items'], [])
+
+    def test_servers_that_refuse_everything_do_not_empty_a_short_list(self):
+        matches, state = go([long_card(1)], ALWAYS)
+        clips = [{'id': 'another clip'}]
+        for _ in range(3):
+            matches, state = go([], ALWAYS, matches, state, alive=lambda item: False, others=clips)
+        self.assertEqual(len(matches['items']), 1)
+        for _ in range(2):
+            matches, state = go([], ALWAYS, matches, state, alive=lambda item: item in clips, others=clips)
+        self.assertEqual(matches['items'], [], 'another clip is served, so this one is gone')
+
+    def test_the_newest_clips_of_the_library_tell_whether_the_servers_answer(self):
+        with tempfile.TemporaryDirectory() as name, patch.object(m, 'Judge'), patch.object(w, 'build', return_value={'rounds': [[NOW, 0, 0, 0]], 'items': []}) as build:
+            Path(name, 'state.json').write_text('{"whole": []}')
+            Path(name, 'library.json').write_text(json.dumps({'items': [{'id': n} for n in range(20)]}))
+            w.main(Path(name))
+        self.assertEqual([item['id'] for item in build.call_args.kwargs['others']], list(range(12, 20)))
 
     def test_a_match_refused_by_a_person_never_comes_back(self):
         matches, state = go([long_card(1)], ALWAYS)

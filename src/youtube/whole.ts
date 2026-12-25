@@ -41,6 +41,8 @@ const LONG = 3.3;
 const INTO = .25, EARLY = 3.2;
 /** So many seconds before the end a line is chosen by its length too, so that no hole stays behind it. */
 const CLOSE = 16;
+/** So much of the film around one fight has its own words. */
+const BUSY = 14;
 /** The last word ends so long before the end of the film. */
 const REST = 1;
 /** A window with things to take is believed when it stays open for so long. */
@@ -200,20 +202,36 @@ function calmOf(film: Film): Calm[] {
   const way = [...loot.map(l => ({ start: l.from, end: l.to })), ...film.fights.map(f => laid({ start: f.from, end: f.to })).map(f => ({ start: f.from, end: f.to })), ...film.parts.slice(1).map(p => filmTime(film, p.offset)).map(at => ({ start: at - .5, end: at + 4 }))].reduce<Range[]>((rest, r) => carve(rest, r.start, r.end), [{ start: 0, end: film.seconds }]);
   return [...loot.map((r): Calm => ({ ...r, what: 'loot' })), ...way.filter(r => r.end - r.start > 7).map((r): Calm => ({ from: round(r.start), to: round(r.end), what: 'way' }))].sort((a, b) => a.from - b.from);
 }
-/** Seconds shown of the best fight before the hello: so much around its kills, and nothing the viewer gets to see within the next minute anyway. */
-const TEASER = { before: 1.3, after: .9, most: 6, soon: 60 };
+/** Seconds shown of a strong moment before the hello: so much around its kills, a little more before a single one, and nothing the viewer gets to see within the next minute anyway. */
+const TEASER = { before: 1.3, lone: .6, after: .9, most: 6, soon: 60, /** So many of the strongest moments take turns. */ some: 5 };
 const PROMISE = ['ЭТО БУДЕТ ДАЛЬШЕ', 'ДОСМОТРИ ДО ЭТОГО', 'СКОРО БУДЕТ ЖАРКО'];
-/** The most kills in a row that fit into a few seconds, the later ones of equal fights. Only where several clips are shown: a match is told from its beginning. */
-export function teaserOf(film: Film): Range | null {
+/** A moment that could open the film. `rank`: its place among the moments of its recording, the strongest is 0. */
+type Scene = Range & { id: string; kills: number; worth: number; rank: number };
+/** The moments of every recording, no two of them with a second in common. What the first three seconds show counts most: kills, and shots from the first frame on. */
+const scenesOf = (film: Film): Scene[] => film.parts.flatMap(({ material: { id }, offset }, i) => {
+  const kills = film.kills.filter(k => k >= offset && k < (film.parts[i + 1]?.offset ?? Infinity)), out: Scene[] = [];
+  const all = kills.map(first => {
+    const run = kills.filter(k => k >= first && k - first <= TEASER.most - TEASER.before - TEASER.after), start = first - TEASER.before - (run.length > 1 ? 0 : TEASER.lone), soon = run.filter(k => k < start + 3).length;
+    return { id, start, end: run[run.length - 1] + TEASER.after, kills: run.length, rank: 0, worth: run.length + soon * 2 + (film.fights.some(f => f.first < start + 1 && f.last > first - 1) ? 1 : 0) };
+  }).sort((a, b) => b.worth - a.worth || b.start - a.start);
+  for (const one of all) if (out.every(o => one.end <= o.start || one.start >= o.end)) out.push({ ...one, rank: out.length });
+  return out;
+});
+/** Every recording belongs to the even or to the odd videos, by its name alone. */
+const sideOf = (id: string): number => { let h = 7; for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h >>> 9 & 1; };
+/**
+ * The moment before the hello, never one of the first recording. Only where several clips are shown: a match is told from its beginning. With the
+ * number of the video the strongest moments take turns, and two videos in a row never open with the same one, whatever recordings they share: a video
+ * takes the recordings of its own side, and where it has none a second best moment of the other, which nobody there would take. Without a number it is the longest row of kills.
+ */
+export function teaserOf(film: Film, turn?: number): Range | null {
   if (film.parts.length < 2) return null;
-  let best: Range | null = null, most = 1;
-  film.kills.forEach((first, i) => {
-    const run = film.kills.slice(i).filter(k => k - first <= TEASER.most - TEASER.before - TEASER.after), start = first - TEASER.before, end = run[run.length - 1] + TEASER.after;
-    if (run.length >= Math.max(2, most) && filmTime(film, start) > TEASER.soon && film.pieces.some(p => p.speed === 1 && p.from <= start && p.to >= end)) { best = { start, end }; most = run.length; }
-  });
-  return best;
+  const all = scenesOf(film).filter(({ start, end }) => start >= film.parts[1].offset && filmTime(film, start) > TEASER.soon && film.pieces.some(p => p.speed === 1 && p.from <= start && p.to >= end)).sort((a, b) => b.worth - a.worth || b.start - a.start);
+  const own = all.filter(s => sideOf(s.id) === (turn ?? 0) % 2 && s.rank % 2 === 0), guest = all.filter(s => sideOf(s.id) !== (turn ?? 0) % 2 && s.rank % 2 === 1);
+  const list = turn === undefined ? all.filter(s => s.kills > 1).sort((a, b) => b.kills - a.kills || b.start - a.start) : own.length ? own : guest, best = list[turn === undefined ? 0 : Math.floor(turn / 2) % Math.min(list.length, TEASER.some)] ?? (turn === undefined ? undefined : all[0]);
+  return best ? { start: best.start, end: best.end } : null;
 }
-const aheadOf = (film: Film): number => { const teaser = teaserOf(film); return teaser ? round(teaser.end - teaser.start) : 0; };
+const aheadOf = (film: Film, turn?: number): number => { const teaser = teaserOf(film, turn); return teaser ? round(teaser.end - teaser.start) : 0; };
 
 /* ---- the words ---- */
 
@@ -241,13 +259,16 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
   let free = START;
   const put = (line: Line | null, role: Say['role'], rank: number, extra: Partial<Say> = {}): number => { if (!line) return 0; says.push({ ...line, role, rank, ...extra }); return long(line); };
   const theme = (loud: boolean): Theme[] => { const open = WAY.filter(t => !used.slice(-2).includes(t) && !(loud && t === 'calm')).map(t => ({ t, order: random() * (t === 'cheat' || t === 'boast' ? .75 : 1) + used.filter(u => u === t).length * .22 })).sort((a, b) => a.order - b.order).map(o => o.t); return open; };
+  /** The talk has to last to the end. In the longest films there is not enough of it, so every pause is that much longer from the beginning on. */
+  const slack = () => { const { lines, seconds } = teller.left(WAY), ahead = finale - free - steps.filter(s => s.fight && filmTime(film, s.at) > free).length * BUSY; return lines ? Math.max(0, (ahead - seconds) / lines - PAUSE) : 0; };
   /** Talk until a second of the film. `loud`: there is shooting, so nobody calls it a quiet minute. */
   const fill = (until: number, first?: Theme[], loud = false) => {
+    const more = slack(), pause = PAUSE + more;
     let opening = first;
     for (;;) {
-      const room = until - free - 2 * LEAST;
+      const room = until - free - 2 * (LEAST + more);
       if (room < 1.5) return;
-      const at = free + PAUSE, window = film.loot.find(w => at > filmTime(film, w.start) && at < filmTime(film, w.end) - 2 && (looted.get(w) ?? -99) < at - 16);
+      const at = free + pause, window = film.loot.find(w => at > filmTime(film, w.start) && at < filmTime(film, w.end) - 2 && (looted.get(w) ?? -99) < at - 16);
       let line: Line | null = null, role: Say['role'] = 'way', rank = 1, extra: Partial<Say> = {};
       if (opening) { line = teller.say(opening, { room, close: room < CLOSE }); role = 'after'; rank = 2; opening = undefined; if (!line) continue; }
       else if (places.length && at > total * places[0]) { line = teller.say(['channel'], { room }); if (line) { places.shift(); role = 'channel'; rank = 5; } }
@@ -255,10 +276,11 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
       if (!line) {
         const open = theme(loud);
         // Near the end of the free time the length decides, so more themes are asked at once.
-        for (const themes of [...room < CLOSE ? [open.slice(0, 4)] : [], ...open.map(t => [t])]) { line = teller.say(themes, { room, close: room < CLOSE }); if (line) { used.push(line.id.replace(/-\d+$/, '')); break; } }
+        // Where words are scarce the same kind comes twice in a row before nothing does.
+        for (const themes of [...room < CLOSE ? [open.slice(0, 4)] : [], ...open.map(t => [t]), ...more ? [WAY.filter(t => !(loud && t === 'calm'))] : []]) { line = teller.say(themes, { room, close: room < CLOSE }); if (line) { used.push(line.id.replace(/-\d+$/, '')); break; } }
       }
       if (!line) return;
-      free += (role === 'after' ? AFTER : PAUSE) + put(line, role, rank, extra);
+      free += (role === 'after' ? AFTER : pause) + put(line, role, rank, extra);
     }
   };
   const steps = stepsOf(film), first = steps[0], bye = teller.say([linked ? 'end' : 'endPlain'], { room: Math.max(6, total * .4) }), sums = film.sure && film.kills.length > 1 ? teller.say(['sum'], { total: film.kills.length }) : null;
@@ -371,7 +393,7 @@ export function outlineWhole(material: readonly Material[], options: StoryOption
   const clocks = clocksOf(film), burst = burstOf(clocks);
   return {
     title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length, ...known, best: Math.max(...clocks.map(c => c.length)), ...(burst ? { burst } : {}) }, seed, options.whole.titles), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
-    facts: { eliminations: film.kills.length, knocks: film.knocks, recordings: film.parts.length, seconds: film.seconds + aheadOf(film) },
+    facts: { eliminations: film.kills.length, knocks: film.knocks, recordings: film.parts.length, seconds: film.seconds + aheadOf(film, options.whole.turn) },
   };
 }
 
@@ -388,7 +410,7 @@ export function layOutWhole(outline: Outline, material: readonly Material[], spo
   const says = plan.says.map((say): Say => { const line = words.get(say.id); return !line || line.spoken === say.spoken && line.shown === say.shown ? say : { ...say, ...line, rank: say.rank + 3 }; });
   const placed = options.narrator ? settle(says, film, say => seconds.get(say.id) ?? 0) : [];
   // The best fight stands before everything else, without kills of its own: they count where they are told. All the rest comes so much later.
-  const teaser = teaserOf(film), ahead = aheadOf(film);
+  const teaser = teaserOf(film, options.whole.turn), ahead = aheadOf(film, options.whole.turn);
   const narration: Narration[] = placed.map(({ say: { id, spoken, shown, style }, at, seconds }) => ({ id, spoken, shown, style, at: round(at + ahead), seconds }));
   const partOf = (time: number) => film.parts.reduce((a, b) => b.offset <= time + 1e-6 ? b : a);
   const told = film.pieces.flatMap(({ from, to, speed }) => {

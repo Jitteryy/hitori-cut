@@ -2,7 +2,7 @@ import { HEAVY, HEIGHT, WIDTH, type Context, type Make } from './cover-art';
 import { heroOf, hills, MAX_BYTES, mended, sheet, stretch, type Scene } from './cover';
 import { backSprite, enemySprite, ranks, type Dress, type Pose, type Sprite } from './cover-figures';
 import { clamp, dice, distance, grade, mix, smooth } from './cover-pixels';
-import { coverWords, form, WORTH, type CoverFacts, type CoverWords } from './cover-words';
+import { coverWords, form, killsText, WORTH, type CoverFacts, type CoverWords } from './cover-words';
 
 /**
  * Posters: thumbnails that are drawn, not photographed. The place, the enemies, the light and the letters come from code, only the player
@@ -47,7 +47,24 @@ export function postersFor(facts: CoverFacts, texts: readonly CoverWords[], seed
   if (rest[1] && (streak >= 5 || next() < .5)) rest.reverse();
   // Enemies behind a wall are only drawn where the cheat shows them.
   if (facts.sight) rest.push({ name: 'aim', words: next() < .5 ? { top: 'ВИЖУ ВСЕХ', bottom: 'СКВОЗЬ СТЕНЫ' } : { top: 'ОТ ЧИТОВ', bottom: 'НЕ СПРЯТАТЬСЯ' } });
-  return [...out, ...rest];
+  return facts.turn === undefined ? [...out, ...rest] : inTurn([...out, ...rest], boasts, facts, kills, streak);
+}
+
+/** The kinds take turns from video to video. What a video may lack, a long row, stands between two that are always there. */
+const TURNS: readonly PosterName[] = ['number', 'board', 'split', 'crowd', 'aim'];
+const pairs = (text: string): CoverWords[] => text.split('; ').map(p => { const [top, bottom] = p.split(' | '); return { top, bottom }; });
+/** The posters of the video with this number: another kind in front than beside it, and other words when the same kind comes round again. */
+function inTurn(list: readonly Poster[], boasts: readonly CoverWords[], { turn = 0, sight, whole }: CoverFacts, kills: number, streak: number): Poster[] {
+  const names = TURNS.filter(n => sight || n !== 'split' && n !== 'aim'), place = Math.floor(turn) % names.length, round = Math.floor(turn / names.length), has = (name: PosterName) => list.some(p => p.name === name), of = form(kills, 'КИЛЛ', 'КИЛЛА', 'КИЛЛОВ'), brags = [...boasts].sort((a, b) => a.top + a.bottom < b.top + b.bottom ? -1 : 1);
+  const texts: Record<PosterName, readonly CoverWords[]> = {
+    number: [whole ? 'ЗА КАТКУ' : `${of} С ЧИТАМИ`, `${of} БЕЗ СТЫДА`, `${of} И МАЛО`].map(bottom => ({ top: String(kills), bottom })),
+    board: [{ top: `МИНУС ${streak}`, bottom: 'ПОДРЯД' }, { top: killsText(streak), bottom: 'ПО СПИСКУ' }, { top: `СНЯЛ ${streak}`, bottom: 'И МАЛО' }],
+    split: pairs('БЕЗ ЧИТА | С ЧИТОМ; ТЫ ВИДИШЬ | Я ВИЖУ; У ТЕБЯ | У МЕНЯ'), aim: pairs('ВИЖУ ВСЕХ | СКВОЗЬ СТЕНЫ; ОТ ЧИТОВ | НЕ СПРЯТАТЬСЯ; СТЕНЫ | НЕ ПОМОГУТ; Я ЗНАЮ, | ГДЕ ТЫ'),
+    crowd: brags.length ? brags.map((_, i) => brags[i * 7 % brags.length]) : list.filter(p => p.name === 'crowd').map(p => p.words),
+  };
+  // Without a long row the crowd stands in for it.
+  const first = has(names[place]) ? names[place] : 'crowd', order = [first, ...names.map((_, i) => names[(place + 1 + i) % names.length])].filter((n, i, all) => has(n) && all.indexOf(n) === i);
+  return order.map((name, i) => { const words = texts[name]; return { name, words: words[(name === 'crowd' ? turn : round + (i ? 1 : 0)) % words.length] }; });
 }
 
 /* ---------- letters ---------- */

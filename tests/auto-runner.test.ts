@@ -318,6 +318,11 @@ test('a history that the browser does not write is still good for this visit, an
   refuse=false;assert.equal(await w.runner.auto(),true);assert.equal(w.runner.get().notice,'');assert.deepEqual(w.memory().reels.map(r=>[r.clips[0],r.complaints.length]),[['one',0],['two',1],['three',0]]);
   refuse=true;const more=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50])},{writeMemory:()=>false});await more.runner.series(2);assert.match(more.runner.get().notice,/не записал историю/,'after a series too');
 });
+test('two quick clicks save the finished video once',async()=>{
+  let full=true,copies=0;const w=world({good:scan(RICH)},{archive:async()=>{if(full)throw new Error('Нет места.');await new Promise(resolve=>setImmediate(resolve));return {id:'video-'+ ++copies};}});
+  await w.runner.auto();full=false;await Promise.all([w.runner.keep(),w.runner.keep()]);
+  assert.equal(copies,1);assert.equal(w.runner.get().reel?.saved,true);assert.equal(w.memory().reels[0].video,'video-1');
+});
 test('ratings change the next edit at once and can be forgotten',async()=>{
   const w=world({good:scan(RICH)});await w.runner.auto();const {id}=w.runner.get().reel!;
   w.runner.rate(id,'effects');assert.deepEqual(w.memory().reels[0].complaints,['effects']);

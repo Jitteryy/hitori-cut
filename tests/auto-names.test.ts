@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STATUS_LINE } from '../src/auto/borders';
 import { chooseLook } from '../src/auto/layout';
-import { CLEAN, createNames, LOOKS_A_PIECE, momentsOf, nameless, WINDOW, windowOf, windowsOf, type Bars, type Names } from '../src/auto/names';
+import { CLEAN, covering, createNames, LOOKS_A_PIECE, momentsOf, nameless, WINDOW, windowOf, windowsOf, type Bars, type Names } from '../src/auto/names';
 import { crisp } from '../src/auto/runner';
 import { drawNativeFrame, validateNativeGeometry } from '../src/native-video-quality';
 import { MAX_CUT, pictureClip, pictureStyle, pictureWindow } from '../src/picture';
@@ -119,6 +119,21 @@ test('a wide picture is looked at next to the middle as well', () => {
   const once = wide([], [], [{ ...channel, pieces: [2] }]); assert.equal(once.cut, 0); near(once.lone!, .123);
   assert.deepEqual(windowsOf(1600, 720).map(w => [w.x, w.width]), [[597.5, 405], [192.5, 405], [1002.5, 405]]); assert.deepEqual(windowsOf(960, 720).map(w => w.x), [277.5, 0, 555]); assert.deepEqual(windowsOf(720, 1556), []);
 });
+test('green lines of a cheat in a lower corner are found and covered, anywhere else they count as a foreign name', () => {
+  const green = { colour: [40, 240, 60] as [number, number, number], step: 4 }, status: Sign = { ...green, left: .05, right: .45, top: 88, bottom: 90.5 }, expiry: Sign = { ...green, left: .05, right: .6, top: 92.6, bottom: 95 };
+  const wide = (left: readonly Sign[], middle: readonly Sign[] = []) => looks(middle, 6, LOOKS_A_PIECE, [left, []]), found = wide([status, expiry, { ...status, top: 84, bottom: 86.5, pieces: [2] }]);
+  // The left window begins at 2. Its shares become those of the recording in the worker, here a window is a quarter of it.
+  assert.ok(found.covers!.length >= 13 && found.covers!.every(c => c.left >= 2.04 && c.right < 2.62)); assert.equal(found.left, false);
+  const { covers, left } = covering({ ...found, covers: found.covers!.map(c => ({ ...c, left: (c.left - 2) / 4 + .1, right: (c.right - 2) / 4 + .1 })) });
+  assert.equal(left, false); assert.equal(covers!.length, 1, 'the place it jumped to is in the same box'); near(covers![0].left, .1); near(covers![0].top, .824); near(covers![0].right, .262); near(covers![0].bottom, .966);
+  // Not in most of the pieces, white like the texts of the game, a badge, or in the strip that is cut away: nothing to do.
+  for (const sign of [{ ...status, pieces: [1, 3] }, { ...status, colour: [235, 235, 235] }, { ...status, colour: [235, 190, 40] }, { ...status, right: .12 }, { ...status, top: 96.5, bottom: 98.5 }] as Sign[]) assert.equal(wide([sign]).covers, undefined);
+  // Under the crosshair a box would hide the weapon, and in the short video there is no other place.
+  assert.deepEqual(covering({ ...CLEAN, covers: [{ left: .45, right: .56, top: .7, bottom: .72 }] }), { cut: 0, left: true }); assert.deepEqual(covering(CLEAN), CLEAN);
+  assert.equal(looks([{ ...status, top: 70, bottom: 72.5 }]).left, true); assert.equal(looks([{ ...status, top: 95.5, bottom: 97.5 }]).left, false);
+  // What was found by its size and is covered now is no reason to pass a recording over.
+  const box = { left: .1, right: .25, top: .8, bottom: .9 }; assert.equal(covering({ cut: 0, left: true, stays: [box], covers: [box] }).left, false); assert.equal(covering({ cut: 0, left: true, stays: [{ ...box, top: .5, bottom: .6 }], covers: [box] }).left, true);
+});
 test('only the part that will be seen is looked at, nine times a piece', () => {
   assert.deepEqual(windowOf(1600, 720), { x: (1600 - 405) / 2, width: 405 });
   assert.equal(windowOf(720, 1556), null); assert.equal(windowOf(720, 1280)!.x, 0);
@@ -198,4 +213,15 @@ test('the cut is stored with the project, checked, and a slider away', () => {
   assert.throws(() => validateNativeGeometry(1080, 1920, { fit: 'crop', cropX: .5, cutTop: .5 }), /кадрирование/); assert.throws(() => validateNativeGeometry(1080, 1920, { fit: 'crop', cropX: .5, cutBottom: .5 }), /кадрирование/);
   const request = { sources, segments, music: null, settings }; assert.equal(validateExportRequest(request as never).duration, 12);
   assert.throws(() => validateExportRequest({ ...request, settings: { ...settings, cutTop: .6 } } as never), /Cut top/); assert.throws(() => validateExportRequest({ ...request, settings: { ...settings, cutBottom: .6 } } as never), /Cut bottom/);
+});
+test('on a slow computer the look for names is waited for, and only one that says nothing is given up',async t=>{
+  const {inspectPieces}=await import('../src/auto/scan'),before=globalThis.Worker,workers:{onmessage?:(event:{data:unknown})=>void;ended?:boolean}[]=[];
+  t.mock.timers.enable({apis:['setTimeout']});t.mock.method(console,'warn',()=>{});
+  globalThis.Worker=class{onmessage?:(event:{data:unknown})=>void;ended=false;constructor(){workers.push(this);}postMessage(){}terminate(){this.ended=true;}} as unknown as typeof Worker;
+  try{
+    const work=inspectPieces(new File(['x'],'a.mp4'),[{start:0,end:3}],new AbortController().signal);
+    for(let look=1;look<=5;look++){t.mock.timers.tick(20_000);workers[0].onmessage!({data:{look}});}
+    workers[0].onmessage!({data:{names:{cut:0,left:true}}});assert.deepEqual(await work,{cut:0,left:true},'a hundred seconds, and the name is found');assert.equal(workers[0].ended,true);
+    const hung=inspectPieces(new File(['x'],'a.mp4'),[{start:0,end:3}],new AbortController().signal);t.mock.timers.tick(30_001);assert.deepEqual(await hung,{cut:0,left:false});
+  }finally{globalThis.Worker=before;}
 });

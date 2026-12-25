@@ -86,12 +86,24 @@ test('a name that cannot be cut away sends the search to the next clip, one that
   const inspect:Deps['inspect']=async(f,pieces)=>{const name=f.name.replace('.mp4','');asked.push([name,pieces.length,pieces.reduce((n,p)=>n+p.end-p.start,0)]);return answers[name]??{cut:0,left:false};};
   const w=world({sticker:scan(RICH),channel:scan([5,9,15,21,30,37,44,50])},{inspect});
   await w.runner.auto();const reel=w.runner.get().reel!;
-  assert.deepEqual(w.memory().reels[0].clips,['channel']);assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why]),[['sticker','poor']]);
+  assert.deepEqual(w.memory().reels[0].clips,['channel']);assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why]),[['sticker','name']]);
   assert.equal(reel.settings.cutTop,.124);assert.deepEqual(reel.names,answers.channel);
   // Exactly the pieces that are shown, and nothing twice.
   assert.deepEqual(asked.map(a=>a[0]),['sticker','channel']);assert.ok(asked.every(a=>Math.abs(a[2]-LENGTH)<.1)&&asked[1][1]===reel.edit.segments.length);
-  // With nothing else left it is still a video, and the page says what stayed in it.
-  await w.runner.auto();assert.deepEqual(w.memory().reels[1].clips,['sticker']);assert.equal(w.runner.get().reel!.names.left,true);
+  // With nothing else left there is no reel that leads to somebody else, and nothing is downloaded for it again. Only the person may take it all the same, and the page says what stayed in it.
+  asked.length=0;assert.equal(await w.runner.auto(),false);assert.deepEqual([w.runner.get().problem?.kind,w.runner.get().problem?.rest,w.runner.get().problem?.offer,asked.length],['empty',true,'again',0]);assert.match(w.runner.get().problem!.text,/чужая реклама/);
+  assert.equal(await w.runner.auto(true),true);assert.deepEqual(w.memory().reels[1].clips,['sticker']);assert.equal(w.runner.get().reel!.names.left,true);
+});
+test('neither two short recordings together nor another edit of an old one bring somebody else\'s name in',async()=>{
+  const named:Deps['inspect']=async()=>({cut:0,left:true}),short=world({a:scan([6,12,20]),b:scan([9,18,30])},{inspect:named});
+  assert.equal(await short.runner.auto(),false);assert.match(short.runner.get().problem!.text,/чужая реклама/);assert.ok(!short.log.includes('render'));
+  let dirty=false;const w=world({one:scan(RICH)},{inspect:async()=>({cut:0,left:dirty})});assert.equal(await w.runner.auto(),true);
+  dirty=true;assert.equal(await w.runner.again(),false);assert.equal(w.runner.get().problem?.kind,'same');assert.equal(w.memory().reels.length,1);
+});
+test('a clip with knocks alone is no reel, neither by itself nor when it was chosen',async()=>{
+  const knocks=()=>scan([],{events:RICH.map(t=>event(t,'knock'))}),w=world({down:knocks(),good:scan([5,9,15,21,30,37,44,50])});
+  assert.equal(await w.runner.auto(),true);assert.deepEqual(w.memory().reels[0].clips,['good']);assert.equal(await w.runner.auto(),false);assert.equal(w.memory().reels.length,1);
+  assert.equal(await w.runner.edit([{file:file('down')}]),false);assert.equal(w.runner.get().problem?.kind,'fights');
 });
 test('of several edits the one without a deep name is taken, and other footage without the check still works',async()=>{
   const deep=(pieces:readonly {start:number;end:number}[])=>pieces.some(p=>p.start<10.1&&p.end>10.1);let looks=0;

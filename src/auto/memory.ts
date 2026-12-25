@@ -14,8 +14,8 @@ export type ReelRecord = {
   video?: string; /** Where the file lies by itself: the folder the person chose. */ folder?: string; name: string; duration: number; draft?: true;
   complaints: Complaint[];
 };
-/** 'file' is one bad download, 'busy' means that nothing could be downloaded at that time, 'poor' is a clip only for the lack of a clearer one. */
-export type Unsuitable = { id: string; at: number; why: 'fights' | 'codec' | 'file' | 'busy' | 'poor' };
+/** 'file' is one bad download, 'busy' means that nothing could be downloaded at that time, 'poor' is a clip only for the lack of a clearer one, 'name' one where somebody else is advertised and cannot be cut away. */
+export type Unsuitable = { id: string; at: number; why: 'fights' | 'codec' | 'file' | 'busy' | 'poor' | 'name' };
 export type Memory = {
   reels: ReelRecord[]; unsuitable: Unsuitable[];
   /** Clips of videos that were made elsewhere, for example in another browser. The person gave their links. */
@@ -25,8 +25,8 @@ export type Memory = {
 export type MemoryStore = Pick<Storage, 'getItem' | 'setItem'>;
 
 const KEY = 'hitori-cut:auto-memory:v1', MAX_REELS = 150, MAX_UNSUITABLE = 400, MAX_USED = 2000;
-const LASTS: Record<Unsuitable['why'], number> = { fights: Infinity, codec: Infinity, file: 86_400_000, busy: 600_000, poor: 0 };
-/** Raise it when clips are refused by other rules: whatever was refused for its fights before gets another chance. */
+const LASTS: Record<Unsuitable['why'], number> = { fights: Infinity, codec: Infinity, file: 86_400_000, busy: 600_000, poor: 0, name: 0 };
+/** Raise it when clips are refused by other rules: whatever was refused for its fights or a name before gets another chance. */
 const REFUSALS = 2;
 const COMPLAINTS: readonly Complaint[] = ['kills', 'gaps', 'quality', 'effects'];
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.slice(0, max) : '';
@@ -45,7 +45,7 @@ export function readMemory(store: MemoryStore | undefined = globalThis.localStor
       ...(Array.isArray(r.shown) ? { shown: (r.shown as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) } : {}),
       complaints: COMPLAINTS.filter(c => Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
     }] : []),
-    unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && Object.hasOwn(LASTS, String(r.why)) && (r.why !== 'fights' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'] }] : []),
+    unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && Object.hasOwn(LASTS, String(r.why)) && (r.why !== 'fights' && r.why !== 'name' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'] }] : []),
     used: (rows(raw.used, MAX_USED) as unknown[]).filter((id): id is string => typeof id === 'string' && /^3x[a-z0-9]{13}$/.test(id)),
     forgiven: time(raw.forgiven),
   };
@@ -84,7 +84,9 @@ export function avoidedClips(memory: Memory, now = Date.now()): Set<string> {
 /** Clips that could not be read, downloaded or rendered a short time ago. */
 export const failedClips = (memory: Memory, now = Date.now()): Set<string> => new Set(memory.unsuitable.filter(u => (u.why === 'codec' || u.why === 'file' || u.why === 'busy') && now - u.at < LASTS[u.why]).map(u => u.id));
 /** Seen before and left for a clearer one: they come last. */
-export const poorClips = (memory: Memory): Set<string> => new Set(memory.unsuitable.filter(u => u.why === 'poor').map(u => u.id));
+export const poorClips = (memory: Memory): Set<string> => new Set(memory.unsuitable.filter(u => u.why === 'poor' || u.why === 'name').map(u => u.id));
+/** Clips that lead the viewers to somebody else. They are only taken when the person says so. */
+export const namedClips = (memory: Memory): Set<string> => new Set(memory.unsuitable.filter(u => u.why === 'name').map(u => u.id));
 /** The same fights are in a video made here, or in a clip from the list of links. `trace` tells what is known about a clip of the feed. */
 export function alreadyUsed(memory: Memory, mine: Trace, trace: (id: string) => Trace | undefined): boolean {
   return memory.reels.some(r => r.patterns.some((times, i) => sameFights({ light: r.clips.length === r.patterns.length ? trace(r.clips[i])?.light : undefined, times }, mine)))

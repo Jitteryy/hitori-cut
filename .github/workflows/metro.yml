@@ -34,12 +34,12 @@ jobs:
       - run: python -m unittest discover -s scripts -p 'test_*.py'
       - name: Restore the library and everything that was already checked
         run: |
-          mkdir data
+          mkdir -p data/base
           git ls-remote --heads origin metro-index > "$RUNNER_TEMP/ref"
           if test -s "$RUNNER_TEMP/ref"; then
             git fetch --depth 1 origin refs/heads/metro-index
             for file in library.json state.json matches.json; do
-              if git cat-file -e "FETCH_HEAD:$file" 2>/dev/null; then git show "FETCH_HEAD:$file" > "data/$file"; fi
+              if git cat-file -e "FETCH_HEAD:$file" 2>/dev/null; then git show "FETCH_HEAD:$file" > "data/base/$file"; cp "data/base/$file" data/; fi
             done
           fi
       - run: python scripts/metro_index.py data
@@ -65,7 +65,7 @@ jobs:
   publish:
     needs: scan
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     permissions:
       contents: write
     steps:
@@ -74,21 +74,13 @@ jobs:
         with:
           name: clip-library
           path: ${{ runner.temp }}/result
+      # Clips taken out or brought in by hand during the round are kept that way, a failed push is tried again.
       - name: Replace the data branch with one commit, never touch the editor branch
-        run: |
-          git ls-remote --heads origin metro-index > "$RUNNER_TEMP/ref"
-          if test -s "$RUNNER_TEMP/ref"; then git fetch --depth 1 origin refs/heads/metro-index; fi
-          git switch --orphan library
-          # Tabs that still run an older version of the site read this file.
-          if git cat-file -e FETCH_HEAD:index.json 2>/dev/null; then git show FETCH_HEAD:index.json > index.json; fi
-          cp "$RUNNER_TEMP"/result/*.json .
-          git add -- *.json
-          git -c user.name=github-actions -c user.email=github-actions[bot]@users.noreply.github.com commit -q -m 'Refresh clip library'
-          git push --force origin HEAD:refs/heads/metro-index
+        run: python3 scripts/metro_publish.py "$RUNNER_TEMP/result"
   # Of three starts an hour GitHub lets about one in five hours through. So a start that came through goes on for three rounds, and every round is published by itself.
   again:
     needs: publish
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.left != '' && inputs.left != '0')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.left > 0)
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -99,4 +91,4 @@ jobs:
           LEFT: ${{ github.event_name == 'schedule' && '3' || inputs.left }}
           MINUTES: ${{ inputs.minutes || '40' }}
         run: |
-          gh workflow run metro.yml -R "$GITHUB_REPOSITORY" --ref main -f minutes="$((MINUTES))" -f left="$((LEFT > 12 ? 11 : LEFT - 1))"
+          gh workflow run metro.yml -R "$GITHUB_REPOSITORY" --ref main -f minutes="$MINUTES" -f left="$((LEFT > 12 ? 11 : LEFT - 1))"

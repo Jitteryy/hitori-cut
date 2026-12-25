@@ -113,6 +113,8 @@ test('title, description, times and tags of a whole match', () => {
   assert.match(text, /^Всем привет! Сегодня унижаю с читами в Метро Рояль\./); assert.match(text, /https:\/\/t\.me\/\w+/); assert.match(text, /Киллы по времени:\n0?0:00 Начало катки\n\d+:\d\d Первый килл/);
   assert.equal(times.length, KILLS.length); times.forEach((t, i) => assert.ok(Math.abs(t - filmTime(filmOf(material), KILLS[i])) < .01));
   assert.match(chapterList(project), /Пятый килл/); assert.match(srt(project), /^1\n00:00:00,\d{3} --> .*\nВсем привет!/); assert.ok(TAGS.length <= 500);
+  // Subtitles: at most two rows, and no last word that only flashes.
+  for (const cue of srt(project).trim().split('\n\n')) { const [, time, ...rows] = cue.split('\n'), [from, to] = time.split(' --> ').map(s => s.split(':').reduce((n, v) => n * 60 + Number(v.replace(',', '.')), 0)); assert.ok(rows.length <= 2 && to - from > .7, cue); }
 });
 
 test('every line is marked once in every word, fits, and promises nothing', () => {

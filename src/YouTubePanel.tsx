@@ -91,7 +91,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
   const seconds=old?old.record.seconds:film?film.seconds:whole?WHOLE.film:choice.minutes*60;
   const feed=(name:string,solid?:boolean)=><button type="button" className={solid?'btn solid tall auto-go':'btn'} disabled={busy} title="Сам возьму лучшие новые ролики без чужих надписей" onClick={()=>start(()=>runner.feed(choice))}><Icon name="star"/>{name}</button>;
   const own=(name:string,solid?:boolean)=><button type="button" className={solid?'btn solid tall auto-go':'btn'} disabled={busy} title={solid?'Одна запись матча от начала до конца':`До ${LIMITS.recordings} файлов, можно целые матчи`} onClick={()=>picker.current?.click()}><Icon name="file"/>{name}</button>;
-  const keys=whole?<>{own('Выбрать запись катки',true)}{feed('Нарезка из ленты')}</>:<>{feed(shown?'Собрать ещё из ленты':'Собрать из ленты',true)}{own('Свои записи')}</>;
+  const keys=whole?<>{own(shown||job?'Новая катка':'Выбрать запись катки',true)}{feed('Нарезка из ленты')}</>:<>{feed(shown?'Собрать ещё из ленты':'Собрать из ленты',true)}{own('Свои записи')}</>;
   return <section className="desk film" aria-labelledby="film-title" data-over={over||undefined}
     onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();if(!busy)setOver(true);}}} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node&&e.currentTarget.contains(e.relatedTarget)))setOver(false);}} onDrop={drop}>
     <h1 className="sr-only" id="film-title">Видео для YouTube</h1>
@@ -174,7 +174,7 @@ function Working({choice:{narrator,recorded}}:{choice:Choice}){
     <progress className="sr-only" max={1} value={job.progress??undefined} aria-label="Выполнение"/>
     <ol style={{'--v':`${Math.round((job.progress??0)*100)}%`} as CSSProperties}>{steps.map((s,i)=><li key={s} data-state={i<at?'done':i===at?'now':undefined} data-open={i===at&&!known||undefined}><span className="sr-only">{name(s)}</span></li>)}</ol>
     <footer><span>Прошло {elapsedLabel(now-job.startedAt)}</span>{!job.saving&&<button type="button" className="btn" onClick={runner.cancel}><Icon name="stop" size={15}/>Остановить</button>}</footer>
-    <small>Длинное видео собирается несколько минут. Можно уйти в другой раздел сайта, но саму страницу не закрывай.</small>
+    <small>{job.whole&&job.mode!=='again'?'Целая катка собирается минут двадцать.':'Длинное видео собирается несколько минут.'} Можно уйти в другой раздел сайта, но саму страницу не закрывай.</small>
   </div>;
 }
 

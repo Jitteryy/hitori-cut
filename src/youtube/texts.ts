@@ -16,12 +16,26 @@ function rows(text: string): string[] {
   for (const word of words) { const last = lines[lines.length - 1]; if (last && last.length + 1 + word.length > ROW) lines.push(word); else lines[lines.length - 1] = last ? `${last} ${word}` : word; }
   return lines;
 }
+/** A long phrase in parts of two rows and about the same length, if it can be with whole sentences: a last word on its own would only flash. */
+function parts(text: string): string[][] {
+  const words = text.trim().split(/\s+/), whole = words.join(' ').length;
+  for (let n = Math.ceil(rows(text).length / 2); ; n++) {
+    const out: string[][] = [];
+    for (let from = 0, k = 1, done = 0; from < words.length; k++) {
+      let best = words.length, least = Infinity, length = done;
+      if (k < n) for (let to = from + 1; to < words.length; to++) { length += words[to - 1].length + 1; const off = Math.abs(length - whole * k / n) - (/[.!?…]$/.test(words[to - 1]) ? ROW / 3 : 0); if (off < least) { least = off; best = to; } }
+      const part = words.slice(from, best).join(' ');
+      out.push(rows(part)); done += part.length + 1; from = best;
+    }
+    if (n >= words.length || out.every(p => p.length < 3)) return out;
+  }
+}
 /** The narrator's words with their times. A long phrase is shown in parts, each as long as its share of the letters. */
 export function srt(project: Pick<YouTubeProject, 'narration'>): string {
   const cues = project.narration.flatMap(({ at, seconds, shown }) => {
-    const all = rows(shown), parts = all.flatMap((_, i) => i % 2 ? [] : [all.slice(i, i + 2)]), letters = parts.map(p => p.join('').length), whole = letters.reduce((a, b) => a + b, 0) || 1;
+    const all = parts(shown), letters = all.map(p => p.join('').length), whole = letters.reduce((a, b) => a + b, 0) || 1;
     let from = at;
-    return parts.filter(p => p[0]).map((part, i) => { const to = from + seconds * letters[i] / whole, cue = { from, to, text: part.join('\n') }; from = to; return cue; });
+    return all.filter(p => p[0]).map((part, i) => { const to = from + seconds * letters[i] / whole, cue = { from, to, text: part.join('\n') }; from = to; return cue; });
   });
   return cues.map(({ from, to, text }, i) => `${i + 1}\n${stamp(from)} --> ${stamp(to)}\n${text}\n`).join('\n');
 }

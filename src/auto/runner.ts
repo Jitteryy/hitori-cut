@@ -267,7 +267,7 @@ export function createRunner(deps: Deps) {
     for (const { source } of material) {
       const pieces = edit.segments.filter(s => s.sourceId === source.id).map(s => ({ start: s.start, end: s.start + s.duration }));
       if (!pieces.length || !deps.inspect) continue;
-      const names = await deps.inspect(source.file, pieces, signal);
+      const names = await deps.inspect(source.file, pieces, signal).catch(error => { throw error instanceof ScanProblem ? new Stop({ kind: 'codec', text: error.message }) : error; });
       signal.throwIfAborted();
       cut = Math.max(cut, names.cut); left ||= names.left;
       light.push(...(names.light ?? []).map(l => ({ ...l, sourceId: source.id })));
@@ -563,7 +563,9 @@ export function createRunner(deps: Deps) {
         try { const file = await deps.download(clip, signal, (_text, progress) => step('download', `${where}: скачиваю`, progress ?? null)); received = true; found = await analyse(file, clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу другие киллы`, known.get(clip.id)); }
         catch (error) {
           if (signal.aborted) throw error;
-          if (error instanceof ScanProblem) { if (error.kind !== 'browser') note(clip, error.kind === 'codec' ? 'codec' : 'file'); continue; }
+          // Not a word about the clip: the next one would be downloaded for nothing as well.
+          if (error instanceof ScanProblem && error.kind === 'browser') throw new Stop({ kind: 'codec', text: error.message });
+          if (error instanceof ScanProblem) { note(clip, error.kind === 'codec' ? 'codec' : 'file'); continue; }
           // A clip whose file is gone waits as in the search, or it would stand in the way of the others at every press. A dead connection is not its fault.
           if (!(error instanceof TypeError)) note(clip, received ? 'file' : 'busy');
           if (++silent >= 4) break;

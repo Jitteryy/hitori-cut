@@ -3,8 +3,8 @@ import type { Range } from '../auto/shots';
 import { GRID, same, stillRanges, type Look, type StillsMessage } from './stills';
 
 const post = (message: StillsMessage) => (self as unknown as { postMessage(m: StillsMessage): void }).postMessage(message);
-/** Seconds between two close looks, and between two key frames when a recording has hardly any. */
-const STEP = .5, RARE = 4;
+/** Seconds between two close looks, between two key frames when a recording has hardly any, and to a key frame so far away that a whole loading picture fits in between. */
+const STEP = .5, RARE = 4, FAR = 3;
 
 onmessage = async ({ data: { file } }: MessageEvent<{ file: File }>) => {
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: 8 * 1024 * 1024 }) });
@@ -32,11 +32,13 @@ onmessage = async ({ data: { file } }: MessageEvent<{ file: File }>) => {
     let keys: number[] = [];
     for (let p = await packets.getFirstPacket(only); p; p = await packets.getNextKeyPacket(p, only)) if (!keys.length || p.timestamp - keys[keys.length - 1] >= 1) keys.push(p.timestamp);
     if (duration / keys.length > 12) keys = Array.from({ length: Math.ceil(duration / RARE) }, (_, i) => i * RARE);
-    const rough = await look(keys), still: Range[] = [], reach = Math.max(4, 2 * duration / keys.length);
+    // A loading picture often has a single key frame, and the next one comes with the game: there a second look half a second later tells.
+    const rough = await look(keys.flatMap((at, i) => (keys[i + 1] ?? duration) - at >= FAR ? [at, at + STEP] : [at])), still: Range[] = [], reach = Math.max(4, 2 * duration / keys.length);
     for (let i = 1; i < rough.length; i++) {
       if (!same(rough[i - 1].grid, rough[i].grid) || still.some(s => s.start < rough[i].time && s.end > rough[i - 1].time)) continue;
-      // From here on in small steps, as far to both sides as the picture stands still.
-      let from = Math.max(0, rough[i - 1].time - reach), to = Math.min(duration, rough[i].time + reach), found: Range[] = [];
+      // From here on in small steps, as far to both sides as the picture stands still. Half a second without a move is nothing special, so there only the next few are opened at first.
+      const brief = rough[i].time - rough[i - 1].time < STEP + .1;
+      let from = Math.max(0, rough[i - 1].time - (brief ? 0 : reach)), to = Math.min(duration, rough[i].time + (brief ? RARE : reach)), found: Range[] = [];
       for (let round = 0; round < 20; round++) {
         const times = Array.from({ length: Math.floor((to - from) / STEP) + 1 }, (_, k) => from + k * STEP);
         found = stillRanges(await look(times));

@@ -12,7 +12,7 @@ import SoundLibrary from './SoundLibrary';
 import type {SavedSound} from './sound-library';
 import {clock,sizeLabel} from './project';
 import {getVideoMetadata} from './analyze';
-import {saveVideo} from './video-archive';
+import {createKept} from './kept-files';
 import {Glyph} from './ui/Glyph';
 import {InBar} from './ui/Shell';
 import {editorHandoff,retainedBytes,type AppliedSound,type SeparateTrack} from './kuaishou-handoff';
@@ -96,11 +96,13 @@ export default function KuaishouPanel({active=true,onAuto,onUseInEditor,onBusyCh
   function remove(id:string){videoNodes.current.delete(id);positions.current.delete(id);setSoundTarget(current=>current===id?null:current);setOriginalPreview(current=>current===id?null:current);setResults(current=>{const item=current.find(item=>item.id===id);if(item)revokeResult(item);return current.filter(item=>item.id!==id);});}
   function pauseVideos(except?:HTMLVideoElement){videoNodes.current.forEach(v=>{if(v!==except)v.pause();});}
   function previewFailed(id:string,src:string){positions.current.delete(id);setResults(current=>current.map(item=>item.id===id?{...item,previewError:src}:item));}
-  const archivedVersions=useRef(new WeakSet<File>());
+  const [archive]=useState(createKept),[,setLooked]=useState(0);
+  // Meanwhile a video may have been deleted in «Мои видео».
+  useEffect(()=>{if(active&&results.length)void archive.look().then(()=>setLooked(n=>n+1),()=>{/* The ticks stay as they were. */});},[active,results.length]);
   async function keepResult(item:Downloaded){
-    if(blocked||locked.current||archivedVersions.current.has(item.file))return;
+    if(blocked||locked.current||archive.has(item.file))return;
     locked.current=true;setLibraryBusy(true);setError('');
-    try{await saveVideo(item.file,item.file.name,item.duration);archivedVersions.current.add(item.file);setStatus('Ролик добавлен в «Мои видео».');
+    try{await archive.add(item.file,item.duration);setStatus('Ролик добавлен в «Мои видео».');
     }catch(e){setError('Не удалось сохранить в «Мои видео»: '+messageOf(e));}
     finally{locked.current=false;setLibraryBusy(false);}
   }
@@ -269,7 +271,7 @@ export default function KuaishouPanel({active=true,onAuto,onUseInEditor,onBusyCh
           <button type="button" className="btn plain" disabled={blocked} onClick={()=>{results.forEach(revokeResult);positions.current.clear();setResults([]);setOriginalPreview(null);setSoundTarget(null);}}>Очистить</button>
           <button type="button" className="btn" disabled={blocked} onClick={()=>void openEditor([...results].reverse())}><Glyph name="scissors"/>Все в редактор</button></header>
         {results.map((item,place)=>{
-          const showingOriginal=originalPreview===item.id,src=showingOriginal?item.originalUrl:item.url,kept=archivedVersions.current.has(item.file);
+          const showingOriginal=originalPreview===item.id,src=showingOriginal?item.originalUrl:item.url,kept=archive.has(item.file);
           return <article className="by-link-result" id={'import-result-'+item.id} key={item.id}>
             <div className="by-link-view">
               <video ref={node=>{if(node)videoNodes.current.set(item.id,node);else videoNodes.current.delete(item.id);}} src={src} controls playsInline preload="metadata" aria-label={showingOriginal?'Просмотр оригинала':'Просмотр готового ролика'} onLoadedMetadata={event=>restore(item.id,event.currentTarget)} onPlay={event=>pauseVideos(event.currentTarget)} onError={()=>previewFailed(item.id,src)}/>

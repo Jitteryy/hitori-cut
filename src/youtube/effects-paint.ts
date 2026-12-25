@@ -120,6 +120,7 @@ function paint(ctx: Context, effects: readonly Effect[], time: number, width: nu
       else if (pose.kind === 'replay' && e.kind === 'replay') paintReplay(ctx, e, pose, width, height, sheets);
       else if (pose.kind === 'combo' && e.kind === 'combo') paintCombo(ctx, e, pose, width, height, sheets);
       else if (pose.kind === 'comic' && e.kind === 'comic') paintComic(ctx, e, pose, width, height, sheets);
+      else if (pose.kind === 'road' && e.kind === 'road') paintRoad(ctx, e, pose, width, height, sheets);
       else if (pose.kind === 'wipe' && e.kind === 'wipe') paintWipe(ctx, e, pose, width, height, sheets);
       else if (pose.kind === 'bars') paintBars(ctx, pose.size, width, height, sheets);
       else if (pose.kind === 'goal' && e.kind === 'goal') paintGoal(ctx, e, pose, width, height, sheets);
@@ -482,6 +483,25 @@ function paintComic(ctx: Context, e: EffectOf<'comic'>, { scale, turn, count }: 
     const size = Math.min(tall * (lines.length > 1 ? .62 : .8), room / Math.max(...lines.map(l => wide(c, l, 100) / 100))); c.font = HEAVY(size); lines.forEach((line, i) => c.fillText(line, from, size * (.36 + (i - (lines.length - 1) / 2) * 1.16)));
   });
   ctx.translate(Math.round(e.x * width), Math.round(e.y * height)); ctx.rotate(turn); ctx.scale(scale, scale); ctx.drawImage(sheet.canvas, -w * .55, -h * .62);
+}
+
+/* ---------- the way through the film ---------- */
+
+function paintRoad(ctx: Context, e: EffectOf<'road'>, { show, grow }: Extract<Overlay, { kind: 'road' }>, width: number, height: number, sheets: Sheets): void {
+  const u = height / 1080, w = e.width * width, h = e.height * height, pad = 30 * u, { count, marks, share } = e, left = marks.length - count;
+  const sheet = sheets.live('road', `${count} ${share.toFixed(4)} ${grow}`, w + pad * 2, h + pad * 2, c => {
+    c.translate(pad, pad); c.lineJoin = 'round'; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+    const lean = h * .1; c.save(); c.shadowColor = 'rgba(0,0,0,.6)'; c.shadowBlur = 20 * u; c.fillStyle = 'rgba(13,9,18,.88)'; c.beginPath(); c.moveTo(lean, 0); c.lineTo(w, 0); c.lineTo(w - lean, h); c.lineTo(0, h); c.closePath(); c.fill(); c.restore();
+    c.fillStyle = RED; c.beginPath(); c.moveTo(lean, 0); c.lineTo(lean + 12 * u, 0); c.lineTo(12 * u, h); c.lineTo(0, h); c.closePath(); c.fill();
+    const size = 45 * u, base = h * .4, from = w * .07, long = w * .86, y = h * .7, write = (text: string, x: number, colour: string) => { c.font = HEAVY(size); c.fillStyle = colour; c.fillText(text, x, base); return x + c.measureText(text).width; };
+    write(String(count), write('УЖЕ ', from, '#fff'), YELLOW); const text = 'ВПЕРЕДИ ЕЩЁ ', end = wide(c, text + left, size); write(String(left), write(text, from + long - end, '#fff'), '#ff3a4e');
+    const far = Math.min(grow, 1) * long, done = share * long; c.lineCap = 'round'; c.lineWidth = 9 * u;
+    for (const [to, colour] of [[far, 'rgba(255,255,255,.28)'], [Math.min(far, done), YELLOW]] as const) if (to > 0) { c.strokeStyle = colour; c.beginPath(); c.moveTo(from, y); c.lineTo(from + to, y); c.stroke(); }
+    // Every kill is a tick: gold when it is behind us, red when it is still to come.
+    marks.forEach((m, i) => { if (m > grow) return; const x = from + m * long; c.fillStyle = 'rgba(13,9,18,.95)'; c.fillRect(x - 5.5 * u, y - 19 * u, 11 * u, 38 * u); c.fillStyle = i < count ? YELLOW : '#ff3a4e'; c.fillRect(x - 3 * u, y - 16 * u, 6 * u, 32 * u); });
+    if (share <= grow) { const x = from + done; c.fillStyle = '#fff'; c.strokeStyle = 'rgba(13,9,18,.95)'; c.lineWidth = 6 * u; c.beginPath(); c.moveTo(x, y - 12 * u); c.lineTo(x - 15 * u, y - 36 * u); c.lineTo(x + 15 * u, y - 36 * u); c.closePath(); c.stroke(); c.fill(); }
+  });
+  ctx.globalAlpha = show; ctx.drawImage(sheet.canvas, Math.round(e.x * width - w / 2 - pad), Math.round(e.y * height - h / 2 - pad - (1 - show) * 60 * u));
 }
 
 /* ---------- another match ---------- */

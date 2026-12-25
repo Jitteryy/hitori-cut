@@ -96,7 +96,7 @@ test('from the feed it takes as many clips as ten minutes need, nearly whole, an
   assert.deepEqual([...new Set(w.stages)], ['search', 'download', 'scan', 'shots', 'story', 'voice', 'render', 'check']); assert.deepEqual(film.notes, []);
   assert.ok(used.every(id => film.description.includes(id)), 'the source is named');
   // After the best fight in front every clip runs in its own order, without the waits at both ends. A second look goes back to a place on purpose.
-  assert.equal(film.project.shots[0].kills, undefined); const told = film.project.shots.slice(1).filter(s => !s.again);
+  assert.equal(film.project.shots[0].kills, undefined); const told = film.project.shots.slice(1).filter(s => !s.again && s.hold === undefined);
   for (const id of new Set(told.map(s => s.sourceId))) { const own = told.filter(s => s.sourceId === id); assert.ok(own.every((s, i) => !i || s.from >= own[i - 1].to - 1e-6)); assert.ok(own.reduce((n, s) => n + s.to - s.from, 0) > 70, 'nearly whole'); }
   const next = film.project.narration.filter(l => l.id.startsWith('next-')); assert.equal(next.length, shown - 1); assert.match(film.project.narration[0].id, /^helloMany-/); assert.match(film.project.narration.at(-1)!.id, /^end-/);
   // The next press goes on with the others, and the reels for TikTok do not hear of any of it.

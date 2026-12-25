@@ -133,6 +133,7 @@ export function effectCues(effects: readonly Effect[], speech?: readonly { at: n
     case 'freeze': put(e, 'shutter', e.at, 1, 2.8); break;
     case 'wipe': put(e, 'whip', e.cut - .16, 1, 2); put(e, 'slam', e.cut - .02, .9, 2); break;
     case 'comic': put(e, 'pop', e.at + .02, 1, 1); break;
+    case 'road': put(e, 'pop', e.at + .02, .8, 1); put(e, 'tick', e.at + .5, .8, .8); break;
     case 'bars': if (e.beat && e.seconds > 1.2) put(e, 'heartbeat', e.at + .75, .8, 1); break;
     case 'grey': put(e, e.sound, e.at, 1, 3); break;
     case 'ring': put(e, 'tick', e.at + .02, .8, 1); put(e, 'tick', e.at + .3, 1, 1); break;

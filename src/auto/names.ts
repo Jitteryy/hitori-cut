@@ -101,10 +101,12 @@ export function createNames(windows = 1) {
       close();
       if (!pieces) return CLEAN;
       const game = 1 - bars.top - bars.bottom, reach = wide ? Math.min(REACH, (DEEPEST - AIR - bars.top) / game) : REACH, inside = (list: Group[]) => list.map(g => ({ ...g, top: (g.top - bars.top) / game, bottom: (g.bottom - bars.top) / game })), row = (y: number) => bars.top + y * game;
-      const [lasting, ...sides] = held.map(sum => inside(groups(sum.map(n => Number(n >= pieces * LASTING))))), beside = sides.flat().filter(badge);
+      const [lasting, ...sides] = held.map(sum => inside(groups(sum.map(n => Number(n >= pieces * LASTING)))));
+      // Words in the bar itself end it for the eye. Then the compass stands lower than it seems, and what begins right at the edge is somebody's.
+      const compass = wide && bars.top && [lasting, ...sides].flat().some(g => Math.abs(g.top) < .01 && g.height >= 5 && g.points >= 45) ? 0 : COMPASS, beside = sides.flat().filter(g => badge(g, compass));
       // The numbers of the compass keep still too while nobody turns, so that part is judged by all pieces together.
-      const lists = seen.map(list => inside(list).filter(g => g.bottom > COMPASS && !(wide && marker(g)))), lone = Math.max(...lists.map(list => below(list, reach)));
-      const cut = wide ? Math.max(repeated(lists, reach), below(lasting.filter(g => pieces > 1 && g.bottom > COMPASS && !marker(g)), reach)) : Math.max(lone, below(lasting));
+      const lists = seen.map(list => inside(list).filter(g => g.bottom > compass && !(wide && marker(g)))), lone = Math.max(...lists.map(list => below(list, reach)));
+      const cut = wide ? Math.max(repeated(lists, reach), below(lasting.filter(g => pieces > 1 && g.bottom > compass && !marker(g)), reach)) : Math.max(lone, below(lasting));
       const airy = (edge: number) => edge && Math.round((row(edge) + AIR) * 1000) / 1000, low = lasting.filter(g => g.bottom > reach && g.bottom <= BUTTONS && (g.top < UPPER ? menu(g) : foreign(g)));
       // A line of a cheat is there in most of the pieces. Now and then it jumps, so every place of it counts. At the top and at the lower edge it is cut away.
       const lines = green.map(all => all.map(list => inside(list).filter(g => g.top > REACH && g.top + g.bottom < 2 * (1 - (wide ? GAME_LINE : STATUS_LINE))))), told = lines.filter(all => all.some(list => list.length)).length >= Math.max(2, pieces * LASTING) ? lines : [];
@@ -112,7 +114,7 @@ export function createNames(windows = 1) {
       // A phone shows the middle only, and there nothing can be covered.
       if (!wide) return told.length ? { ...middle, left: true } : middle;
       // Every window has its own shares; the worker knows where the windows stand.
-      const stays = [low, ...sides.map(side => side.filter(g => badge(g) && g.bottom > reach))].flatMap((list, window) => list.map(({ left, top, right, bottom }) => ({ left: left + window * 2, top: row(top), right: right + window * 2, bottom: row(bottom) })));
+      const stays = [low, ...sides.map(side => side.filter(g => badge(g, compass) && g.bottom > reach))].flatMap((list, window) => list.map(({ left, top, right, bottom }) => ({ left: left + window * 2, top: row(top), right: right + window * 2, bottom: row(bottom) })));
       const covers = told.flatMap(all => all.flatMap((list, window) => list.map(({ left, top, right, bottom }) => ({ left: left + window * 2, top: row(top), right: right + window * 2, bottom: row(bottom) }))));
       Object.assign(middle, { lone: airy(lone), ...(stays.length ? { stays } : {}), ...(covers.length ? { covers } : {}) });
       if (!beside.length) return middle;
@@ -167,7 +169,7 @@ const menu = (g: Group): boolean => g.left < .7 && g.points >= 180 && g.dense >=
 /** Lower down the game has buttons, weapons and a list of the squad, all drawn in thin lines. Large letters are dense, a face or a badge is about as wide as it is high. */
 const foreign = (g: Group): boolean => g.points >= 450 && g.dense >= .36 && g.height >= 14 || g.points >= 350 && g.dense >= .23 && g.height >= 28 && g.width < g.height * 1.7 && g.height < g.width * 1.7;
 /** At the sides the game has its line of kills and its own name at the very top, the map with one small line under it, and round buttons in thin lines. A foreign logo is far denser, foreign letters are larger. */
-const badge = (g: Group): boolean => g.bottom > COMPASS && g.bottom <= BUTTONS && (g.dense >= .5 && g.points >= 400
+const badge = (g: Group, compass = COMPASS): boolean => g.bottom > compass && g.bottom <= BUTTONS && (g.dense >= .5 && g.points >= 400
   || g.dense >= .34 && (g.top < UPPER ? g.points >= 900 && (g.height >= 25 || g.width >= 130) : g.points >= (g.width > g.height * 2 ? 450 : 600)));
 
 /** Letters that stand close to each other are one line. */

@@ -179,7 +179,7 @@ function Order({choice,busy,onSound,onChange}:{choice:Choice;busy:boolean;/** Th
       <label className="field"><span>Звук игры</span><select value={choice.recorded?'recorded':''} aria-describedby={choice.recorded?'film-recorded':undefined} onChange={e=>onChange({recorded:e.target.value==='recorded'||undefined})}><option value="">Только выстрелы</option><option value="recorded">Как в записи</option></select></label>
       {choice.recorded&&<p id="film-recorded">Вместе с игрой будет слышно всё, что есть в записи: чужую музыку и голоса тоже.</p>}
       <label className="field"><span>Качество</span><select value={choice.quality} onChange={e=>onChange({quality:e.target.value as Choice['quality']})}><option value="best">1080p, лучшее</option><option value="light">720p, быстрее</option></select></label>
-      {onSound&&<button type="button" className="btn film-sound" onClick={onSound}><Icon name="again"/>Пересобрать с этим звуком</button>}</section>
+      {onSound&&<button type="button" className="btn film-sound" onClick={onSound}><Icon name="again"/>Пересобрать готовое видео с этим звуком</button>}</section>
     {canSaveToFolder()&&<section><h3>Что ляжет в папку</h3><p>Каждому видео своя папка: MP4, обложка, тексты и субтитры. В «Моих видео» тогда остаются {COPIES} последних.</p></section>}
     <section><h3>Перед загрузкой</h3><p>Голос синтетический: YouTube спросит про ИИ, отметь это честно. А правила PUBG Mobile запрещают видео про читы, на основной канал лучше не выкладывать.</p></section>
   </fieldset>;

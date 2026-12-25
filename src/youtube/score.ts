@@ -30,7 +30,7 @@ export function songOf(map: MusicMap | null, from: number, to: number, silent: r
   const mean = (i: number) => { const part = drive.slice(i, i + 32); return part.reduce((a, b) => a + b, 0) / part.length; };
   const bars = firsts.map(i => ({ at: beats[i], drive: mean(i), rise: rise[i] ?? 0 })), round = (to - LOOP - from) / beat, last = bars[bars.length - 1].at;
   const ready = Math.abs(round / 4 - Math.round(round / 4)) * 4 < .12;
-  const breaks = silent.flatMap(s => { const before = bars.findLast(b => b.at + LOOP <= s.from), behind = bars.find(b => b.at >= s.to); return before && behind ? [{ from: before.at, to: behind.at }] : []; });
+  const breaks = silent.flatMap(s => { const before = bars.filter(b => b.at + LOOP <= s.from).at(-1), behind = bars.find(b => b.at >= s.to); return before && behind ? [{ from: before.at, to: behind.at }] : []; });
   return { breaks, ...(ready || last + LOOP > to ? { from, to } : { from: bars[0].at, to: last + LOOP }), beat, bars };
 }
 

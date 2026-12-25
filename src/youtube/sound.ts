@@ -111,7 +111,7 @@ async function learn({ reader, seconds }: Track, most: number, tell: (samples: n
 }
 /** The shot that brought a kill down stands out, and the ones of a burst are never all alike. */
 export function accents(shots: readonly { time: number; gain: number }[], kills: readonly number[]): number[] {
-  const strong = new Set(kills.map(k => shots.findLastIndex(s => s.time <= k + .12 && s.time > k - .8)));
+  const strong = new Set(kills.map(k => { let i = shots.length - 1; while (i >= 0 && shots[i].time > k + .12) i--; return i >= 0 && shots[i].time > k - .8 ? i : -1; }));
   let n = 0;
   return shots.map(({ time, gain: own }, i) => { n = i && time - shots[i - 1].time < .35 ? n + 1 : 0; return own * gain(strong.has(i) ? 3.5 : -Math.min(2.2, n * .35) + (n % 3 === 1 ? -.7 : 0)); });
 }
@@ -193,7 +193,7 @@ export async function openMixer(project: YouTubeProject, places: readonly Place[
   sidestep(level, [...[...extra, ...deep].filter(c => c.kind === 'boom' || c.kind === 'slam').map(c => ({ at: c.at, by: 5 * Math.min(1, c.gain + .3) })), ...(fired ?? []).map(s => ({ at: s.time, by: 2.5 }))]);
   const levels = balance({ hops, game: heard, owner, wanted, gameUnder: project.gameUnder, ...(fired ? { shot: oneShot(heard.power, fired) } : {}), music: songs.length && project.music ? { loudness: LEVEL.music, ...project.music, level } : null, talk, speech });
 
-  const limiter = createLimiter(length), front = createLimiter(length), colour = createColour(share, dark), room = createRoom(sample => Math.max(0, starts.findLastIndex(s => s * RATE <= sample) + 1));
+  const limiter = createLimiter(length), front = createLimiter(length), colour = createColour(share, dark), room = createRoom(sample => starts.filter(s => s * RATE <= sample).length);
   const spoken = new Map<Said, Float32Array>();
   let position = 0;
   return {

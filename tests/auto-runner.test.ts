@@ -249,6 +249,34 @@ test('a full archive does not lose the finished video, and it can be saved later
   full=false;await w.runner.keep();assert.equal(w.runner.get().reel?.saved,true);assert.equal(w.memory().reels[0].video,'video-late');
   await w.runner.keep();assert.equal(w.memory().reels.length,1);
 });
+test('the only copy of a reel does not give way to the next one until the person has it or lets it go',async()=>{
+  let full=true;const saves:string[]=[],w=world({good:scan(RICH),next:scan([5,9,15,21,30,37,44,50]),last:scan([3,8,17,24,31,39,45,52])},{archive:async(_b,name)=>{if(full)throw new Error('Архив заполнен.');saves.push(name);return {id:'video-'+saves.length};}});
+  assert.equal(await w.runner.auto(),true);const kept=w.runner.get().reel!;w.log.length=0;
+  const presses:Record<string,()=>Promise<unknown>>={auto:()=>w.runner.auto(),series:()=>w.runner.series(3),again:()=>w.runner.again(),remake:()=>w.runner.remake(),edit:()=>w.runner.edit([{file:file('next')}])};
+  for(const [name,press] of Object.entries(presses)){
+    assert.ok(!await press(),name);const {problem,reel,job}=w.runner.get();
+    assert.deepEqual([problem?.kind,problem?.offer,reel?.url,job],['unsaved','drop',kept.url,null],name);assert.match(problem!.text,/не сохранился.*Архив заполнен.*Скачай/);assert.doesNotMatch(problem!.text,/Три раза/);
+  }
+  assert.deepEqual([w.revoked,w.log,w.memory().reels.length],[[],[],1],'nothing was begun and nothing thrown away');
+  // Another sound is still the same reel.
+  assert.equal(await w.runner.resound({volumes:{music:.5}}),true);assert.equal(w.runner.get().reel!.saved,false);
+  // As soon as there is room, the press saves it by itself and goes on.
+  full=false;assert.equal(await w.runner.auto(),true);
+  assert.deepEqual(saves,[kept.name,w.runner.get().reel!.name]);assert.deepEqual(w.memory().reels.map(r=>r.video),['video-1','video-2']);
+  // Downloaded or not needed: no question any more. Another sound of it was not downloaded yet.
+  full=true;assert.equal(await w.runner.auto(),true);assert.equal(w.runner.get().reel!.saved,false);assert.equal(await w.runner.remake(),false);
+  w.runner.release();assert.equal(w.runner.get().problem,null);
+  assert.equal(await w.runner.resound({volumes:{music:.4}}),true);assert.equal(await w.runner.remake(),false);assert.equal(w.runner.get().problem?.kind,'unsaved');
+  w.runner.release();assert.equal(await w.runner.remake(),true);
+});
+test('an unsaved reel goes into the folder that was chosen since',async()=>{
+  let chosen=false;const placed:[string,string][]=[],w=world({good:scan(RICH),next:scan([5,9,15,21,30,37,44,50])},{archive:async()=>{throw new Error('Архив заполнен.');},deliver:async(_b,name,text)=>{if(!chosen)return null;placed.push([name,text]);return {path:'Готовое'};}});
+  await w.runner.auto();const kept=w.runner.get().reel!;assert.equal(kept.folder,undefined);
+  chosen=true;await w.runner.keep();
+  assert.equal(w.runner.get().reel!.folder,'Готовое');assert.equal(w.memory().reels[0].folder,'Готовое');assert.equal(placed[0][0],kept.name);assert.match(placed[0][1],new RegExp('^Название:\\n'+kept.title.replace(/[^а-яё ]/gi,'.')));
+  await w.runner.keep();assert.equal(placed.length,1,'it lies there already');
+  assert.equal(await w.runner.auto(),true,'in the folder it is safe');assert.equal(placed.length,2);
+});
 test('ratings change the next edit at once and can be forgotten',async()=>{
   const w=world({good:scan(RICH)});await w.runner.auto();const {id}=w.runner.get().reel!;
   w.runner.rate(id,'effects');assert.deepEqual(w.memory().reels[0].complaints,['effects']);

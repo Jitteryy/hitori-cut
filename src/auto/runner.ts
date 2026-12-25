@@ -27,8 +27,9 @@ export type Chosen = { file: File; clip?: Clip } | { file?: undefined; clip: Cli
 export type Stage = 'search' | 'download' | 'scan' | 'sound' | 'render' | 'save';
 /** 'sound' only changes the tune or the volumes of the finished reel: it goes through the stages sound, render and save. */
 export type Job = { mode: 'auto' | 'chosen' | 'remake' | 'sound'; stage: Stage; note: string; /** Null while the size of the work is unknown. */ progress: number | null; startedAt: number };
-export type ProblemKind = 'setup' | 'busy' | 'offline' | 'empty' | 'fights' | 'download' | 'codec' | 'render' | 'same' | 'room';
-export type Problem = { kind: ProblemKind; text: string; /** What is still possible if the person wants it: another edit of used clips, or a draft built on the sound of shots. */ offer?: 'again' | 'sound'; /** The clips that were left aside may still be taken. */ rest?: true };
+/** 'unsaved': the reel on the page is the only copy, and the next one would take its place. */
+export type ProblemKind = 'setup' | 'busy' | 'offline' | 'empty' | 'fights' | 'download' | 'codec' | 'render' | 'same' | 'room' | 'unsaved';
+export type Problem = { kind: ProblemKind; text: string; /** What is still possible if the person wants it: another edit of used clips, a draft built on the sound of shots, or to let go of the unsaved reel. */ offer?: 'again' | 'sound' | 'drop'; /** The clips that were left aside may still be taken. */ rest?: true };
 type Material = { source: VideoSource; scan: Scan; clip?: Clip };
 type Tune = { file: File; name: string; soundId: string };
 /** What is heard in the finished reel. */
@@ -41,7 +42,11 @@ export type Reel = {
   /** Every edit already made from this footage. A remake must differ from all of them. */
   made: AutoEdit[];
   draft: boolean; saved: boolean; saveProblem?: string; /** Where the file and its text lie by themselves. */ folder?: string; folderProblem?: string; seconds: number;
+  /** The person has downloaded this very file or does not need it. */ taken?: true;
 };
+/** It lies nowhere but on the page. */
+const onlyCopy = (reel: Reel | null): boolean => !!reel && !reel.saved && !reel.folder && !reel.taken;
+const SAVE_IT = 'Скачай его и выбери папку для готовых видео, тогда место не кончится.';
 /** One press makes several reels in a row. It stays here after the end, until something else is started. */
 export type SeriesRun = { /** 0 is without an end. */ total: number; /** The finished reels by the IDs of their records, the newest last. */ made: string[]; running: boolean; /** Every fresh clip has been used, so earlier ones come again with other scenes and another narration. */ reused: boolean; /** The disk is nearly full, in words. */ room?: string };
 export type AutoState = { job: Job | null; reel: Reel | null; problem: Problem | null; notice: string; memory: Memory; series: SeriesRun | null };
@@ -187,6 +192,13 @@ export function createRunner(deps: Deps) {
     let free: (() => void) | null = null;
     try {
       if (deps.claim && !(free = await deps.claim())) throw new Stop({ kind: 'busy', text: ELSEWHERE });
+      // The next reel takes the place of the one on the page, so that one has to lie somewhere first. By now there may be room for it, or a folder.
+      if (mode !== 'sound' && onlyCopy(state.reel)) {
+        if (live()) set({ job: { mode, stage: 'save', note: 'Сохраняю прошлый ролик', progress: null, startedAt } });
+        await api.keep();
+        controller.signal.throwIfAborted();
+        if (onlyCopy(state.reel)) throw new Stop({ kind: 'unsaved', offer: 'drop', text: `Прошлый ролик не сохранился, а новый займёт его место. ${state.reel!.saveProblem ?? ''} ${SAVE_IT}` });
+      }
       const reel = await work(controller.signal, (stage, note, progress = null) => { if (live()) set({ job: { mode, stage, note, progress, startedAt } }); });
       if (id !== serial) { deps.revoke(reel.url); return false; }
       if (mode === 'chosen') deps.used?.(reel.material.flatMap(m => m.clip ?? []));
@@ -360,7 +372,7 @@ export function createRunner(deps: Deps) {
     checkLength(check.duration, length);
     signal.throwIfAborted();
     // From here on the video is finished: a late stop must not throw it away.
-    const id = `reel-${deps.now().toString(36)}-${serial}`, { folder, folderProblem, file } = await deliver(output.blob, name, title, postText(kit.post, title, invite), step);
+    const id = `reel-${deps.now().toString(36)}-${serial}`, { folder, folderProblem, file } = await deliver({ blob: output.blob, name, title, invite }, kit, step);
     step('save', 'Сохраняю в «Мои видео»');
     let video: string | undefined, saveProblem: string | undefined;
     // What lies in the person's folder does not lie on the disk a second time.
@@ -378,20 +390,20 @@ export function createRunner(deps: Deps) {
   }
 
   /** The file and what to write under it, side by side in the folder of the person. A folder that does not answer never costs the reel. */
-  async function deliver(blob: Blob, name: string, title: string, post: string, step: (stage: Stage, note: string) => void): Promise<Pick<Reel, 'folder' | 'folderProblem'> & { file?: FileSystemFileHandle }> {
+  async function deliver({ blob, name, title, invite }: Pick<Reel, 'blob' | 'name' | 'title' | 'invite'>, kit: Pick<Kit, 'post'>, step?: (stage: Stage, note: string) => void): Promise<Pick<Reel, 'folder' | 'folderProblem'> & { file?: FileSystemFileHandle }> {
     if (!deps.deliver) return {};
-    step('save', 'Кладу в твою папку');
-    try { const placed = await deps.deliver(blob, name, `Название:\n${title}\n\nОписание, копируй целиком:\n${post}\n`); return typeof placed === 'string' ? { folder: placed } : { folder: placed?.path, file: placed?.video }; }
+    step?.('save', 'Кладу в твою папку');
+    try { const placed = await deps.deliver(blob, name, `Название:\n${title}\n\nОписание, копируй целиком:\n${postText(kit.post, title, invite)}\n`); return typeof placed === 'string' ? { folder: placed } : { folder: placed?.path, file: placed?.video }; }
     catch (error) { return { folderProblem: messageOf(error) }; }
   }
 
-  /** The copy in «Мои видео». The new sound takes the place of the old one there. */
-  async function store({ id, blob, name, duration }: Pick<Reel, 'id' | 'blob' | 'name' | 'duration'>): Promise<Pick<Reel, 'saved' | 'saveProblem'>> {
-    try {
-      const { id: video } = await deps.archive(blob, name, duration, state.memory.reels.find(r => r.id === id)?.video);
-      remember({ ...state.memory, reels: state.memory.reels.map(r => r.id === id ? { ...r, video } : r) });
-      return { saved: true, saveProblem: undefined };
-    } catch (error) { return { saved: false, saveProblem: messageOf(error) }; }
+  /** The copy in «Мои видео». The new sound takes the place of the old one there. A reel that lies nowhere yet also goes into the folder, which may have been chosen since. */
+  async function store(reel: Reel): Promise<Pick<Reel, 'saved' | 'saveProblem' | 'folder' | 'folderProblem'>> {
+    const { id, blob, name, duration } = reel, { folder, folderProblem } = onlyCopy(reel) ? await deliver(reel, deps.kit()) : reel;
+    let video: string | undefined, saveProblem: string | undefined;
+    try { video = (await deps.archive(blob, name, duration, state.memory.reels.find(r => r.id === id)?.video)).id; } catch (error) { saveProblem = messageOf(error); }
+    remember({ ...state.memory, reels: state.memory.reels.map(r => r.id === id ? { ...r, ...(video ? { video } : {}), ...(folder ? { folder } : {}) } : r) });
+    return { saved: !!video, saveProblem, folder, folderProblem };
   }
 
   /** The best clip of the feed that can carry the whole voice. `any` also takes one with somebody's words over it when nothing clear is left. */
@@ -562,10 +574,10 @@ export function createRunner(deps: Deps) {
         tell({ made: [...made], reused: over });
         // The next reel would take the place of the only copy.
         if (reel!.saved || reel!.folder || made.length === total) continue;
-        last = { kind: 'render', text: `Остановился, чтобы не потерять ролик: он не сохранился. ${reel!.saveProblem ?? ''} Скачай его и выбери папку для готовых видео, тогда место не кончится.` };
+        last = { kind: 'unsaved', offer: 'drop', text: `Остановился, чтобы не потерять ролик: он не сохранился. ${reel!.saveProblem ?? ''} ${SAVE_IT}` };
         break;
       }
-      if (!first || first.kind === 'setup' || first.kind === 'busy' || first.kind === 'room') { last = first; break; }
+      if (!first || first.kind === 'setup' || first.kind === 'busy' || first.kind === 'room' || first.kind === 'unsaved') { last = first; break; }
       const { kind } = first;
       if (kind === 'offline' || kind === 'download') {
         if (lost >= AWAY.length) { last = { ...first, text: `${made.length ? `Собрано: ${made.length}. ` : ''}Уже восемь часов ничего не скачивается, поэтому остановился. ${first.text}` }; break; }
@@ -580,7 +592,7 @@ export function createRunner(deps: Deps) {
     return made.length;
   }
 
-  return {
+  const api = {
     get: () => state,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     /** One button: finds the clip itself. */
@@ -665,7 +677,8 @@ export function createRunner(deps: Deps) {
         checkLength((await deps.verify(new File([blob], reel.name, { type: 'video/mp4' }), signal)).duration, plan.seconds);
         signal.throwIfAborted();
         step('save', 'Обновляю копию в «Моих видео»');
-        return { ...reel, ...heard, blob, ...await store({ ...reel, blob }), url: deps.url(blob) };
+        // What was downloaded before sounds different.
+        return { ...reel, ...heard, blob, ...await store({ ...reel, blob, taken: undefined }), taken: undefined, url: deps.url(blob) };
       });
     },
     cancel(): void {
@@ -688,6 +701,8 @@ export function createRunner(deps: Deps) {
       // By now there may be another reel, or this one with another sound.
       if (state.reel?.url === reel.url) set({ reel: { ...state.reel, ...kept } });
     },
+    /** The person has the file or does not need it: the next reel may take its place. */
+    release(): void { if (state.reel) set({ reel: { ...state.reel, taken: true }, problem: state.problem?.kind === 'unsaved' ? null : state.problem }); },
     rate(id: string, complaint: Complaint): void { remember(toggleComplaint(state.memory, id, complaint)); },
     resetRatings(): void { remember(forgetRatings(state.memory, deps.now())); },
     /** Clips from a list of links are already in somebody's videos: the search leaves them alone. Says how many links there were. */
@@ -707,6 +722,7 @@ export function createRunner(deps: Deps) {
       };
     },
   };
+  return api;
 }
 export type Runner = ReturnType<typeof createRunner>;
 export type { Rules };

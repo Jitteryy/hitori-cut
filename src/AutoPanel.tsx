@@ -106,7 +106,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
     <h1 className="sr-only" id="auto-title">Автомонтаж</h1>
     <input ref={picker} type="file" accept="video/*,.mkv" multiple hidden onChange={e=>pick(e.target.files)}/>
     {shown&&(past||!work)&&<InBar side="right">{reel&&!past&&(reel.saved||reel.folder)&&<p className="bar-note"><Glyph name="check" size={15}/><span>{series&&series.made.length>1?`Готово роликов: ${series.made.length}`:`${reel.draft?'Черновик собран':'Собрано'} за ${elapsedLabel(reel.seconds*1000)}`}, {reel.folder?`${series&&series.made.length>1?'лежат':'лежит'} в папке «${reel.folder}»`:`${series&&series.made.length>1?'копии':'копия'} в «Моих видео»`}</span></p>}
-      <a className="btn solid auto-download" href={sounding&&!past?undefined:shown.url} aria-disabled={sounding&&!past||undefined} role="link" download={shown.name}><Icon name="down"/>Скачать MP4</a></InBar>}
+      <a className={`btn auto-download${(past?past.record.folder:reel?.folder)?'':' solid'}`} href={sounding&&!past?undefined:shown.url} aria-disabled={sounding&&!past||undefined} role="link" download={shown.name}><Icon name="down"/>Скачать MP4</a></InBar>}
     <aside className="bin" aria-label="Готовые ролики">
       {shown&&!work&&<div className="bin-make auto-actions">{keys}<div className="bin-more">{howMany}<FolderChoice/></div></div>}
       <div className="bin-title"><h2>Готовые ролики</h2>{going&&going.total!==1?<span>{going.made.length}{going.total?` из ${going.total}`:' в этот раз'}</span>:recent.length>0&&<span>{recent.length}</span>}</div>
@@ -236,7 +236,7 @@ function Setup({kit,lost,blocked,dropped,onReady}:{kit:Kit;lost:string;blocked:b
     <p>{lost||'Это один раз. Дальше только кнопка: бои, выстрелы, музыку и субтитры сайт подберёт сам, а озвучки пойдут по очереди.'}</p>
     <PickVoices work={{...work,run:own.run}} main disabled={blocked}>
       {!work.status&&sounds.length>0&&<div className="chips auto-setup-saved"><small>Уже лежат в этом браузере:</small>{sounds.slice(0,3).map(s=><button type="button" className="chip" key={s.id} disabled={blocked} onClick={()=>saved(s)}>{s.name}, {Math.round(s.duration)} с</button>)}</div>}
-      {!work.status&&<small>Подойдёт файл «Озвучки и музыка для сайта» или обычный MP3. Можно просто перетащить сюда. Всё остаётся в этом браузере.{kit.voices.length===0&&' Если слов к озвучке нет, сайт распознает их сам и один раз загрузит модель речи, 225 МБ.'}</small>}
+      {!work.status&&<small>Подойдёт файл «Озвучки и музыка для сайта» или обычный MP3. Можно просто перетащить сюда. Всё остаётся в этом браузере.{kit.voices.length===0&&' Если слов к озвучке нет, сайт распознает их сам и один раз загрузит модель речи, 225\u00a0МБ.'}</small>}
     </PickVoices>
   </div>;
 }
@@ -285,7 +285,7 @@ function UsedClips(){
     catch(error){setSaid(messageOf(error));}
   }
   return <Fold name="Уже использованные ролики" note={count?String(count):undefined}>
-    <p>{count?`Отмечено: ${count}. Новый монтаж их не берёт.`:'Каждый ролик из ленты идёт в монтаж один раз.'} Если собирал видео в другом браузере, загрузи файл со ссылками, например used-sources.txt.</p>
+    <p>{count?`Отмечено: ${count}. Новый монтаж их не берёт.`:'Каждый ролик из ленты идёт в монтаж один раз.'} Если видео собирались в другом браузере, загрузи файл со ссылками, например used-sources.txt.</p>
     <input ref={input} type="file" hidden accept=".txt,text/plain" onChange={e=>{const file=e.target.files?.[0];e.target.value='';void take(file);}}/>
     <button type="button" className="btn" onClick={()=>input.current?.click()}><Glyph name="upload-simple"/>Загрузить список</button>
     {said&&<p role="status">{said}</p>}

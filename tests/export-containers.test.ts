@@ -123,4 +123,7 @@ test('"Stop" ends the waiting for the files of the encoder, and so does a server
   const source = readFileSync(new URL('../src/render.ts', import.meta.url), 'utf8');
   const loading = source.slice(source.indexOf('async function loadEncoder'), source.indexOf('export async function warmEncoder'));
   assert.deepEqual([...loading.matchAll(/await (\w+)/g)].map(match => match[1]), ['answered', 'answered', 'answered', 'answered']);
+  // The fonts of the title and the counter come from the server too.
+  assert.match(source, /await answered\(openOverlay\(/);
+  assert.doesNotMatch(source, /await openOverlay\(/);
 });

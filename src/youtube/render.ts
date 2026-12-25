@@ -85,7 +85,7 @@ export async function renderYouTube(project: YouTubeProject, files: RenderFiles,
   const awake = await navigator.wakeLock?.request('screen').catch(() => undefined);
   try {
     check();
-    const { seconds, file } = await work({ project, files: { recordings: [...files.recordings], speech: pack(files.speech), music: files.music, ...(guns ? { fire: { ...files.fire!, guns } } : {}) }, handle }, signal, onProgress);
+    const { seconds, file } = await work({ project, files: { recordings: [...files.recordings], speech: pack(files.speech), music: files.music, more: files.more, ...(guns ? { fire: { ...files.fire!, guns } } : {}) }, handle }, signal, onProgress);
     const done = file ?? await handle!.getFile();
     check();
     if (!done.size) throw new Error('Файл получился пустым. Попробуй ещё раз.');

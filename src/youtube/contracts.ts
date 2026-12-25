@@ -100,7 +100,7 @@ export type StoryOptions = { narrator: boolean; look: number; logoOpacity: numbe
 
 export type Progress = (progress: number, note: string) => void;
 export type RenderFiles = {
-  recordings: ReadonlyMap<string, File>; speech: readonly Spoken[]; music?: File;
+  recordings: ReadonlyMap<string, File>; speech: readonly Spoken[]; music?: File; /** Other tunes for the matches after the first one. */ more?: readonly File[];
   /** With this the game is made of clean shots at these moments, and the sound of the recordings is not even opened. Without it the recordings are heard as they are. */
   fire?: { seen: Fire; loud?: ReadonlyMap<string, Loudness | null> };
 };

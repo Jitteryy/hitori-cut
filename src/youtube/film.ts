@@ -10,10 +10,10 @@ import { createEffectPainter } from './effects-paint';
 import { RATE } from './mix';
 import { montageOf } from './montage';
 import { cameraAt, createCamera, framingOf, openPainter, wordsUnder, type Framing } from './paint';
-import { openMixer, SoundReader, type Said } from './sound';
+import { openMixer, SoundReader, type Track, type Said } from './sound';
 import { checkProject, framesOf, goesOn, place, sourceTime, type Place } from './timeline';
 
-export type FilmFiles = { recordings: readonly (readonly [string, File])[]; speech: readonly Said[]; music?: File; fire?: NonNullable<RenderFiles['fire']> & { guns: Guns } };
+export type FilmFiles = { recordings: readonly (readonly [string, File])[]; speech: readonly Said[]; music?: File; more?: readonly File[]; fire?: NonNullable<RenderFiles['fire']> & { guns: Guns } };
 /** Takes the bytes of the file in any order. */
 export type Sink = { write(position: number, data: Uint8Array<ArrayBuffer>): void };
 
@@ -136,8 +136,14 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
   const song = await SoundReader.open(songTrack);
   if (songInput && !song) throw new StoryProblem('Музыка не открывается. Возьми другой файл, лучше всего MP3 или M4A.');
   const game = files.fire ? { shots: shotsOf(places, fps, files.fire.seen, leads, files.fire.loud).shots, guns: files.fire.guns } : new Map([...footage].map(([id, f]) => [id, f.sound]));
+  // A second tune that does not open is no reason to stop: the film has the first one.
+  const others: Track[] = [], otherInputs: Input[] = [];
+  if (song) for (const file of files.more ?? []) try {
+    const input = open(file), track = (otherInputs.push(input), await input.getPrimaryAudioTrack()), reader = await SoundReader.open(track);
+    if (reader) others.push({ reader, seconds: await input.computeDuration([track!]) });
+  } catch (error) { console.warn('Музыка:', error); }
   const mixer = await openMixer(project, places, game, files.speech, song, songTrack ? await songInput!.computeDuration([songTrack]) : 0,
-    share => tell(.01 + (HEARD - .01) * share, 'Слушаю звук и выравниваю громкость'));
+    share => tell(.01 + (HEARD - .01) * share, 'Слушаю звук и выравниваю громкость'), others);
 
   const pixels = (id: string, list: readonly Area[] = []) => { const { width: w, height: h } = footage.get(id)!; return list.map(({ left, top, right, bottom }) => ({ left: left * w, right: right * w, top: top * h, bottom: bottom * h })); };
   const seenAs = new Map([...footage.keys()].map(id => [id, { framing: framings.get(id)!, marks: pixels(id, project.marks?.[id]) }])), covers = new Map([...footage.keys()].map(id => [id, pixels(id, project.covers?.[id])]));
@@ -216,6 +222,6 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
   for (const r of reels.values()) await r.close();
   await mixer.close(); camera.dispose(); painter.dispose(); extras?.dispose();
   for (const { input } of footage.values()) input.dispose();
-  songInput?.dispose();
+  songInput?.dispose(); for (const input of otherInputs) input.dispose();
   return { seconds };
 }

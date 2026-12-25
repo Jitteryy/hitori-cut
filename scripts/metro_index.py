@@ -285,14 +285,14 @@ def entry(card, evidence, now):
 
 
 def still_public(item):
-    """False only when the CDN clearly says that the file is gone."""
+    """True when the CDN serves the file, False when it clearly says that the file is gone, None without a clear answer."""
     parts = urlsplit(item['p'])
     connection = http.client.HTTPSConnection(parts.netloc, timeout=10)
     try:
         connection.request('GET', parts.path, headers={'Range': 'bytes=0-1', 'User-Agent': 'Mozilla/5.0'})
-        return connection.getresponse().status not in (403, 404, 410)
+        return {200: True, 206: True, 403: False, 404: False, 410: False}.get(connection.getresponse().status)
     except (http.client.HTTPException, OSError):
-        return True
+        return None
     finally:
         connection.close()
 
@@ -304,14 +304,18 @@ def vanished(items, alive, now):
     clip is gone when the next round is refused as well: that is another runner with another address.
     """
     with ThreadPoolExecutor(8) as workers:
-        refused = {item['id'] for item, public in zip(items, workers.map(alive, items)) if not public}
+        answers = [(item, public) for item, public in zip(items, workers.map(alive, items)) if public is not None]
     marked = {item['id'] for item in items if 'g' in item}
-    if len(refused - marked) > max(3, (len(items) - len(marked)) // 4):
+    refused = {item['id'] for item, public in answers if not public}
+    for item, public in answers:
+        if public:
+            item.pop('g', None)
+    # Refused clips with a mark were expected, the others tell whether the servers refuse everything.
+    fresh, lost = sum(item['id'] not in marked for item, _ in answers), len(refused - marked)
+    if lost > max(3, fresh // 4) or len(refused) > 3 and lost == fresh > 0:
         return []
     for item in items:
-        if item['id'] not in refused:
-            item.pop('g', None)
-        elif item['id'] not in marked:
+        if item['id'] in refused - marked:
             item['g'] = now
     return refused & marked
 

@@ -37,7 +37,7 @@ function workerFor(files: Record<string, string>) {
 
 test('the offline copy leaves the narrator and the music out until a film uses them, and keeps them from then on', async () => {
   const online: Line = { answers: true, asked: [] }, b = browser(online);
-  await b.update(workerFor({ 'index.html': 'page', 'assets/app.js': 'app', 'narrator/hello-1.ogg': 'voice', 'music/tune.ogg': 'tune', 'models/cutout-309c/u2netp.onnx': 'network', 'models/ort-1/ort.mjs': 'shared' }));
+  await b.update(workerFor(Object.fromEntries(['index.html', 'assets/app.js', 'narrator/hello-1.ogg', 'music/tune.ogg', 'models/cutout-309c/u2netp.onnx', 'models/ort-1/ort.mjs'].map(file => [file, 'net /hitori-cut/' + file]))));
   assert.deepEqual(online.asked.sort(), ['/hitori-cut/', '/hitori-cut/assets/app.js', '/hitori-cut/index.html', '/hitori-cut/models/ort-1/ort.mjs']);
   online.asked.length = 0; assert.equal(await b.get('/hitori-cut/models/cutout-309c/u2netp.onnx'), 'net /hitori-cut/models/cutout-309c/u2netp.onnx');
   assert.equal(await b.get('/hitori-cut/narrator/hello-1.ogg'), 'net /hitori-cut/narrator/hello-1.ogg'); assert.equal(await b.get('/hitori-cut/other.json'), 'net /hitori-cut/other.json');
@@ -94,4 +94,14 @@ test('tidying up leaves a copy alone that is being saved at the same moment', as
   b.boxes.set('hitori-cut-0123456789abcd', new Map([['/hitori-cut/index.html', 'page 3']])); online.site = second; online.installing = true; await b.update(workerFor(second));
   assert.equal(b.boxes.get('hitori-cut-0123456789abcd')!.get('/hitori-cut/index.html'), 'page 3');
   online.site = third; online.installing = false; await b.update(workerFor(third)); assert.deepEqual(copies(b).at(-1), ['', ...Object.keys(third)].sort());
+});
+
+test('a copy is never put together from two builds, and a program that writes into every page does not forbid it', async () => {
+  const page = (app: string) => `<script type="module" src="/hitori-cut/assets/${app}"></script>`, one = { 'assets/app-a1.js': 'app 1', 'index.html': page('app-a1.js'), 'sounds/shots.json': 'shots 1' }, two = { 'assets/app-a2.js': 'app 2', 'index.html': page('app-a2.js'), 'sounds/shots.json': 'shots 2' };
+  // The site gets its second build while the first one is being saved: without a connection such a copy would open as an empty page.
+  const online: Line = { answers: true, asked: [], site: { ...one, 'index.html': two['index.html'] } }, b = browser(online); await assert.rejects(b.update(workerFor(one)), /Offline asset failed/);
+  online.site = { ...one, 'sounds/shots.json': 'shots 2' }; await assert.rejects(b.update(workerFor(one)), /Offline asset failed/);
+  // Some antivirus programs write into the pages, never into the scripts.
+  online.site = { ...two, 'index.html': '<script src="https://antivirus.example/check.js"></script>' + two['index.html'] }; await b.update(workerFor(two));
+  online.answers = false; assert.equal(await b.home(), online.site['index.html']); assert.equal(await b.get('/hitori-cut/assets/app-a2.js'), 'app 2');
 });

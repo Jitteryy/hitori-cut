@@ -18,13 +18,14 @@ Every workspace is the same desk: material on the left, the picture in the middl
 ## Rules
 
 - **Colour means something.** Cyan: playing, chosen, in work. It is the accent of the captions and of the channel in the finished videos as well. The tracks have their own dull colours: narration cyan, shots amber, music green. Green, amber and red are kept for done, careful and broken. White is the main button, and there is one on a screen.
-- **Type.** Onest for the interface, Martian Mono for times and numbers that change, Unbounded Black only for the name and for what is burnt into the videos. Six sizes, 11 to 30 px.
+- **Type.** Onest for the interface, Martian Mono for times and numbers that change, Unbounded Black only for the name and for what is burnt into the videos. Six sizes, 11.5 to 30 px.
 - **Space** goes in steps of 4. Panels touch each other with a hairline between them, like in an editing program; only what floats has a shadow.
 - **Words.** Short plain Russian, no praise for the program, no exclamation marks. A button says what happens. Numbers are real: a stage, a measured share, the time that has passed.
 - **Movement** is short (0.14 s, 0.28 s) and only answers the person. With reduced motion there is none.
 - The theme never touches the video: no filters over the picture, the same captions and the same logo in both.
 - Everything works with the keyboard, focus is always visible, the panels keep their names and roles.
-- On a phone the rail goes to the bottom, the desk becomes one column: picture, main button, settings, tracks.
+- On a phone the rail goes to the bottom, the desk becomes one column: picture, tracks, finished videos, settings. Empty tracks and an empty list are not shown there.
+- A film is shown by its cover: in the list, and in the player until play is pressed. What lies in the person's folder already is not asked to be downloaded with a white button.
 
 ## Fonts and icons
 

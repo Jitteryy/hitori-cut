@@ -5,7 +5,7 @@ import type { Clip } from '../src/metro-feed';
 import type { Material } from '../src/youtube/contracts';
 import { closeUp, plainWords } from '../src/youtube/cover-plain';
 import { loadMatches } from '../src/youtube/matches';
-import { arrange, lineUp } from '../src/youtube/picks';
+import { alike, arrange, lineUp } from '../src/youtube/picks';
 import { filmTitle } from '../src/youtube/texts';
 
 const facts = (id: string, kills: number[], extra: Partial<Facts> = {}): Facts => ({
@@ -26,10 +26,30 @@ test('clips no film has shown come first, then the ones shown longest ago, and t
   assert.deepEqual(order(5), order(5)); assert.ok(new Set([1, 2, 3, 4, 5, 6].map(s => order(s)[0].clip.id)).size > 2, 'films begin with different clips');
 });
 
+test('old clips are put together in another way than in any film before', () => {
+  const ids = Array.from({ length: 20 }, (_, i) => `c${i}`), known = new Map(ids.map(id => [id, facts(id, row(5))])), films: string[][] = [];
+  const next = (seed: number) => { const used = new Map(films.flatMap((f, i) => f.map(id => [id, i + 1] as const))); return lineUp(ids.map(id => clip(id)), known, used, new Set(), seed, films).queue.slice(0, 9).map(q => q.clip.id); };
+  for (let i = 0; i < 25; i++) { const film = next(i); assert.equal(new Set(film).size, 9); assert.ok(alike(film, films) < .85, `film ${i + 1}: ${alike(film, films)}`); films.push(film); }
+  const times = ids.map(id => films.filter(f => f.includes(id)).length); assert.ok(Math.min(...times) > 5, `no clip is forgotten: ${times}`);
+  assert.deepEqual([alike(['a', 'b'], []), alike([], [['a']]), alike(['a', 'b'], [['c'], ['b', 'c', 'd']])], [0, 0, .5]);
+});
+
+test('what opened or closed the last film leaves that place to others', () => {
+  const material = Array.from({ length: 9 }, (_, i) => ({ id: `m${i}`, clip: { id: `m${i}`, author: `${i}` }, scan: facts(`m${i}`, [12, 20 + i, 40, 41 + i / 5, 60]) }) as unknown as Material), films: string[][] = [];
+  for (let seed = 1; seed <= 20; seed++) { const order = arrange(material, seed, films).map(m => m.id); if (films.length) assert.ok(order[0] !== films.at(-1)![0] && order.at(-1) !== films.at(-1)!.at(-1), `film ${seed}`); films.push(order); }
+  for (const place of [0, -1]) assert.ok(new Set(films.map(f => f.at(place))).size >= 5); assert.equal(new Set(films.map(f => f.join())).size, 20);
+});
+
 test('nobody dies under the hello, and the goodbye has room after the last kill', () => {
   const material = [['early', [2, 30, 88]], ['late', [12, 40, 86]], ['calm', [3, 20, 60]], ['full', [4, 50, 87]]].map(([id, kills]) => ({ id, scan: facts(id as string, kills as number[]) }) as unknown as Material), openings = new Set<string>();
   for (let seed = 1; seed < 30; seed++) { const order = arrange(material, seed).map(m => m.id); assert.deepEqual([order[0], order[3], [...order].sort()], ['late', 'calm', ['calm', 'early', 'full', 'late']]); openings.add(order.join()); }
   assert.equal(openings.size, 2); assert.equal(arrange(material.slice(0, 1), 1).length, 1);
+});
+
+test('clips of one author stand side by side, the strongest is the last one, and the weakest never comes right after the first', () => {
+  const clip = (id: string, author: string, kills: number[]) => ({ id, clip: { author }, scan: facts(id, kills) }) as unknown as Material, spread = (n: number) => Array.from({ length: n }, (_, i) => 12 + i * 60 / n);
+  const material = [clip('a1', 'a', spread(4)), clip('b1', 'b', spread(5)), clip('weak', 'c', [20]), clip('a2', 'a', spread(5)), clip('d', 'd', spread(6)), clip('best', 'e', [12, 30, 32, 34, 36, 38, 50, 52, 54, 56])];
+  for (let seed = 1; seed < 30; seed++) { const order = arrange(material, seed).map(m => m.id); assert.equal(Math.abs(order.indexOf('a1') - order.indexOf('a2')), 1, order.join()); assert.ok(order[0] === 'best' || order[5] === 'best', order.join()); assert.notEqual(order[1], 'weak', order.join()); assert.equal(new Set(order).size, 6); }
 });
 
 test('no title is given twice, every number in it is true, and it fits', () => {

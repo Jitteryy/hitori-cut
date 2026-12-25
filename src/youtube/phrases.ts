@@ -12,6 +12,8 @@ export function dice(seed: number): () => number {
   let state = seed >>> 0;
   return () => { state = state + 0x6d2b79f5 >>> 0; let t = Math.imul(state ^ state >>> 15, 1 | state); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
+/** How well something is remembered that was in some of the last films (true, the latest last): 1 when it was in the film right before, then less and less. */
+export const lately = (films: readonly boolean[]): number => { const at = films.lastIndexOf(true); return at < 0 ? 0 : .85 ** (films.length - 1 - at); };
 /**
  * How long the voice needs for a phrase, measured on all of them: usually right within .2 s.
  * Only for planning; the real length is known after the voice has spoken.

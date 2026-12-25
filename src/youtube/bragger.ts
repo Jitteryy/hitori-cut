@@ -536,7 +536,7 @@ const HOLE = { from: 2.6, to: 5 };
  * `parts`: the film is not one whole match. `voice`: how long the voice really speaks, as far as it is known. `blind`: nobody knows that the cheat is seen.
  */
 export function createBragger(seed: number, before: readonly string[] = [], parts = false, voice: Pace = {}, blind = false) {
-  const random = dice(seed), used = new Set<string>(), old = new Map(before.map((id, i) => [id, i + 1])), heard = new Map<string, number>();
+  const random = dice(seed), used = new Set<string>(), old = new Map(before.map((id, i) => [id, before.length - i])), heard = new Map<string, number>();
   let count = 0;
   const saying = (s: Saying) => voice.seconds?.get(s.id) ?? known.get(s.id)!.seconds * (voice.pace ?? 1);
   return {
@@ -551,7 +551,7 @@ export function createBragger(seed: number, before: readonly string[] = [], part
       if (!open.length) return null;
       // Words that were heard a moment ago make a line less welcome, a line of an earlier film stands behind all new ones.
       const worn = (s: Saying) => known.get(s.id)!.roots.reduce((sum, r) => { const last = heard.get(r); return sum + (last === undefined ? 0 : 1 / (count - last + 1)); }, 0);
-      const best = open.map(s => ({ s, score: (old.has(s.id) ? 30 + old.get(s.id)! / before.length * 12 : 0) + worn(s) * 1.5 + random() + (short ? long(s) * 100 : 0) + (close && room - long(s) > HOLE.from && room - long(s) < HOLE.to ? 4 : 0) })).sort((a, b) => a.score - b.score)[0].s;
+      const best = open.map(s => ({ s, score: (old.has(s.id) ? 30 + 1100 / (old.get(s.id)! + 40) : 0) + worn(s) * 1.5 + random() + (short ? long(s) * 100 : 0) + (close && room - long(s) > HOLE.from && room - long(s) < HOLE.to ? 4 : 0) })).sort((a, b) => a.score - b.score)[0].s;
       used.add(best.id); count++;
       for (const r of known.get(best.id)!.roots) heard.set(r, count);
       return { id: best.id, spoken: fill(best.text, 0), shown: unmarked(fill(best.text, 1)), style: LOW.has(best.theme) ? 'calm' : 'lively' };

@@ -246,7 +246,12 @@ export function createFilmRunner(deps: Deps) {
   }
   async function tuneOf(wish: string | null, signal: AbortSignal): Promise<Tune | null> {
     if (!wish) return null;
-    try { return await deps.tune(wish, deps.stock().films, signal); } catch (error) { if (signal.aborted) throw error; throw stop('music', 'Эта мелодия не открылась. Выбери другую или «Без музыки» и нажми ещё раз.'); }
+    try { return await deps.tune(wish, deps.stock().films, signal); } catch (error) {
+      if (signal.aborted) throw error;
+      // Without a connection no other tune would come either: a series waits for it.
+      if (error instanceof TypeError || error instanceof DOMException && error.name === 'TimeoutError') throw stop('offline', 'Мелодия не загрузилась. Проверь интернет и нажми ещё раз.', 'retry');
+      throw stop('music', 'Эта мелодия не открылась. Выбери другую или «Без музыки» и нажми ещё раз.');
+    }
   }
 
   async function analyse(file: File, name: string, clip: Clip | undefined, signal: AbortSignal, step: Step, where: string, facts?: Facts): Promise<{ found: Material; names: Names }> {
@@ -590,10 +595,12 @@ export function createFilmRunner(deps: Deps) {
       const { film } = state;
       if (!film || !free()) return Promise.resolve(false);
       const { choice: was, options, tune: played } = film.ready, choice = { ...was, ...(sound ? { music: sound.music, recorded: sound.recorded } : {}) };
-      return run('again', async (signal, step, startedAt) => {
+      const work = () => run('again', async (signal, step, startedAt) => {
         const tune = choice.music === was.music ? played : await tuneOf(choice.music, signal);
         return make({ ...film.ready, mode: 'again', choice, tune, options: { ...options, music: !!tune, whole: { ...options.whole, recorded: !!choice.recorded } }, outline: { ...film.outline, lines: [...lines] } }, signal, step, startedAt);
       });
+      last = work;
+      return work();
     },
     /** Draws another cover for the finished film. */
     async recover(): Promise<boolean> {

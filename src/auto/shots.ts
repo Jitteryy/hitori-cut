@@ -139,7 +139,8 @@ export function findShots(looks: readonly Look[], duration: number): { shots: Ra
     for (let j = i + 1; j < count && looks[j].time - looks[last].time <= .14; j++) if (kinds[j]) last = j;
     const end = Math.max(start, looks[i].time - (kind === 'hard' ? step * .5 : .05));
     if (end - start >= .25) shots.push({ start, end });
-    start = Math.min(duration, looks[last].time + (last === i && kind === 'hard' ? 0 : step + .05));
+    // Where the recording has no steady frame rate, one black frame may stand for seconds: it ends where the next one begins.
+    start = Math.min(duration, last === i && kind === 'hard' ? looks[last].time : Math.max(looks[last].time + step, looks[last + 1]?.time ?? duration) + .05);
     cuts.push({ time: looks[i].time, kind });
     i = last;
   }

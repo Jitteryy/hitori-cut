@@ -51,6 +51,8 @@ type Episode = {
   blind: boolean;
   /** The reward was there a moment before the line could be read. */
   early?: boolean;
+  /** A reward without a line of its own. */
+  loot?: boolean;
   /** Pieces of one line that were put together. */
   parts?: readonly Episode[];
 };
@@ -83,6 +85,13 @@ function covered({ text, notice }: PlateReading, last: PlateReading, { ends, who
 
 /** The game writes the reward at once and its own line a little later: at most this long the old line stands under the new reward. */
 const SLIDE = .38;
+/** The line comes at most this long after the reward it belongs to. */
+const LATE = .45;
+/** The game pays for loot as well: this reward could be read for longer than that, right up to now, and nothing stood under it. After a hole nobody knows, somebody's flash hides both. */
+function forLoot(samples: readonly Sample[], i: number, e: Episode): boolean {
+  const now = samples[i].time, before = samples.slice(e.from, i).filter(s => now - s.time < LATE + .06);
+  return e.lineAt < 0 && now - samples[e.from].time > LATE && before.filter(s => !s.plates.reward).length <= before.length * .1;
+}
 /** Groups readings into separate notices. A notice that stays on screen is counted once; a new name is a new event. */
 export function noticeEpisodes(samples: readonly Sample[]): Episode[] {
   const list: Episode[] = [];
@@ -104,6 +113,10 @@ export function noticeEpisodes(samples: readonly Sample[]): Episode[] {
       // The first look at the line that belongs to the reward. If nothing could be read for longer than a line needs to change, another one was missed.
       if (now - samples[open.over].time > SLIDE) { open.blind = true; open = begin(i); }
       open.old = null;
+    } else if (notice && forLoot(samples, i, open)) {
+      // Another reward has taken its place by now, or a squad mate wrote this line. A red counter that comes with it is seen by the readings before.
+      const { counters }: Episode = open;
+      open.loot = true; open = begin(i); open.counters.push(...counters.slice(-3));
     } else if (!changed && turned(samples, i, open)) open = begin(i); // The knocked enemy was finished: only the sign is another one.
     else {
       const next = samples.slice(i + 1, i + 4).find(s => s.plates.text)?.plates.text;
@@ -263,7 +276,7 @@ export function readNotices(samples: readonly Sample[], cuts: readonly number[] 
     if (!kind || read === 1 && !reward) continue;
     if (kind === 'unclear') {
       // The line under this reward came a moment later.
-      if (followed && next.rewards && (e.seen - 1) * step < .8) { if (next.lines.length && next.rewardAt === next.from) { next.rewardAt = e.rewardAt; next.early = true; } continue; }
+      if (followed && !e.loot && next.rewards && (e.seen - 1) * step < .8) { if (next.lines.length && next.rewardAt === next.from) { next.rewardAt = e.rewardAt; next.early = true; } continue; }
       if (e.still > 1) continue;
     }
     // Already on screen when the shot begins: the result belongs to footage that was cut off.
@@ -284,10 +297,12 @@ export function readNotices(samples: readonly Sample[], cuts: readonly number[] 
   // The recording belongs to whoever appears most; the personal counter weighs more than a plain line.
   // Names decide, because the squad number changes from match to match.
   const weight = (n: Notice) => n.counter ? 2 : 1, named = kept.filter(n => n.name && n.kind !== 'unclear');
-  const support = (n: Notice) => named.reduce((sum, other) => sum + (sameText(n.name, other.name) >= SAME_NAME ? weight(other) : 0), 0);
-  const player = named.map(n => ({ n, votes: support(n) })).sort((a, b) => b.votes - a.votes)[0];
-  const known = player && player.votes >= 3 ? player.n : null;
-  const badge = commonest(kept.filter(n => n.badge).flatMap(n => n.counter ? [n.badge!, n.badge!] : [n.badge!]));
+  const under = (n: Notice) => named.filter(other => sameText(n.name, other.name) >= SAME_NAME);
+  // A mate may write more lines, but the game pays the player: a name whose kills were rewarded again and again goes before every other one. A mate who finishes a knocked enemy brings a reward once.
+  const names = named.map(n => { const all = under(n), paid = all.filter(o => o.credited).length; return { n, paid: paid > 1 && paid >= all.filter(o => o.kind === 'elimination' && !o.credited).length, votes: all.reduce((sum, o) => sum + weight(o), 0) }; });
+  const player = names.sort((a, b) => Number(b.paid) - Number(a.paid) || b.votes - a.votes)[0];
+  const known = player && (player.paid || player.votes >= 3) ? player.n : null, his = known ? under(known) : kept;
+  const badge = commonest((his.some(n => n.badge) ? his : kept).filter(n => n.badge).flatMap(n => n.counter ? [n.badge!, n.badge!] : [n.badge!]));
   // Twice rewarded under another number: that one was the player's as well. A mate who finishes a knocked enemy does it once.
   const numbers = new Set(kept.flatMap(n => n.badge && kept.filter(k => k.credited && k.badge === n.badge).length > 1 ? [n.badge] : []));
   for (const n of kept) {
@@ -352,7 +367,7 @@ export function fightEvents(sourceId: string, { samples, shots, cuts, gunshots, 
   for (const notice of notices) {
     const shot = shotOf(notice.time);
     if (!shot) continue;
-    const near = gunshots.filter(t => t > notice.time - 2.2 && t < notice.time + .05), fight = openingShot(gunshots, notice.time, shot.start), evidence: Evidence[] = [];
+    const near = gunshots.filter(t => t > Math.max(notice.time - 2.2, shot.start) && t < notice.time + .05), fight = openingShot(gunshots, notice.time, shot.start), evidence: Evidence[] = [];
     if (notice.sign) evidence.push('sign');
     if (notice.reward) evidence.push('reward');
     if (notice.sign || notice.badge || notice.said) evidence.push('notice');

@@ -20,7 +20,7 @@ export type NativeVideoOptions = {
   width: number; height: number; duration: number; fps: OutputFps;
   /** Explicit renderer framing enables standard 720/1080 output and 30fps. Omission preserves the strict original converter. */
   framing?: NativeFraming;
-  /** Editor cut: render only these source frames, then hold the last one. Gameplay audio is decoded from the original by FFmpeg. */
+  /** A piece of the editor, or its whole recording: render only these source frames, then hold the last one. Gameplay audio, whatever its codec, is decoded from the original by FFmpeg. */
   cut?: { start: number; sourceDuration: number; contentFrames: number; outputFrames: number };
   videoBitrate?: number;
   logoOpacity?: number;
@@ -54,6 +54,24 @@ const MAX_WALL_MS = 8 * 60 * 1000;
 const STALL_MS = 45_000;
 const FPS = 60;
 const abortError = () => new DOMException('Конвертация видео отменена.', 'AbortError');
+
+/** A recording that broke off still states the length it was meant to have. A piece that ends before the break can be made all the same. */
+export function sourceLengthIssue(name: string, actual: number, stated: number, end: number): string | null {
+  if (!Number.isFinite(actual) || actual > MAX_SECONDS || actual - stated > 0.25) return 'Длительность исходника изменилась или превышает 301 секунду.';
+  if (stated - actual <= 0.25 || end <= actual) return null;
+  const seconds = (value: number) => `${(Math.floor(value * 10) / 10).toFixed(1).replace('.', ',')} с`;
+  return `Запись «${name}» оборвана: из ${seconds(stated)} целы только первые ${seconds(actual)}. Вырежи всё после этого места и собери ещё раз.`;
+}
+
+/** The last moment that is still in the file, to a twentieth of a second. */
+export async function wholePart(stated: number, readable: (time: number) => Promise<boolean>): Promise<number> {
+  let whole = 0, broken = stated;
+  while (broken - whole > 0.05) {
+    const middle = (whole + broken) / 2;
+    if (await readable(middle)) whole = middle; else broken = middle;
+  }
+  return whole;
+}
 
 function validateFPS(fps: number): void {
   if (!isOutputFps(fps)) throw new Error('Ожидается 30, 48 или 60 fps.');
@@ -217,6 +235,14 @@ export async function chooseEncoder(width: number, height: number, bitrate: numb
   return null;
 }
 
+/** Recorders keep the clock of a picture in whole milliseconds, so a frame is read at its middle, as in the long video:
+ * read at its very edge, every third frame of 60 was lost and its neighbour shown twice. Never moves the picture by a whole output frame. */
+export function nativeFrameLead(shown: number, next: number | undefined, start: number, fps: number): number {
+  const step = 1 / fps, half = Math.min(step, next !== undefined && next > shown ? next - shown : step) / 2;
+  // A picture that begins later than the cut keeps its own time.
+  return half - Math.max(0, start - shown) % step;
+}
+
 /**
  * Local native WebCodecs H.264 encoding. Null means unavailable native encoding/decoding or AAC-copy capability.
  * All operational/validation errors reject. Cancellation always rejects with AbortError (never null).
@@ -290,11 +316,12 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
   try {
     report(0, 'Проверка быстрого локального H.264-кодека…');
     const mb = await wait(import('mediabunny'));
-    input = new mb.Input({ formats: [mb.MP4], source: new mb.BlobSource(file, {
+    // Local files only, never HLS/network sources. The converter of downloads copies AAC and stays with MP4. The editor takes
+    // everything a browser plays: without this encoder a longer MKV, MOV or WebM is never finished.
+    input = new mb.Input({ formats: options.framing ? [mb.MP4, mb.QTFF, mb.MATROSKA, mb.WEBM] : [mb.MP4], source: new mb.BlobSource(file, {
       maxCacheSize: 4 * 1024 * 1024,
       handleUnhandledError: error => stop(error),
     }) });
-    // This helper deliberately handles local MP4, never HLS/network sources.
     if (!await wait(input.canRead())) return null;
     const video = await wait(input.getPrimaryVideoTrack());
     if (!video) throw new Error('В файле нет видеопотока.');
@@ -305,9 +332,12 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     const audioConfig = audio ? await wait(audio.getDecoderConfig()) : null;
     if (audio && !audioConfig) return null;
     const actualDuration = await wait(input.computeDuration(sourceAudio ? [video, sourceAudio] : [video]));
-    if (!Number.isFinite(actualDuration) || actualDuration > MAX_SECONDS || Math.abs(actualDuration - (cut?.sourceDuration ?? options.duration)) > 0.25) {
-      throw new Error('Длительность исходника изменилась или превышает 301 секунду.');
-    }
+    const statedDuration = cut?.sourceDuration ?? options.duration, tracks = [video, ...(sourceAudio ? [sourceAudio] : [])].map(track => new mb.EncodedPacketSink(track));
+    // Behind the break nothing can be looked up, and the length of the whole file reads as nothing.
+    const wholeDuration = statedDuration - actualDuration > 0.25 ? Math.max(actualDuration, await wholePart(statedDuration, async time =>
+      (await Promise.all(tracks.map(sink => wait(sink.getPacket(time, { metadataOnly: true }))))).every(Boolean))) : actualDuration;
+    const lengthIssue = sourceLengthIssue(file.name, wholeDuration, statedDuration, (cut?.start ?? 0) + options.duration);
+    if (lengthIssue) throw new Error(lengthIssue);
     const displayWidth = await wait(video.getDisplayWidth());
     const displayHeight = await wait(video.getDisplayHeight());
     if (!options.framing && Math.abs(displayWidth / displayHeight / (options.width / options.height) - 1) > 1 / 540) {
@@ -394,6 +424,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     current = first.value;
     const second = await readSample();
     upcoming = second.done ? undefined : second.value;
+    const lead = nativeFrameLead(current.timestamp, upcoming?.timestamp, cut?.start ?? 0, fps);
     if (options.subtitles?.length) await wait(loadSubtitleFont());
     const firstOutputFrame=options.firstOutputFrame??0;
     const titleY=introTitleStrip(options.height,options.introY).y;
@@ -410,7 +441,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
       check();
       const timing = { timestamp: index / fps, duration: 1 / fps };
       const sourceTime = (cut?.start ?? 0) + Math.min(index, contentFrames - 1) / fps;
-      while (upcoming && upcoming.timestamp <= sourceTime + 1e-7) {
+      while (upcoming && upcoming.timestamp <= sourceTime + lead + 1e-7) {
         current.close(); current = upcoming; upcoming = undefined;
         const next = await readSample();
         upcoming = next.done ? undefined : next.value;

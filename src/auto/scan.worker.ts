@@ -13,6 +13,7 @@ const LOOK_ROWS = 16, CROP_ROWS = 6, MARK_ROWS = 6;
 const HEARD = .06;
 
 onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string }>) => {
+  post({ type: 'progress', progress: 0 });
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file, { maxCacheSize: 8 * 1024 * 1024 }) });
   try {
     if (!await input.canRead()) return post({ type: 'problem', kind: 'damaged' });

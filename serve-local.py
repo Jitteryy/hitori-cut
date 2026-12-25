@@ -1,7 +1,7 @@
 """Serve the prebuilt editor locally, without pip or internet."""
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 import threading
 import webbrowser
 import sys
@@ -26,14 +26,16 @@ class Handler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def translate_path(self, path):
-        clean = unquote(urlsplit(path).path)
+        clean = urlsplit(path).path
         if not clean.startswith(PREFIX):
             return str(ROOT / '__not_found__')
-        relative = clean[len(PREFIX):]
-        target = (ROOT / relative).resolve()
-        if target != ROOT.resolve() and ROOT.resolve() not in target.parents:
-            return str(ROOT / '__not_found__')
-        return str(target)
+        # The standard class finds the file.
+        return super().translate_path('/' + clean[len(PREFIX):])
+
+    def end_headers(self):
+        # The next version will lie at the same address: the browser has to ask every time and gets 304 for what is the same.
+        self.send_header('Cache-Control', 'no-cache')
+        super().end_headers()
 
     def list_directory(self, path):
         self.send_error(404)

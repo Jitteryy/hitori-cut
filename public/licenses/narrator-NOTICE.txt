@@ -9,17 +9,22 @@ its sample was itself made by the model, and it is not meant to sound like any r
 What the Fish Audio Community License, Version 1.0 (13 October 2026) says about such speech
 (the full text: fish-audio-community-license-1.0.txt in this folder, from https://huggingface.co/fishaudio/drama-3):
 
-- The maker owns the output (IV.c.iii). Output is not a derivative work of the model (V). The model itself is not part of
-  this site, neither its weights nor its code, so nobody can make new speech with it here.
-- Commercial use is free of charge as long as the yearly revenue of the user and of everybody under common control stays
-  under 500,000 US dollars (III.a). From that moment on Fish Audio has to be told within 30 days, and after 90 more days a
-  separate agreement is needed (III.b).
+- The maker owns the output as far as the law allows (IV.c.iii). Output is not a derivative work of the model (V). The
+  model itself is not part of this site, neither its weights nor its code, so nobody can make new speech with it here.
+- Commercial use of the model is free of charge while the gross revenue of its user and of everybody under common control,
+  from all sources over the last twelve months, is under 500,000 US dollars (III.a). Both terms begin on the day it reaches
+  that sum: within 30 days Fish Audio has to be told, and for 90 days the commercial uses of that day may go on. After that,
+  and for new ones at once, a separate agreement is needed (III.b, III.d).
 - A product that uses the model shows "Built with Fish Audio" (IV.a). It stands here, in README.md and in
   THIRD_PARTY_NOTICES.md.
 - The output may not be used to imitate the voice of an identifiable person without consent, to deceive or harass as
-  somebody else, to break applicable laws, or to train another speech or audio model or a foundational model; a watermark
-  in it may not be removed on purpose (IV.b). Ordinary cutting, mixing and compression are allowed. Whoever takes these files
-  takes them with these conditions.
+  somebody else, to break applicable laws (trade control laws among them), or to train a foundational model or another
+  model that generates speech or audio; a watermark in it may not be removed on purpose (IV.b). Ordinary cutting, mixing and
+  compression are allowed.
+- Whoever breaks IV.b loses every license to the model at once, without notice. For the speech already made its conditions
+  stay in force (IV.f).
 - No warranty of any kind (IV.d).
+
+These files are not under the MIT license of the source. Whoever takes them takes them with the conditions above.
 
 Fish Audio is a name of 39 AI, INC. This project is not affiliated with, sponsored or endorsed by Fish Audio.

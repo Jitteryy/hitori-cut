@@ -214,6 +214,19 @@ test('default display names are bounded; arbitrary content is not claimed to be 
   await library.close();
 });
 
+test('every loaded sound has a type a player knows', async () => {
+  const { library } = fixture();
+  for (const [name, given, type] of [
+    ['a.mp3', 'audio/mpeg', 'audio/mpeg'], ['a.m4a', 'audio/x-m4a', 'audio/x-m4a'], ['a', 'audio/ogg; codecs=opus', 'audio/ogg'],
+    ['a.ogg', 'video/ogg', 'audio/ogg'], ['a.OPUS', '', 'audio/ogg'], ['a.wav', 'text/plain', 'audio/wav'], ['a.flac', 'audio/mpeg,text/plain', 'audio/flac'],
+    ['a', 'audio/x+y', 'application/octet-stream'], ['a.constructor', 'text/plain', 'application/octet-stream'],
+  ]) {
+    const saved = await library.saveSound(file(`${name} ${given}`, name, given), 1), loaded = await library.loadSound(saved.id);
+    assert.deepEqual([saved.type, loaded.type, loaded.name, await loaded.text()], [given, type, name, `${name} ${given}`]);
+  }
+  await library.close();
+});
+
 test('storage operations do not require a global File except for reconstruction', async (t) => {
   const { library } = fixture();
   t.mock.property(globalThis, 'File', undefined);

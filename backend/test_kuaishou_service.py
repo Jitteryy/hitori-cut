@@ -925,15 +925,23 @@ class HTTPTests(unittest.TestCase):
             status, _, body = self.request('GET', route, headers={'X-Forwarded-For': forwarded_ip})
             self.assertEqual(status, 200)
             self.assertEqual(body, MP4)
+            # The reader needs a moment to finish.
+            stop = time.monotonic() + 2
+            while self.store.jobs[job['id']]['_readers'] and time.monotonic() < stop:
+                time.sleep(.01)
         for _ in range(3):
             self.assertEqual(self.request('GET', route)[0], 404)
         self.assertEqual(self.request('DELETE', '/v1/jobs/' + job['id'])[0], 204)
         self.assertEqual(cached_files(self.store), [])
 
     def test_cors_exact_and_host_protection(self):
+        self.assertLessEqual({'https://jitteryy.github.io', 'https://hitori-cut.pages.dev'}, s.ORIGINS)
         for origin in s.ORIGINS:
-            self.assertEqual(self.request('GET', '/health', headers={'Origin': origin})[0], 200)
+            status, headers, _ = self.request('GET', '/health', headers={'Origin': origin})
+            self.assertEqual((status, headers['Access-Control-Allow-Origin']), (200, origin))
         for origin in ('https://evil.test', 'null', 'https://jitteryy.github.io.evil.test',
+                       'https://other.pages.dev', 'https://hitori-cut.pages.dev.evil.test',
+                       'https://trial.hitori-cut.pages.dev', 'http://hitori-cut.pages.dev',
                        'http://localhost:5173', 'http://localhost:8789/'):
             status, headers, _ = self.request('GET', '/health', headers={'Origin': origin})
             self.assertEqual(status, 403)

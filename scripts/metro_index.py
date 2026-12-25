@@ -41,7 +41,7 @@ TOKEN = re.compile('3x[a-z0-9]{13}')
 # Clips a person took out for good, with the reason. The site leaves them out as well, whatever the published list says.
 REFUSED = frozenset(json.loads((ROOT / 'src/metro-refused.json').read_text(encoding='utf-8')))
 SHORTEST, LONGEST = 6, 480
-# Everything one broken or missing file can do. Any other error ends the round.
+# What a broken or missing file usually does.
 BROKEN = ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError, struct.error
 # Recordings of this length may be a whole match. They need another look: see metro_matches.py.
 WHOLE = 480, 2400
@@ -297,11 +297,23 @@ def still_public(item):
         connection.close()
 
 
-def vanished(items, alive):
-    """Ids of deleted clips. When many seem to be gone at once, the servers refuse this runner and nothing is believed."""
+def vanished(items, alive, now):
+    """Ids of deleted clips. When many seem to be gone at once, the servers refuse this runner and nothing is believed.
+
+    A server may refuse a single file for other reasons too. So the first refusal only leaves the mark `g`, and the
+    clip is gone when the next round is refused as well: that is another runner with another address.
+    """
     with ThreadPoolExecutor(8) as workers:
-        lost = [item['id'] for item, public in zip(items, workers.map(alive, items)) if not public]
-    return lost if len(lost) <= max(3, len(items) // 4) else []
+        refused = {item['id'] for item, public in zip(items, workers.map(alive, items)) if not public}
+    marked = {item['id'] for item in items if 'g' in item}
+    if len(refused - marked) > max(3, (len(items) - len(marked)) // 4):
+        return []
+    for item in items:
+        if item['id'] not in refused:
+            item.pop('g', None)
+        elif item['id'] not in marked:
+            item['g'] = now
+    return refused & marked
 
 
 def build(library, state, judge, now, seconds, rng=random, find=search, feed=None, load=clip_frames, alive=still_public):
@@ -332,6 +344,10 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
             return 'done', *examine(card, judge, load)
         except BROKEN:
             return 'failed', None, False
+        except Exception as error:
+            # Anything else counts as a failed clip too.
+            print(card['id'], 'failed:', repr(error)[:200])
+            return 'failed', None, False
     with ThreadPoolExecutor(WORKERS) as workers:
         for card, (outcome, evidence, cheat) in zip(todo, workers.map(work, todo)):
             key = card['id']
@@ -357,9 +373,9 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
     ideas = [query for query in dict.fromkeys([*state.get('ideas', ()), *(query for card in todo for query in metro_queries.leftovers(card))])
              if query not in stats]
 
-    # Authors delete clips. Re-check the entries that were verified longest ago.
-    oldest = sorted(items.values(), key=lambda item: item.get('k', item['n']))[:60]
-    lost = vanished(oldest, alive)
+    # Authors delete clips. Re-check the entries that were refused last time and those that were verified longest ago.
+    oldest = sorted(items.values(), key=lambda item: ('g' not in item, item.get('k', item['n'])))[:60]
+    lost = vanished(oldest, alive, now)
     for item in oldest:
         item['k'] = now
     for key in lost:
@@ -378,6 +394,8 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
              'leads': dict(sorted(leads.items(), key=lambda pair: pair[1]['n'])[-LEAD_LIMIT:]),
              'ideas': sorted(rng.sample(ideas, len(ideas)), key=metro_queries.named, reverse=True)[:IDEA_LIMIT],
              'retries': {key: count for key, count in retries.items() if key in known},
+             # Counted by metro_matches.py, kept between the steps.
+             'wholeRetries': state.get('wholeRetries', {}),
              'whole': [{k: card[k] for k in kept_fields if k in card} for card in list(whole.values())[-WHOLE_LIMIT:]],
              'backlog': [{k: card[k] for k in kept_fields if k in card} for card in left[:BACKLOG_LIMIT]]})
 

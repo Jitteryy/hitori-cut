@@ -11,6 +11,7 @@ from unittest.mock import patch
 import numpy as np
 import metro_index as m
 import metro_queries as q
+import test_kuaishou_frames as files
 
 NOW = 1_800_000_000
 
@@ -120,11 +121,24 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(len(state['backlog']), attempt < 2)
         self.assertEqual((state['checked'], state['retries']), ([card(1)['id'][2:]], {}))
 
-    def test_one_file_with_a_broken_index_does_not_end_the_round(self):
+    def test_a_failed_clip_is_tried_in_three_rounds(self):
+        good = files.movie(files.FramesTests.samples, [0])
+        at = good.index(b'avcC') + 9
+        changed = good[:at] + b'\xff' + good[at + 1:]
+
         def load(c, *more):
-            return clip(90) if c['id'] == card(1)['id'] else struct.unpack('>I', b'')
-        library, state = run([card(1), card(2)], load=load)
-        self.assertEqual(([item['id'] for item in library['items']], [c['id'] for c in state['backlog']]), ([card(1)['id']], [card(2)['id']]))
+            if c['id'] != card(2)['id']:
+                return clip(90)
+            with files.serve(changed):
+                return m.clip_frames(c)
+        with self.assertRaises(struct.error):
+            load(card(2))
+        library, state = run([card(1), card(2), card(3)], load=load)
+        self.assertEqual([item['id'] for item in library['items']], [card(1)['id'], card(3)['id']])
+        self.assertEqual([c['id'] for c in state['backlog']], [card(2)['id']])
+        for _ in range(2):
+            library, state = run([], library, state, load)
+        self.assertEqual((state['backlog'], len(state['checked'])), ([], 3))
 
     def test_unfinished_work_moves_to_the_next_round(self):
         _, state = run([card(1), card(2)], seconds=0)
@@ -140,10 +154,26 @@ class LibraryTests(unittest.TestCase):
 
     def test_deleted_clips_leave_the_library_but_an_outage_does_not_empty_it(self):
         library, state = run([card(1), card(2)])
-        library, _ = run([], library, state, alive=lambda item: item['id'] != card(1)['id'])
+        for hour in 1, 2:
+            library, state = run([], library, state, alive=lambda item: item['id'] != card(1)['id'], now=NOW + hour * 3600)
         self.assertEqual([item['id'] for item in library['items']], [card(2)['id']])
         with patch.object(m.http.client.HTTPSConnection, 'request', side_effect=OSError()):
             self.assertTrue(m.still_public(library['items'][0]))
+
+    def test_a_server_that_refuses_once_takes_no_clip_away(self):
+        def refuse(item):
+            return item['id'] != card(1)['id']
+        library, state = run([card(1), card(2)])
+        for hour, alive in enumerate((refuse, lambda item: True, refuse), 1):
+            library, state = run([], library, state, alive=alive, now=NOW + hour * 3600)
+            self.assertEqual(len(library['items']), 2, 'a second refusal counts only right after the first one')
+
+    def test_a_refused_clip_is_asked_for_again_in_the_very_next_round(self):
+        rows = [{'id': card(i)['id'], 't': '', 'd': 30, 'p': f'https://cdn.kwimgs.com/upic/{i}.mp4', 'n': NOW} for i in range(200)]
+        library = {'items': rows}
+        for hour in 1, 2:
+            library, _ = run([card(999)], library, alive=lambda item: item['id'] != card(0)['id'], now=NOW + hour * 3600)
+        self.assertEqual([len(library['items']), card(0)['id'] in {item['id'] for item in library['items']}], [200, False])
 
     def test_servers_that_refuse_the_runner_do_not_empty_the_library(self):
         library, state = run([card(i) for i in range(1, 11)])
@@ -152,7 +182,8 @@ class LibraryTests(unittest.TestCase):
 
     def test_a_deleted_clip_may_come_back_under_a_new_address(self):
         library, state = run([card(1), card(2)])
-        library, state = run([], library, state, alive=lambda item: item['id'] != card(1)['id'])
+        for hour in 1, 2:
+            library, state = run([], library, state, alive=lambda item: item['id'] != card(1)['id'], now=NOW + hour * 3600)
         self.assertEqual(state['checked'], [card(2)['id'][2:]])
         moved = card(1, preview=card(1)['preview'].replace('/upic/1.', '/upic/new.'))
         library, _ = run([moved], library, state)

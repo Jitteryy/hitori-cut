@@ -31,14 +31,16 @@ export type ScanTrouble = 'codec' | 'damaged' | 'empty' | 'browser';
 export type ScanMessage = { type: 'progress'; progress: number } | { type: 'done'; scan: Scan } | { type: 'problem'; kind: ScanTrouble; codec?: string; detail?: string };
 
 export class ScanProblem extends Error {
-  constructor(readonly kind: ScanTrouble, codec?: string) {
-    super(kind === 'codec' ? `Браузер не читает видео в формате ${codec ? codec.toUpperCase() : 'этого файла'}. Пересохрани ролик в H.264 (обычный MP4) или выбери другой.`
+  constructor(readonly kind: ScanTrouble, codec?: string, said?: string) {
+    super(said ?? (kind === 'codec' ? `Браузер не читает видео в формате ${codec ? codec.toUpperCase() : 'этого файла'}. Пересохрани ролик в H.264 (обычный MP4) или выбери другой.`
       : kind === 'browser' ? 'Этот браузер не умеет разбирать видео. Открой сайт в свежем Chrome или Edge на компьютере.'
-        : kind === 'empty' ? 'В этом файле нет видео.' : 'Файл повреждён или скачался не полностью. Попробуй ещё раз или выбери другой ролик.');
+        : kind === 'empty' ? 'В этом файле нет видео.' : 'Файл повреждён или скачался не полностью. Попробуй ещё раз или выбери другой ролик.'));
     this.name = 'ScanProblem';
   }
 }
 
+/** The script of the thread did not come: the connection went, or the site was renewed since the page was opened. */
+const NOT_LOADED = 'Не загрузилась часть сайта, которая разбирает видео. Проверь интернет и обнови страницу.';
 const abortError = () => new DOMException('Разбор остановлен.', 'AbortError');
 /** Asked before the button is pressed, and once more before a file is opened. */
 export const canScan = (): boolean => ![typeof VideoDecoder, typeof OffscreenCanvas, typeof Worker].includes('undefined');
@@ -48,18 +50,21 @@ export function scanVideo(file: File, id: string, signal: AbortSignal, onProgres
   if (!canScan()) return Promise.reject(new ScanProblem('browser'));
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' });
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout>, heard = false;
     const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
     const stop = () => finish(() => reject(abortError()));
+    // The thread speaks as soon as it runs. One that never did says nothing about the recording.
+    const failed = () => finish(() => reject(heard ? new ScanProblem('damaged') : new ScanProblem('browser', undefined, NOT_LOADED)));
     // A decoder can hang on a broken file without an error.
-    const watch = () => { clearTimeout(timer); timer = setTimeout(() => finish(() => reject(new ScanProblem('damaged'))), 45_000); };
+    const watch = () => { clearTimeout(timer); timer = setTimeout(failed, 45_000); };
     signal.addEventListener('abort', stop, { once: true });
     worker.onmessage = ({ data }: MessageEvent<ScanMessage>) => {
+      heard = true;
       if (data.type === 'progress') { watch(); onProgress(data.progress); }
       else if (data.type === 'done') finish(() => resolve(data.scan));
       else { if (data.detail) console.warn('Разбор видео:', data.detail); finish(() => reject(new ScanProblem(data.kind, data.codec))); }
     };
-    worker.onerror = event => { console.warn('Разбор видео:', event.message); finish(() => reject(new ScanProblem('damaged'))); };
+    worker.onerror = event => { console.warn('Разбор видео:', event.message); failed(); };
     watch();
     worker.postMessage({ file, id });
   });
@@ -73,10 +78,13 @@ export function inspectPieces(file: File, pieces: readonly Range[], signal: Abor
     const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
     const stop = () => finish(() => reject(abortError()));
     const unknown = (why: string) => { console.warn('Проверка надписей:', why); finish(() => resolve(CLEAN)); };
-    const timer = setTimeout(() => unknown('нет ответа'), 30_000);
+    // Beside other work it takes longer. Only a thread that says nothing is given up, or somebody's name would stay in the video on a slow computer.
+    let timer: ReturnType<typeof setTimeout>;
+    const watch = () => { clearTimeout(timer); timer = setTimeout(() => unknown('нет ответа'), 30_000); };
     signal.addEventListener('abort', stop, { once: true });
-    worker.onmessage = ({ data }: MessageEvent<NamesMessage>) => { if (data.names) finish(() => resolve(data.names)); else unknown(data.problem); };
+    worker.onmessage = ({ data: { names, problem } }: MessageEvent<NamesMessage>) => { if (names) finish(() => resolve(names)); else if (problem !== undefined) unknown(problem); else watch(); };
     worker.onerror = event => unknown(event.message);
+    watch();
     worker.postMessage({ file, pieces, wide });
   });
 }

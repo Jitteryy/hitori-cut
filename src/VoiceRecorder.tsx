@@ -54,7 +54,7 @@ export default function VoiceRecorder({disabled,onSave,onBusyChange}:VoiceRecord
           const file=new File([recording.wav],name,{type:'audio/wav'});
           const previewUrl=URL.createObjectURL(file);url.current=previewUrl;
           setPreview({file,duration:recording.duration,url:previewUrl});setDuration(recording.duration);setPeak(0);setPhase('ready');
-          setMessage('Запись готова. Прослушай её и сохрани в библиотеку.');changeBusy(false);
+          setMessage(recording.cut?'Микрофон отключился. Всё сказанное до этого цело: прослушай запись и сохрани в библиотеку.':'Запись готова. Прослушай её и сохрани в библиотеку.');changeBusy(false);
         }catch{failed(new Error('Не удалось подготовить запись. Попробуй записать снова.'));}
       },
       onError:failed,

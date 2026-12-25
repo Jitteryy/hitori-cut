@@ -62,7 +62,7 @@ test('several matches of the person become one checked video with all its texts'
   assert.equal(job, null); assert.equal(problem, null); assert.ok(film);
   assert.deepEqual(w.stages, ['scan', 'shots', 'scan', 'shots', 'story', 'voice', 'render', 'check'], 'the shots are read before the text is written, and only once'); assert.deepEqual(w.log.map(l => l.replace(/\d+$/, '')).filter((l, i, all) => l !== all[i - 1]), ['scan e', 'watch ', 'scan o', 'watch ', 'speak ', 'render ', 'verify']);
   assert.ok(film.title.length <= 80); assert.deepEqual(readStock(w.disk).titles, [film.title]); assert.match(film.tags, /метро рояль/); assert.match(film.name, /^YouTube \d\d\.\d\d\.\d{4} .+\.mp4$/); assert.equal(film.saved, true);
-  assert.match(film.subtitles, /^1\n00:00:0\d,\d{3} --> /); assert.match(film.description, /Метро Рояль/); assert.match(film.description, /https:\/\/t\.me\/hsoftt/);
+  assert.match(film.subtitles, /^1\n00:00:0\d,\d{3} --> /); assert.match(film.description, /Метро Рояль/); assert.doesNotMatch(film.description + film.chapters, /чит|t\.me/i);
   assert.deepEqual([film.width, film.height, film.fps], [1920, 1080, 60]); assert.ok(film.outline.lines.length > 8);
   // Below a video on YouTube there is a description, not a profile.
   assert.equal(w.projects[0].outro?.link, 'Ссылка в описании'); assert.ok(w.projects[0].outro!.heading);
@@ -134,6 +134,37 @@ test('no more is downloaded than needed, and dead sources end the search soon', 
   assert.equal(await refused.runner.make(CHOICE), false); assert.deepEqual([refused.runner.get().problem!.kind, refused.runner.get().problem!.offers], ['download', ['retry']]); assert.equal(refused.memory().unsuitable.length, 4); assert.ok(refused.memory().unsuitable.every(u => u.why === 'busy'));
   const offline = world({}, { library: async () => { throw new TypeError('network'); } });
   await offline.runner.make(CHOICE); assert.equal(offline.runner.get().problem!.kind, 'offline');
+});
+
+test('a connection that is lost in the middle makes no short film, and the next try brings the whole one', async () => {
+  let line = 4; const asked: string[] = [], download = async (c: Clip) => { asked.push(c.id); if (line-- <= 0) throw new TypeError('Failed to fetch'); return file(c.id); }, w = world(plenty(), { download });
+  assert.equal(await w.runner.make(CHOICE), false); assert.deepEqual([w.runner.get().problem!.kind, w.runner.get().problem!.offers, w.runner.get().film], ['download', ['retry'], null]); assert.match(w.runner.get().problem!.text, /нет связи с Kuaishou/); assert.equal(asked.length, 8, 'four failures in a row are enough');
+  line = Infinity; assert.equal(await w.runner.retry(), true); const film = w.runner.get().film!; assert.ok(film.seconds >= 600, `${film.seconds}`); assert.deepEqual(film.notes, []);
+  // A chain waits for the connection, and every film of it is as long as it should be.
+  let left = 12; const pauses: number[] = [], chain = world(plenty(), { download: async c => { if (left-- <= 0 && left > -9) throw new TypeError('Failed to fetch'); return file(c.id); }, pause: async ms => { pauses.push(ms); } }), seconds: number[] = []; chain.runner.subscribe(() => { const { film } = chain.runner.get(); if (film && seconds.at(-1) !== film.seconds) seconds.push(film.seconds); });
+  assert.equal(await chain.runner.make(CHOICE, 3), true); assert.deepEqual(pauses, [15_000, 30_000]); assert.ok(seconds.length === 3 && seconds.every(s => s >= 600), seconds.join());
+});
+test('clips that never come down do not stand in the way for ever, and the film says why it is short', async () => {
+  const ids = Array.from({ length: 9 }, (_, i) => ID(i + 1)), dead = ids.slice(5), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])), { download: async c => { if (dead.includes(c.id)) throw new TypeError('Failed to fetch'); return file(c.id); } });
+  let tries = 1; while (!await w.runner.make(CHOICE) && tries < 5) { assert.equal(w.runner.get().problem!.kind, 'download'); tries++; }
+  assert.ok(tries < 4, `${tries} tries`); assert.match(w.runner.get().film!.notes.join(), /^Чистых роликов хватило только на [67]:\d\d, ещё 4 не скачались, поэтому видео короче 10 минут\.$/);
+});
+
+test('a source that begins to refuse does not take the rest of the feed away for a day', async () => {
+  // The third file is gone. After the sixth nothing is given any more.
+  let asked = 0; const ids: string[] = [], w = world(plenty(), { download: async c => { ids.push(c.id); asked++; if (asked === 3 || asked > 6) throw new Error('Kuaishou больше не отдаёт этот ролик.'); return file(c.id); } });
+  assert.equal(await w.runner.make(CHOICE), false); assert.match(w.runner.get().problem!.text, /Kuaishou не отдаёт файлы/); assert.equal(asked, 10);
+  assert.deepEqual(w.memory().unsuitable.map(u => [u.id, u.why]), [[ids[2], 'file'], ...ids.slice(6).map(id => [id, 'busy'])]);
+  asked = -Infinity; assert.equal(await w.runner.make(CHOICE), true); assert.deepEqual(w.runner.get().film!.notes, []);
+});
+test('after a stop the next film begins with the clips that are here already', async () => {
+  let stops = 1, time = 1_798_000_000_000; const asked: string[] = [], now = () => time += 700, w = world(plenty(), { now, download: async c => { asked.push(c.id); return file(c.id); } });
+  w.runner.subscribe(() => { if (stops && asked.length === 5 && w.runner.get().job?.stage === 'scan') { stops--; w.runner.cancel(); } });
+  assert.equal(await w.runner.make(CHOICE), false); assert.equal(asked.length, 5); const here = [...asked];
+  assert.equal(await w.runner.make(CHOICE), true); const taken = w.runner.get().film!.ready.material.map(m => m.clip!.id); assert.deepEqual(here.filter(id => !taken.includes(id)), []); assert.equal(asked.length, taken.length, 'nothing is fetched twice');
+  // What nobody has seen yet still goes before what is here and was shown in a film.
+  const few = world(plenty(12), { now }); await few.runner.make(CHOICE); const shown = few.used(); stops = 1; few.runner.subscribe(() => { if (stops && few.runner.get().job?.note.startsWith('Ролик 7')) { stops--; few.runner.cancel(); } });
+  assert.equal(await few.runner.make(CHOICE), false); assert.equal(await few.runner.make(CHOICE), true); const next = few.runner.get().film!.ready.material.map(m => m.clip!.id); assert.equal(next.filter(id => !shown.includes(id)).length, 12 - shown.length);
 });
 
 test('when the new clips run out, the ones used longest ago come back, and it is said', async () => {
@@ -212,6 +243,12 @@ test('a second try goes on where the first one broke', async () => {
   assert.deepEqual(w.log.slice(before).map(l => l.split(' ')[0]), ['render']); assert.ok(w.runner.get().film);
 });
 
+test('the finished video stays until the changed one has passed its check, and a second try keeps its cover and its place in the list', async () => {
+  let bad = false; const gone: Blob[] = [], cover = new Blob(['chosen']), w = world({ one: match('one', 1), two: match('two', 2) }, { cover: async () => [new Blob(['drawn']), cover], letGo: f => { gone.push(f); }, verify: async () => { if (bad) throw new Error('Готовый файл не прошёл проверку: в нём нет звука.'); } });
+  await w.runner.files([file('one'), file('two')], CHOICE); await w.runner.recover(); const first = w.runner.get().film!; assert.equal(first.cover!.blob, cover);
+  bad = true; w.revoked.length = 0; assert.equal(await w.runner.again(first.outline.lines), false); assert.equal(w.runner.get().film, first); assert.deepEqual(w.revoked, []); assert.ok(gone.length === 1 && gone[0] !== first.file, 'only the file that failed goes');
+  bad = false; assert.equal(await w.runner.retry(), true); const { film, past } = w.runner.get(); assert.equal(film!.cover!.blob, cover); assert.deepEqual(past.map(p => p.id), [film!.id]); assert.deepEqual(w.revoked.sort(), [first.url, first.cover!.url].sort()); assert.equal(gone[1], first.file);
+});
 test('changed words are spoken anew, the others are not, and the old file is let go', async () => {
   const said: Line[][] = [], w = world({ one: match('one', 1), two: match('two', 2) }, { speak: async lines => { said.push([...lines]); return lines.filter(l => l.spoken).map(l => ({ id: l.id, rate: 1000, pcm: new Float32Array(Math.round(estimate(l.spoken) * 1000)) })); } });
   await w.runner.files([file('one'), file('two')], CHOICE);
@@ -305,6 +342,14 @@ test('a missing song and a weak browser are told before the long work', async ()
   assert.equal(await late.runner.files([file('one')], CHOICE), false); await new Promise(done => setTimeout(done, 5)); assert.deepEqual([late.runner.get().problem!.kind, late.runner.get().job, given!.aborted], ['codec', null, true]);
   const lively = world({ one: match('one', 1), two: match('two', 2) }); await lively.runner.files([file('one'), file('two')], { ...CHOICE, music: song, quality: 'light' });
   assert.ok(lively.projects[0].music); assert.deepEqual([lively.projects[0].width, lively.projects[0].fps], [1280, 30]);
+});
+
+test('a chosen tune that does not come for want of a connection is waited for, and a change of the film is tried again as a change', async () => {
+  let lost = 0; const song = 'site-hard-mode', tune = async (id: string) => { if (lost-- > 0) throw lost % 2 ? new TypeError('Failed to fetch') : new DOMException('signal timed out', 'TimeoutError'); return { id, file: file('song') }; }, w = world(plenty(), { tune });
+  lost = 2; assert.equal(await w.runner.make({ ...CHOICE, music: song }, 2), true); assert.equal(w.runner.get().notice, 'Готово: 2 видео.'); assert.equal(w.log.filter(l => l === 'pause').length, 2); assert.ok(w.projects.every(p => p.music));
+  const { lines } = w.runner.get().film!.outline, before = w.log.length, { title } = w.runner.get().film!; lost = 1;
+  assert.equal(await w.runner.again(lines, { music: 'site-tension' }), false); assert.deepEqual([w.runner.get().problem!.kind, w.runner.get().problem!.offers, w.runner.get().film!.title], ['offline', ['retry'], title]); assert.match(w.runner.get().problem!.text, /^Мелодия не загрузилась\. Проверь интернет/);
+  assert.equal(await w.runner.retry(), true); assert.equal(w.runner.get().film!.ready.choice.music, 'site-tension'); assert.deepEqual(w.log.slice(before).map(l => l.split(' ')[0]), ['render', 'verify']);
 });
 
 test('one device makes one video at a time, whoever began', async () => {

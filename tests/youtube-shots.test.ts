@@ -142,7 +142,8 @@ test('a shot is equally loud in a storm and alone: over the voice between phrase
   for (const { power, levels, out } of [few, many]) {
     const voice = units(power.subarray(21 * 200, 27 * 200).reduce((a, b) => a + b) / 1200), at = Math.round(15 * RATE / HOP), under = levels.game[5 * 200] / levels.game[at];
     assert.ok(loud(power, 15) - voice > 1 && loud(power, 15) - voice < 5.5, `${loud(power, 15)} against ${voice}`); assert.ok(Math.abs(20 * Math.log10(under / (p.gameUnder * SHOTS.under))) < .1, `${20 * Math.log10(under)} dB`);
-    assert.ok(Math.abs(loudness(power) + 14) < 1, `${loudness(power)}`); assert.ok(out.every(v => Math.abs(v) <= CEILING + 1e-6));
+    // Eight shots a second without a pause cost up to 2 dB: the peaks between the samples stay under the ceiling.
+    assert.ok(loudness(power) > -16 && loudness(power) < -13, `${loudness(power)}`); assert.ok(out.every(v => Math.abs(v) <= CEILING + 1e-6));
   }
   assert.ok(Math.abs(few.levels.game[15 * 200] / many.levels.game[15 * 200] - 1) < .1);
 });

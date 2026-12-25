@@ -168,7 +168,7 @@ test('shots raise the certainty of a notice but prove nothing alone',()=>{
 });
 
 /** Grey frames with a moving world and a mini-map that keeps still. */
-function look(plan:(i:number)=>{view:number;map:number;blur?:boolean;light?:number;flash?:boolean;bag?:boolean},count:number){
+function look(plan:(i:number)=>{view:number;map:number;blur?:boolean;light?:number;flash?:boolean;bag?:boolean},count:number,at=(i:number)=>i/30){
   const cache=new Map<number,Uint8Array>(),looker=createLooker();
   const blocks=(seed:number)=>{let b=cache.get(seed);if(!b){const next=random(seed*31+5);b=Uint8Array.from({length:64*64},()=>30+next()*190);cache.set(seed,b);}return b;};
   for(let i=0;i<count;i++){
@@ -178,9 +178,9 @@ function look(plan:(i:number)=>{view:number;map:number;blur?:boolean;light?:numb
       const v=onMap?Math.abs((map===1?0:255)-(corner[(y>>2)*64+((x-101)>>2)]<125?60:195)):blur?120:world[((y>>2)%64)*64+(((x+(i>>1))>>2)%64)];
       grey[at]=bag&&x>=50&&x<110&&y>=40&&y<56?200:Math.min(255,(flash?70+v*.8:v)*light);
     }
-    looker.add(i/30,grey);
+    looker.add(at(i),grey);
   }
-  return findShots(looker.looks,count/30);
+  return findShots(looker.looks,at(count));
 }
 test('a cut changes the map too, a scope or a flash does not',()=>{
   const cut=look(i=>({view:i<60?1:2,map:i<60?1:2}),150);
@@ -230,6 +230,11 @@ test('a blurred transition and black frames stay outside of every shot',()=>{
   assert.equal(dark.cuts[0].kind,'dark');assert.ok(dark.shots[0].start>=.28);
 });
 
+test('one black frame that stands for seconds stays outside of every shot',()=>{
+  // Without a steady frame rate nothing is written until the picture changes again.
+  const held=look(i=>({view:1,map:1,light:i===60?.02:1}),150,i=>i/30+(i>60?1.5:0));
+  assert.equal(held.shots.length,2,JSON.stringify(held.shots));assert.ok(held.shots[0].end<=2&&held.shots[1].start>=61/30+1.5,JSON.stringify(held.shots));
+});
 
 test('words that stay over a moving picture are noticed, a moving picture alone is not',()=>{
   const covered=(ratio:number,letters:(x:number,y:number)=>boolean)=>{

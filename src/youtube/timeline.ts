@@ -74,7 +74,7 @@ export function checkProject(project: YouTubeProject, seconds: ReadonlyMap<strin
   if (Object.values(project.trims ?? {}).some(trim => !between(trim, 0, .25))) fail('слишком много срезано сверху');
   const places = place(project), total = framesOf(places) / fps, within = (at: number, length: number) => between(at, 0, total) && length > 0 && at + length <= total + .1;
   if (places.some(p => !p.frames)) fail('есть кусок короче одного кадра');
-  if (total > LIMITS.maximum + 1) fail('видео длиннее 12 минут');
+  if (total > LIMITS.recordingSeconds + 1) fail(`видео длиннее ${LIMITS.recordingSeconds / 60} минут`);
   let end = 0;
   for (const line of narration) {
     if (!within(line.at, line.seconds)) fail('голос не помещается в видео');

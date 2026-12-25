@@ -6,6 +6,7 @@ import { MAX_OUTRO } from '../outro';
 import { LIMITS, shotSeconds, StoryProblem, type Card, type Chapter, type Cue, type Line, type Material, type Narration, type Outline, type Shot, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
 import { createTeller, dice, estimate, kills as killsInWords, NOTHING, type Group, type Told } from './phrases';
 import { titleFor } from './texts';
+import { layOutWhole, outlineWhole } from './whole';
 
 /**
  * What is told and shown, and when. Two steps with the same machinery: `outlineStory` chooses the fights and the phrases with
@@ -457,6 +458,7 @@ function tell(chapters: readonly Fight[][], pool: Pool, recordings: number, opti
 type Try = { story: Story; film: Film; fights: Fight[] };
 
 export function outlineStory(material: readonly Material[], options: StoryOptions, seed = 1): Outline {
+  if (options.whole) return outlineWhole(material, options, seed);
   if (!material.length) throw new StoryProblem('Добавь хотя бы одну запись матча.');
   if (material.length > LIMITS.recordings) throw new StoryProblem(`За один раз можно взять до ${LIMITS.recordings} записей. Убери лишние.`);
   const long = material.find(m => m.scan.duration > LIMITS.recordingSeconds + 1);
@@ -498,6 +500,7 @@ export function outlineStory(material: readonly Material[], options: StoryOption
 }
 
 export function layOut(outline: Outline, material: readonly Material[], spoken: readonly Spoken[], options: StoryOptions): YouTubeProject {
+  if (options.whole) return layOutWhole(outline, material, spoken, options);
   const pool = gather(material, options.look), lines = new Map(outline.lines.map(l => [l.id, l])), seconds = new Map(spoken.map(s => [s.id, s.pcm.length / s.rate]));
   // Words the person has written stay as long as possible, and the big words of the old phrase go with it.
   const own = (list: Say[]): Say[] => list.map(say => { const line = lines.get(say.id); return !line || line.spoken === say.spoken && line.shown === say.shown ? say : { ...say, ...line, rank: say.rank + 3, card: undefined }; });

@@ -100,7 +100,9 @@ test('a file written out of order comes out whole, and a hole is never given awa
 });
 test('size, speed and words about the progress', () => {
   assert.equal(bitrateOf({ height: 1080, fps: 60 }), 12e6); assert.equal(bitrateOf({ height: 1080, fps: 30 }), 8e6); assert.equal(bitrateOf({ height: 720, fps: 30 }), 5e6);
-  assert.ok(sizeOf({ height: 1080, fps: 60 }, 720) > 1.08e9 && sizeOf({ height: 1080, fps: 60 }, 720) < 1.4e9);
+  // A long film still fits into «Мои видео», a film of eight minutes loses nothing.
+  assert.ok(sizeOf({ height: 1080, fps: 60 }, 480) > .8e9); assert.equal(bitrateOf({ height: 1080, fps: 60 }, 480), 12e6); assert.equal(bitrateOf({ height: 1080, fps: 30 }, 720), 8e6);
+  for (const seconds of [720, 900, 1200, 1500]) assert.ok(bitrateOf({ height: 1080, fps: 30 }, seconds) * 1.05 * seconds / 8 < 1024 ** 3 - 2e7, `${seconds}`); assert.equal(bitrateOf({ height: 1080, fps: 60 }, 9000), 6e6);
   assert.equal(buildingNote(2, 500, 3), 'Собираю видео: 0:02 из 8:20'); assert.equal(buildingNote(130, 520, 100), 'Собираю видео: 2:10 из 8:40, осталось минут 5'); assert.match(buildingNote(400, 520, 200), /около минуты$/); assert.match(buildingNote(500, 520, 200), /меньше минуты$/);
 });
 test('a browser that cannot do it is told before the work, and a stopped job never begins', async () => {

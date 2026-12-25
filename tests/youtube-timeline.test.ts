@@ -50,7 +50,7 @@ test('a plan that cannot be made is refused before the work begins', () => {
     ['size', { width: 1920 }], ['nothing', { shots: [] }], ['unknown recording', { shots: [shot(1, 9, { sourceId: 'z' })] }], ['after the end', { shots: [shot(1, 61)] }], ['speed', { shots: [shot(1, 9, { speed: 9 })] }],
     ['empty', { shots: [shot(4, 4)] }], ['no number', { shots: [shot(NaN, 9)] }], ['zoom', { shots: [shot(1, 30, { zoom: { from: .5, to: 1, x: .5, y: .5 } })] }], ['two voices', { narration: [{ ...good.narration[0] }, { ...good.narration[1], at: 2 }] }],
     ['voice after the end', { narration: [{ ...good.narration[0], at: 200 }] }], ['card after the end', { cards: [{ kind: 'accent', at: 99, seconds: 1, text: 'х' }] }], ['chapters', { chapters: [...good.chapters].reverse() }], ['music', { music: { alone: NaN, under: 0 } }],
-    ['too long', { shots: Array.from({ length: 20 }, () => shot(1, 50)) }], ['less than a frame', { shots: [shot(1, 30), shot(2, 2.001)] }],
+    ['too long', { shots: Array.from({ length: 50 }, () => shot(1, 50)) }], ['less than a frame', { shots: [shot(1, 30), shot(2, 2.001)] }],
   ];
   for (const [name, change] of bad) assert.throws(() => checkProject({ ...good, ...change }, seconds), /План видео не сошёлся/, name);
 });

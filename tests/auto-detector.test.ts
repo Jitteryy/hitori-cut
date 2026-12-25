@@ -149,6 +149,13 @@ test('a kill of a squad mate under the reward for loot stays his',()=>{
   const stray=readPlates(draw({reward:true,killer:9,victim:9,badge:NONE,sign:'none'}));assert.ok(stray.notice);
   assert.deepEqual(owners([[12,13.5,loot],[13.5,13.6,stray],[13.6,14,loot]]),expected);
 });
+test('a line that cannot be read does not hide a kill and is no doubt of its own beside clear ones',()=>{
+  const loot=readPlates(draw({reward:true})),reds=readPlates(draw({reward:true,counter:true})),his=readPlates(draw({reward:true,killer:4,victim:6,badge:BLUE,sign:'dead'})),odd=readPlates(draw({reward:true,killer:9,victim:9,badge:NONE,sign:'none'}));
+  // The reward and the red counter stood there for two seconds before the line of a mate came.
+  assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[8,8.5,loot],[8.5,10.5,reds],[10.5,12.5,his]]))),[['elimination',3,true],['elimination',8,true],['elimination',10.5,false]]);
+  // Two quick kills with a half drawn line between them.
+  assert.deepEqual(brief(observe(timeline(24,[[3,4,kill(2)],[4,4.4,odd],[4.4,6.5,kill(3)]]))),[['elimination',3,true],['elimination',4,true]]);
+});
 test('a squad mate who finishes the enemies that the player knocked is not the player',()=>{
   const his=(victim:number)=>readPlates(draw({reward:true,killer:4,victim,badge:BLUE,sign:'dead'}));
   // The game pays the player for both, whoever fired the last shot.

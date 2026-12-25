@@ -583,7 +583,9 @@ export function createRunner(deps: Deps) {
         spare ??= { found, edit, names };
       }
       if (spare) return make(setup, [spare.found], spare.edit, [], false, startedAt, signal, step, spare.names);
-      throw new Stop(silent ? { kind: 'download', text: 'Прошлые ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже или выбери свой файл.' } : { kind: 'same', text: 'Из прошлых роликов другого монтажа уже не собрать: остальные киллы слабее или повторяются. Загляни позже или смонтируй свой файл.' });
+      // Those that did not come down a moment ago are only left out for some minutes: a series waits for them and does not end.
+      const { unsuitable } = state.memory, used = lastUses(state.memory), away = failedClips(state.memory, deps.now()), held = unsuitable.some(u => u.why === 'busy' && away.has(u.id) && used.has(u.id));
+      throw new Stop(silent || held ? { kind: 'download', text: 'Прошлые ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже или выбери свой файл.' } : { kind: 'same', text: 'Из прошлых роликов другого монтажа уже не собрать: остальные киллы слабее или повторяются. Загляни позже или смонтируй свой файл.' });
     }, series);
   }
 

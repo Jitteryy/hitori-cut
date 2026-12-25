@@ -59,3 +59,9 @@ test('raised captions and titles stay inside the picture',()=>{
   for(const y of [.3,.63,.75,.89]){const s=subtitleStrip(1080,1920,{y});assert.ok(s.y>=0&&s.y+s.height<=1920,`${y}`);}
   for(const y of [.1,.27,.5,.9]){const s=introTitleStrip(1920,y);assert.ok(s.y>=0&&s.y+s.height<=1920&&s.y%2===0&&s.height%2===0,`${y}`);}
 });
+test('a recording that comes back gets free names for its pieces',()=>{
+  const piece=(id:string,sourceId:string,start:number)=>({id,sourceId,start,duration:2,score:1,reason:'manual' as const}),a={id:'a'},b={id:'b'};
+  const back=joinSources([b],[a,b],[piece('split-1','b',0),piece('split-2','b',4)],()=>[piece('split-1','a',0),piece('own','a',3),piece('split-1','a',6)]);
+  assert.equal(new Set(back.map(clip=>clip.id)).size,5);assert.deepEqual(back.filter(clip=>clip.sourceId==='b').map(clip=>clip.id),['split-1','split-2']);
+  assert.deepEqual(back.filter(clip=>clip.sourceId==='a').map(clip=>[clip.start,clip.id==='own']),[[0,false],[3,true],[6,false]]);
+});

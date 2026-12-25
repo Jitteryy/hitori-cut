@@ -12,7 +12,7 @@ test('the look for names takes its time beside other work, only a silent one is 
   try {
     const slow = inspectPieces(file('one'), [{ start: 1, end: 4 }], new AbortController().signal, true); for (let i = 1; i < 5; i++) { t.mock.timers.tick(20_000); workers[0].onmessage!({ data: { progress: i } }); }
     workers[0].onmessage!({ data: { names: NAMES } }); assert.deepEqual(await slow, NAMES); assert.equal(workers[0].ended, true);
-    const silent = inspectPieces(file('one'), [{ start: 1, end: 4 }], new AbortController().signal, true); t.mock.timers.tick(30_001); assert.deepEqual(await silent, CLEAN);
+    const silent = inspectPieces(file('one'), [{ start: 1, end: 4 }], new AbortController().signal, true); workers[1].onmessage!({ data: { progress: 0 } }); t.mock.timers.tick(30_001); assert.deepEqual(await silent, CLEAN);
     const broken = inspectPieces(file('one'), [{ start: 1, end: 4 }], new AbortController().signal, true); workers[2].onmessage!({ data: { problem: 'no picture' } }); assert.deepEqual(await broken, CLEAN);
   } finally { globalThis.Worker = real; }
 });

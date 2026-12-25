@@ -504,14 +504,15 @@ export async function warmEncoder(onProgress?: ProgressCallback, signal?: AbortS
  * it needs. Only an encoder that has said nothing at all for this long is taken for a stuck one. */
 const SILENT_MS = 8 * 60 * 1000;
 
-export async function execChecked(ff: Pick<FFmpeg, 'on' | 'off' | 'exec'>, args: string[], job: Job, duration: number,
+export async function execChecked(ff: Pick<FFmpeg, 'on' | 'off' | 'exec' | 'terminate'>, args: string[], job: Job, duration: number,
   onProgress: (fraction: number) => void): Promise<number | null> {
   checkJob(job);
   const logs: string[] = [];
   let size: number | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   let stuck: (error: Error) => void = () => {};
   const silence = new Promise<never>((_, reject) => { stuck = reject; });
-  const alive = () => { clearTimeout(timer); timer = setTimeout(() => stuck(new Error('Локальный кодировщик не отвечает более 8 минут.')), SILENT_MS); };
+  // The worker is stopped too: it would not answer the cleaning up either, and the reason would never be shown.
+  const alive = () => { clearTimeout(timer); timer = setTimeout(() => { stuck(new Error('Локальный кодировщик не отвечает более 8 минут.')); ff.terminate(); }, SILENT_MS); };
   const log = ({ message }: LogEvent) => {
     alive();
     const match = /Lsize=\s*(\d+)\s*(kB|KiB)/.exec(message);

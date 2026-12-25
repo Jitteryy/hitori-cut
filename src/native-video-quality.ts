@@ -290,7 +290,8 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
   controller.signal.addEventListener('abort', release, { once: true });
   const abort = () => stop(abortError());
   options.signal?.addEventListener('abort', abort, { once: true });
-  const deadline = setTimeout(() => stop(new Error('Нативная конвертация превысила 8 минут.')), MAX_WALL_MS);
+  // A step that hangs is noticed by `wait`. A long recording of the editor may take a weak computer longer than eight minutes.
+  const deadline = options.framing ? undefined : setTimeout(() => stop(new Error('Нативная конвертация превысила 8 минут.')), MAX_WALL_MS);
   const wait = <T>(promise: Promise<T>): Promise<T> => {
     // Observe the promise even if cancellation happened just before this call.
     return new Promise<T>((resolve, reject) => {

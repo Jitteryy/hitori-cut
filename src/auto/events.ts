@@ -266,9 +266,10 @@ export function readNotices(samples: readonly Sample[], cuts: readonly number[] 
       reward = ys.filter(y => Math.abs(y - median(ys)) <= 3).length >= ys.length * (clear(e) && e.badges.length >= 3 ? .6 : .7) && xs.filter(x => Math.abs(x - median(xs)) <= 9).length >= xs.length * .6;
     }
     const time = at(e.from), follows = !!before && time - at(before.to) <= step * 1.6, followed = !!next && at(next.from) - at(e.to) <= step * 1.6;
-    const early = median(e.counters.slice(0, 3)), late = Math.max(0, ...e.counters.slice(4).map((_, i, rest) => Math.min(rest[i], rest[i + 1] ?? rest[i])));
+    // The last readings of a reward for loot belong to the line that follows it: the counter may be read before its line.
+    const counters = e.loot ? e.counters.slice(0, -3) : e.counters, early = median(counters.slice(0, 3)), late = Math.max(0, ...counters.slice(4).map((_, i, rest) => Math.min(rest[i], rest[i + 1] ?? rest[i])));
     // Red things in the world or in the bag are no counter: the real one stands under a line, or it comes and stays while the whole reward is shown.
-    const line = e.lines.length >= (e.badges.length ? 2 : 5), counter = reward && !e.loot && late - early > .011 && (e.lines.length > 0 || e.rewards * step >= 1.5);
+    const line = e.lines.length >= (e.badges.length ? 2 : 5), counter = reward && late - early > .011 && (e.lines.length > 0 || e.rewards * step >= 1.5);
     // The reward comes together with the line it belongs to. One that is left over from the kill before says nothing about this one.
     const leftOver = follows && !!samples[before.to].plates.reward, paid = reward && at(e.rewardAt) - at(Math.max(e.from, e.lineAt)) <= LATE && !leftOver, together = paid && at(e.lineAt < 0 ? e.rewardAt : e.lineAt) - at(e.rewardAt) <= LATE;
     // The line itself says what happened. A cross-hair is hard to read; then a reward that came with the line and stayed outweighs a few doubtful signs.
@@ -278,7 +279,7 @@ export function readNotices(samples: readonly Sample[], cuts: readonly number[] 
     if (!kind || read === 1 && !reward) continue;
     if (kind === 'unclear') {
       // The line under this reward came a moment later.
-      if (followed && !e.loot && !leftOver && next.rewards && (e.seen - 1) * step < .8) { if (next.lines.length && next.rewardAt === next.from) { next.rewardAt = e.rewardAt; next.early = true; } continue; }
+      if (followed && !e.loot && !(leftOver && before.loot) && next.rewards && (e.seen - 1) * step < .8) { if (next.lines.length && next.rewardAt === next.from) { next.rewardAt = e.rewardAt; next.early = true; } continue; }
       if (e.still > 1) continue;
     }
     // Already on screen when the shot begins: the result belongs to footage that was cut off.

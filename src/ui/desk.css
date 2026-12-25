@@ -111,3 +111,6 @@
   .start>h2{font-size:26px}.stage-note{bottom:60px}
 }
 .save-folder>.btn{justify-content:flex-start;min-width:0}.save-folder>.btn>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* After a crash or a restart, over every page. */
+.resume{position:fixed;left:50%;bottom:28px;z-index:40;transform:translateX(-50%);width:min(520px,calc(100% - 32px));display:grid;gap:12px;padding:16px 18px;border-radius:var(--r3);background:var(--panel);box-shadow:var(--pop);animation:lift var(--calm) var(--ease)}
+.resume>div{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s3)}.resume span{color:var(--text-2)}

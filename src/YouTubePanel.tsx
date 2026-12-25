@@ -5,6 +5,7 @@ import {AddTune,useLibrary} from './AutoSound';
 import {readKit,tunesAmong} from './auto/kit';
 import {shotsNote} from './auto/tunes';
 import {elapsedLabel} from './editor-ui';
+import {endurance,useEndurance} from './endurance';
 import {clock,sizeLabel} from './project';
 import {canSaveToFolder,fileName,saveFolder,type Finished as Ready} from './save-folder';
 import {FolderChoice,SeriesChoice} from './SaveFolder';
@@ -14,10 +15,10 @@ import {Monitor} from './ui/Monitor';
 import {InBar,JobBadge} from './ui/Shell';
 import {Tabs} from './ui/Tabs';
 import {BlockLane,Timeline,VideoLane,type Row} from './ui/Timeline';
-import {loadVideo} from './video-archive';
+import {openVideo} from './video-archive';
 import {LIMITS,WHOLE,type Line} from './youtube/contracts';
 import {loadCover} from './youtube/cover-store';
-import {COPIES,readChoice,writeChoice,type Choice,type PastFilm} from './youtube/keep';
+import {readChoice,writeChoice,type Choice,type PastFilm} from './youtube/keep';
 import {filmRunner as runner} from './youtube/live';
 import {isSiteTune,SITE_TUNES} from './youtube/music-library';
 import {plural} from './youtube/numbers';
@@ -97,7 +98,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
   function drop(event:DragEvent){setOver(false);if(!event.dataTransfer.types.includes('Files'))return;event.preventDefault();pick(event.dataTransfer.files);}
   async function open(record:PastFilm){
     let file:Blob|undefined;if(!working)runner.dismiss();setTrouble('');
-    if(record.video)file=await loadVideo(record.video).catch(()=>undefined);
+    if(record.video)file=await openVideo(record.video,saveFolder.allow).catch(()=>undefined);
     const cover=await loadCover(record.id);
     setOld({record,url:file?URL.createObjectURL(file):'',file,...(cover?{cover:{blob:cover,url:URL.createObjectURL(cover)}}:{})});setPage('video');document.getElementById('film-stage')?.scrollIntoView({block:'nearest'});
   }
@@ -107,7 +108,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
   const shown=old??film,recent=[...past].reverse(),said=trouble||(working?'':problem?.text??notice);
   const pages={...shown&&{video:'Готово',texts:'Тексты'},...film&&!old&&film.ready.choice.narrator&&{words:'Диктор'},order:'Настройки'},at=page in pages?page:'order';
   const seconds=old?old.record.seconds:film?film.seconds:WHOLE.film,bundle=():Ready[]=>old?old.file?filesOf({...old.record,file:old.file,covers:old.cover?[old.cover.blob]:[]}):[]:film?filesOf({...film,covers:film.cover?[film.cover.blob,...film.spare]:[]}):[];
-  const go=<button type="button" className="btn solid tall auto-go" disabled={busy} title="Сам возьму катки, озвучу, соберу и нарисую обложку" onClick={()=>void start(()=>runner.make(choice,series))}><Icon name="star"/>{series===1?shown?'Сделать ещё видео':'Сделать видео':series?`Сделать ${series} видео`:'Делать без остановки'}</button>;
+  const go=<button type="button" className="btn solid tall auto-go" disabled={busy} title="Сам возьму катки, озвучу, соберу и нарисую обложку" onClick={()=>void start(async()=>{await endurance.start({kind:'film',of:series,choice});return true;})}><Icon name="star"/>{series===1?shown?'Сделать ещё видео':'Сделать видео':series?`Сделать ${series} видео`:'Делать без остановки'}</button>;
   const own=<button type="button" className="btn plain" disabled={busy} title={`До ${LIMITS.recordings} файлов, можно целые катки`} onClick={()=>void choose()}><Icon name="file"/>Из своих записей</button>;
   const rows=<><SeriesChoice value={series} disabled={busy} onChange={n=>{setSeries(n);writeSeries(SERIES,n);}}/><FolderChoice key={asked} disabled={busy}/></>;
   const watching=!!old&&working;
@@ -186,24 +187,24 @@ function Order({choice,busy,onSound,onChange}:{choice:Choice;busy:boolean;/** Th
       {choice.recorded&&<p id="film-recorded">Вместе с игрой будет слышно всё, что есть в записи: чужую музыку и голоса тоже.</p>}
       <label className="field"><span>Качество</span><select value={choice.quality} onChange={e=>onChange({quality:e.target.value as Choice['quality']})}><option value="best">1080p, лучшее</option><option value="light">720p, быстрее</option></select></label>
       {onSound&&<button type="button" className="btn film-sound" onClick={onSound}><Icon name="again"/>Пересобрать готовое видео с этим звуком</button>}</section>
-    {canSaveToFolder()&&<section><h3>Что ляжет в папку</h3><p>Каждому видео своя папка: MP4, обложка, тексты и субтитры. В «Моих видео» тогда остаются {COPIES} последних.</p></section>}
+    {canSaveToFolder()&&<section><h3>Что ляжет в папку</h3><p>Каждому видео своя папка: MP4, обложка, тексты и субтитры. Второй копии на диске нет, «Мои видео» показывают файл прямо из папки.</p></section>}
     <section><h3>Перед загрузкой</h3><p>Голос синтетический: YouTube спросит про ИИ, отметь это честно. А правила PUBG Mobile запрещают видео про читы, на основной канал лучше не выкладывать.</p></section>
   </fieldset>;
 }
 
 function Working({narrator}:{narrator:boolean}){
-  const {job,chain}=useFilm(),[now,setNow]=useState(Date.now);
+  const {job,chain}=useFilm(),{note}=useEndurance(),[now,setNow]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),500);return()=>clearInterval(timer);},[]);
   const line=job?steps[job.mode].filter(s=>s[0]!=='voice'||narrator):[],at=job?line.findIndex(s=>s.includes(job.stage)):-1,known=job?.progress!=null;
   return <div className="auto-working" aria-label="Собираю видео">
     {chain&&<p className="film-chain">{chain.of?<>Видео <b>{chain.number}</b> из {chain.of}</>:<>Видео <b>{chain.number}</b>, без остановки</>}</p>}
     <strong aria-hidden="true">{known?`${Math.round(job.progress!*100)}%`:'…'}</strong>
-    <h2 role="status">{job?job.saving?'Почти готово':job.stage==='story'&&!narrator?'Складываю план':stages[job.stage]:'Беру следующее'}</h2>
-    <p>{job?.note??'Сейчас начну.'}</p>
+    <h2 role="status">{job?job.saving?'Почти готово':job.stage==='story'&&!narrator?'Складываю план':stages[job.stage]:chain?.waiting?'Жду':'Беру следующее'}</h2>
+    <p>{job?.note??chain?.waiting??'Сейчас начну.'}</p>
     <progress className="sr-only" max={1} value={job?.progress??undefined} aria-label="Выполнение"/>
     <ol style={{'--v':`${Math.round((job?.progress??0)*100)}%`} as CSSProperties}>{line.map((s,i)=><li key={s[0]} data-state={i<at?'done':i===at?'now':undefined} data-open={i===at&&!known||undefined}><span className="sr-only">{stages[s[0]]}</span></li>)}</ol>
     <footer>{job&&<span>Прошло {elapsedLabel(now-job.startedAt)}</span>}{(!job?.saving||chain)&&<button type="button" className="btn" onClick={runner.cancel}><Icon name="stop" size={15}/>Остановить</button>}</footer>
-    <small>{chain&&chain.made>0?'Готовые видео слева, их уже можно смотреть. ':'Можно уйти в другой раздел сайта. '}Саму страницу не закрывай.</small>
+    <small>{note||chain?.room||`${chain&&chain.made>0?'Готовые видео слева, их уже можно смотреть.':'Можно уйти в другой раздел сайта.'} Окно не закрывай и не сворачивай, иначе ноутбук уснёт.`}</small>
   </div>;
 }
 

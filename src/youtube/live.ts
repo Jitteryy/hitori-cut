@@ -6,10 +6,11 @@ import { inspectPieces, scanVideo } from '../auto/scan';
 import { readCounter } from '../auto/sound/shots';
 import { loadFeedback } from '../discovery';
 import { downloadClip } from '../kuaishou-api';
-import { announce, occupied } from '../one-job';
+import { announce, claim, occupied } from '../one-job';
+import { NEED, roomFor } from '../room';
 import { saveFolder } from '../save-folder';
 import { loadSound } from '../sound-library';
-import { deleteVideo, saveVideo } from '../video-archive';
+import { deleteVideo, linkVideo, loadVideo, saveVideo } from '../video-archive';
 import { lookCloser } from './closer';
 import { keepCover } from './cover-store';
 import { filmCovers } from './film-cover';
@@ -17,7 +18,7 @@ import { addAside, readAside, readPast, readStock, writePast, writeStock } from 
 import { loadMatches } from './matches';
 import { isSiteTune, loadSiteTune, SITE_TUNES, tuneFor } from './music-library';
 import { isRecorded } from './narrator';
-import { filmTrouble, renderYouTube } from './render';
+import { filmTrouble, folder, letGo, renderYouTube } from './render';
 import { createFilmRunner, type Tune } from './runner';
 import { speak } from './speech';
 import { findStills } from './stills';
@@ -51,7 +52,8 @@ export const filmRunner = createFilmRunner({
   seconds: async (file, signal) => (await getVideoMetadata(file, signal)).duration,
   scan: scanVideo, stills: findStills, closer: lookCloser, inspect: (file, pieces, signal) => inspectPieces(file, pieces, signal, true), watch: readCounter, speak, says: isRecorded, tune,
   trouble: filmTrouble, render: renderYouTube, verify: checkFilm, cover: filmCovers, keepCover,
-  archive: saveVideo, drop: deleteVideo, save: async (files, inside) => await saveFolder.state() ? saveFolder.save(files, inside) : null,
+  archive: saveVideo, drop: deleteVideo, save: async (files, inside) => await saveFolder.state() ? saveFolder.place(files, inside) : null, link: linkVideo, copy: loadVideo, letGo, claim,
+  room: async quality => roomFor(NEED.film[quality], NEED.film.originals, folder, await saveFolder.open()),
   readPast, writePast, aside: readAside, putAside: id => addAside(id),
   url: blob => URL.createObjectURL(blob), revoke: url => URL.revokeObjectURL(url),
   now: () => Date.now(), occupied: () => occupied('film'), awake,

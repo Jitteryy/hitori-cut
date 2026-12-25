@@ -11,7 +11,7 @@ import type { Seen } from '../src/auto/sound/place-shots';
 import type { Clip } from '../src/metro-feed';
 import { announce, occupied } from '../src/one-job';
 import { sourceKey } from '../src/project';
-import type { Line, Material, RenderFiles, Spoken, YouTubeProject } from '../src/youtube/contracts';
+import { RoomProblem, type Line, type Material, type RenderFiles, type Spoken, type YouTubeProject } from '../src/youtube/contracts';
 import { addAside, COPIES, readAside, readChoice, readPast, readStock, withFilm, withVoice, writeChoice, writePast, writeStock, type Choice } from '../src/youtube/keep';
 import { ARCHIVE_LIMIT, createFilmRunner, filesOf, lookedAt, MAX_DOWNLOADS, sameMatch, shaped, trimOf, type Deps, type Stage } from '../src/youtube/runner';
 import { estimate } from '../src/youtube/phrases';
@@ -52,7 +52,7 @@ function world(found: Record<string, Scan | ScanProblem>, change: Partial<Deps> 
   };
   const runner = createFilmRunner(deps);
   runner.subscribe(() => { const { job } = runner.get(); if (job && stages[stages.length - 1] !== job.stage) stages.push(job.stage); });
-  return { runner, log, stages, projects, revoked, disk, memory: () => memory, used: () => [...readStock(disk).clips.keys()] };
+  return { runner, deps, log, stages, projects, revoked, disk, memory: () => memory, used: () => [...readStock(disk).clips.keys()] };
 }
 
 test('several matches of the person become one checked video with all its texts', async () => {
@@ -435,7 +435,36 @@ test('a repost of a clip from the last film is not taken for a new one', async (
 });
 
 test('a check that never answers does not hold a chain for ever', async t => {
-  const real = AbortSignal.timeout.bind(AbortSignal); t.mock.method(AbortSignal, 'timeout', (ms: number) => real(ms > 60_000 ? 30 : ms));
+  const real = setInterval; t.mock.method(globalThis, 'setInterval', (work: () => void, ms: number) => real(work, ms >= 5000 ? 1 : ms));
   let hangs = 1; const w = world(plenty(), { verify: () => hangs-- > 0 ? new Promise(() => {}) : Promise.resolve() }), work = w.runner.make(CHOICE, 1), slow = new Promise<string>(r => setTimeout(() => r('hangs'), 4000));
   assert.equal(await Promise.race([work, slow]), false); assert.match(w.runner.get().problem!.text, /провер/); assert.deepEqual(w.runner.get().problem!.offers, ['retry']); assert.equal(await w.runner.retry(), true);
+});
+
+/** A folder whose files can be opened again. */
+const lying = (blob: Blob) => ({ getFile: async () => new File([blob], 'film.mp4') }) as unknown as FileSystemFileHandle;
+test('a film lies on the disk once, in the folder or in «Мои видео», and its first file goes', async () => {
+  const gone: Blob[] = [], links: string[] = [], dropped: string[] = []; let copies = 0;
+  const w = world(plenty(60), { save: async (files, inside) => ({ path: `Готовое/${inside}`, video: lying(files[0].blob) }), link: async (_f, name) => { links.push(name); return { id: `link-${links.length}` }; }, archive: async () => ({ id: `copy-${++copies}` }), letGo: f => { gone.push(f); }, drop: async id => { dropped.push(id); } });
+  writePast([{ id: 'old', at: 1, title: 'Старое', name: 'a.mp4', seconds: 700, video: 'heavy', folder: 'Готовое/Старое', description: '', chapters: '', subtitles: '' }], w.disk);
+  const again = createdAfter(w); assert.equal(await again.make(CHOICE, 4), true); const { film, past } = again.get();
+  assert.deepEqual([copies, links.length, gone.length, dropped], [0, 4, 4, ['heavy']]); assert.ok(film!.file instanceof File && !gone.includes(film!.file)); assert.ok(past.slice(1).every(p => p.linked && p.video)); assert.deepEqual(readPast(w.disk), past);
+  // Without a folder the copy of «Мои видео» is shown, and a file that cannot be read back stays.
+  const kept = new Blob(['copy']), none = world(plenty(), { copy: async () => kept, letGo: f => { gone.push(f); } }); gone.length = 0; assert.equal(await none.runner.make(CHOICE), true); assert.equal(none.runner.get().film!.file, kept); assert.equal(gone.length, 1);
+  const half = world(plenty(), { save: async () => ({ path: 'Готовое', video: lying(new Blob(['m'])) }), link: async () => ({ id: 'link' }), copy: async () => { throw new Error('no'); }, letGo: f => { gone.push(f); } }); gone.length = 0; assert.equal(await half.runner.make(CHOICE), true); assert.match(half.runner.get().film!.saved ? half.runner.get().past[0].video! : '', /^video-/); assert.equal(gone.length, 0);
+  function createdAfter(from: typeof w) { return createFilmRunner({ ...from.deps }); }
+});
+test('after a crash a chain counts on, and a full disk or another tab ends it at once', async () => {
+  const w = world(plenty(60)), numbers = new Set<number>(); w.runner.subscribe(() => { const { chain } = w.runner.get(); if (chain) numbers.add(chain.number); });
+  assert.equal(await w.runner.make(CHOICE, 5, 3), true); assert.equal(w.runner.get().past.length, 2); assert.deepEqual([...numbers], [4, 5]); assert.equal(w.runner.get().notice, 'Готово: 5 видео.');
+  const fits = [2, 1, 0], full = world(plenty(60), { room: async () => fits.shift() ?? 0 }), said = new Set<string | undefined>(); full.runner.subscribe(() => said.add(full.runner.get().chain?.room));
+  assert.equal(await full.runner.make(CHOICE, 0), true); assert.equal(full.runner.get().past.length, 2); assert.equal(full.runner.get().problem!.kind, 'room'); assert.match(full.runner.get().problem!.text, /На диске мало места/); assert.ok(said.has('Места на диске осталось на 2 видео.')); assert.ok(!full.log.includes('pause'));
+  let rendered = 0; const late = world(plenty(), { render: async () => { rendered++; throw new RoomProblem('На диске кончилось место.'); } }); assert.equal(await late.runner.make(CHOICE, 0), false); assert.deepEqual([rendered, late.runner.get().problem!.kind], [1, 'room'], 'a full disk is not tried three times');
+  const other = world(plenty(), { claim: async () => null }); assert.equal(await other.runner.make(CHOICE, 3), false); assert.match(other.runner.get().problem!.text, /в другой вкладке/); assert.equal(other.log.length, 0);
+});
+test('twenty films in a row hold no more files, links and timers than one', async t => {
+  let held = 0, open = 0, most = 0, clocks = 0; const real = { set: setInterval, clear: clearInterval }, urls = new Set<string>();
+  t.mock.method(globalThis, 'setInterval', (work: () => void, ms: number) => { clocks++; return real.set(work, ms); }); t.mock.method(globalThis, 'clearInterval', (timer: NodeJS.Timeout) => { clocks--; real.clear(timer); });
+  const w = world(plenty(80), { url: () => { const url = `blob:${++held}`; urls.add(url); most = Math.max(most, urls.size); return url; }, revoke: u => { urls.delete(u); }, cover: async () => [new Blob(['jpeg']), new Blob(['jpeg'])], claim: async () => { open++; return () => { open--; }; }, awake: () => { open++; return () => { open--; }; }, stills: async () => [], room: async () => 3 });
+  assert.equal(await w.runner.make(CHOICE, 10), true); assert.equal(await w.runner.make(CHOICE, 10), true);
+  assert.deepEqual([urls.size, open, clocks], [2, 0, 0], 'the film and its cover'); assert.ok(most <= 2, `${most} links`); assert.equal(w.runner.get().past.length, 12); assert.equal(readStock(w.disk).films, 20);
 });

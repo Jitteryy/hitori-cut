@@ -14,6 +14,7 @@ import {ReelSound,SoundSettings,TunePrompt,useSoundWork,useVoiceFile} from './Au
 import {addVoices,PickVoices,seconds,Voices} from './AutoVoices';
 import {droppedFiles} from './dropped-files';
 import {elapsedLabel} from './editor-ui';
+import {endurance,useEndurance} from './endurance';
 import {OUTRO_LIMITS} from './outro';
 import {loadSound,type SavedSound} from './sound-library';
 import {saveFolder} from './save-folder';
@@ -24,7 +25,7 @@ import {Monitor} from './ui/Monitor';
 import {InBar} from './ui/Shell';
 import {Tabs} from './ui/Tabs';
 import {Timeline,VideoLane,WaveLane,WordLane,type Row} from './ui/Timeline';
-import {loadVideo} from './video-archive';
+import {openVideo} from './video-archive';
 import './ui/desk.css';
 import './ui/reels.css';
 
@@ -68,7 +69,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
     if(busy)return;
     setOpening(true);
     try{const folder=await saveFolder.state();if(folder&&!folder.ready)await saveFolder.allow();}catch{/* The reels wait on the page then. */}finally{setOpening(false);}
-    setTrouble('');setPast(null);setPage('reel');void runner.series(count);
+    setTrouble('');setPast(null);setPage('reel');void endurance.start({kind:'reel',of:count});
   }
   function pick(files:FileList|File[]|null){
     // The browser empties this very list when the picker is cleared.
@@ -87,12 +88,12 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
   }
   async function watch(record:ReelRecord){
     if(!record.video)return;
-    try{const blob=await loadVideo(record.video);setTrouble('');setPage('reel');setPast({record,url:URL.createObjectURL(blob)});document.getElementById('auto-stage')?.scrollIntoView({block:'nearest'});}
-    catch{setTrouble('Этого ролика больше нет в «Моих видео».');}
+    try{const blob=await openVideo(record.video,saveFolder.allow);setTrouble('');setPage('reel');setPast({record,url:URL.createObjectURL(blob)});document.getElementById('auto-stage')?.scrollIntoView({block:'nearest'});}
+    catch(error){setTrouble(messageOf(error));}
   }
   const narration=useVoiceFile(voice?.soundId),shown=past?{url:past.url,name:past.record.name}:reel;
   if(!ready)return <section className="desk" data-plain aria-labelledby="auto-title" onDragOver={e=>e.preventDefault()} onDrop={drop}>
-    <div className="stage"><Setup kit={kit} lost={lost} blocked={blocked} dropped={adding} onReady={(next,note='')=>{setKit(next);setLost('');setTrouble(note);if(waiting){onWaited();void(waiting.chosen?runner.edit(waiting.chosen):runner.series(count));}}}/></div>
+    <div className="stage"><Setup kit={kit} lost={lost} blocked={blocked} dropped={adding} onReady={(next,note='')=>{setKit(next);setLost('');setTrouble(note);if(waiting){onWaited();void(waiting.chosen?runner.edit(waiting.chosen):endurance.start({kind:'reel',of:count}));}}}/></div>
     <Timeline label="Дорожки будущего ролика" seconds={18} rows={planned(null,kit)}/>
   </section>;
   const recent=[...memory.reels].reverse().filter(r=>r.video||r.folder),sounding=job?.mode==='sound',said=trouble||(work?'':problem?.text??notice),going=series?.running?series:null;
@@ -171,7 +172,7 @@ function StillWorking({onBack}:{onBack:()=>void}){
   return job&&<div className="still-working"><span>{series?.running&&series.total!==1?`Собираю ролик ${place(series)}`:'Собираю ролик'}: {stages[job.stage].toLowerCase()}{job.progress!==null&&`, ${Math.round(job.progress*100)}%`}</span><button type="button" className="text-button" onClick={onBack}>К монтажу</button></div>;
 }
 function Working(){
-  const {job,series}=useAuto(),[now,setNow]=useState(Date.now);
+  const {job,series}=useAuto(),{note}=useEndurance(),[now,setNow]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),500);return()=>clearInterval(timer);},[]);
   if(!job)return null;
   const steps=order.filter(s=>job.mode==='auto'||s!=='search'&&(s!=='download'||job.stage==='download')&&(s!=='scan'||job.mode!=='remake')),at=steps.indexOf(job.stage),known=job.progress!==null;
@@ -183,7 +184,7 @@ function Working(){
     <progress className="sr-only" max={1} value={job.progress??undefined} aria-label="Выполнение"/>
     <ol style={{'--v':`${Math.round((job.progress??0)*100)}%`} as CSSProperties}>{steps.map((s,i)=><li key={s} data-state={i<at?'done':i===at?'now':undefined} data-open={i===at&&!known||undefined}><span className="sr-only">{stages[s]}</span></li>)}</ol>
     <footer><span>Прошло {elapsedLabel(now-job.startedAt)}</span><button type="button" className="btn" onClick={runner.cancel}><Icon name="stop" size={15}/>Остановить</button></footer>
-    <small>{series?.running&&series.made.length?`Уже готово: ${series.made.length}. ${series.reused?'Свежие бои в ленте кончились, поэтому беру прошлые: с другими киллами и другой озвучкой.':'Их можно смотреть и скачивать, пока собираются остальные.'}`:'Можно уйти в другой раздел сайта, монтаж продолжится. Саму страницу не закрывай.'}</small>
+    <small>{note||series?.running&&series.room||(series?.running&&series.made.length?`Уже готово: ${series.made.length}. ${series.reused?'Свежие бои в ленте кончились, поэтому беру прошлые: с другими киллами и другой озвучкой.':'Их можно смотреть и скачивать, пока собираются остальные.'}`:'Можно уйти в другой раздел сайта, монтаж продолжится. Окно не закрывай и не сворачивай, иначе ноутбук уснёт.')}</small>
   </div>;
 }
 

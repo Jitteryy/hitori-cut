@@ -39,6 +39,7 @@ import {runner} from './auto/live';
 import {readKit} from './auto/kit';
 import type {Chosen} from './auto/runner';
 import MontageModes,{showMontage,useFilm} from './YouTubePanel';
+import Resume from './Resume';
 import {announce,occupied} from './one-job';
 import {saveVideo} from './video-archive';
 import {audioRanges,audioLength,audioPoint,cutAudioRange} from './audio-timeline';
@@ -859,6 +860,7 @@ function App(){
   return <>
     <a className="skip" href="#workspace">К содержимому</a>
     <TopBar home={()=>changeTab('auto')}/>
+    <Resume blocked={busy} onGo={(kind,pressed)=>{showMontage(kind);if(pressed&&tab!=='auto')changeTab('auto');}}/>
     <Rail page={tab} select={changeTab} disabled={busy} job={filmJob??autoJob} offline={offline} saving={offlineLoading} onOffline={()=>void installOffline()} onBackups={openBackups}/>
     <main id="workspace">
       {offlineMessage&&<p className="offline-status" role="status"><ToolIcon name="offline"/>{offlineMessage}<button className="dismiss-tool" aria-label="Закрыть статус офлайн-копии" onClick={()=>setOfflineMessage('')}><ToolIcon name="close"/></button></p>}

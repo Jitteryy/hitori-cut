@@ -32,6 +32,9 @@ test('the window waits at his side, comes back softly and stands in the middle a
   // No jerk: from look to look it goes a few hundredths at most, and only one way.
   for (let i = 1; i < pan.length; i++) { const step = pan[i][1] - pan[i - 1][1]; assert.ok(step <= 1e-9 && step > -.035, `${i}: ${step}`); }
   assert.deepEqual(parsePan(JSON.parse(JSON.stringify(pan))), pan);
+  // Seen on the left before a quick turn, then on the right: nobody waits on the wrong side.
+  const turned = follow({ start: 10, duration: 3.5 }, looks(10, [...steps(8, -.3), .3, .25, .2, .1, ...steps(16, 0)]), [{ result }]);
+  assert.ok(!turned || panShift(turned, 10) < .01);
   // In the middle anyway, or never seen.
   assert.equal(follow({ start: 10, duration: 3 }, looks(10, steps(21, .04)), [{ result }]), undefined);
   assert.equal(follow({ start: 10, duration: 3 }, [], [{ result }]), undefined);

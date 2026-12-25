@@ -43,9 +43,10 @@ export function follow({ start, duration }: Pick<Segment, 'start' | 'duration'>,
     const time = at(i), next = results.findIndex(r => r >= time);
     // After the last result there is nobody left to look for.
     if (next < 0 || results.some(r => time > r - BEFORE && time < r + AFTER)) return 0;
-    // Where his trace begins later than the piece, the window already waits on that side.
+    // Where his trace begins later than the piece, the window already waits on that side, unless somebody is seen elsewhere meanwhile.
     const x = tracks[next].reduce<{ time: number; x: number } | undefined>((a, b) => !a || Math.abs(b.time - time) < Math.abs(a.time - time) ? b : a, undefined);
-    return x && Math.abs(x.time - time) <= 1 ? Math.sign(x.x) * Math.min(REACH, Math.max(0, Math.abs(x.x) - CALM)) : 0;
+    const elsewhere = !!x && near.some(m => m.time > time - STEP / 2 && m.time < x.time - STEP / 2 && m.x !== undefined && !(m.all ?? [m.x]).some(v => v * x.x > 0));
+    return x && !elsewhere && Math.abs(x.time - time) <= 1 ? Math.sign(x.x) * Math.min(REACH, Math.max(0, Math.abs(x.x) - CALM)) : 0;
   });
   const reach = Math.ceil(SOFT * 2.5 / STEP), weights = Array.from({ length: reach * 2 + 1 }, (_, k) => Math.exp(-.5 * ((k - reach) * STEP / SOFT) ** 2)), all = weights.reduce((a, b) => a + b, 0);
   const path = goal.map((_, i) => weights.reduce((sum, w, k) => sum + w * goal[Math.min(count - 1, Math.max(0, i + k - reach))], 0) / all);

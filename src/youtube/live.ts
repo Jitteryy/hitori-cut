@@ -23,11 +23,18 @@ import { speak } from './speech';
 import { findStills } from './stills';
 import { checkFilm } from './verify';
 
+const MORE = [3, 5];
 /** With 'auto' every film gets the next tune of the site. As long as there is none, the tunes of the person take turns, and without them the film has no music. */
 async function tune(wish: string, turn: number, signal: AbortSignal): Promise<Tune | null> {
   if (wish !== 'auto') return isSiteTune(wish) ? site(wish, signal) : { id: wish, file: await loadSound(wish) };
   const next = tuneFor(turn);
-  if (next) try { return await site(next.id, signal); } catch (error) { if (signal.aborted) throw error; }
+  if (next) try {
+    const first = await site(next.id, signal);
+    // Eleven minutes of one tune are too long: the matches after the first one get two others, not the ones of the films before and after.
+    const more = (await Promise.all(MORE.map(step => site(tuneFor(turn + step)!.id, signal).catch(() => null)))).filter((t, i, all) => !!t && t.id !== first.id && all.findIndex(o => o?.id === t.id) === i) as Tune[];
+    signal.throwIfAborted();
+    return { ...first, credit: [first, ...more].map(t => t.credit).join('; '), more: more.map(t => t.file) };
+  } catch (error) { if (signal.aborted) throw error; }
   const { tunes } = readKit();
   for (let i = 0; i < tunes.length; i++) { const { soundId } = tunes[(turn + i) % tunes.length]; try { return { id: soundId, file: await loadSound(soundId) }; } catch { /* The next one. */ } }
   return null;

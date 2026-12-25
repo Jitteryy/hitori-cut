@@ -37,7 +37,7 @@ export type Chain = { /** Zero is without an end. */ of: Count; /** This one is 
 export type Offer = 'retry' | 'silent';
 export type Problem = { kind: 'busy' | 'offline' | 'empty' | 'fights' | 'download' | 'codec' | 'music' | 'voice' | 'render' | 'room'; text: string; offers: Offer[] };
 /** The tune of one film. `credit` stands in the description. */
-export type Tune = { id: string; file: File; credit?: string };
+export type Tune = { id: string; file: File; credit?: string; /** Other tunes for the matches after the first one. Their authors stand in `credit` too. */ more?: readonly File[] };
 /** Recordings that are looked through, and everything that was decided about them. Enough to begin again without the long first part. */
 type Ready = { mode: Mode; choice: Choice; options: StoryOptions; seed: number; tune: Tune | null; material: Material[]; names: Map<string, Names>; notes: string[]; outline?: Outline };
 export type Cover = { blob: Blob; url: string };
@@ -438,7 +438,7 @@ export function createFilmRunner(deps: Deps) {
     const project: YouTubeProject = { ...shapedProject, effects: 'normal', ...(Object.keys(trims).length ? { trims } : {}), ...(Object.keys(marks).length ? { marks } : {}) };
     const used = material.filter(m => shown.has(m.id)), recordings = new Map(used.map(m => [m.id, m.file])), clean = choice.recorded ? null : await findShots(project, used, signal, step);
     step('render', 'Собираю видео', 0);
-    const made = await deps.render(project, { recordings, ...(clean ? { fire: clean.fire } : {}), speech: spoken.filter(s => project.narration.some(l => l.id === s.id)), ...(tune ? { music: tune.file } : {}) }, { signal, onProgress: (progress, note) => step('render', note, Math.min(1, Math.max(0, progress))) });
+    const made = await deps.render(project, { recordings, ...(clean ? { fire: clean.fire } : {}), speech: spoken.filter(s => project.narration.some(l => l.id === s.id)), ...(tune ? { music: tune.file, more: tune.more } : {}) }, { signal, onProgress: (progress, note) => step('render', note, Math.min(1, Math.max(0, progress))) });
     // The browser keeps one finished video on the disk. From here on it is the new one.
     if (state.film) { deps.revoke(state.film.url); if (state.film.cover) deps.revoke(state.film.cover.url); set({ film: null }); }
     signal.throwIfAborted();

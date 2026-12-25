@@ -106,6 +106,12 @@ test('an unsaved reel of a stopped series is not called safe',async()=>{
   w.runner.cancel();release();assert.equal(await work,1);
   const {problem,reel,notice}=w.runner.get();assert.ok(reel);assert.equal(problem?.kind,'unsaved');assert.match(problem!.text,/не сохранился.*Архив заполнен/);assert.doesNotMatch(notice,/на месте/);
 });
+test('a short refusal of the feed does not end a series that works with used clips',async()=>{
+  let clock=1_798_000_000_000,until=0;const waits:number[]=[];
+  const w=world(fights(6),{now:()=>clock+=10,wait:async ms=>{waits.push(ms);clock+=ms;},download:async c=>{if(clock<until)throw new Error('Kuaishou больше не отдаёт этот ролик.');return new File([c.id],c.id+'.mp4',{type:'video/mp4',lastModified:c.id.length});}});
+  assert.equal(await w.runner.series(6),6);until=clock+180_000;
+  assert.equal(await w.runner.series(3),3,w.runner.get().problem?.text);assert.ok(waits.length>0&&waits.length<12,waits.join());
+});
 test('a clip that breaks the rendering is left aside and the series goes on',async()=>{
   const w=world(fights(3),{render:async request=>{if(request.sources[0].name==='clip0.mp4')throw new Error('Кодек упал');return {blob:new Blob(['mp4']),fileName:'x',width:1080,height:1920,duration:LENGTH} as unknown as ExportResult;}});
   assert.equal(await w.runner.series(2),2);assert.deepEqual(w.reels().map(r=>r.clips[0]).sort(),['clip1','clip2']);assert.equal(w.runner.get().problem,null);

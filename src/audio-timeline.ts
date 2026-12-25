@@ -3,7 +3,8 @@ export type { AudioRange } from './contracts';
 
 export const MAX_AUDIO_RANGES = 100;
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
-const slack = (n: number) => 4 * Number.EPSILON * Math.max(1, Math.abs(n));
+/** Nobody hears a millionth of a second, but every cut leaves a rounding error behind. */
+const SLACK = 1e-6;
 
 /** Validate decisions even when the original media isn't linked (project and undo). */
 export function cloneAudioRanges(value: unknown, sourceDuration = Number.MAX_SAFE_INTEGER): AudioRange[] {
@@ -17,7 +18,7 @@ export function cloneAudioRanges(value: unknown, sourceDuration = Number.MAX_SAF
       throw new Error('Недопустимый звуковой фрагмент.');
     }
     const end = range.start + range.duration;
-    if (!finite(end) || end <= range.start || end > sourceDuration + slack(sourceDuration) || range.start < previousEnd - slack(previousEnd)) {
+    if (!finite(end) || end <= range.start || end > sourceDuration + SLACK || range.start < previousEnd - SLACK) {
       throw new Error('Звуковые фрагменты должны идти по порядку без пересечений и не выходить за пределы дорожки.');
     }
     result.push({start: range.start, duration: range.duration});
@@ -59,10 +60,10 @@ export function cutAudioRange(ranges: readonly AudioRange[], start: number, end:
   let offset = 0;
   for (const piece of pieces) {
     const stop = offset + piece.duration;
-    if (end <= offset || start >= stop) result.push(piece);
+    if (end <= offset + SLACK || start >= stop - SLACK) result.push(piece);
     else {
-      if (start > offset) result.push({start: piece.start, duration: start - offset});
-      if (end < stop) result.push({start: piece.start + (end - offset), duration: stop - end});
+      if (start > offset + SLACK) result.push({start: piece.start, duration: start - offset});
+      if (end < stop - SLACK) result.push({start: piece.start + (end - offset), duration: stop - end});
     }
     offset = stop;
   }

@@ -168,16 +168,26 @@ function findNotice(crop: Crop, kind: Uint8Array, reward: Blob | null, colour: n
   return best;
 }
 
+/** The usual colour of what lies behind the line: the rows right above and below it. */
+function groundOf({ data, width, height }: Crop, { y0, y1 }: Blob, from: number, to: number): number[] {
+  const h = y1 - y0 + 1, near = Math.max(1, Math.round(h * .25)), far = Math.max(near, Math.round(h * .9)), values: number[][] = [[], [], []];
+  for (let away = near; away <= far; away++) for (const y of [y0 - away, y1 + away]) if (y >= 0 && y < height) for (let x = from; x < to; x++) for (const c of [0, 1, 2]) values[c].push(data[(y * width + x) * 4 + c]);
+  return values.map(v => v.sort((a, b) => a - b)[v.length >> 1] ?? 0);
+}
+/** A pixel this far from the colour of the ground, all three channels together, is no part of it. */
+const APART = 75;
 /** The numbered square in front of the name. Its colour tells whose kill it is within the squad. */
 function readBadge(crop: Crop, notice: Blob): Badge | null {
   const { data, width } = crop, h = notice.y1 - notice.y0 + 1;
   const votes: Record<Badge, number> = { yellow: 0, orange: 0, blue: 0, green: 0 };
   const from = Math.max(0, Math.round(notice.x0 - h * 2.4)), to = Math.min(width, Math.round(notice.x0 + h * .4));
+  // The sky, the sea and the grass have a colour as well, and more room than the square.
+  const [red, green, blue] = groundOf(crop, notice, from, to);
   let total = 0;
   for (let y = notice.y0; y <= notice.y1; y++) for (let x = from; x < to; x++) {
     const p = (y * width + x) * 4, r = data[p], g = data[p + 1], b = data[p + 2];
     const high = Math.max(r, g, b), low = Math.min(r, g, b);
-    if (high < 110 || high - low < 55) continue;
+    if (high < 110 || high - low < 55 || Math.abs(r - red) + Math.abs(g - green) + Math.abs(b - blue) < APART) continue;
     total++;
     if (b === low && r > g * .82 && r < g * 1.28) votes.yellow++;
     else if (b === low && r >= g * 1.28 && g > b * 1.1) votes.orange++;

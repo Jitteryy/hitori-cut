@@ -14,7 +14,7 @@ const random=(seed:number)=>()=>{seed=(seed*1664525+1013904223)>>>0;return seed/
 const W=1280,H=720,left=Math.round(W*NOTICE_AREA.left),top=Math.round(H*NOTICE_AREA.top),width=Math.round(W*(NOTICE_AREA.right-NOTICE_AREA.left)),height=Math.round(H*(NOTICE_AREA.bottom-NOTICE_AREA.top));
 type Colour=[number,number,number];
 type Drawing={reward?:boolean;killer?:number;victim?:number;badge?:Colour;counter?:boolean;flash?:boolean;red?:boolean;/** Something dark runs in front, from here to there around the middle. */cover?:[number,number];
-  /** What the line says about the victim: a kill when there is a reward, otherwise a knock. */sign?:keyof typeof SIGNS|'none';/** The other enemies of a finished squad die without a weapon in the line. */bare?:boolean;/** Rows below the usual place. */lower?:number};
+  /** What the line says about the victim: a kill when there is a reward, otherwise a knock. */sign?:keyof typeof SIGNS|'none';/** The other enemies of a finished squad die without a weapon in the line. */bare?:boolean;/** Rows below the usual place. */lower?:number;/** What lies behind the line. */ground?:Colour};
 /** The signs between the two names, 14 pixels high like the letters. */
 const SIGNS={
   dead:['...########...','..##########..','..##########..','..###.##.###..','..##########..','..##########..','..##.####.##..','..##########..','..##########..','..##########..','..##########..','##############','##############','..............'],
@@ -23,9 +23,9 @@ const SIGNS={
 } as const;
 const YELLOW:Colour=[232,204,52],BLUE:Colour=[50,110,235],/** No number at all: the colour of the ground. */NONE:Colour=[60,64,54];
 /** The two rows the game draws in the lower middle of the screen. */
-function draw({reward,killer,victim=1,badge=YELLOW,counter,flash,red,cover,sign=reward?'dead':'down',bare,lower=0}:Drawing):Crop{
+function draw({reward,killer,victim=1,badge=YELLOW,counter,flash,red,cover,sign=reward?'dead':'down',bare,lower=0,ground}:Drawing):Crop{
   const data=new Uint8ClampedArray(width*height*4),noise=random(7),middle=W/2-left,row=170+lower;
-  for(let i=0;i<data.length;i+=4){const v=52+noise()*22;data[i]=v;data[i+1]=v+4;data[i+2]=v-6;data[i+3]=255;}
+  for(let i=0;i<data.length;i+=4){const v=52+noise()*22,[r,g,b]=ground?ground.map(c=>c+v-63):[v,v+4,v-6];data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=255;}
   const box=(x:number,y:number,w:number,h:number,[r,g,b]:Colour)=>{for(let j=Math.round(y);j<y+h;j++)for(let i=Math.round(x);i<x+w;i++){const p=(j*width+i)*4;data[p]=r;data[p+1]=g;data[p+2]=b;}};
   const letters=(x:number,to:number,y:number,h:number,colour:Colour,seed:number)=>{const next=random(seed*977+13);while(x<to){const w=2+Math.floor(next()*3);const low=next()<.3,half=low||next()<.5;if(next()<.8)box(x,y+(low?h/2:0),w,half?h/2:h,colour);x+=w+2+Math.floor(next()*3);}};
   if(reward){box(middle-97,row,36,20,[240,160,44]);box(middle-86,row+4,3,12,[60,40,20]);box(middle-74,row+4,3,12,[60,40,20]);letters(middle-54,middle+70,row+3,14,[244,244,240],5);}
@@ -49,6 +49,14 @@ test('the reward row, the line and the counter are read separately',()=>{
   const line=knock(2);
   assert.equal(line.reward,null);assert.ok(line.notice);
   assert.equal(readPlates(draw({killer:4,badge:BLUE})).badge,'blue');
+});
+test('the number in the squad is read over the sky, the sea and the grass as well',()=>{
+  const grounds:Record<string,Colour>={'the day sky':[138,176,214],'the evening sky':[84,112,156],'the sea':[58,104,128],'deep water':[30,80,130],grass:[86,128,54],sand:[196,170,110],rust:[150,84,44]};
+  const numbers:[string|null,Colour|null][]=[['yellow',YELLOW],['orange',[236,140,40]],['blue',BLUE],['green',[60,190,80]],[null,null]];
+  for(const [place,ground] of Object.entries(grounds))for(const [name,badge] of numbers){const p=readPlates(draw({killer:1,victim:2,ground,badge:badge??ground}));assert.ok(p.notice,place);assert.equal(p.badge,name,`${name} over ${place}`);}
+  // The player looks up while the line stands there: it is the same kill.
+  const line=(ground?:Colour)=>readPlates(draw({reward:true,killer:1,victim:2,ground,...(ground?{}:{counter:true})}));
+  assert.deepEqual(brief(observe(timeline(20,[[3,4.5,line()],[4.5,6,line(grounds['the evening sky'])],[10,12,kill(3)]]))),[['elimination',3,true],['elimination',10,true]]);
 });
 test('an empty screen, muzzle fire, and the red line about a team mate are not results',()=>{
   assert.deepEqual(readPlates(draw({})),EMPTY_READING);

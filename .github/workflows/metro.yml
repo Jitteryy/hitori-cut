@@ -7,7 +7,7 @@ on:
     inputs:
       minutes:
         description: How long to search and look at clips
-        default: '20'
+        default: '40'
       left:
         description: How many more rounds follow this one
         default: '0'
@@ -38,13 +38,24 @@ jobs:
           git ls-remote --heads origin metro-index > "$RUNNER_TEMP/ref"
           if test -s "$RUNNER_TEMP/ref"; then
             git fetch --depth 1 origin refs/heads/metro-index
-            for file in library.json state.json; do
+            for file in library.json state.json matches.json; do
               if git cat-file -e "FETCH_HEAD:$file" 2>/dev/null; then git show "FETCH_HEAD:$file" > "data/$file"; fi
             done
           fi
       - run: python scripts/metro_index.py data
         env:
           SCAN_MINUTES: ${{ inputs.minutes }}
+      # Long recordings the search came across. The clips are published even when this step fails.
+      - run: python scripts/metro_matches.py data
+        continue-on-error: true
+        env:
+          SHEETS: sheets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-matches
+          path: sheets
+          retention-days: 14
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: clip-library
@@ -70,11 +81,11 @@ jobs:
           git switch --orphan library
           # Tabs that still run an older version of the site read this file.
           if git cat-file -e FETCH_HEAD:index.json 2>/dev/null; then git show FETCH_HEAD:index.json > index.json; fi
-          cp "$RUNNER_TEMP/result/library.json" "$RUNNER_TEMP/result/state.json" .
+          cp "$RUNNER_TEMP"/result/*.json .
           git add -- *.json
           git -c user.name=github-actions -c user.email=github-actions[bot]@users.noreply.github.com commit -q -m 'Refresh clip library'
           git push --force origin HEAD:refs/heads/metro-index
-  # Of three starts an hour GitHub lets about one in five hours through. So a start that came through goes on for seven rounds, and every round is published by itself.
+  # Of three starts an hour GitHub lets about one in five hours through. So a start that came through goes on for three rounds, and every round is published by itself.
   again:
     needs: publish
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.left != '' && inputs.left != '0')
@@ -85,7 +96,7 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-          LEFT: ${{ github.event_name == 'schedule' && '7' || inputs.left }}
-          MINUTES: ${{ inputs.minutes || '20' }}
+          LEFT: ${{ github.event_name == 'schedule' && '3' || inputs.left }}
+          MINUTES: ${{ inputs.minutes || '40' }}
         run: |
           gh workflow run metro.yml -R "$GITHUB_REPOSITORY" --ref main -f minutes="$((MINUTES))" -f left="$((LEFT > 12 ? 11 : LEFT - 1))"

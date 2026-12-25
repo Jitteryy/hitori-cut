@@ -215,6 +215,9 @@ export type ClipCommandOptions = {
   edges?: { start: boolean; end: boolean };
 };
 
+/** Sound that begins later than its picture waits in silence for its own time instead of moving to the start. */
+const ON_TIME = 'aresample=48000:async=1:first_pts=0';
+
 const EDGE_SECONDS = .01;
 function edgeFades(edges: ClipCommandOptions['edges'], seconds: number): string {
   if (!edges || seconds < EDGE_SECONDS * 4) return '';
@@ -231,8 +234,8 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
   if(opacity>0)args.push('-loop','1','-framerate',String(settings.fps),'-i',options.logoPath!);
   const full = settings.keepFullVideo === true;
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
-  const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]aresample=48000,` +
-    `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`;
+  const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]${ON_TIME},` +
+    `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`;
   let video=buildVideoFilter(settings,frames,options.contentFrames,options.sourceRatio===undefined?undefined:{sourceRatio:options.sourceRatio,from:segment.start,punch:segment.punch});
   // Without the graphics card the light of the scene is still corrected.
   if(segment.grade)video=video.replace(/format=yuv420p,setsar=1\[v\]$/,`format=yuv420p,${gradeLut(segment.grade)},setsar=1[v]`);
@@ -276,8 +279,8 @@ export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoB
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push('-filter_complex_threads', '1', '-filter_complex',
-    `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]aresample=48000,aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,` +
-    `asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`,
+    `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]${ON_TIME},aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,` +
+    `apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`,
     '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2',
     '-t', duration, '-map_metadata', '-1', outputPath);
   return args;
@@ -288,10 +291,11 @@ export function buildConcatManifest(clipCount: number, durations?: readonly numb
   if (durations && (durations.length !== clipCount || durations.some(value => !Number.isFinite(value) || value <= 0))) {
     throw new Error('Invalid concat durations.');
   }
-  // Explicit frame-derived durations avoid accumulating the Matroska muxer's
-  // millisecond-rounded duration estimates across many cuts.
+  // QuickTime pieces keep the exact clock of a frame. Matroska rounds it to whole milliseconds,
+  // and frames of the finished file lasted 16 or 17 ms by turns.
+  // Explicit frame-derived durations keep the joints exact across many cuts.
   // Only generated names, never names or paths from a user file.
-  return Array.from({ length: clipCount }, (_, i) => `file 'clip-${i}.mkv'` +
+  return Array.from({ length: clipCount }, (_, i) => `file 'clip-${i}.mov'` +
     (durations ? `\nduration ${number(durations[i])}` : '')).join('\n') + '\n';
 }
 
@@ -702,7 +706,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           if (!audioBySource.has(clip.source.id)) audioBySource.set(clip.source.id, await probeAudio(input));
           hasAudio = audioBySource.get(clip.source.id)!;
         }
-        const output = `${root}/clip-${i}.mkv`;
+        const output = `${root}/clip-${i}.mov`;
         files.add(output);
         const message = edited ? `Обрабатываю фрагмент ${i + 1}/${plan.clips.length}…` : full ? `Обрабатываю запись целиком ${i + 1}/${plan.clips.length}…`
           : `Rendering cut ${i + 1}/${plan.clips.length}…`;
@@ -795,7 +799,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       }
       // Delete intermediates before transferring final bytes out of WASM.
       await releaseInput();
-      for (let i = 0; i < plan.clips.length; i++) await remove(`${root}/clip-${i}.mkv`);
+      for (let i = 0; i < plan.clips.length; i++) await remove(`${root}/clip-${i}.mov`);
       const data = await ff.readFile(output);
       checkJob(job);
       if (!(data instanceof Uint8Array) || data.byteLength === 0) throw new Error('The encoder produced an empty MP4.');

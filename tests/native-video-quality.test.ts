@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  nativeEncodeVideo, nativeFrameCount, nativeFrameTiming, nativeVideoBitrate,
+  nativeEncodeVideo, nativeFrameCount, nativeFrameLead, nativeFrameTiming, nativeVideoBitrate,
   validateNativeGeometry, NativeVideoParts, NATIVE_OUTPUT_LIMIT, nativeDrawRect, drawNativeFrame,NATIVE_RENDER_INPUT_LIMIT,
 } from '../src/native-video-quality.ts';
 
@@ -153,4 +153,23 @@ test('unsupported native browser returns null; cancellation is always an AbortEr
   await assert.rejects(nativeEncodeVideo(new File([], 'empty.mp4'), options), /250/);
   await assert.rejects(nativeEncodeVideo(file, { ...options, duration: 302 }), /301/);
   await assert.rejects(nativeEncodeVideo(file, { ...options, fps: 30 as 60 }), /60 fps/);
+});
+
+test('a clock in whole milliseconds loses no frame and shows none twice, wherever the cut begins', () => {
+  // The loop of the encoder: the frame on screen is the last one whose clock has come.
+  const shownAt = (clocks: number[], start: number, fps: number, count: number, aimed = true) => {
+    const first = Math.max(0, clocks.findLastIndex(t => t <= start + 1e-7)), lead = aimed ? nativeFrameLead(clocks[first], clocks[first + 1], start, fps) : 0;
+    return Array.from({ length: count }, (_, i) => Math.max(first, clocks.findLastIndex(t => t <= start + i / fps + lead + 1e-7)));
+  };
+  const exact = (fps: number) => Array.from({ length: 400 }, (_, i) => i / fps), rounded = (fps: number) => exact(fps).map(t => Math.round(t * 1000) / 1000);
+  for (const start of [0, .05, 1, 1.0042, 1.0125]) {
+    const order = shownAt(rounded(60), start, 60, 120);
+    assert.ok(order.every((frame, i) => !i || frame === order[i - 1] + 1), `60 fps from ${start}`);
+    const pairs = shownAt(rounded(30), start, 60, 120);
+    assert.ok(pairs.every((frame, i) => i < 2 || frame === pairs[i - 2] + 1), `30 fps in 60 from ${start}`);
+  }
+  // A recording with an exact clock is read as before, and a still picture never holds the rest back.
+  for (const fps of [30, 60, 120]) for (const start of [0, 1.0042, 1.0125]) assert.deepEqual(shownAt(exact(fps), start, 60, 120), shownAt(exact(fps), start, 60, 120, false));
+  assert.ok(Math.abs(nativeFrameLead(0, 5, 3.004, 60)) <= 1 / 60);
+  assert.ok(Math.abs(nativeFrameLead(.3, .3 + 1 / 60, 0, 60) - 1 / 120) < 1e-9);
 });

@@ -301,8 +301,8 @@ export function drawCover(ctx: Context, scene: Scene, words: CoverWords, lookNam
     for (let i = 0; i < frame; i++) { const x = i % WIDTH; old[i] = wide[i] < 12 || i >= low * WIDTH && x > from - 12 && x < to + 12 ? 1 : 0; }
     fillHole(ground, old);
   }
-  quiet(make, ground, view, scene, plan.enemy ?? null, figure ? 3 : 2);
-  grade(ground, { strength: 1, saturation: look.saturation, fine: .5, clarity: .8, dark: look.dark, light: look.light, middle: figure ? .46 : .47, passes: 0 });
+  quiet(make, ground, view, scene, plan.enemy ?? null, figure ? 1.5 : 1.2);
+  grade(ground, { strength: 1.1, saturation: look.saturation * 1.18, fine: .8, clarity: .95, dark: look.dark, light: look.light, middle: figure ? .46 : .47, passes: passes(zoom) });
   // Darker towards the edges, with the colour of the look in the lower part.
   for (let i = 0, p = 0; i < frame; i++, p += 4) {
     const x = (i % WIDTH) / WIDTH - .5, y = Math.floor(i / WIDTH) / HEIGHT - .5, edge = 1 - .46 * smooth(.38, .8, Math.hypot(x * 1.02, y * 1.05)), low = smooth(.12, .5, y) * .26;
@@ -413,8 +413,8 @@ export async function makeCovers(scenes: readonly Found[], facts: CoverFacts, se
 }
 /** Where the player stands in a picture out of which nobody has cut him: roughly his back, so that he does not stand there a second time. */
 const somebody = ({ width, height }: Pick<Scene, 'width' | 'height'>): Cut => {
-  const box = { x: Math.round(width * .355), y: Math.round(height * .5), width: Math.round(width * .2), height: height - Math.round(height * .5) }, w = 100, h = 110;
-  return { box, width: w, height: h, mask: Uint8Array.from({ length: w * h }, (_, i) => { const x = i % w, y = Math.floor(i / w); return Math.hypot(x - 50, y - 20) < 15 || Math.abs(x - 50) < 33 && y > 28 ? 255 : 0; }) };
+  const box = { x: Math.round(width * .355), y: Math.round(height * .4), width: Math.round(width * .2), height: height - Math.round(height * .4) }, w = 100, h = 130;
+  return { box, width: w, height: h, mask: Uint8Array.from({ length: w * h }, (_, i) => { const x = i % w, y = Math.floor(i / w); return Math.hypot(x - 50, y - 24) < 20 || Math.abs(x - 50) < 36 && y > 36 ? 255 : 0; }) };
 };
 /** The crosshair right before an elimination as an enemy without an outline: a ring and an arrow show where to look. */
 const aimAt = ({ width, height }: Pick<Scene, 'width' | 'height'>): NonNullable<Scene['enemy']> => { const side = clamp(height * .1, 40, 160); return { x: width / 2 - side / 2, y: height / 2 - side / 2, width: side, height: side }; };

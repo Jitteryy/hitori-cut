@@ -167,7 +167,8 @@ async function measureVoice(file: File): Promise<number> {
   return speechLevel(mono, audio.sampleRate);
 }
 
-const AUDIO = /\.(mp3|wav|m4a|aac|ogg|opus|flac)$/i, VOICE_NAME = /voice|voise|озвуч|голос|narrat/i, TUNE_NAME = /музык|мелоди|минус|music|melody|tune|beat|track|phonk|фонк|instrumental/i;
+// «Минус 8» and «Track 3» are names of narrations as well, so there the length and the speech decide.
+const AUDIO = /\.(mp3|wav|m4a|aac|ogg|opus|flac)$/i, VOICE_NAME = /voice|voise|озвуч|голос|narrat/i, TUNE_NAME = /музык|мелоди|минусовк|music|melody|tune|beat|phonk|фонк|instrumental/i;
 const isAudio = (file: File) => file.type.startsWith('audio/') || AUDIO.test(file.name);
 /** `night_drive.mp3` is read as `night drive`. */
 export const readable = (name: string): string => name.replace(AUDIO, '').replace(/[_\s]+/g, ' ').trim().slice(0, 160) || 'Мелодия';

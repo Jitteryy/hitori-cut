@@ -57,6 +57,8 @@ test('from one pile of files come the narrations, their words and the tunes',asy
   assert.deepEqual([two.voices.map(v=>v.file.name),two.tunes.map(f=>f.name)],[['voice старая.mp3','voice.mp3'],['короткий бит music.mp3','фон.mp3']],'another narration is not music');
   assert.deepEqual(await sortSetupFiles([file('readme.txt'),file('clip.mp4')],long),{packs:[],voices:[],words:[],tunes:[],problems:[]});
   const unread=await sortSetupFiles([file('voice.mp3'),file('фон.mp3'),words],long,async()=>{throw new Error('no crypto');});assert.equal(unread.voices[0].sure,true);
+  const named=await sortSetupFiles([file('Озвучка минус 5.mp3'),file('voice track 2.mp3'),file('Минус 8.mp3'),file('track фон.mp3'),file('минусовка.mp3')],long);
+  assert.deepEqual([named.voices.map(v=>[v.file.name,v.sure]),named.tunes.map(f=>f.name)],[[['Минус 8.mp3',false],['Озвучка минус 5.mp3',true],['voice track 2.mp3',true]],['минусовка.mp3','track фон.mp3']],'a count of kills or a number in the name does not make a tune of a narration');
   assert.equal((await sortSetupFiles([file('фон.mp3')],long)).voices.length,1,'a sound chosen alone is meant to be the narration');
 });
 test('names are readable and only fitting sounds of the library are offered',()=>{

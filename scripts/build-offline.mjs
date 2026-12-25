@@ -7,8 +7,8 @@ const files=(await walk(root)).sort();
 const hash=createHash('sha256');for(const file of files)hash.update(await readFile(file));
 const version='hitori-cut-'+hash.digest('hex').slice(0,14);
 const base='/hitori-cut/';
-// The recorded narrator and the free music are over twenty megabytes and serve only the long video: they are kept when they are used for the first time.
-const LATER=['narrator/','music/'];
+// The recorded narrator, the free music and the network of the covers are over twenty megabytes and serve only the long video: they are kept when they are used for the first time.
+const LATER=['narrator/','music/','models/cutout-'];
 const urls=[base,...files.map(file=>path.relative(root,file).split(path.sep).map(encodeURIComponent).join('/')).filter(url=>!LATER.some(folder=>url.startsWith(folder))).map(url=>base+url)];
 const sw=`const CACHE=${JSON.stringify(version)}, LATER='hitori-cut-later', FOLDERS=${JSON.stringify(LATER.map(folder=>base+folder))}, URLS=${JSON.stringify(urls)};
 self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);let done=0;for(const url of URLS){const response=await fetch(new Request(url,{cache:'reload'}));if(!response.ok)throw new Error('Offline asset failed');await cache.put(url,response);done++;const clients=await self.clients.matchAll({includeUncontrolled:true});clients.forEach(client=>client.postMessage({type:'offline-progress',done,total:URLS.length}));}await self.skipWaiting();})()));

@@ -740,7 +740,7 @@ export function createRunner(deps: Deps) {
     /** The person has the file or does not need it: the next reel may take its place. */
     release(): void { if (state.reel) set({ reel: { ...state.reel, taken: true }, problem: state.problem?.kind === 'unsaved' ? null : state.problem }); },
     rate(id: string, complaint: Complaint): void { remember(memory => toggleComplaint(memory, id, complaint)); },
-    resetRatings(): void { remember(memory => forgetRatings(memory, deps.now())); },
+    resetRatings(): void { remember(forgetRatings); },
     /** Clips from a list of links are already in somebody's videos: the search leaves them alone. Says how many links there were. */
     markUsed(text: string): number { const ids = linkedClips(text); if (ids.length) remember(memory => addUsed(memory, ids)); return ids.length; },
     /** The long video takes the same clips and shares this memory. */

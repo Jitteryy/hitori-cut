@@ -6,7 +6,7 @@ import { DEFAULT_LOGO_OPACITY } from '../branding';
 import type { FrameChoice } from './layout';
 import { suggestAccents, tidyWords } from './captions';
 import { createLoudness } from './gunfire';
-import { BUILT_IN_PHRASES, isBuiltIn, MAX_PHRASE, MAX_PHRASES } from './titles';
+import { BUILT_IN_PHRASES, isBuiltIn, MAX_PHRASES, shortPhrase } from './titles';
 import { DEFAULT_LOOK } from './plan';
 import { DEFAULT_INVITE, DEFAULT_POST, FIRST_POST, MAX_POST, readInvite, type Invite } from './invite';
 import { isPack, openVoicePack } from './voice-pack';
@@ -71,7 +71,7 @@ function parseTrack(value: unknown): Track {
 export function readKit(store: KitStore | undefined = globalThis.localStorage): Kit {
   let raw: Record<string, unknown> = {};
   try { const value = JSON.parse(store?.getItem(KEY) ?? '{}'); if (value && typeof value === 'object') raw = value; } catch { /* Damaged settings start over; the sounds stay in the library. */ }
-  const phrases = Array.isArray(raw.phrases) ? raw.phrases.filter((p): p is string => typeof p === 'string' && !!p.trim()).map(p => p.slice(0, MAX_PHRASE)).slice(0, MAX_PHRASES) : [];
+  const phrases = Array.isArray(raw.phrases) ? raw.phrases.filter((p): p is string => typeof p === 'string' && !!p.trim()).map(shortPhrase).filter(Boolean).slice(0, MAX_PHRASES) : [];
   return {
     // Earlier only the first one was used, the others were former narrations that had kept their words.
     voices: (Array.isArray(raw.voices) ? raw.voices : []).slice(0, MAX_VOICES).flatMap(v => parseVoice(v) ?? []).map((v, i) => raw.turns === true || !i ? v : { ...v, off: true as const }),

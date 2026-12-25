@@ -20,7 +20,7 @@ export type Memory = {
   reels: ReelRecord[]; unsuitable: Unsuitable[];
   /** Clips of videos that were made elsewhere, for example in another browser. The person gave their links. */
   used: string[];
-  /** Complaints made before this time no longer count. */ forgiven: number;
+  /** Only in the notes of earlier versions: complaints about reels made before this time were reset. They are dropped on reading, and it is 0 from then on. */ forgiven: number;
 };
 export type MemoryStore = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -45,11 +45,11 @@ export function readMemory(store: MemoryStore | undefined = globalThis.localStor
       patterns: rows(r.patterns, 10).map(p => Array.isArray(p) ? (p as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) : []),
       signature: text(r.signature, 600), opening: text(r.opening, 120), ...(text(r.video, 128) ? { video: text(r.video, 128) } : {}), ...(text(r.invite, 60) ? { invite: text(r.invite, 60) } : {}), ...(text(r.voice, 80) ? { voice: text(r.voice, 80) } : {}), ...(text(r.told, 160) ? { told: text(r.told, 160) } : {}), ...(text(r.folder, 200) ? { folder: text(r.folder, 200) } : {}), ...(r.draft === true ? { draft: true as const } : {}),
       ...(Array.isArray(r.shown) ? { shown: (r.shown as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) } : {}),
-      complaints: COMPLAINTS.filter(c => Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
+      complaints: COMPLAINTS.filter(c => time(r.at) > time(raw.forgiven) && Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
     }] : []),
     unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && Object.hasOwn(LASTS, String(r.why)) && (r.why !== 'fights' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'], ...(time(r.length) ? { length: time(r.length) } : {}) }] : []),
     used: (rows(raw.used, MAX_USED) as unknown[]).filter((id): id is string => typeof id === 'string' && /^3x[a-z0-9]{13}$/.test(id)),
-    forgiven: time(raw.forgiven),
+    forgiven: 0,
   };
 }
 /** Private browsing may refuse storage. The edit itself must not fail because of that. */
@@ -68,7 +68,7 @@ export const addReel = (memory: Memory, reel: ReelRecord): Memory => withReels(m
 export function joinMemory(first: Memory, second: Memory): Memory {
   const known = new Set(first.reels.map(r => r.id)), clips = new Map(first.unsuitable.map(u => [u.id, u]));
   for (const item of second.unsuitable) if ((clips.get(item.id)?.at ?? -1) < item.at) clips.set(item.id, item);
-  return withReels({ ...addUsed(first, second.used), unsuitable: [...clips.values()].sort((a, b) => a.at - b.at), forgiven: Math.max(first.forgiven, second.forgiven) },
+  return withReels({ ...addUsed(first, second.used), unsuitable: [...clips.values()].sort((a, b) => a.at - b.at) },
     [...first.reels, ...second.reels.filter(r => !known.has(r.id))].sort((a, b) => a.at - b.at));
 }
 export const addUnsuitable = (memory: Memory, item: Unsuitable): Memory => ({ ...memory, unsuitable: [...memory.unsuitable.filter(u => u.id !== item.id), item] });
@@ -108,7 +108,8 @@ export type Ratings = Record<Complaint, number>;
 /** How often each complaint was made since the last reset. */
 export function countRatings(memory: Memory): Ratings {
   const counts: Ratings = { kills: 0, gaps: 0, quality: 0, effects: 0 };
-  for (const reel of memory.reels) if (reel.at > memory.forgiven) for (const c of reel.complaints) counts[c]++;
+  for (const reel of memory.reels) for (const c of reel.complaints) counts[c]++;
   return counts;
 }
-export const forgetRatings = (memory: Memory, now = Date.now()): Memory => ({ ...memory, forgiven: now });
+/** The complaints themselves go, so a new one counts, whenever its reel was made. */
+export const forgetRatings = (memory: Memory): Memory => ({ ...memory, reels: memory.reels.map(r => ({ ...r, complaints: [] })) });

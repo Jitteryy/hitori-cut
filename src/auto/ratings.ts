@@ -10,7 +10,8 @@ export function rulesFrom(ratings: Ratings, effects = true, look = DEFAULT_LOOK)
   const seen = Math.min(look, step([look, .9, .7, .5], ratings.gaps));
   return {
     ...DEFAULT_TASTE,
-    minConfidence: step([DEFAULT_TASTE.minConfidence, .7, .8], ratings.kills),
+    // A kill in doubt has .74, a confirmed one at least .8.
+    minConfidence: step([DEFAULT_TASTE.minConfidence, .78, .8], ratings.kills),
     knocks: ratings.kills < 2,
     look: seen, maxLook: seen + (ratings.gaps ? .4 : .9), maxOpening: seen + 1.5,
     maxLead: seen + step([3.5, 2.6, 2.1, 1.7], ratings.gaps),

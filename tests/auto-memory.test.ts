@@ -6,7 +6,7 @@ import {BATCH,shortlist} from '../src/auto/pick';
 import {DEFAULT_TASTE} from '../src/auto/plan';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
 import {sameFights} from '../src/auto/reposts';
-import {BUILT_IN_PHRASES} from '../src/auto/titles';
+import {BUILT_IN_PHRASES,parsePhrases} from '../src/auto/titles';
 import type {Feedback} from '../src/discovery';
 import type {Clip} from '../src/metro-feed';
 
@@ -90,9 +90,24 @@ test('complaints move plain numbers, are explained in words and can be put back'
   assert.equal(rulesFrom(none).look,DEFAULT_TASTE.look);assert.equal(rulesFrom(none,true,2).look,2);assert.equal(rulesFrom({...none,gaps:1},true,2).look,.9);assert.equal(rulesFrom({...none,gaps:1},true,.6).look,.6);
   assert.equal(readKit({getItem:()=>JSON.stringify({look:1.8}),setItem(){}}).look,1.8);assert.equal(readKit({getItem:()=>JSON.stringify({look:9}),setItem(){}}).look,DEFAULT_TASTE.look);
   assert.equal(rulesFrom({...none,effects:1}).punch,false);assert.equal(rulesFrom({...none,effects:2}).accents,false);assert.equal(rulesFrom(none,false).punch,false);
-  assert.deepEqual(countRatings(forgetRatings(memory,3000)),none);
+  assert.deepEqual(countRatings(forgetRatings(memory)),none);
 });
 
+test('a complaint counts from the first one, also about a reel made before the ratings were reset',()=>{
+  // A doubtful kill has .74, a confirmed one at least .8.
+  assert.ok(rulesFrom({...none,kills:1}).minConfidence>.74);assert.ok(rulesFrom({...none,kills:1}).minConfidence<=.8);assert.equal(rulesFrom({...none,kills:1}).knocks,true);
+  const disk=store(),before=toggleComplaint(addReel(empty,reel('1')),'1','gaps'),reset=forgetRatings(before);
+  assert.deepEqual(countRatings(reset),none);const again=toggleComplaint(reset,'1','kills');assert.deepEqual(countRatings(again),{...none,kills:1});
+  writeMemory(again,disk);assert.deepEqual(countRatings(readMemory(disk)),{...none,kills:1});
+  // What an earlier version had reset stays reset.
+  const old=readMemory(store({'hitori-cut:auto-memory:v1':JSON.stringify({reels:[reel('1',{complaints:['gaps']}),reel('2',{at:5000,complaints:['kills']})],forgiven:3000})}));assert.deepEqual(countRatings(old),{...none,kills:1});
+});
+test('long titles are cut before a mark in braces, never inside it',()=>{
+  const long='Очень длинная надпись для начала ролика, которая кончается {киллы}',kept=parsePhrases(long)[0];
+  assert.ok(kept.length<=60);assert.doesNotMatch(kept,/[{}]/);assert.equal(kept,'Очень длинная надпись для начала ролика, которая кончается');
+  assert.equal(parsePhrases('{киллы} и ещё сорок знаков после них, чтобы строка стала длинной')[0].startsWith('{киллы} и ещё'),true);
+  assert.equal(readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({phrases:[long]})})).phrases[0],kept);
+});
 const id=(c:string)=>'sound-'+c.repeat(64),voice=(c:string,extra:Partial<VoiceKit>={}):VoiceKit=>({soundId:id(c),name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня',accent:true}],...extra});
 test('the setup is kept, bad parts are dropped and a new voice does not erase the corrected words of the old one',()=>{
   const disk=store();

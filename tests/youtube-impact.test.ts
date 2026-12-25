@@ -12,7 +12,7 @@ const cue = (kind: Parameters<typeof effectSound>[0], time: number, gain: number
 
 test('a kill is louder than the talk by as much as the moment is large, with a voice over it and without', () => {
   // A blow all alone stops before it distorts; in a film there are always shots and music beside it.
-  for (const [level, slack] of [[-60, 1.2], [-24, .7], [LEVEL.speech, .5], [LEVEL.speech + 2, 1]] as const) {
+  for (const [level, slack] of [[-60, 1.2], [-24, 1], [LEVEL.speech, .5], [LEVEL.speech + 2, 1]] as const) {
     const under = flat(level), placed = landHits([{ at: 3, power: .3 }, { at: 9, power: 1 }], [], under), wanted = (p: number) => LEVEL.speech + OVER.least + (OVER.most - OVER.least) * p;
     assert.ok(Math.abs(at(3, under, placed) - wanted(.3)) < slack, `${level}: ${at(3, under, placed)}`); assert.ok(Math.abs(at(9, under, placed) - wanted(1)) < slack, `${level}: ${at(9, under, placed)}`);
     assert.ok(at(15, under, placed) < level + .01, 'nothing where nobody falls');

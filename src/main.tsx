@@ -19,8 +19,10 @@ import {useMonitorTools} from './MonitorTools';
 import {dropAside,leaveDraft,openingOver,putAside,readAside,readDraft,readOwn,writeDraft,removeDraft} from './draft';
 import type {EditorDraft} from './draft';
 import {applyPreset,strongOpening,inspectMontage} from './montage-tools';
-import {coversPieces,findSavedSound,findSavedSource,projectSources,reconcileProjectSources} from './relink';
+import {coversPieces,findSavedSound,findSavedSource,namesake,projectSources,reconcileProjectSources,sameRecording} from './relink';
 import {gradeFilter} from './grade';
+import {copySaved} from './offline-copy';
+import {CUT_SHORT,cutShort} from './whole-file';
 import {cutVideoRange,fullVideoSegments,validateEditedVideo,validateFullVideo} from './full-video';
 import {keepVideoRange} from './keep-video-range';
 import ProjectShelf,{type ShelfMode} from './ProjectShelf';
@@ -127,7 +129,7 @@ function App(){
   const [outputPosition,setOutputPosition]=useState(0);
   const positionRef=useRef(0),playingRef=useRef(false),mediaTask=useRef<AbortController|null>(null);
   const [offline,setOffline]=useState(false);
-  const [offlineLoading,setOfflineLoading]=useState(false);
+  const [offlineLoading,setOfflineLoading]=useState(false),offlineWaiting=useRef(false);
   const [offlineMessage,setOfflineMessage]=useState('');
   const [pending,setPending]=useState<Project|null>(null);
   const [dragging,setDragging]=useState(false);
@@ -149,7 +151,7 @@ function App(){
   const baseline=useRef('');
   const [draftStatus,setDraftStatus]=useState(''),[draftProblem,setDraftProblem]=useState('');
   const abortRef=useRef<AbortController|null>(null);
-  const restoredMusicName=useRef<string|null>(null);
+  const restoredMusicName=useRef<string|null>(null),/** Why the last files were not added. */refusal=useRef('');
   const fileInput=useRef<HTMLInputElement>(null),projectInput=useRef<HTMLInputElement>(null);
   const videoRef=useRef<HTMLVideoElement>(null),audioRef=useRef<HTMLAudioElement>(null),canvasRef=useRef<HTMLCanvasElement>(null);
   const bridgeRef=useRef<HTMLCanvasElement>(null),bridgeGeneration=useRef(0);
@@ -362,7 +364,7 @@ function App(){
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;abortRef.current?.abort();sourceUrls.clear();cancelEncoder();};},[sourceUrls]);
   useEffect(()=>{const before=(event:BeforeUnloadEvent)=>{if(busy||autoJob||filmJob){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',before);return()=>window.removeEventListener('beforeunload',before);},[busy,!!autoJob,!!filmJob]);
   useEffect(()=>announce('editor',()=>job==='export'),[job]);
-  useEffect(()=>{if(!('serviceWorker' in navigator))return;navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL).then(reg=>setOffline(Boolean(reg?.active))).catch(()=>{});const listener=(event:MessageEvent)=>{if(event.data?.type==='offline-progress')setOfflineMessage(event.data.done===event.data.total?'Офлайн-копия готова. Для новых ссылок Kuaishou всё равно нужен интернет.':`Сохраняю приложение: ${event.data.done} из ${event.data.total} файлов`);};navigator.serviceWorker.addEventListener('message',listener);return()=>navigator.serviceWorker.removeEventListener('message',listener);},[]);
+  useEffect(()=>{if(!('serviceWorker' in navigator))return;navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL).then(reg=>setOffline(Boolean(reg?.active))).catch(()=>{});const listener=(event:MessageEvent)=>{if(event.data?.type==='offline-progress'&&offlineWaiting.current)setOfflineMessage(event.data.done===event.data.total?'Офлайн-копия готова. Для новых ссылок Kuaishou всё равно нужен интернет.':`Сохраняю приложение: ${event.data.done} из ${event.data.total} файлов`);};navigator.serviceWorker.addEventListener('message',listener);return()=>navigator.serviceWorker.removeEventListener('message',listener);},[]);
 
   function applyConnectedSources(accepted:Source[],returning?:{id:string;kept:Segment[];was?:Segment[]}){
     const recovery=pending?reconcileProjectSources(accepted,pending):null,next=recovery?.sources||accepted;
@@ -376,7 +378,7 @@ function App(){
     if(!files||job!==null||libraryBusy)return;
     stopPreview();setError('');setNotice('');setJob('upload');
     const controller=new AbortController();abortRef.current=controller;
-    const accepted=[...sources],failures:[string,string][]=[];
+    const accepted=[...sources],failures:[string,string][]=[],notes:[string,string][]=[];refusal.current='';
     const incoming=Array.from(files);
     setProgress({progress:0,message:'Проверяю видео…'});
     try{
@@ -397,20 +399,24 @@ function App(){
           if(restored)id=restored.id;
           if(accepted.some(source=>source.id===id))continue;
           const prepared=await prepareSourcePreview(file,controller.signal,sourceUrls,thumbnail);url=prepared.url;
+          const image=prepared.image,short=await cutShort(file);
           if(controller.signal.aborted||!mounted.current)throw new DOMException('Отменено','AbortError');
-          const image=prepared.image;
           accepted.push({id,file,url,name:file.name,...meta,candidates:restored?.candidates||[],analyzed:Boolean(restored?.candidates.length),audioAvailable:null,thumbnail:image});
           url=undefined;
+          // It is on the desk all the same: what is there can be watched and cut.
+          const other=pending&&!restored&&namesake(pending.sources,file);
+          if(other)notes.push([file.name,`это другая запись с тем же именем. Проекту нужна на ${clock(other.duration)} и ${sizeLabel(other.size)}.`]);
+          if(short)notes.push([file.name,CUT_SHORT]);else if(!image)notes.push([file.name,'картинка не открылась. Проверь запись в просмотре.']);
         }catch(error){if(url)sourceUrls.revoke(url);if(controller.signal.aborted||!mounted.current)break;failures.push([file.name,messageOf(error)]);}
       }
       if(!mounted.current)return;
       if(accepted.length===sources.length){
-        if(failures.length)setError(refusedText(failures));
-        else if(incoming.length&&!controller.signal.aborted)setNotice('Эти записи уже в проекте.');
+        if(failures.length)setError(refusal.current=refusedText(failures));
+        else if(incoming.length&&!controller.signal.aborted){setNotice('Эти записи уже в проекте.');return true;}
         return false;
       }
       const connected=applyConnectedSources(accepted);if(!selectedId&&connected.length)setSelectedId(connected[0].id);
-      invalidate();if(failures.length)setError(refusedText(failures));
+      invalidate();if(failures.length||notes.length)setError(refusal.current=refusedText([...failures,...notes]));
       if(!sources.length&&tab==='edit')window.scrollTo({top:0,behavior:'instant'});
       return !controller.signal.aborted&&incoming.every(file=>connected.some(s=>s.file===file||s.id===sourceKey(file)));
     }finally{if(mounted.current){setJob(null);abortRef.current=null;if(fileInput.current)fileInput.current.value='';}}
@@ -428,7 +434,7 @@ function App(){
     if(sources.length>=10)throw new Error('В проекте уже 10 записей. Убери одну и повтори.');
     if(sources.some(s=>s.id===sourceKey(file)))throw new Error('Эта запись уже в проекте. Открой вкладку «Видео».');
     const crowded=edited&&noRoom(segments.length,1);if(crowded)throw new Error(crowded);
-    if(!await addFiles([file]))throw new Error('Не удалось подключить запись. Проверь формат и длительность видео.');
+    if(!await addFiles([file]))throw new Error(refusal.current||'Не удалось подключить запись. Проверь формат и длительность видео.');
     updateSettings(arrivingMix({recordings:sources.length,sound:!!music,awaited:!!restoredMusicName.current}).settings);
     if(full)commandPreview(total,false);
     setSelectedId(sourceKey(file));setTab('edit');sections.open('edit');
@@ -711,7 +717,7 @@ function App(){
     start();return()=>{cancelAnimationFrame(frame);if(decodedFrame!==undefined)video.cancelVideoFrameCallback(decodedFrame);events.forEach(event=>video.removeEventListener(event,start));};
   },[activeSource?.id,settings.fit,settings.format,settings.cutTop,settings.cutBottom]);
   function openBackups(){if(busy)return;stopPreview();document.querySelector<HTMLVideoElement>('#montage-output video')?.pause();backups.current?.showModal();}
-  async function installOffline(){if(!('serviceWorker' in navigator)){setOfflineMessage('Офлайн-режим недоступен в этом браузере. Скачай исходники и запускай локально.');return;}setOfflineLoading(true);setOfflineMessage('Сохраняю приложение и локальный видеодвижок…');try{const reg=await navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js',{scope:import.meta.env.BASE_URL});await reg.update();await Promise.race([new Promise<void>((resolve,reject)=>{if(reg.active&&!reg.installing&&!reg.waiting){resolve();return;}const worker=reg.installing||reg.waiting;if(!worker){reject(new Error('Установка офлайн-версии не началась.'));return;}worker.addEventListener('statechange',()=>{if(worker.state==='activated')resolve();else if(worker.state==='redundant')reject(new Error('Офлайн-версия не сохранилась. Проверь свободное место и интернет.'));});}),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('Загрузка офлайн-версии заняла слишком долго. Попробуй ещё раз при стабильном интернете.')),180000))]);setOffline(true);setOfflineMessage('Приложение сохранено в этом браузере. Браузер может очистить кэш — держи и копию исходников.');if(navigator.storage?.persist)void navigator.storage.persist();}catch(error){setOfflineMessage('Офлайн-копия не сохранена. '+messageOf(error));}finally{setOfflineLoading(false);}}
+  async function installOffline(){if(!('serviceWorker' in navigator)){setOfflineMessage('Офлайн-режим недоступен в этом браузере. Скачай исходники и запускай локально.');return;}offlineWaiting.current=true;setOfflineLoading(true);setOfflineMessage('Сохраняю приложение и локальный видеодвижок…');try{const reg=await navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js',{scope:import.meta.env.BASE_URL});await reg.update();const worker=reg.installing||reg.waiting;if(worker)await copySaved(worker,navigator.serviceWorker);else if(!reg.active)throw new Error('Установка офлайн-версии не началась.');setOffline(true);setOfflineMessage('Приложение сохранено в этом браузере. Браузер может очистить кэш — держи и копию исходников.');if(navigator.storage?.persist)void navigator.storage.persist();}catch(error){setOfflineMessage('Офлайн-копия не сохранена. '+messageOf(error));}finally{offlineWaiting.current=false;setOfflineLoading(false);}}
   function saveProject(){const blob=new Blob([projectText()],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='hitori-cut-project.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice('Проект сохранён. JSON содержит настройки и таймкоды, не сами видео и звуки. Библиотека звуков остаётся в этом браузере; сохрани исходники отдельно.');}
   function showProjects(mode:ShelfMode){
     if(busy)return;
@@ -808,13 +814,15 @@ function App(){
   /** An automatic montage lights its scenes, and the file gets them so. */
   const light=(full||previewing)&&!pending?gradeFilter(playback[previewIndex]?.grade):'';
   const sourceShape=activeSource?activeSource.width/activeSource.height:16/9;
-  const [autoWaiting,setAutoWaiting]=useState<{chosen?:Chosen[]}|null>(null);
+  const [autoWaiting,setAutoWaiting]=useState<{chosen?:Chosen[]}|null>(null),[buildNote,setBuildNote]=useState('');
+  useEffect(()=>{if(!autoJob)setBuildNote('');},[!!autoJob]);
   /** One button. Without a clip it finds one itself; a chosen clip is never replaced. */
   function startAuto(chosen?:Chosen[]){
     if(busy)return;
-    showMontage('reel');
+    showMontage('reel');changeTab('auto');
+    // The builder takes one order at a time and would drop this one without a word.
+    const other=autoJob&&occupied('editor');if(other){setBuildNote(other);return;}
     if(readKit().voices.length)void(chosen?runner.edit(chosen):runner.auto());else setAutoWaiting({chosen});
-    changeTab('auto');
   }
   /** Opens the finished reel as an ordinary project. The montage on the desk becomes a saved project first. */
   async function editReel(){
@@ -901,15 +909,16 @@ function App(){
     <Resume blocked={busy} onGo={(kind,pressed)=>{showMontage(kind);if(pressed&&tab!=='auto')changeTab('auto');}}/>
     <Rail page={tab} select={changeTab} disabled={busy} job={filmJob??autoJob} offline={offline} saving={offlineLoading} onOffline={()=>void installOffline()} onBackups={openBackups}/>
     <main id="workspace">
-      {offlineMessage&&<p className="offline-status" role="status"><ToolIcon name="offline"/>{offlineMessage}<button className="dismiss-tool" aria-label="Закрыть статус офлайн-копии" onClick={()=>setOfflineMessage('')}><ToolIcon name="close"/></button></p>}
+      {(offlineMessage||buildNote)&&<p className="offline-status" role="status"><ToolIcon name={offlineMessage?'offline':'auto'}/>{offlineMessage||buildNote}<button className="dismiss-tool" aria-label={offlineMessage?'Закрыть статус офлайн-копии':'Закрыть сообщение'} onClick={()=>offlineMessage?setOfflineMessage(''):setBuildNote('')}><ToolIcon name="close"/></button></p>}
       <div id="videos-panel" role="tabpanel" aria-labelledby="tab-videos" hidden={tab!=='videos'}>{tab==='videos'&&<VideoArchive onBusyChange={setArchiveBusy} onUseInEditor={useArchiveVideo} onOpenEditor={()=>changeTab('edit')}/>}</div>
       <div id="auto-panel" role="tabpanel" aria-labelledby="tab-auto" hidden={tab!=='auto'}>{tab==='auto'&&<MontageModes blocked={busy}><AutoPanel blocked={busy} waiting={autoWaiting} onWaited={()=>setAutoWaiting(null)} onEdit={editReel} onFeed={()=>changeTab('import')}/></MontageModes>}</div>
       <div id="import-panel" role="tabpanel" aria-labelledby="tab-import" hidden={tab!=='import'}><KuaishouPanel active={tab==='import'} onAuto={chosen=>startAuto([chosen])} onBusyChange={setImportBusy} onUseInEditor={async(files,separate,reviewAt)=>{
         if(reviewAt!==undefined&&pending)throw new Error('Сначала подключи исходники открытого проекта во вкладке «Видео».');
-        const existing=reviewAt!==undefined&&files.length===1?sources.find(s=>s.id===sourceKey(files[0])):undefined;
+        const existing=reviewAt!==undefined&&files.length===1?sources.find(s=>sameRecording(s.file,files[0])):undefined;
         if(reviewAt!==undefined&&!existing&&sources.length>=10)throw new Error('В проекте уже 10 записей. Убери одну во вкладке «Видео».');
-        const connected=existing||await addFiles(files);
-        if(!connected)throw new Error('Не удалось добавить видео. Проверь формат и лимит длительности (5 минут).');
+        // A clip that comes down once more is another file for the browser, but the same recording.
+        const fresh=files.filter(file=>!sources.some(s=>sameRecording(s.file,file)));if(!fresh.length)setNotice('Эти записи уже в проекте.');
+        if(fresh.length&&!await addFiles(fresh))throw new Error(refusal.current||'Не удалось добавить видео. Проверь формат и лимит длительности (5 минут).');
         if(reviewAt!==undefined){
           if(existing&&full){
             const first=timeline.findIndex(c=>c.sourceId===existing.id);
@@ -919,7 +928,7 @@ function App(){
             const offset=timeline.slice(0,index).reduce((sum,c)=>sum+c.duration,0);
             commandPreview(offset+(at<0?0:reviewAt-timeline[index].start),false);
           }else if(full)commandPreview(total+reviewAt,false);
-          else setSelectedId(sourceKey(files[0]));
+          else setSelectedId(existing?.id??sourceKey(files[0]));
           setTab('edit');sections.open('edit');
           requestAnimationFrame(()=>document.querySelector('#edit-panel .preview-panel')?.scrollIntoView({block:'start'}));
           return;

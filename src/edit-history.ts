@@ -103,6 +103,8 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
   };
 }
 
+const sameFootage = (a: readonly Segment[], b: readonly Segment[]): boolean => a.length === b.length && a.every((clip, i) => Math.abs(clip.start - b[i].start) < 1e-6 && Math.abs(clip.duration - b[i].duration) < 1e-6);
+
 /** Path of the only number or text that differs, null when anything else or more than one does. A missing one counts: a cut of 0 is not saved. */
 function onlyField(a:unknown,b:unknown,path=''):string|null{
   if(!a||!b||typeof a!=='object'||typeof b!=='object')return [a,b].every(v=>v===undefined||typeof v==='number'||typeof v==='string')?path:null;
@@ -158,9 +160,12 @@ export function createEditHistory(initial: EditSnapshot, limit = 40) {
     const { recordings } = desk, before = made.sourceOrder ?? recordings.map(r => r.id), order = before.slice();
     // Behind everything that stands before it on the desk, also where the step had another order.
     recordings.forEach(({ id }, i) => { if (!order.includes(id)) order.splice(Math.max(-1, ...recordings.slice(0, i).map(r => order.indexOf(r.id))) + 1, 0, id); });
-    if (made.settings.videoCuts && order.length > before.length) {
-      const list = (ids: string[]) => ids.map(id => ({ id }));
-      made = { ...made, segments: joinSources(list(before), list(order), made.segments, ({ id }) => brought.get(id) ?? fullVideoSegments(recordings.filter(r => r.id === id))) };
+    const whole = (id: string) => fullVideoSegments(recordings.filter(r => r.id === id)), known = before.every(id => recordings.some(r => r.id === id));
+    // The return of a cut recording is no step of its own: one without cuts gets its pieces beside the others whole.
+    const cuts = made.settings.videoCuts || known && order.some(id => !before.includes(id) && brought.has(id) && !sameFootage(brought.get(id)!, whole(id)));
+    if (cuts && order.length > before.length) {
+      const list = (ids: string[]) => ids.map(id => ({ id })), there = made.settings.videoCuts ? made.segments : before.flatMap(whole);
+      made = { ...made, segments: joinSources(list(before), list(order), there, ({ id }) => brought.get(id) ?? whole(id)), settings: { ...made.settings, videoCuts: true } };
     }
     made = { ...made, sourceOrder: order };
     // A step made without a sound takes the first one that comes for its own.

@@ -11,7 +11,7 @@
 
 Version 2.4.0 was opened on GitHub Pages and on Cloudflare in Chrome on Windows with an empty profile, on GitHub machines. On both: every page at the width of a desk and of a phone, four clips of the feed, a clip taken into the editor, an own recording exported at 1080p60 and found again in the archive, the offline copy (99 files, about half a minute, 310 MB) with an export without network, and four reels, two with the voice of the site and two with own narrations. No page threw an error; one request to GitHub was answered with 503 and the reel was made all the same.
 
-**Found and repaired.** Kuaishou shows its pages to the importer no more, so «По ссылке» refused every link, even of clips that play in the feed. Those are fetched directly now; for any other link the site says plainly what a person can do. The menu still called the version 2.3.
+**Found and repaired.** Kuaishou shows its pages to the importer no more, so «По ссылке» refused every link, even of clips that play in the feed. Those are fetched directly now; for any other link the site says plainly what a person can do. The menu still called the version 2.3. On both sites the button for a long video was pressed too: one film was made, the other broke off after 23 minutes, because 2.4.1 was published meanwhile and the scripts of 2.4.0 were gone. Since then `scripts/keep-parts.mjs` leaves the parts of earlier builds beside the new ones for two days.
 
 ## Films that differ, and a third round of repairs (v2.4.0)
 

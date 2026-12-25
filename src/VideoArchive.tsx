@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {getVideoMetadata} from './analyze';
 import {type ArchivedVideo, byTitle, listVideos, saveVideo, openVideo, deleteVideo, videoTitle as title} from './video-archive';
 import {saveFolder} from './save-folder';
+import {CUT_SHORT, cutShort} from './whole-file';
 import ArchiveFrame, {frameShape} from './ArchiveFrame';
 import {Glyph} from './ui/Glyph';
 import {Monitor, timecode} from './ui/Monitor';
@@ -123,7 +124,9 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
           try { ({duration} = await getVideoMetadata(file, signal)); }
           catch { throw new Error('Браузер не смог прочитать видеодорожку.'); }
           if (signal.aborted) return;
+          const short = await cutShort(file);
           await saveVideo(file, file.name, duration); added++;
+          if (short) failures.push(`${file.name}: ${CUT_SHORT}`);
         } catch (e) { failures.push(`${file.name}: ${detail(e)}`); }
       }
       if (signal.aborted) return;

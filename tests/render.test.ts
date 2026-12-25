@@ -691,3 +691,32 @@ test('a piece after a jump keeps its own sound, and a long row of joined pieces 
   });
   assert.ok(Math.abs(spans[79].start + spans[79].duration - (3 + 80 * .213)) < 1e-6);
 });
+
+test('a picture put into the usual range of brightness says so in the finished file, in the stream too', async () => {
+  const require = createRequire(import.meta.url), oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) });
+    let log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    const run = (...args: string[]) => { log = []; ff.reset(); assert.equal(ff.exec(...args), 0, log.slice(-8).join('\n')); };
+    // What a browser without a graphics card makes of a canvas.
+    run('-f', 'lavfi', '-i', 'testsrc=s=128x72:r=30:d=0.5', '-vf', 'scale=out_range=pc:out_color_matrix=bt709,format=yuvj420p', '-c:v', 'libx264',
+      '-color_range', 'pc', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', 'picture.mp4');
+    const own = settings({ keepFullVideo: true, gameVolume: 0 });
+    for (const [narrowed, says] of [[true, /yuv420p\(tv, bt709,? /], [false, /yuvj420p\(pc, bt709\/bt709\/iec61966-2-1/]] as const) {
+      run('-y', ...buildNativeClipCommand({ inputPath: 'picture.mp4', outputPath: 'clip-0.mov', segment: segment({ start: 0, duration: .5 }), frames: 15, hasAudio: false, settings: own, narrowed }));
+      ff.FS.writeFile('cuts.txt', buildConcatManifest(1, [.5]));
+      run('-y', ...buildFinalCommand({ listPath: 'cuts.txt', outputPath: 'out.mp4', musicPath: null, settings: own, duration: .5 }));
+      run('-i', 'out.mp4', '-map', '0:v:0', '-c', 'copy', '-y', 'stream.h264');
+      // Without the container only the stream itself can say it.
+      for (const path of ['out.mp4', 'stream.h264']) {
+        run('-i', path, '-map', '0:v:0', '-f', 'null', '-');
+        assert.match(log.find(line => /Stream #0:0.*Video: h264/.test(line))! + ' ', says, path);
+      }
+    }
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+  }
+});

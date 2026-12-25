@@ -205,3 +205,39 @@ test('settings and segment order are undoable changes', () => {
   assert.deepEqual(history.undo(), reordered);
   assert.deepEqual(history.undo(), settingsEdit);
 });
+
+test('one drag of a slider is one undo step and never pushes earlier cuts out of the history', () => {
+  const history = createEditHistory(snapshot());
+  history.push(snapshot(1), 1); // the cut
+  const volume = (value: number, press: number) => { const next = snapshot(1); next.settings.gameVolume = value; history.push(next, press); };
+  for (let percent = 21; percent <= 90; percent++) volume(percent / 100, 2);
+  volume(.5, 3); volume(.6, 3); // the same slider taken once more
+  assert.equal(history.undo()!.settings.gameVolume, .9);
+  volume(.7, 3); volume(.8, 3); // Ctrl+Z with the button still held, then the hand goes on
+  assert.equal(history.undo()!.settings.gameVolume, .9);
+  assert.deepEqual(history.undo(), snapshot(1)); // before the drag, not somewhere in it
+  assert.equal(history.redo()!.settings.gameVolume, .9);
+  history.undo();
+  volume(.4, 4); volume(.2, 4); // there and back leaves no step that does nothing
+  assert.deepEqual(history.undo(), snapshot());
+  assert.equal(history.canUndo(), false);
+});
+
+test('only one number or text joins a step: cuts, switches, presets and another field stay apart', () => {
+  const history = createEditHistory(snapshot());
+  // Everything within one press, as with the keyboard alone.
+  const set = (patch: Partial<EditSnapshot['settings']>) => { const now = history.current(); history.push({ ...now, settings: { ...now.settings, ...patch } }, 1); };
+  const title = (text: string, enabled = true) => set({ introTitle: { enabled, text } });
+  const states = [history.current()], step = () => states.push(history.current());
+  title(''); step();
+  title('Р'); title('Ра'); title('Раз'); step();
+  title('Раз', false); step();
+  set({ musicVolume: .5 }); set({ musicVolume: .4 }); step();
+  set({ gameVolume: .5 }); set({ gameVolume: .4 }); step();
+  set({ format: 'landscape', fit: 'contain' }); step();
+  for (const duration of [30, 20, 10]) { set({ musicRanges: [{ start: 0, duration }] }); step(); }
+  for (const start of [3, 4]) { const now = history.current(); now.segments[0].start = start; history.push(now, 1); step(); }
+  for (const state of states.slice(0, -1).reverse()) assert.deepEqual(history.undo(), state);
+  assert.equal(history.undo(), null);
+  for (const state of states.slice(1)) assert.deepEqual(history.redo(), state);
+});

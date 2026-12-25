@@ -142,7 +142,7 @@ function App(){
   const [time,setTime]=useState(0);
   const [editHistory]=useState(()=>createEditHistory({segments:[],settings:{...DEFAULT_SETTINGS}}));
   const [,setHistoryRevision]=useState(0);
-  const historyReset=useRef(false),historyReplaying=useRef(false),historySources=useRef('');
+  const historyReset=useRef(false),historyReplaying=useRef(false),historySources=useRef(''),press=useRef(0);
   const [draftOffer,setDraftOffer]=useState<EditorDraft|null>(null),[draftRead,setDraftRead]=useState(false);
   const baseline=useRef('');
   const [draftStatus,setDraftStatus]=useState(''),[draftProblem,setDraftProblem]=useState('');
@@ -289,8 +289,10 @@ function App(){
     if(busy)return;const snapshot={segments,settings,sourceOrder:sources.map(s=>s.id)};
     if(historyReset.current||historySources.current!==sourceFingerprint){editHistory.reset(snapshot);historyReset.current=false;historyReplaying.current=false;historySources.current=sourceFingerprint;setHistoryRevision(value=>value+1);return;}
     if(historyReplaying.current){historyReplaying.current=false;return;}
-    if(editHistory.push(snapshot))setHistoryRevision(value=>value+1);
+    if(editHistory.push(snapshot,press.current))setHistoryRevision(value=>value+1);
   },[segments,settings,busy,sources,sourceFingerprint,editHistory]);
+  // A new press begins a new undo step. A drag with pauses or a text typed slowly stays one.
+  useEffect(()=>{const down=()=>{press.current++;};window.addEventListener('pointerdown',down,true);return()=>window.removeEventListener('pointerdown',down,true);},[]);
   useEffect(()=>{
     let alive=true;
     async function inspect(){
@@ -326,8 +328,10 @@ function App(){
       if((event.ctrlKey||event.metaKey)&&event.code==='KeyS'){event.preventDefault();if(sources.length||pending)showProjects('save');else setNotice('Сначала добавь видео, затем можно сохранить проект.');return;}
       if((event.ctrlKey||event.metaKey)&&event.code==='KeyO'){event.preventDefault();fileInput.current?.click();return;}
       if((event.ctrlKey||event.metaKey)&&event.code==='Enter'){event.preventDefault();void doExport();return;}
-      if(target?.closest('input,textarea,select,[contenteditable]'))return;
-      if((event.ctrlKey||event.metaKey)&&(event.code==='KeyZ'||event.code==='KeyY')){event.preventDefault();travelHistory(event.code==='KeyY'||event.shiftKey?'redo':'undo');return;}
+      const undoing=(event.ctrlKey||event.metaKey)&&(event.code==='KeyZ'||event.code==='KeyY');
+      // A slider, a switch and a list keep the focus after use, but have no undo of their own.
+      if(target?.closest('input,textarea,select,[contenteditable]')&&!(undoing&&target.matches('input[type=range],input[type=checkbox],select')))return;
+      if(undoing){event.preventDefault();travelHistory(event.code==='KeyY'||event.shiftKey?'redo':'undo');return;}
       if(event.ctrlKey||event.metaKey)return;
       if(event.code==='KeyK'&&!full){event.preventDefault();markMoment();}
       else if(event.code==='Space'){if(target?.closest('button,summary,video,audio'))return;const video=videoRef.current;if(!video)return;event.preventDefault();if(full||previewing)void playMontage();else if(video.paused)void video.play().catch(()=>setNotice('Нажми кнопку воспроизведения на видео.'));else video.pause();}

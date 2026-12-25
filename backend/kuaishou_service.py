@@ -890,7 +890,7 @@ class Store:
         self.clock = clock
         self.lock = threading.RLock()
         self.jobs = {}
-        self.queue = queue.Queue(maxsize=2)
+        self.queue = queue.Queue()  # submit() bounds the waiting jobs; cancelled ones do not count.
         self.active = None
         self.stopped = threading.Event()
         self.salt = secrets.token_bytes(32)
@@ -938,9 +938,12 @@ class Store:
                            for job in self.jobs.values())
             if reserved + MEDIA_LIMIT > CACHE_LIMIT:
                 raise AdmissionFailure('Кэш занят. Удалите предыдущий импорт или подождите.', 503)
-            if self.queue.full():
+            if sum(job['state'] == 'queued' and key != self.active for key, job in self.jobs.items()) >= 2:
                 raise AdmissionFailure('Очередь заполнена. Попробуйте позже.', 503)
-            if shutil.disk_usage(self.root).free < MEDIA_LIMIT + 64 * 1024 * 1024:
+            # The jobs ahead have not written their files yet, or only a part of them.
+            ahead = sum(MEDIA_LIMIT - job.get('bytes', 0) for job in self.jobs.values()
+                        if job['state'] in ('queued', 'resolving', 'downloading'))
+            if shutil.disk_usage(self.root).free < ahead + MEDIA_LIMIT + 64 * 1024 * 1024:
                 raise AdmissionFailure('Недостаточно места для безопасного импорта.', 503)
             job_id = secrets.token_hex(24)
             job = {'id': job_id, 'state': 'queued', 'progress': 0,
@@ -1087,7 +1090,10 @@ class Store:
                         self._unlink(job)
                         if not job['_cancel'].is_set():
                             message = str(exc) if isinstance(exc, ImportFailure) else 'Не удалось импортировать публичное видео.'
-                            job.update(state='error', progress=0, message=message, error=message)
+                            # The page needs time to read the reason, however long the import took.
+                            expiry = self.clock() + TTL
+                            job.update(state='error', progress=0, message=message, error=message,
+                                       expiresAt=int(expiry * 1000), _expires=expiry)
                             job.pop('bytes', None)
             finally:
                 with self.lock:

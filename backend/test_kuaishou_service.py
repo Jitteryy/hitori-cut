@@ -771,6 +771,51 @@ class StoreTests(unittest.TestCase):
             release.set()
             self.store.queue.join()
 
+    def test_cancelled_jobs_give_their_place_in_the_queue_back(self):
+        entered, release = threading.Event(), threading.Event()
+        def block(*args):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return PAGE
+        self.net.page = block
+        try:
+            with patch.object(s, 'CACHE_LIMIT', 10 * s.MEDIA_LIMIT):
+                self.store.submit(URL, 'first')
+                self.assertTrue(entered.wait(2))
+                for _ in range(3):
+                    self.assertTrue(self.store.delete(self.store.submit(URL, 'second')['id']))
+                self.assertEqual(self.store.submit(URL, 'third')['state'], 'queued')
+        finally:
+            release.set()
+            self.store.queue.join()
+
+    def test_free_space_is_counted_for_every_pending_job(self):
+        entered, release = threading.Event(), threading.Event()
+        def block(*args):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return PAGE
+        self.net.page = block
+        try:
+            with patch.object(s.shutil, 'disk_usage', return_value=Mock(free=2 * s.MEDIA_LIMIT)):
+                self.store.submit(URL, 'first')
+                self.assertTrue(entered.wait(2))
+                with self.assertRaisesRegex(s.AdmissionFailure, 'места'):
+                    self.store.submit(URL, 'second')
+        finally:
+            release.set()
+            self.store.queue.join()
+
+    def test_a_late_failure_can_still_be_read(self):
+        def late(*args):
+            self.now[0] += s.TTL + 1
+            raise s.ImportFailure('Источник не ответил.')
+        self.net.page = late
+        job = self.ready()
+        self.assertIsNotNone(job)
+        self.assertEqual((job['state'], job['error']), ('error', 'Источник не ответил.'))
+        self.assertEqual(job['expiresAt'], int((self.now[0] + s.TTL) * 1000))
+
     def test_delete_active_cannot_publish(self):
         entered, release = threading.Event(), threading.Event()
         def block(*args):

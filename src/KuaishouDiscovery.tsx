@@ -1,7 +1,7 @@
 import {useEffect,useEffectEvent,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent,type ReactNode} from 'react';
 import {fetchFacts,type Facts} from './auto/known';
 import {confirmed} from './auto/plan';
-import {loadFeedback,moveReview,rememberWatched,saveFeedback,undoSkip,type Candidate,type Feedback} from './discovery';
+import {changeFeedback,loadFeedback,moveReview,queueOf,rememberWatched,type Candidate,type Feedback,type ReviewQueue} from './discovery';
 import {bestClips,clipsIn,fetchLibrary,planFeed,seenClips,since,type Clip,type Library,type Slot} from './metro-feed';
 import {ClipBar,ClipPlayer,useReel} from './ClipReel';
 import {ClipStrip} from './ClipStrip';
@@ -41,7 +41,9 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
   const [feed,setFeed]=useState<Slot[]>([]),[shortOnly,setShortOnly]=useState(false);
   const [sound,setSound]=useState(storedSound),[playing,setPlaying]=useState(true);
   const [broken,setBroken]=useState<ReadonlySet<string>>(new Set()),[stalled,setStalled]=useState(false);
-  const [undo,setUndo]=useState<{clip:Clip;message:string}|null>(null),[notice,setNotice]=useState(''),[failure,setFailure]=useState('');
+  // A player that has given up does not try again by itself: another try gets another player.
+  const [tries,setTries]=useState(0);
+  const [undo,setUndo]=useState<{clip:Clip;from:ReviewQueue;message:string}|null>(null),[notice,setNotice]=useState(''),[failure,setFailure]=useState('');
   const [transfer,setTransfer]=useState<{message:string;canStop:boolean;progress?:number}|null>(null);
   const [seen]=useState(seenClips),failures=useRef(0),busy=useRef(false),selected=useRef<HTMLButtonElement>(null);
   const [facts,setFacts]=useState<ReadonlyMap<string,Facts>>(new Map()),[video,setVideo]=useState<HTMLVideoElement|null>(null),[started,setStarted]=useState(false),[full,setFull]=useState(false);
@@ -116,21 +118,21 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
     setTab(to);setPlaying(true);setFailure('');setNotice('');
     if(to==='top')setPlaces(old=>({...old,top:0}));
   }
-  function persist(votes:Feedback){
-    setFeedback(votes);replan(votes,places.feed+1);
-    try{saveFeedback(votes);setStorageWarning(false);}catch{setStorageWarning(true);}
+  function persist(change:(votes:Feedback)=>Feedback){
+    const {votes,stored}=changeFeedback(change,storageWarning?feedback:undefined);
+    setFeedback(votes);replan(votes,places.feed+1);setStorageWarning(!stored);return votes;
   }
   function decide(to:'later'|'skipped'|'fresh'){
     if(!current||locked)return;
     const {clip}=current;
-    persist(moveReview(feedback,clip,to));setPlaying(true);
+    persist(votes=>moveReview(votes,clip,to));setPlaying(true);
     if(to==='fresh'){setUndo(null);setNotice('Ролик вернулся в подбор.');}
-    else setUndo({clip,message:to==='later'?'Отложено. Похожих роликов станет больше.':'Убрано. Похожих роликов станет меньше.'});
+    else setUndo({clip,from:queueOf(feedback,clip.id),message:to==='later'?'Отложено. Похожих роликов станет больше.':'Убрано. Похожих роликов станет меньше.'});
   }
   function restore(){
     if(!undo||locked)return;
-    const {clip}=undo,votes=undoSkip({...feedback,later:(feedback.later??[]).filter(id=>id!==clip.id)},clip.id);
-    persist(votes);setUndo(null);setPlaying(true);
+    const {clip,from}=undo,votes=persist(votes=>moveReview(votes,clip,from));
+    setUndo(null);setPlaying(true);
     if(tab==='feed')setFeed(old=>planFeed([...old.slice(0,place).filter(slot=>slot.clip.id!==clip.id),{key:`${clip.id}:back${Date.now()}`,clip,again:false}],clips,votes,seen));
   }
   async function edit(item:Candidate){
@@ -138,7 +140,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
     busy.current=true;setFailure('');setNotice('');setUndo(null);setTransfer({message:'Загружаю ролик…',canStop:true});
     try{
       await onLoad(item,(message,canStop,progress)=>setTransfer({message,canStop,progress}));
-      if(!feedback.approved.some(c=>c.id===item.id))persist(moveReview(feedback,item,'approved'));
+      persist(votes=>moveReview(votes,item,'approved'));
     }catch(error){setFailure(error instanceof Error?error.message:String(error));}
     finally{busy.current=false;setTransfer(null);}
   }
@@ -147,7 +149,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
     if(++failures.current>=4||navigator.onLine===false){setStalled(true);return;}
     setBroken(old=>new Set(old).add(clip.id));
   }
-  function retry(){failures.current=0;setStalled(false);setBroken(new Set());setRound(n=>n+1);}
+  function retry(){failures.current=0;setStalled(false);setTries(n=>n+1);setBroken(new Set());setRound(n=>n+1);}
   function toggleSound(){
     setSound(!sound);
     try{localStorage.setItem(SOUND,sound?'off':'on');}catch{/* Session only. */}
@@ -184,7 +186,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
   function slide(slot:Slot,i:number){
     const {clip}=slot,now=i===place;
     return <section className="feed-slide" key={slot.key} inert={!now} aria-label={now?`Ролик ${place+1}`:undefined}>
-      <div className="feed-view">{open?<ClipPlayer clip={clip} current={now} sound={sound} playing={playing&&!transfer&&!stalled} onPlaying={setPlaying} onMuted={()=>setSound(false)} onVideo={follow}
+      <div className="feed-view">{open?<ClipPlayer key={tries} clip={clip} current={now} sound={sound} playing={playing&&!transfer&&!stalled} onPlaying={setPlaying} onMuted={()=>setSound(false)} onVideo={follow}
         onStart={()=>{failures.current=0;setStarted(true);}} onBroken={()=>lose(clip)}/>:<div className="feed-frame" style={{'--ratio':clip.ratio} as CSSProperties}/>}</div>
       <p className="feed-about" dir="auto"><b>{sight(clip)}</b>{clip.author&&<strong>{clip.author}</strong>} {clip.title}</p>
     </section>;
@@ -218,10 +220,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
             <button type="button" className="btn" disabled={locked||place>=slots.length-1} aria-label="Следующий ролик" title="Следующий ролик (стрелка вниз)" onClick={()=>step(1)}><span>Следующий</span><Glyph name="arrow-down"/></button>
           </div>
         </ClipBar>
-        {transfer?<div className="feed-note">
-          <p role="status">{transfer.message}</p><progress aria-label="Загрузка ролика" value={transfer.progress} max={1}/>
-          {transfer.canStop&&<div><button type="button" className="btn" onClick={onStop}>Остановить</button></div>}
-        </div>:stalled&&<div className="feed-note">
+        {!transfer&&stalled&&<div className="feed-note">
           <p role="alert">Видео не открываются. Похоже, нет связи с Kuaishou.</p><div><button type="button" className="btn" onClick={retry}><Glyph name="arrow-clockwise"/>Попробовать снова</button></div>
         </div>}
       </>:loading?<><div className="feed-slide feed-loading"><div className="feed-view"><div className="feed-frame" style={{'--ratio':2.1} as CSSProperties}/></div><span className="sr-only" role="status">Открываю ленту</span></div><div className="feed-bar"/></>:<div className="start feed-empty">
@@ -233,6 +232,11 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
           {tab==='feed'&&library&&!shortOnly&&lists.skipped.length>0&&<button type="button" className="btn" onClick={()=>browse('skipped')}>Пересмотреть отклонённые</button>}
         </div>
         {found&&!feedback.approved.length&&<small>{found}</small>}
+      </div>}
+      {/* A clip of «Были в монтаже» is loaded from an empty stage too, and it must be possible to stop it. */}
+      {transfer&&<div className="feed-note">
+        <p role="status">{transfer.message}</p><progress aria-label="Загрузка ролика" value={transfer.progress} max={1}/>
+        {transfer.canStop&&<div><button type="button" className="btn" onClick={onStop}>Остановить</button></div>}
       </div>}
       {undo&&<div className="feed-toast"><span role="status">{undo.message}</span><button type="button" className="text-button" disabled={locked} onClick={restore}>Отменить</button></div>}
     </div>
@@ -268,7 +272,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
           <a href={item.url} target="_blank" rel="noopener noreferrer" dir="auto" title={item.title}>{item.title}</a>
           <button type="button" className="icon-button" disabled={locked} title="В редактор" aria-label={`В редактор: ${item.title}`} onClick={()=>void edit(all?.find(c=>c.id===item.id)??item)}><Glyph name="scissors" size={16}/></button>
           <button type="button" className="icon-button" disabled={locked} title="Загрузить по ссылке" aria-label={`Загрузить по ссылке: ${item.title}`} onClick={()=>setNotice(onQueue(item.url))}><Glyph name="link-simple" size={16}/></button>
-          <button type="button" className="icon-button" disabled={locked} title="Убрать из списка" aria-label={`Убрать из списка: ${item.title}`} onClick={()=>persist({...feedback,approved:feedback.approved.filter(c=>c.id!==item.id)})}><Glyph name="x" size={16}/></button>
+          <button type="button" className="icon-button" disabled={locked} title="Убрать из списка" aria-label={`Убрать из списка: ${item.title}`} onClick={()=>persist(votes=>({...votes,approved:votes.approved.filter(c=>c.id!==item.id)}))}><Glyph name="x" size={16}/></button>
         </li>)}</ul></details>}
       </div>
       <p className="feed-search" data-state={offline?'offline':undefined}>{found??(offline?'Нет связи с лентой.':'Загружаю найденные ролики.')}{current&&tab==='feed'&&!fresh&&<><br/>Новые закончились, показываю лучшие ещё раз.</>}</p>

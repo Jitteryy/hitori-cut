@@ -337,7 +337,8 @@ export function createFilmRunner(deps: Deps) {
     const spoiled = new Set([...deps.aside(), ...rejected, ...avoidedClips({ ...memory, reels: [], used: [] }, deps.now())]);
     const whole = matches.filter(c => c.duration >= WHOLE.recording && c.duration <= LIMITS.recordingSeconds && c.ratio >= WIDE && !before.has(c.id) && !spoiled.has(c.id) && !unlucky.has(c.id)).slice(0, 2), { queue: clips, aside } = lineUp(library, known, before, spoiled, seed);
     const late = (id: string) => deps.now() - (missed.get(id) ?? -Infinity) < MISSED, behind = new Set(clips.flatMap(({ clip: { id } }) => unlucky.has(id) || late(id) ? [id] : []));
-    const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips.sort((a, b) => Number(behind.has(a.clip.id)) - Number(behind.has(b.clip.id)))];
+    // Every press has another order, so what an earlier try has fetched already would hardly come up again.
+    const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips.sort((a, b) => Number(behind.has(a.clip.id)) - Number(behind.has(b.clip.id)) || (a.last ?? 0) - (b.last ?? 0) || Number(files.has(b.clip.id)) - Number(files.has(a.clip.id)))];
     const material: Material[] = [], names = new Map<string, Names>(), again = new Set<string>(), failed = new Set<string>(), silent: string[] = [], rest = new AbortController(), running = AbortSignal.any([signal, rest.signal]);
     let have = 0, live = 0, tried = 0, /** Failures since the last file came down. */ row = 0, offline = false, received = false, share = 0;
     const traces = [...before].flatMap(([id, at]) => { const facts = known.get(id); return facts ? [{ at, trace: traceOf(facts) }] : []; });

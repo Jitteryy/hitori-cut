@@ -150,6 +150,16 @@ test('clips that never come down do not stand in the way for ever, and the film 
   assert.ok(tries < 4, `${tries} tries`); assert.match(w.runner.get().film!.notes.join(), /^Чистых роликов хватило только на [67]:\d\d, ещё 4 не скачались, поэтому видео короче 10 минут\.$/);
 });
 
+test('after a stop the next film begins with the clips that are here already', async () => {
+  let stops = 1, time = 1_798_000_000_000; const asked: string[] = [], now = () => time += 700, w = world(plenty(), { now, download: async c => { asked.push(c.id); return file(c.id); } });
+  w.runner.subscribe(() => { if (stops && asked.length === 5 && w.runner.get().job?.stage === 'scan') { stops--; w.runner.cancel(); } });
+  assert.equal(await w.runner.make(CHOICE), false); assert.equal(asked.length, 5); const here = [...asked];
+  assert.equal(await w.runner.make(CHOICE), true); const taken = w.runner.get().film!.ready.material.map(m => m.clip!.id); assert.deepEqual(here.filter(id => !taken.includes(id)), []); assert.equal(asked.length, taken.length, 'nothing is fetched twice');
+  // What nobody has seen yet still goes before what is here and was shown in a film.
+  const few = world(plenty(12), { now }); await few.runner.make(CHOICE); const shown = few.used(); stops = 1; few.runner.subscribe(() => { if (stops && few.runner.get().job?.note.startsWith('Ролик 7')) { stops--; few.runner.cancel(); } });
+  assert.equal(await few.runner.make(CHOICE), false); assert.equal(await few.runner.make(CHOICE), true); const next = few.runner.get().film!.ready.material.map(m => m.clip!.id); assert.equal(next.filter(id => !shown.includes(id)).length, 12 - shown.length);
+});
+
 test('when the new clips run out, the ones used longest ago come back, and it is said', async () => {
   let fetched = 0; const ids = Array.from({ length: 10 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])), { download: async c => new File([new Uint8Array(10)], `${c.id}.mp4`, { type: 'video/mp4', lastModified: ++fetched }) });
   await w.runner.make(CHOICE); const first = w.runner.get().film!, used = w.used(), order = first.ready.material.map(m => m.id); assert.deepEqual(first.notes, []);

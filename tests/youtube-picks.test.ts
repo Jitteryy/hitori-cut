@@ -4,6 +4,7 @@ import type { Facts } from '../src/auto/known';
 import type { Clip } from '../src/metro-feed';
 import type { Material } from '../src/youtube/contracts';
 import { closeUp, plainWords } from '../src/youtube/cover-plain';
+import { loadMatches } from '../src/youtube/matches';
 import { arrange, lineUp } from '../src/youtube/picks';
 import { filmTitle } from '../src/youtube/texts';
 
@@ -45,4 +46,11 @@ test('the words of a cover are two short lines, and a number is only there when 
   // The simple cover holds to the same rule as the good ones: walls are only named when the cheat was seen.
   const lines = (sight?: boolean) => Array.from({ length: 200 }, (_, i) => plainWords({ eliminations: 7 }, i, sight).join(' ')); assert.ok(!lines().some(l => /СТЕН|ВИЖУ|ПРЯТАТЬСЯ/.test(l))); assert.ok(lines(true).some(l => /СТЕН/.test(l)));
   for (const [w, h] of [[1600, 720], [1920, 1080], [960, 720]]) { const v = closeUp(w, h, .1); assert.ok(v.x >= 0 && v.y >= h * .1 && v.x + v.width <= w + .01 && v.y + v.height <= h, `${w}x${h}`); assert.ok(Math.abs(v.width / v.height - 16 / 9) < .01); }
+});
+
+test('a list of whole matches that never arrives does not hold the search', async t => {
+  const real = AbortSignal.timeout.bind(AbortSignal); t.mock.method(AbortSignal, 'timeout', () => real(20));
+  t.mock.method(globalThis, 'fetch', (_url: string, { signal }: RequestInit) => new Promise((_, reject) => signal!.addEventListener('abort', () => reject(signal!.reason), { once: true })));
+  const waiting = new Promise<string>(done => setTimeout(() => done('still waiting'), 1500));
+  assert.equal(await Promise.race([loadMatches(new AbortController().signal).then(() => 'answer', () => 'given up'), waiting]), 'given up');
 });

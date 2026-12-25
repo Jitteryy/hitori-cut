@@ -21,14 +21,14 @@ function browser(online: { answers: boolean; asked: string[] }) {
 test('the offline copy leaves the narrator and the music out until a film uses them, and keeps them from then on', async () => {
   const room = mkdtempSync(path.join(tmpdir(), 'hitori-offline-'));
   try {
-    for (const [file, text] of Object.entries({ 'index.html': 'page', 'assets/app.js': 'app', 'narrator/hello-1.ogg': 'voice', 'music/tune.ogg': 'tune' })) { mkdirSync(path.join(room, 'dist', path.dirname(file)), { recursive: true }); writeFileSync(path.join(room, 'dist', file), text); }
+    for (const [file, text] of Object.entries({ 'index.html': 'page', 'assets/app.js': 'app', 'narrator/hello-1.ogg': 'voice', 'music/tune.ogg': 'tune', 'models/cutout-309c/u2netp.onnx': 'network', 'models/ort-1/ort.mjs': 'shared' })) { mkdirSync(path.join(room, 'dist', path.dirname(file)), { recursive: true }); writeFileSync(path.join(room, 'dist', file), text); }
     execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/build-offline.mjs', import.meta.url))], { cwd: room });
     const online = { answers: true, asked: [] as string[] }, b = browser(online);
     vm.runInNewContext(readFileSync(path.join(room, 'dist', 'sw.js'), 'utf8'), b.scope);
-    await b.install(); assert.deepEqual(online.asked.sort(), ['/hitori-cut/', '/hitori-cut/assets/app.js', '/hitori-cut/index.html']);
-    online.asked.length = 0;
+    await b.install(); assert.deepEqual(online.asked.sort(), ['/hitori-cut/', '/hitori-cut/assets/app.js', '/hitori-cut/index.html', '/hitori-cut/models/ort-1/ort.mjs']);
+    online.asked.length = 0; assert.equal(await b.get('/hitori-cut/models/cutout-309c/u2netp.onnx'), 'net /hitori-cut/models/cutout-309c/u2netp.onnx');
     assert.equal(await b.get('/hitori-cut/narrator/hello-1.ogg'), 'net /hitori-cut/narrator/hello-1.ogg'); assert.equal(await b.get('/hitori-cut/other.json'), 'net /hitori-cut/other.json');
-    online.answers = false;
+    online.answers = false; assert.equal(await b.get('/hitori-cut/models/cutout-309c/u2netp.onnx'), 'net /hitori-cut/models/cutout-309c/u2netp.onnx', 'nor do the covers');
     assert.equal(await b.get('/hitori-cut/narrator/hello-1.ogg'), 'net /hitori-cut/narrator/hello-1.ogg', 'the second film needs no connection'); assert.equal(await b.get('/hitori-cut/assets/app.js'), 'net /hitori-cut/assets/app.js');
     await assert.rejects(b.get('/hitori-cut/other.json'), /Failed to fetch/); await assert.rejects(b.get('/hitori-cut/music/tune.ogg'), /Failed to fetch/);
   } finally { rmSync(room, { recursive: true, force: true }); }

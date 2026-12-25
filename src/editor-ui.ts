@@ -16,6 +16,9 @@ export function exportFileName(names:readonly string[],settings:Pick<EditSetting
   return `${clean}${names.length>1?'-plus-'+(names.length-1):''}-${settings.resolution}p${settings.fps}${(settings.logoOpacity||0)>0?'-hsoftt':''}.mp4`;
 }
 
+/** Whether a chosen file may be a recording. A name without an ending says nothing about what is inside, so the browser may try it. */
+export const mayBeRecording=(file:Pick<File,'name'|'type'>):boolean=>file.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)||!file.type&&!/\.[^.\s]+$/.test(file.name);
+
 export function elapsedLabel(milliseconds:number):string{
   const seconds=Math.floor(Math.max(0,Number.isFinite(milliseconds)?milliseconds:0)/1000);
   return `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
@@ -34,7 +37,8 @@ const PIECE='Отрежь нужный кусок до 5 минут и до 1,5 
 /** Why the editor does not take this recording. Its length is known only after it was opened. */
 export function recordingProblem(file:Pick<File,'name'|'size'|'type'>,seconds?:number):string|null{
   if(file.size>1.5*1024**3)return `больше 1,5 ГБ. ${PIECE}`;
-  if(!file.size||(!file.type.startsWith('video/')&&!/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)))return 'нужен видеофайл.';
+  if(!file.size)return 'файл пустой, в нём 0 байт.';
+  if(!mayBeRecording(file))return 'нужен видеофайл.';
   if(seconds===undefined)return null;
   if(seconds>301)return `запись длиннее 5 минут. ${PIECE}`;
   if(seconds<.2)return 'запись слишком короткая.';

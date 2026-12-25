@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch,recordingProblem,refusedText} from '../src/editor-ui';
+import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch,mayBeRecording,recordingProblem,refusedText} from '../src/editor-ui';
 import {DEFAULT_SETTINGS} from '../src/project';
 test('download names retain source identity, quality and the enabled user logo',()=>{
   assert.equal(exportFileName(['My game.mp4'],DEFAULT_SETTINGS),'My game-1080p60-hsoftt.mp4');
@@ -78,4 +78,12 @@ test('what is no recording is refused as before, and the name decides where the 
 test('files refused for one reason share one sentence, and every file is named',()=>{
   const long='запись длиннее 5 минут.',full='Можно добавить максимум 10 записей.';
   assert.equal(refusedText([['a.mp4',long],['b.mp4','нужен видеофайл.'],['c.mp4',long],['',full]]),`a.mp4, c.mp4: ${long} b.mp4: нужен видеофайл. ${full}`);
+});
+test('a video without an ending in its name is tried, an empty file and other kinds are refused in their own words',()=>{
+  const file=(name:string,size=10,type='')=>({name,size,type});
+  for(const good of [file('match.mp4'),file('MATCH.MOV'),file('match',10,'video/mp4'),file('Запись экрана 24 декабря'),file('match')])assert.equal(recordingProblem(good),null,good.name);
+  assert.match(recordingProblem(file('match.mp4',0,'video/mp4'))!,/пустой/);
+  // Dropped on the page, a recording over the limit has to reach the words about the limit.
+  assert.ok(mayBeRecording(file('match',9*GB)));assert.ok(!mayBeRecording(file('song.mp3',10,'audio/mpeg')));
+  for(const other of [file('song.mp3',10,'audio/mpeg'),file('song',10,'audio/mpeg'),file('notes.txt'),file('match.zip')])assert.match(recordingProblem(other)!,/нужен видеофайл/,other.name);
 });

@@ -198,6 +198,18 @@ test('a short recording is no whole match, and only clips of the feed prove that
   assert.ok(long.titles.some(t => whole.test(t))); assert.ok(long.texts.every(t => /Целая катка по порядку, 5 киллов/.test(t)));
 });
 
+test('he says that he sees them only over clips of the feed, and enough words are left for twelve minutes', () => {
+  const sees = /(?:их|тебя|это|всех|я|врага) (?:уже )?виж|сквозь|через стену|за стеной|видно|кто где/i, clip = { url: 'https://www.kuaishou.com/short-video/x' } as Material['clip'];
+  let before: string[] = [], feed = 0;
+  for (const seed of SEEDS) {
+    const own = make(match(1000), seed, { whole: { recorded: false, before } }), share = own.said.reduce((n, l) => n + l.seconds, 0) / own.total; before = [...before, ...own.said.map(l => l.id)];
+    assert.ok(own.total > 11.5 * 60 && share > .62, `seed ${seed}: ${share}`); assert.equal(new Set(own.said.map(l => l.id)).size, own.said.length);
+    for (const l of [...own.outline.lines, ...make(clips(6, seed), seed).outline.lines]) assert.doesNotMatch(l.shown, sees, l.id);
+    feed += make({ ...match(1000), clip }, seed).said.filter(l => sees.test(l.shown)).length;
+  }
+  assert.ok(feed > SEEDS.length, `${feed}`);
+});
+
 test('a clip that comes out of black and goes back into it is shown without both, a dark cave stays', () => {
   const fade = (light: number[], extra: Partial<Scan> = {}) => filmOf(match(60, [20, 40], { light, loot: [], ...extra }, { still: [] })).pieces, level = (n: number, v = 90) => Array.from({ length: n }, () => v), ends = (list: ReturnType<typeof fade>) => [list[0].from, list[list.length - 1].to];
   assert.deepEqual(ends(fade([2, 30, ...level(116), 40, 3])), [1, 59]); assert.deepEqual(ends(fade(level(120))), [0, 59.95]);

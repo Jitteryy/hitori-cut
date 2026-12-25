@@ -122,6 +122,27 @@ test('the reward tells whose kill it is when the number in the squad was another
   const other=(reward:boolean)=>readPlates(draw({reward,killer:4,victim:6,badge:BLUE,sign:'dead'}));
   assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[8,10,kill(3)],[13,15,other(true)],[18,20,other(false)]]))),[['elimination',3,true],['elimination',8,true],['elimination',13,true],['elimination',18,false]]);
 });
+test('a reward for loot that still stands there does not date the kill that comes under it',()=>{
+  const loot=readPlates(draw({reward:true}));
+  for(const long of [.6,1.5,2.9])assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[10-long,10,loot],[10,12.5,kill(3)],[16,18,kill(4)]]))).filter(([kind])=>kind!=='unclear'),[['elimination',3,true],['elimination',10,true],['elimination',16,true]],`loot ${long} s before`);
+  // The game writes its line a moment after the reward, and that moment belongs to the kill.
+  assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[9.7,10,loot],[10,12.5,kill(3)]]))),[['elimination',3,true],['elimination',9.7,true]]);
+  // Somebody's white flash hid the reward as well: the line may have been there all the time.
+  assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[9.1,9.5,loot],[9.7,10,loot],[10,12.5,kill(3)]]))),[['elimination',3,true],['elimination',9.1,true]]);
+});
+test('a kill of a squad mate under the reward for loot stays his',()=>{
+  const loot=readPlates(draw({reward:true})),his=readPlates(draw({reward:true,killer:4,victim:6,badge:BLUE,sign:'dead'}));
+  for(const long of [.6,1.5,2.9])assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[8,9,kill(3)],[14-long,14,loot],[14,16,his],[19,21,kill(5)]]))).filter(([kind])=>kind!=='unclear'),[['elimination',3,true],['elimination',8,true],['elimination',14,false],['elimination',19,true]],`loot ${long} s before`);
+});
+test('a squad mate with more lines than the player is still not the player',()=>{
+  const his=(victim:number,sign:'dead'|'down')=>readPlates(draw({killer:4,victim,badge:BLUE,sign})),mates=(sign:'dead'|'down'):[number,number,Sample['plates']][]=>[2,3,4,6,7,8,9].map((victim,i)=>[12+i*4,14+i*4,his(victim,sign)]);
+  for(const sign of ['dead','down'] as const)assert.deepEqual(brief(observe(timeline(44,[[3,5,kill(2)],[7,9,kill(3)],...mates(sign)]))),[['elimination',3,true],['elimination',7,true],...mates(sign).map(([at])=>[sign==='dead'?'elimination':'knock',at,false])]);
+});
+test('shots before a cut say nothing about the kill after it',()=>{
+  const event=(gunshots:number[])=>observe(timeline(14,[[10,12,kill(2)]]),{gunshots,cuts:[8.5],shots:[{start:0,end:8.5},{start:8.5,end:14}]})[0],before=event([8,8.2]),after=event([8,8.2,9.4]);
+  assert.ok(!before.evidence.includes('shots'));assert.ok(Math.abs(before.action-9.85)<.01,`${before.action}`);
+  assert.ok(after.evidence.includes('shots'));assert.ok(Math.abs(after.action-9.4)<.01&&after.confidence>before.confidence);
+});
 test('letters in another row are not the line of the game',()=>{
   const stray=(lower:number)=>readPlates(draw({killer:7,victim:9,badge:NONE,lower})),events=(lower:number)=>brief(observe(timeline(20,[[3,5,kill(2)],[8,9.5,stray(lower)],[13,15,kill(3)]])));
   assert.ok(stray(34).notice);assert.equal(stray(34).badge,null);
@@ -147,7 +168,7 @@ test('shots raise the certainty of a notice but prove nothing alone',()=>{
 });
 
 /** Grey frames with a moving world and a mini-map that keeps still. */
-function look(plan:(i:number)=>{view:number;map:number;blur?:boolean;light?:number;flash?:boolean;bag?:boolean},count:number){
+function look(plan:(i:number)=>{view:number;map:number;blur?:boolean;light?:number;flash?:boolean;bag?:boolean},count:number,at=(i:number)=>i/30){
   const cache=new Map<number,Uint8Array>(),looker=createLooker();
   const blocks=(seed:number)=>{let b=cache.get(seed);if(!b){const next=random(seed*31+5);b=Uint8Array.from({length:64*64},()=>30+next()*190);cache.set(seed,b);}return b;};
   for(let i=0;i<count;i++){
@@ -157,9 +178,9 @@ function look(plan:(i:number)=>{view:number;map:number;blur?:boolean;light?:numb
       const v=onMap?Math.abs((map===1?0:255)-(corner[(y>>2)*64+((x-101)>>2)]<125?60:195)):blur?120:world[((y>>2)%64)*64+(((x+(i>>1))>>2)%64)];
       grey[at]=bag&&x>=50&&x<110&&y>=40&&y<56?200:Math.min(255,(flash?70+v*.8:v)*light);
     }
-    looker.add(i/30,grey);
+    looker.add(at(i),grey);
   }
-  return findShots(looker.looks,count/30);
+  return findShots(looker.looks,at(count));
 }
 test('a cut changes the map too, a scope or a flash does not',()=>{
   const cut=look(i=>({view:i<60?1:2,map:i<60?1:2}),150);
@@ -207,6 +228,12 @@ test('a blurred transition and black frames stay outside of every shot',()=>{
   assert.ok(blur.shots.every(s=>s.end<=57/30||s.start>=62/30),JSON.stringify(blur.shots));
   const dark=look(i=>({view:1,map:1,light:i<9?.02:1}),150);
   assert.equal(dark.cuts[0].kind,'dark');assert.ok(dark.shots[0].start>=.28);
+});
+
+test('one black frame that stands for seconds stays outside of every shot',()=>{
+  // Without a steady frame rate nothing is written until the picture changes again.
+  const held=look(i=>({view:1,map:1,light:i===60?.02:1}),150,i=>i/30+(i>60?1.5:0));
+  assert.equal(held.shots.length,2,JSON.stringify(held.shots));assert.ok(held.shots[0].end<=2&&held.shots[1].start>=61/30+1.5,JSON.stringify(held.shots));
 });
 
 test('words that stay over a moving picture are noticed, a moving picture alone is not',()=>{
@@ -320,6 +347,14 @@ test('two names of one length are two kills when the line went away between them
   const near=(line:Sample['plates'],from=6.27)=>dated(again(looked([first(5,9.6)]),[[5,6,kill(2)],[6,from,gone],[from,9.6,line]]));
   assert.deepEqual(near(twin),[['elimination',5,true],['elimination',6.3,true]]);
   assert.deepEqual(near(kill(2)),[['elimination',5,true]],'the same line comes back'); assert.deepEqual(near(twin,6.1),[['elimination',5,true]],'a flash is shorter');
+});
+test('two quick kills of one length are parted in a recording with few frames as well',()=>{
+  const one=kill(2),other=kill(5),twin=Array.from({length:one.text!.length},(_,from)=>({...other,name:one.name,text:one.text!.map((v,i)=>i<from?v:other.text![i])})).find(p=>sameText(p.text,one.text)>.86)!,gone=readPlates(draw({reward:true}));
+  for(const fps of [15,20,23.976,25,30]){
+    const lines=(hole:number)=>Array.from({length:Math.round(20*fps)},(_,i)=>{const time=i/fps;return {time,plates:time<5?EMPTY_READING:time<6?one:time<6+hole?gone:time<9.6?twin:EMPTY_READING};});
+    assert.equal(refine(looked([first(5,9.6)]),lines(.27),{width:W,height:H}).events.length,2,`${fps} frames`);
+    assert.equal(refine(looked([first(5,9.6)]),lines(.1),{width:W,height:H}).events.length,1,`a flash at ${fps} frames`);
+  }
 });
 test('a line whose end is covered at first is the same kill when it stands there whole',()=>{
   // The weapon behind the line hides the sign and the victim, a few readings show all but the sign, and one odd reading comes before the clear ones.

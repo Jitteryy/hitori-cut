@@ -21,7 +21,7 @@ onmessage = async ({ data: { file, pieces, wide } }: MessageEvent<{ file: File; 
       const [canvas, whole] = [WINDOW, WHOLE].map(size => { const c = new OffscreenCanvas(size.width, size.height).getContext('2d', { alpha: false, willReadFrequently: false })!; c.imageSmoothingQuality = 'high'; return c; });
       // In the order of the recording nothing is decoded twice.
       const order = [...pieces].sort((a, b) => a.start - b.start), counts = order.map(() => new Uint32Array(256)), scene = (data: Uint8ClampedArray, size: { width: number; height: number }) => data.subarray(size.width * 4 * Math.round(size.height * SCENE.from), size.width * 4 * Math.round(size.height * SCENE.to));
-      let at = 0;
+      let at = 0, told = performance.now();
       for await (const sample of new VideoSampleSink(video).samplesAtTimestamps(order.flatMap(momentsOf))) {
         const piece = counts[Math.floor(at / LOOKS_A_PIECE)], look = at++ % LOOKS_A_PIECE;
         if (!look) names.piece();
@@ -30,6 +30,8 @@ onmessage = async ({ data: { file, pieces, wide } }: MessageEvent<{ file: File; 
           if (!wide && look % SPARSE === 1) { sample.draw(whole, 0, 0, width, height, 0, 0, WHOLE.width, WHOLE.height); const { data } = whole.getImageData(0, 0, WHOLE.width, WHOLE.height); looks.push(greyOf(data)); if (!places.length) countLight(scene(data, WHOLE), piece); }
           for (const [i, place] of places.entries()) { sample.draw(canvas, place.x, 0, place.width, height, 0, 0, WINDOW.width, WINDOW.height); const { data } = canvas.getImageData(0, 0, WINDOW.width, WINDOW.height); names.add(data, i); if (!wide && !i) countLight(scene(data, WINDOW), piece); }
         } finally { sample.close(); }
+        const now = performance.now();
+        if (now - told > 500) { told = now; post({ progress: at }); }
       }
       if (!wide) for (const [i, { start }] of order.entries()) { const grade = gradeOf(counts[i]); if (grade) light.push({ start, grade }); }
     }

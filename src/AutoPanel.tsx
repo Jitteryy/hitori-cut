@@ -64,7 +64,8 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
   useEffect(()=>()=>{if(past)URL.revokeObjectURL(past.url);},[past]);
   // Whoever watches an earlier reel of a series is not interrupted by the next one.
   useEffect(()=>{if(reel&&!(series&&series.total!==1))setPast(null);},[reel?.id]);
-  function change(wanted:Kit,note=''){try{const next=changedKit(kit,wanted);writeKit(next);setKit(next);setTrouble(note);}catch(error){setTrouble(messageOf(error));}}
+  /** `before` is what the wish was built on. */
+  function change(wanted:Kit,note='',before=kit){try{const next=changedKit(before,wanted);writeKit(next);setKit(next);setTrouble(note);}catch(error){setTrouble(messageOf(error));}}
   // While only the sound is made again, the reel stays on the screen.
   const busy=!!job||blocked||opening,work=job?.mode==='sound'?null:job;
   function start(task:()=>Promise<boolean>){if(busy)return;setTrouble('');setPast(null);setPage('reel');void task();}
@@ -249,9 +250,9 @@ function Setup({kit,lost,lack,blocked,dropped,onReady}:{kit:Kit;lost:string;lack
 }
 
 /** Everything that is heard. With a finished reel the volumes change that reel and stay for the next ones. */
-function Sound({kit,voice,busy,reel,job,blocked,work,onChange}:{kit:Kit;voice:VoiceKit;busy:boolean;reel:Reel|null;job:Job|null;blocked:boolean;work:ReturnType<typeof useSoundWork>;onChange:(kit:Kit)=>void}){
+function Sound({kit,voice,busy,reel,job,blocked,work,onChange}:{kit:Kit;voice:VoiceKit;busy:boolean;reel:Reel|null;job:Job|null;blocked:boolean;work:ReturnType<typeof useSoundWork>;onChange:(kit:Kit,note?:string,before?:Kit)=>void}){
   return <>
-    {reel?.sound?<ReelSound sound={reel.sound} job={job} kit={kit} disabled={blocked||!!job&&job.mode!=='sound'} onKit={onChange}/>:<fieldset disabled={busy}><SoundSettings kit={kit} onKit={onChange}/></fieldset>}
+    {reel?.sound?<ReelSound sound={reel.sound} job={job} kit={kit} disabled={blocked||!!job&&job.mode!=='sound'} onKit={next=>onChange(next,'',readKit())}/>:<fieldset disabled={busy}><SoundSettings kit={kit} onKit={onChange}/></fieldset>}
     <Voices kit={kit} next={voice.soundId} heard={reel?.voice.soundId} busy={busy} work={work} onKit={onChange}/>
   </>;
 }

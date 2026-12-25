@@ -216,6 +216,9 @@ export type ClipCommandOptions = {
   edges?: { start: boolean; end: boolean };
 };
 
+/** Sound that begins later than its picture waits in silence for its own time instead of moving to the start. */
+const ON_TIME = 'aresample=48000:async=1:first_pts=0';
+
 const EDGE_SECONDS = .01;
 function edgeFades(edges: ClipCommandOptions['edges'], seconds: number): string {
   if (!edges || seconds < EDGE_SECONDS * 4) return '';
@@ -232,8 +235,8 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
   if(opacity>0)args.push('-loop','1','-framerate',String(settings.fps),'-i',options.logoPath!);
   const full = settings.keepFullVideo === true;
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
-  const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]aresample=48000,` +
-    `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`;
+  const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]${ON_TIME},` +
+    `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`;
   let video=buildVideoFilter(settings,frames,options.contentFrames,options.sourceRatio===undefined?undefined:{sourceRatio:options.sourceRatio,from:segment.start,punch:segment.punch});
   // Without the graphics card the light of the scene is still corrected.
   if(segment.grade)video=video.replace(/format=yuv420p,setsar=1\[v\]$/,`format=yuv420p,${gradeLut(segment.grade)},setsar=1[v]`);
@@ -277,8 +280,8 @@ export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoB
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push('-filter_complex_threads', '1', '-filter_complex',
-    `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]aresample=48000,aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,` +
-    `asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`,
+    `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]${ON_TIME},aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,` +
+    `apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`,
     '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2',
     '-t', duration, '-map_metadata', '-1', outputPath);
   return args;

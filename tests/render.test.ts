@@ -487,3 +487,12 @@ test('another sound for a finished video copies the picture and takes nothing of
   assert.equal(args[args.length - 1], '/resound.mp4');
   assert.throws(() => buildSoundCommand({ videoPath: 'a', soundPath: 'b', outputPath: 'c', duration: NaN }));
 });
+
+test('sound that begins later than its picture keeps its own time in both encoders', () => {
+  const opts = { inputPath: 'rendered', outputPath: 'out', segment: segment({ start: 0, duration: 2 }), settings: settings({ keepFullVideo: true }), frames: 120, hasAudio: true };
+  for (const args of [buildClipCommand(opts), buildNativeClipCommand({ ...opts, originalAudioPath: 'original' })]) {
+    const sound = option(args, '-filter_complex')!.split(';').at(-1)!;
+    assert.match(sound, /^\[[01]:a:0\]aresample=48000:async=1:first_pts=0,/);
+    assert.doesNotMatch(sound, /asetpts/);
+  }
+});

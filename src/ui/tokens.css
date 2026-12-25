@@ -1,0 +1,41 @@
+/* One set of values for the whole site. No other file names a colour, a size of type or a shadow. */
+@font-face{font-family:Onest;src:url(/fonts/onest-cyrillic.woff2) format('woff2');font-weight:100 900;font-display:swap;unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Onest;src:url(/fonts/onest-latin.woff2) format('woff2');font-weight:100 900;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Martian Mono';src:url(/fonts/martian-mono-latin.woff2) format('woff2');font-weight:100 800;font-stretch:75% 112.5%;font-display:swap}
+@font-face{font-family:Unbounded;src:url(/fonts/unbounded-900-cyrillic.woff2) format('woff2');font-weight:900;font-display:swap;unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Unbounded;src:url(/fonts/unbounded-900-latin.woff2) format('woff2');font-weight:900;font-display:swap;unicode-range:U+0000-00FF,U+2000-206F}
+
+/* The letters burnt into the videos. The renderer draws them on a canvas and stops when these two are missing. */
+@font-face{font-family:Manrope;font-style:normal;font-weight:400 800;font-display:swap;src:url('/fonts/manrope-cyrillic.woff2') format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Manrope;font-style:normal;font-weight:400 800;font-display:swap;src:url('/fonts/manrope-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Unbounded Captions";font-style:normal;font-weight:900;src:url('/fonts/unbounded-900-cyrillic.woff2') format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"Unbounded Captions";font-style:normal;font-weight:900;src:url('/fonts/unbounded-900-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
+:root{
+  color-scheme:dark;
+  /* Graphite without a tint: only the footage and the tracks have colour. */
+  --stage:#0b0b0c;--app:#131314;--panel:#1a1a1c;--raise:#232326;--lift:#2e2e32;--edge:#29292c;--edge-strong:#3b3b41;
+  --text:#ededee;--text-2:#a9a9b0;--text-3:#85858d;
+  --solid:#f4f4f5;--on-solid:#111112;--solid-hover:#ffffff;
+  /* Cyan is the accent of the captions and of the channel. Here it means: playing, chosen, in work. */
+  --signal:#35cbe6;--signal-soft:rgba(53,203,230,.14);--signal-text:#6adcf0;
+  --good:#58c48a;--good-soft:rgba(88,196,138,.13);--warn:#e7a94a;--warn-soft:rgba(231,169,74,.12);--bad:#f0746a;--bad-soft:rgba(239,106,94,.13);
+  /* Tracks: the sort of material is known by its colour. */
+  --t-voice:#173a43;--t-voice-line:#4fb6cb;--t-shots:#3b2b13;--t-shots-line:#e2a648;--t-music:#1b3626;--t-music-line:#59ad7e;--t-words:#2c2c31;--t-video:#232326;
+  --f1:11px;--f2:12.5px;--f3:13.5px;--f4:16px;--f5:21px;--f6:30px;
+  --r1:5px;--r2:8px;--r3:12px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:40px;
+  --pop:0 24px 60px -16px rgba(0,0,0,.7),0 0 0 1px var(--edge-strong);
+  --ease:cubic-bezier(.2,.7,.2,1);--quick:.14s;--calm:.28s;
+  --sans:Onest,system-ui,-apple-system,'Segoe UI',sans-serif;--mono:'Martian Mono',ui-monospace,Consolas,monospace;
+  --bar:52px;--rail:72px;
+}
+:root[data-theme=day]{
+  color-scheme:light;
+  --stage:#dcdcdf;--app:#f0f0f2;--panel:#ffffff;--raise:#e6e6ea;--lift:#d9d9de;--edge:#dadade;--edge-strong:#bfbfc6;
+  --text:#17171a;--text-2:#55555d;--text-3:#6c6c75;
+  --solid:#19191b;--on-solid:#fafafa;--solid-hover:#000000;
+  --signal:#0a93b0;--signal-soft:rgba(10,147,176,.13);--signal-text:#066f86;
+  --good:#1f8a53;--good-soft:rgba(31,138,83,.12);--warn:#96600a;--warn-soft:rgba(190,124,20,.14);--bad:#c03a2f;--bad-soft:rgba(192,58,47,.1);
+  --t-voice:#c5e6ed;--t-voice-line:#1b8aa1;--t-shots:#f3e1c0;--t-shots-line:#a96b0c;--t-music:#cbe8d7;--t-music-line:#2a7f4f;--t-words:#dcdce2;--t-video:#d3d3d9;
+  --pop:0 24px 50px -18px rgba(0,0,0,.3),0 0 0 1px var(--edge-strong);
+}

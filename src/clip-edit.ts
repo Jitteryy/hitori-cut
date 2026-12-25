@@ -1,5 +1,6 @@
 import type {Segment,VideoSource} from './contracts';
 import {validateEditedVideo,MAX_VIDEO_PIECES} from './full-video';
+import {sameGrade} from './grade';
 
 type Source=Pick<VideoSource,'id'|'duration'>;
 export type Edge='left'|'right';
@@ -12,7 +13,7 @@ export function continuousFootage(segments:readonly Segment[]):Segment[]{
   const result:Segment[]=[];
   for(const piece of segments){
     const prev=result.at(-1);
-    if(prev&&prev.sourceId===piece.sourceId&&Math.abs(prev.start+prev.duration-piece.start)<1e-10&&prev.punch?.at===piece.punch?.at&&prev.punch?.scale===piece.punch?.scale){
+    if(prev&&prev.sourceId===piece.sourceId&&Math.abs(prev.start+prev.duration-piece.start)<1e-10&&prev.punch?.at===piece.punch?.at&&prev.punch?.scale===piece.punch?.scale&&sameGrade(prev.grade,piece.grade)){
       result[result.length-1]={...prev,duration:piece.start+piece.duration-prev.start};
     }else result.push(piece);
   }

@@ -1,4 +1,4 @@
-import {memo,useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
+import {memo,useEffect,useLayoutEffect,useRef,useState,type ReactNode,type RefObject} from 'react';
 import {loadSubtitleFont} from './subtitle-font';
 import {forgetSubtitleReplacement,readSubtitleDictionary,rememberSubtitleReplacement} from './subtitle-dictionary';
 import {
@@ -6,8 +6,9 @@ import {
   removeSubtitleReplacement,replaceSubtitleWords,resetSubtitleWord,subtitleReplacementMatches,subtitleTokenKey,
   subtitlePoseAt,type CaptionStyle,type SubtitlePose,type SubtitleReplacement,type SubtitleWord,type VoiceSubtitles,
 } from './subtitles';
-import {clock} from './project';
-import './subtitles.css';
+import {Toggle} from './StudioControls';
+import {Glyph} from './ui/Glyph';
+import {timecode} from './ui/Monitor';
 
 export const SubtitlePreview=memo(function SubtitlePreview({words,width,height,position,playing,time,look}:{
   words:readonly SubtitleWord[];width:number;height:number;position:RefObject<number>;playing:boolean;time:number;look?:CaptionStyle;
@@ -41,15 +42,14 @@ function SubtitleWordEdit({track,index,disabled,onChange}:SubtitleEditProps&{ind
   const text=value.trim(), recognized=recognizedSubtitleText(word);
   const canEdit=isSubtitleToken(text)&&text!==word.text;
   const canReplace=canReplaceSubtitleWords(track,index,text);
-  return <form onSubmit={e=>{e.preventDefault();if(canEdit&&!disabled)onChange(editSubtitleWord(track,index,text));}}>
-    <label>Исправление<input disabled={disabled} value={value} maxLength={96} onChange={e=>setValue(e.target.value)} autoComplete="off"/></label>
-    {word.recognizedText!==undefined&&<p className="voice-subtitle-original">Модель распознала: <strong>{recognized}</strong></p>}
-    <div className="voice-subtitle-edit-actions">
-      <button type="submit" disabled={disabled||!canEdit}>Только здесь</button>
-      <button type="button" disabled={disabled||!canReplace} onClick={()=>onChange(replaceSubtitleWords(track,index,text))}>Во всей озвучке{canReplace&&` (${subtitleReplacementMatches(track,index)})`}</button>
+  return <form className="voice-word" onSubmit={e=>{e.preventDefault();if(canEdit&&!disabled)onChange(editSubtitleWord(track,index,text));}}>
+    <label className="field"><span>Слово на {timecode(word.start)}</span><input disabled={disabled} value={value} maxLength={96} onChange={e=>setValue(e.target.value)} autoComplete="off"/></label>
+    <div className="pair">
+      <button type="submit" className="btn" disabled={disabled||!canEdit}>Только здесь</button>
+      <button type="button" className="btn" disabled={disabled||!canReplace} title="Заменит все такие слова и запомнит замену для повторного распознавания" onClick={()=>onChange(replaceSubtitleWords(track,index,text))}>Везде{canReplace&&` (${subtitleReplacementMatches(track,index)})`}</button>
     </div>
-    <label className="voice-subtitle-accent"><input type="checkbox" checked={!!word.accent} disabled={disabled} onChange={e=>{const accent=e.target.checked;onChange({...track,words:track.words.map((w,i)=>{if(i!==index)return w;const {accent:_old,...plain}=w;return accent?{...plain,accent}:plain;})});}}/>Выделить цветом</label>
-    {word.manual&&<button type="button" className="text-button voice-subtitle-reset" disabled={disabled} onClick={()=>onChange(resetSubtitleWord(track,index))}>Сбросить правку слова</button>}
+    <Toggle name="Выделить цветом" on={!!word.accent} disabled={disabled} onChange={accent=>onChange({...track,words:track.words.map((w,i)=>{if(i!==index)return w;const {accent:_old,...plain}=w;return accent?{...plain,accent}:plain;})})}/>
+    {word.manual&&<div><button type="button" className="text-button" disabled={disabled} onClick={()=>onChange(resetSubtitleWord(track,index))}>Вернуть «{recognized}»</button></div>}
   </form>;
 }
 
@@ -59,31 +59,27 @@ function SubtitleEditor({track,disabled,onChange,saved,onRemember}:SubtitleEditP
   const [selected,setSelected]=useState(0);
   const index=Math.min(selected,track.words.length-1), word=track.words[index];
   if(!word)return null;
-  return <div className="voice-subtitle-editor">
-    <label>Слово в озвучке<select disabled={disabled} value={index} onChange={e=>setSelected(Number(e.target.value))}>{track.words.map((w,i)=><option key={i} value={i}>{clock(w.start,true)} · {w.text}</option>)}</select></label>
+  return <>
+    <div className="word-list" role="group" aria-label="Слова в озвучке">{track.words.map((w,i)=><button type="button" key={i} title={timecode(w.start)} aria-pressed={i===index} data-accent={w.accent} disabled={disabled} onClick={()=>setSelected(i)}>{w.text}</button>)}</div>
     <SubtitleWordEdit key={JSON.stringify([index,word])} track={track} index={index} disabled={disabled} onChange={onChange}/>
-    <p>«Во всей озвучке» заменяет точные совпадения и запоминает правило для повторного распознавания этой записи. Отдельные правки не меняются.</p>
-    {track.replacements?.length?<details className="voice-subtitle-rules" open>
-      <summary>Правила для этой озвучки ({track.replacements.length})</summary>
+    {track.replacements?.length?<div className="voice-rules">
+      <h3>Замены в этой озвучке</h3>
       <ul>{track.replacements.map(rule=>{
         const {from,to}=rule, stored=saved.find(r=>subtitleTokenKey(r.from)===subtitleTokenKey(from));
         const isSaved=stored?.to===to, full=!stored&&saved.length>=MAX_SUBTITLE_REPLACEMENTS;
-        return <li key={from}>
-          <span>{from} → <strong>{to}</strong></span>
-          <div className="voice-subtitle-rule-actions">
-            <button type="button" className="text-button" disabled={disabled||isSaved||full} onClick={()=>onRemember(rule)}>{isSaved?'Запомнено для новых озвучек':full?'Словарь заполнен':stored?'Обновить для новых озвучек':'Запомнить для новых озвучек'}</button>
-            <button type="button" className="text-button" aria-label={`Удалить правило «${from} → ${to}» для этой озвучки`} disabled={disabled} onClick={()=>onChange(removeSubtitleReplacement(track,from))}>Удалить</button>
-          </div>
+        const note=isSaved?'Запомнено для новых озвучек':full?'Словарь заполнен':stored?'Обновить для новых озвучек':'Запомнить для новых озвучек';
+        return <li key={from}><span>{from} → <strong>{to}</strong></span>
+          <button type="button" className="icon-button" title={note} aria-label={note} aria-pressed={isSaved} disabled={disabled||isSaved||full} onClick={()=>onRemember(rule)}><Glyph name={isSaved?'bookmark-simple-fill':'bookmark-simple'} size={16}/></button>
+          <button type="button" className="icon-button" title="Удалить замену" aria-label={`Удалить правило «${from} → ${to}» для этой озвучки`} disabled={disabled} onClick={()=>onChange(removeSubtitleReplacement(track,from))}><Glyph name="trash" size={16}/></button>
         </li>;
       })}</ul>
-      <p>Запоминай для новых озвучек только те замены, которые подходят и другим записям.</p>
-    </details>:null}
-  </div>;
+    </div>:null}
+  </>;
 }
 
-export function SubtitleControls({track,disabled,progress,problem,onToggle,onRegenerate,onCancel,onChange}:{
+export function SubtitleControls({track,disabled,progress,problem,onToggle,onRegenerate,onCancel,onChange,children}:{
   track?:VoiceSubtitles;disabled:boolean;progress:string;problem:string;
-  onToggle:()=>void;onRegenerate:()=>void;onCancel:()=>void;onChange:(track:VoiceSubtitles)=>void;
+  onToggle:()=>void;onRegenerate:()=>void;onCancel:()=>void;onChange:(track:VoiceSubtitles)=>void;/** The look of the captions. */children?:ReactNode;
 }){
   const [editing,setEditing]=useState(false);
   const [saved,setSaved]=useState(()=>readSubtitleDictionary()),[dictionaryProblem,setDictionaryProblem]=useState('');
@@ -97,18 +93,17 @@ export function SubtitleControls({track,disabled,progress,problem,onToggle,onReg
     catch{setDictionaryProblem('Не удалось изменить словарь. Проверь, разрешено ли хранение данных в браузере.');}
   };
   return <section className="voice-subtitle-tool" aria-label="Субтитры озвучки">
-    <div className="voice-subtitle-bar"><button type="button" className="voice-subtitle-switch" aria-pressed={!!track} disabled={disabled} onClick={()=>{setEditing(false);onToggle();}}><span aria-hidden="true">CC</span>Субтитры{track&&<b aria-hidden="true">✓</b>}</button>
-    {track&&<button type="button" className="text-button" disabled={disabled} onClick={()=>{setEditing(false);onRegenerate();}}>Распознать заново</button>}
-    {track&&<button type="button" className="text-button" disabled={disabled} aria-expanded={editing} onClick={()=>setEditing(!editing)}>Исправить слова</button>}</div>
-    {progress?<div role="status">{progress} <button type="button" className="text-button" onClick={onCancel}>Отменить</button></div>:problem?<p role="alert">{problem}</p>:<p>{track?(track.model?'Включены в просмотр и MP4.':'Это слова от старой модели. Нажми «Распознать заново», чтобы заменить их.'):'При первом распознавании загрузится модель русской речи (225 МБ). Озвучка останется на устройстве.'}</p>}
+    <Toggle name="Субтитры" note={track?(track.model?'По словам твоей озвучки':'Слова от старой модели, лучше распознать заново'):'Распознаю речь здесь же. В первый раз скачаю модель, 225 МБ'} on={!!track} disabled={disabled} onChange={()=>{setEditing(false);onToggle();}}/>
+    {progress&&<div className="voice-working"><p role="status">{progress}</p><progress aria-label="Распознавание"/><button type="button" className="btn" onClick={onCancel}>Остановить</button></div>}
+    {!progress&&problem&&<p className="sound-error" role="alert">{problem}</p>}
+    {track&&!progress&&<div className="pair"><button type="button" className="btn" disabled={disabled} aria-expanded={editing} onClick={()=>setEditing(!editing)}>{editing?'Готово':'Исправить слова'}</button><button type="button" className="btn" disabled={disabled} onClick={()=>{setEditing(false);onRegenerate();}}>Распознать заново</button></div>}
     {editing&&track&&<SubtitleEditor track={track} disabled={disabled} onChange={onChange} saved={saved} onRemember={rule=>updateDictionary(()=>rememberSubtitleReplacement(rule))}/>}
-    {dictionaryProblem&&<p role="alert">{dictionaryProblem}</p>}
-    {!!saved.length&&<details className="voice-subtitle-rules voice-subtitle-dictionary">
-      <summary>Словарь для новых озвучек ({saved.length})</summary>
-      <p>Словарь хранится в этом браузере. Новые озвучки используют его автоматически; удаление правила не меняет уже готовые субтитры.</p>
-      <ul>{saved.map(({from,to})=><li key={from}>
-        <span>{from} → <strong>{to}</strong></span>
-        <button type="button" className="text-button" aria-label={`Удалить правило «${from} → ${to}» из словаря`} disabled={disabled} onClick={()=>updateDictionary(()=>forgetSubtitleReplacement(from))}>Удалить</button>
+    {track&&children}
+    {dictionaryProblem&&<p className="sound-error" role="alert">{dictionaryProblem}</p>}
+    {!!saved.length&&<details className="voice-rules">
+      <summary className="text-button">Словарь для новых озвучек: {saved.length}</summary>
+      <ul>{saved.map(({from,to})=><li key={from}><span>{from} → <strong>{to}</strong></span>
+        <button type="button" className="icon-button" title="Удалить замену" aria-label={`Удалить правило «${from} → ${to}» из словаря`} disabled={disabled} onClick={()=>updateDictionary(()=>forgetSubtitleReplacement(from))}><Glyph name="trash" size={16}/></button>
       </li>)}</ul>
     </details>}
   </section>;

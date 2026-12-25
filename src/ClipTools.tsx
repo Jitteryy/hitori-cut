@@ -1,14 +1,13 @@
 import {useEffect,useLayoutEffect,useRef,useState,type PointerEvent} from 'react';
 import {clipAt,clipSpans,MIN_CLIP,removeClip,splitClip,splitIssue,trimClip,trimIssue,trimLimits,type ClipEdit,type Edge} from './clip-edit';
-import {clock} from './project';
+import {timecode} from './ui/Monitor';
+import {Glyph} from './ui/Glyph';
 import type {Segment,VideoSource} from './contracts';
 
 export type ClipOptions={
   onClipEdit?:(edit:ClipEdit)=>void;
   fps?:number;
   activeEditor?:boolean;
-  onTogglePlay?:()=>void;
-  playing?:boolean;
 };
 type Options=ClipOptions & {
   sources:VideoSource[];segments:Segment[];head:number;locked:boolean;video:boolean;hasMarks:boolean;
@@ -16,10 +15,8 @@ type Options=ClipOptions & {
   from:number;to:number;position:(at:number)=>string;
 };
 type EdgeDrag={pointer:number;edge:Edge;origin:number;x:number;time:number;min:number;max:number;initial:number;scale:number;id:string};
-const paths={split:'M12 2v20M9 5H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h5M15 5h5a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-5',
-  delete:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',left:'M12 4v16M9 7H4v10h5M15 7h5v10h-5M4 7l5 10M9 7 4 17',
-  right:'M12 4v16M9 7H4v10h5M15 7h5v10h-5M15 7l5 10M20 7l-5 10',range:'M7 4H4v16h3M17 4h3v16h-3M8 12h8'};
-function Glyph({name}:{name:keyof typeof paths}){return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>;}
+// Phosphor's arrow to a line: everything between the edge of the clip and the cursor goes away.
+const Trim=({edge}:{edge:Edge})=><svg className="glyph" aria-hidden="true" width="18" height="18" viewBox="0 0 256 256" fill="currentColor"><path transform={edge==='left'?'matrix(-1 0 0 1 256 0)':undefined} d="M224,128a8,8,0,0,1-8,8H91.31l34.35,34.34a8,8,0,0,1-11.32,11.32l-48-48a8,8,0,0,1,0-11.32l48-48a8,8,0,0,1,11.32,11.32L91.31,120H216A8,8,0,0,1,224,128ZM40,32a8,8,0,0,0-8,8V216a8,8,0,0,0,16,0V40A8,8,0,0,0,40,32Z"/></svg>;
 
 /** Clip selection is UI state, never a second timeline. A trim is one commit at pointer-up. */
 export function useClipTools(options:Options){
@@ -46,7 +43,7 @@ export function useClipTools(options:Options){
       const edit=fn();clear();mark(false);choose(edit.selected);expected.current=edit.segments;onClipEdit(edit);say(note);focus();
     }catch(error){say(error instanceof Error?error.message:'Проверь положение курсора.');}
   }
-  function split(){apply(()=>splitClip(sources,segments,head),'Разрезано. Выбери ненужную часть и нажми «Удалить».');}
+  function split(){apply(()=>splitClip(sources,segments,head),'Разрезано. Выбери ненужную часть и нажми Delete.');}
   function remove(){
     if(!selected){say('Сначала нажми на фрагмент видео.');return;}
     apply(()=>removeClip(sources,segments,selected.clip.id),'Фрагмент удалён. Звук остался на месте.');
@@ -121,12 +118,12 @@ export function useClipTools(options:Options){
     {handle('left',left)}{handle('right',right)}
   </>;
   const toolbar=onClipEdit&&video&&<div className="splice-tools" role="group" aria-label="Монтаж фрагментов">
-    <button type="button" className="splice-main" disabled={!enabled||!!issue} title={issue||'Разделить по курсору (Ctrl+B или S)'} aria-keyshortcuts="Control+B Meta+B S" onClick={split}><Glyph name="split"/>Разделить</button>
-    <button type="button" className="splice-remove" disabled={!enabled||!selected||segments.length<2} onClick={remove} aria-keyshortcuts="Delete Backspace" title="Удалить выбранный фрагмент (Delete)"><Glyph name="delete"/>Удалить</button>
-    <button type="button" disabled={!enabled||!!trimProblem.left} onClick={()=>shorten('left')} aria-label="Обрезать начало фрагмента до курсора" title="Обрезать слева до курсора (Q)" aria-keyshortcuts="Q"><Glyph name="left"/><span>Слева</span></button>
-    <button type="button" disabled={!enabled||!!trimProblem.right} onClick={()=>shorten('right')} aria-label="Обрезать конец фрагмента от курсора" title="Обрезать справа от курсора (W)" aria-keyshortcuts="W"><Glyph name="right"/><span>Справа</span></button>
-    <button type="button" disabled={!enabled} className="splice-range" aria-label="Интервал" aria-pressed={marking} onClick={()=>{clear();select(null);mark(!marking);}} title="Протяни по видео, чтобы выбрать интервал"><Glyph name="range"/><span>Интервал</span></button>
+    <button type="button" className="tool" disabled={!enabled||!!issue} title={issue||'Разделить по курсору (Ctrl+B или S)'} aria-keyshortcuts="Control+B Meta+B S" onClick={split}><Glyph name="square-split-horizontal"/><span>Разделить</span></button>
+    <button type="button" className="tool" disabled={!enabled||!selected||segments.length<2} onClick={remove} aria-keyshortcuts="Delete Backspace" title="Удалить выбранный фрагмент (Delete)"><Glyph name="trash"/><span>Удалить</span></button>
+    <button type="button" className="tool" disabled={!enabled||!!trimProblem.left} onClick={()=>shorten('left')} aria-label="Обрезать начало фрагмента до курсора" title="Обрезать слева до курсора (Q)" aria-keyshortcuts="Q"><Trim edge="left"/><span>Слева</span></button>
+    <button type="button" className="tool" disabled={!enabled||!!trimProblem.right} onClick={()=>shorten('right')} aria-label="Обрезать конец фрагмента от курсора" title="Обрезать справа от курсора (W)" aria-keyshortcuts="W"><Trim edge="right"/><span>Справа</span></button>
   </div>;
-  const info=video&&!hasMarks?(pending?`Длина фрагмента: ${(right-left).toFixed(2)} с`:message|| (marking?'Протяни по видео, чтобы выделить интервал.':selected?`Фрагмент ${selected.index+1} из ${segments.length} · ${clock(selected.clip.duration,true)}. Потяни за край для обрезки.`:'Передвинь курсор по видео и нажми «Разделить».')):'';
-  return {select,selected,marking,toolbar,selection,info,jump,dragging:!!pending};
+  const range=onClipEdit&&video&&<button type="button" className="tool splice-range" disabled={!enabled} aria-label="Интервал" aria-pressed={marking} onClick={()=>{clear();select(null);mark(!marking);}} title="Выделить кусок видео мышью (Shift и протянуть)"><Glyph name="selection"/><span>Интервал</span></button>;
+  const info=video&&!hasMarks?(pending?`Длина фрагмента: ${(right-left).toFixed(2)} с`:message|| (marking?'Протяни по видео, чтобы выделить интервал.':selected?`Фрагмент ${selected.index+1} из ${segments.length}, ${timecode(selected.clip.duration)}. Край можно тянуть.`:'')):'';
+  return {select,selected,marking,toolbar,range,stop:()=>mark(false),selection,info,jump,dragging:!!pending};
 }

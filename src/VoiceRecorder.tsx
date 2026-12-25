@@ -1,6 +1,6 @@
-import {useEffect,useId,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {VoiceCapture,VOICE_MAX_SECONDS} from './voice-recorder';
-import './voice-recorder.css';
+import {Glyph} from './ui/Glyph';
 
 export type VoiceRecorderProps={
   disabled:boolean;
@@ -10,16 +10,11 @@ export type VoiceRecorderProps={
 type Phase='idle'|'requesting'|'recording'|'stopping'|'ready'|'saving';
 type Preview={file:File;duration:number;url:string};
 const timer=(seconds:number)=>`${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}`;
-function Icon({kind}:{kind:'mic'|'stop'|'save'|'discard'}){
-  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{kind==='mic'?<><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></>:kind==='stop'?<rect x="5" y="5" width="14" height="14" rx="2"/>:kind==='save'?<><path d="m5 12 4 4L19 6M5 21h14"/></>:<><path d="m7 7 10 10M17 7 7 17"/></>}</svg>;
-}
-
 export default function VoiceRecorder({disabled,onSave,onBusyChange}:VoiceRecorderProps){
   const [phase,setPhase]=useState<Phase>('idle');
   const [duration,setDuration]=useState(0),[peak,setPeak]=useState(0);
   const [preview,setPreview]=useState<Preview|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [discardConfirm,setDiscardConfirm]=useState(false);
-  const noteId=useId();
   const session=useRef<VoiceCapture|null>(null),audio=useRef<HTMLAudioElement>(null);
   const startButton=useRef<HTMLButtonElement>(null),saveButton=useRef<HTMLButtonElement>(null);
   const mounted=useRef(true),busy=useRef(false),url=useRef<string|null>(null);
@@ -89,24 +84,21 @@ export default function VoiceRecorder({disabled,onSave,onBusyChange}:VoiceRecord
     }finally{if(mounted.current)changeBusy(false);}
   }
   const capturing=phase==='requesting'||phase==='recording'||phase==='stopping';
-  return <section className="voice-recorder" aria-label="Запись озвучки" aria-busy={phase==='saving'}>
-    <div className="voice-recorder-heading"><h3><Icon kind="mic"/>Своя озвучка</h3><small>До {VOICE_MAX_SECONDS} секунд</small></div>
-    {phase==='idle'&&<><button ref={startButton} type="button" className="voice-record-start" disabled={disabled} onClick={start} aria-describedby={noteId}><Icon kind="mic"/>Записать с микрофона</button><p id={noteId} className="voice-note">Твой голос, без ИИ. Микрофон включится только по нажатию; запись не отправляется на сервер.</p></>}
+  return <section className="voice-recorder" aria-label="Запись озвучки" aria-busy={phase==='saving'} data-open={phase!=='idle'||undefined}>
+    {phase==='idle'&&<button ref={startButton} type="button" className="btn voice-record-start" disabled={disabled} onClick={start} title={`Микрофон включится только по этой кнопке. До ${VOICE_MAX_SECONDS} секунд, запись остаётся на устройстве`}><Glyph name="microphone"/>Записать голос</button>}
     {capturing&&<>
-      <div className="voice-capture-status"><span className={phase==='recording'?'voice-live-dot':''} aria-hidden="true"/><span role="status">{phase==='requesting'?'Разреши доступ к микрофону…':phase==='stopping'?'Готовлю запись…':'Идёт запись'}</span><time aria-label={'Записано '+Math.floor(duration)+' секунд'}>{timer(duration)} / {timer(VOICE_MAX_SECONDS)}</time></div>
+      <div className="voice-capture-status"><span className={phase==='recording'?'voice-live-dot':undefined} aria-hidden="true"/><span role="status">{phase==='requesting'?'Разреши микрофон в окне браузера':phase==='stopping'?'Готовлю запись…':'Идёт запись'}</span><time aria-label={'Записано '+Math.floor(duration)+' секунд'}>{timer(duration)} / {timer(VOICE_MAX_SECONDS)}</time></div>
       <div className="voice-peak" role="meter" aria-label="Уровень микрофона" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(peak*100)}><span style={{width:`${peak*100}%`}}/></div>
-      <div className="voice-actions">{phase==='recording'&&<button type="button" onClick={stop}><Icon kind="stop"/>Остановить</button>}<button type="button" className="text-button" onClick={discard}><Icon kind="discard"/>{phase==='requesting'?'Отменить запрос':'Отменить запись'}</button></div>
-      {phase==='requesting'?<p className="voice-note">Разреши микрофон в окне браузера. Если отменишь запрос здесь, запись не начнётся даже после разрешения.</p>:phase==='recording'&&<p className="voice-note">Нажми «Остановить», когда закончишь. На {VOICE_MAX_SECONDS}-й секунде запись остановится сама.</p>}
+      <div className="voice-actions">{phase==='recording'&&<button type="button" className="btn" onClick={stop}><Glyph name="stop-fill" size={16}/>Остановить</button>}<button type="button" className="btn plain" onClick={discard}>{phase==='requesting'?'Отменить запрос':'Отменить'}</button></div>
     </>}
-    {preview&&<div className="voice-preview">
-      <p className="voice-preview-title">Твоя запись <time>{timer(preview.duration)}</time></p>
-      <p className="voice-unsaved">Пока не в библиотеке. Прослушай и сохрани, чтобы не потерять.</p>
+    {preview&&<>
+      <p className="voice-preview-title">Твоя запись<time>{timer(preview.duration)}</time></p>
       <audio ref={audio} src={preview.url} controls={!disabled&&phase!=='saving'} preload="metadata" aria-label="Прослушать свою озвучку" aria-disabled={disabled||phase==='saving'} onPlay={event=>{if(disabled||phase==='saving')event.currentTarget.pause();}}/>
-      <div className="voice-actions"><button ref={saveButton} type="button" disabled={disabled||phase==='saving'} onClick={()=>void save()}><Icon kind="save"/>{phase==='saving'?'Сохраняю…':'Сохранить в библиотеку'}</button>{!discardConfirm&&<button type="button" className="text-button" disabled={disabled||phase==='saving'} onClick={()=>setDiscardConfirm(true)}><Icon kind="discard"/>Не сохранять…</button>}</div>
-      {!disabled&&phase!=='saving'&&<a className="voice-download" href={preview.url} download={preview.file.name}>Скачать WAV на устройство</a>}
-      {discardConfirm&&<div className="voice-discard-confirm" role="group" aria-label="Удаление несохранённой записи" onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();cancelDiscard();}}}><p>Удалить эту запись? Восстановить её не получится.</p><div className="voice-actions"><button type="button" autoFocus className="text-button" disabled={disabled||phase==='saving'} onClick={cancelDiscard}>Оставить запись</button><button type="button" disabled={disabled||phase==='saving'} onClick={discard}>Удалить запись</button></div></div>}
-    </div>}
-    {error&&<p className="voice-error" role="alert">{error}</p>}
-    {message&&<p className="voice-message" role="status">{message}</p>}
+      {discardConfirm?<div className="voice-discard-confirm" role="group" aria-label="Удаление несохранённой записи" onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();cancelDiscard();}}}><p>Удалить запись? Вернуть её не получится.</p><div className="voice-actions"><button type="button" autoFocus className="btn" disabled={disabled||phase==='saving'} onClick={cancelDiscard}>Оставить</button><button type="button" className="btn danger" disabled={disabled||phase==='saving'} onClick={discard}>Удалить</button></div></div>:
+      <div className="voice-actions"><button ref={saveButton} type="button" className="btn" disabled={disabled||phase==='saving'} title="Пока записи нет в библиотеке" onClick={()=>void save()}><Glyph name="check" size={16}/>{phase==='saving'?'Сохраняю…':'Сохранить'}</button><button type="button" className="btn plain" disabled={disabled||phase==='saving'} onClick={()=>setDiscardConfirm(true)}>Удалить</button></div>}
+      {!disabled&&phase!=='saving'&&<a className="text-button voice-download" href={preview.url} download={preview.file.name}>Скачать WAV</a>}
+    </>}
+    {error&&<p className="sound-error" role="alert">{error}</p>}
+    {message&&<p className="sound-message" role="status">{message}</p>}
   </section>;
 }

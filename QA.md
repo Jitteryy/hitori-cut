@@ -2,10 +2,20 @@
 
 ## Automated checks
 
-- 731 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 766 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
+
+## New look, a clearer reel, a whole match (v2.0.0)
+
+**The look.** Every page was rebuilt on one set of colours, sizes and icons (`src/ui`), and 37 old style files are gone. Montage, feed, archive, editor and the YouTube mode were driven in Chrome and looked at in 1920x1080, 1440x900, 1280x720 and 390x844, dark and light: empty, loading, offline, a broken file, working, finished. The desk of the editor fits one screen without scrolling from 1280x720 on. Splitting, trimming, cutting, layering sounds, recording a voice, saving and opening a project and a finished export were clicked through. No real phone was used, only its size in Chrome.
+
+**The reel.** Two reels from the same recordings were made before and after and compared scene by scene. The first scene now begins with the enemy in sight, the words stand below the line of the kill, the invitation is one strip above the fight, and dark scenes can be seen. Sharpness has the limit of the 720 lines most recordings have.
+
+**A whole match.** A recording of 16:27 became a film of 11:50 on the built site (720p, 17 minutes of work on a busy laptop): 5 of 5 kills are called, speech covers 75 % of the time, the longest silence is 2.35 s, 114 lines and none twice. 1080p, a tune and «Как в записи» were not tried with a whole match. Nobody has listened to it.
+
+**A missing encoder file** used to leave the export waiting for ever. Now both files are fetched first, and a missing one is an error in words.
 
 ## The game's small line at the lower edge (v1.28.0)
 

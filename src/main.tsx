@@ -15,7 +15,7 @@ import {previewPosition,stepFrame} from './preview-position';
 import {useMonitorTools} from './MonitorTools';
 import {readDraft,writeDraft,removeDraft} from './draft';
 import type {EditorDraft} from './draft';
-import {PRESETS,applyPreset,strongOpening,inspectMontage} from './montage-tools';
+import {applyPreset,strongOpening,inspectMontage} from './montage-tools';
 import {findSavedSource,reconcileProjectSources} from './relink';
 import {cutVideoRange,fullVideoSegments,validateEditedVideo,validateFullVideo} from './full-video';
 import {keepVideoRange} from './keep-video-range';
@@ -29,8 +29,8 @@ import {BrandPreview,BrandControls} from './BrandOverlay';
 import {IntroTitleControls,IntroTitlePreview} from './IntroTitleControls';
 import {OverlayControls,OverlayPreview} from './OverlayControls';
 import {activeIntroText} from './intro-title';
-import {NewMontage,ExportDock,OpeningReview,TaskProgressPanel} from './EditorStatus';
-import {exportFileName,exportErrorHint,isLivePreviewPatch} from './editor-ui';
+import {EditorNotes,EditorStart,FinishedVideo,OpeningReview,TaskProgressPanel} from './EditorStatus';
+import {exportFileName,isLivePreviewPatch} from './editor-ui';
 import {createSourceUrlPool,prepareSourcePreview} from './source-urls';
 import SoundBackup from './SoundBackup';
 import VideoArchive from './VideoArchive';
@@ -45,35 +45,29 @@ import {audioRanges,audioLength,audioPoint,cutAudioRange} from './audio-timeline
 import PreviewFullscreen from './PreviewFullscreen';
 import AppBoundary from './AppBoundary';
 import {listSounds,loadSound} from './sound-library';
-import './style.css';
-import './studio.css';
-import './editor-workspace.css';
-import './cut-workspace.css';
-import './gallery.css';
-import {DeskLinks,FormatPicker,Shortcuts,ToolIcon,WorkTabs} from './StudioControls';
-import './monitor.css';
-import './studio-desk.css';
-import './afterglow.css';
-import './night.css';
-import './night-inspector.css';
-import './night-tracks.css';
-import './night-collections.css';
-import './night-import.css';
-import './studio-night.css';
-import './splice.css';
-import {ThemeSwitch} from './ThemeSwitch';
+import {FormatPicker,Slider,Toggle,ToolIcon} from './StudioControls';
+import {Glyph} from './ui/Glyph';
+import {timecode} from './ui/Monitor';
+import {InBar,Rail,TopBar,type Page} from './ui/Shell';
+import {Tabs} from './ui/Tabs';
+import './ui/tokens.css';
+import './ui/base.css';
+import './ui/shell.css';
+import './ui/feed.css';
+import './ui/archive.css';
+import './ui/editor.css';
 import {continuousFootage,type ClipEdit} from './clip-edit';
 import {pictureClip,pictureStyle,punchScale} from './picture';
 
 type Source = VideoSource & {thumbnail?:string};
 type Result = {url:string;name:string;size:number;duration:number;width:number;height:number;fps:number;hasLogo:boolean;archiveIssue?:string};
-type StudioTab = 'edit'|'auto'|'import'|'videos';
-const tabHash:Record<StudioTab,string>={edit:'',auto:'#auto',import:'#kuaishou',videos:'#videos'};
-const tabOf=(hash:string)=>(Object.keys(tabHash) as StudioTab[]).find(tab=>tabHash[tab]===hash)??'edit';
+type StudioTab=Page;
+const tabHash:Record<StudioTab,string>={auto:'',edit:'#editor',import:'#feed',videos:'#videos'};
+/** Old links to the feed stay valid. */
+const tabOf=(hash:string)=>(Object.keys(tabHash) as StudioTab[]).find(tab=>tabHash[tab]===hash)??(hash==='#kuaishou'?'import':'auto');
 const reasonNames={audio:'Пик звука',motion:'Движение',manual:'Твоя отметка',fallback:'Черновой выбор'};
 const messageOf=(error:unknown)=>error instanceof Error?error.message:String(error);
 const clamp=(value:number,min:number,max:number)=>Math.min(max,Math.max(min,value));
-const Icon=({name,size=20}:{name:string;size?:number})=><svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{name==='upload'?<><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></>:name==='play'?<path d="m8 4 13 8-13 8z" fill="currentColor" strokeLinejoin="round"/>:name==='cut'?<><path d="M5 5 19 19M5 19 19 5"/><circle cx="5" cy="5" r="3"/><circle cx="5" cy="19" r="3"/></>:name==='download'?<><path d="M12 3v13m-5-5 5 5 5-5M4 18v3h16v-3"/></>:name==='music'?<><path d="M9 17V5l12-2v12M9 8l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/></>:name==='check'?<path d="m5 12 4 4L20 5"/>:name==='flag'?<><path d="M5 22V3m0 0h14l-3 5 3 5H5"/></>:name==='close'?<path d="m6 6 12 12M6 18 18 6"/>:name==='spark'?<><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z"/></>:<><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4z"/></>}</svg>;
 
 async function thumbnail(url:string,signal:AbortSignal):Promise<string|undefined>{
   if(signal.aborted)throw new DOMException('Отменено','AbortError');
@@ -84,8 +78,8 @@ async function thumbnail(url:string,signal:AbortSignal):Promise<string|undefined
     const finish=(data:string|undefined)=>{if(done)return;done=true;cleanup();resolve(data);};
     const abort=()=>{if(done)return;done=true;cleanup();reject(new DOMException('Отменено','AbortError'));};
     const timer=setTimeout(()=>finish(undefined),5000);signal.addEventListener('abort',abort,{once:true});
-    video.onerror=()=>finish(undefined);video.onloadeddata=()=>{try{const canvas=document.createElement('canvas');canvas.width=240;canvas.height=135;canvas.getContext('2d')?.drawImage(video,0,0,240,135);finish(canvas.toDataURL('image/jpeg',.65));}catch{finish(undefined);}};video.src=url;
-  });}finally{video.onloadeddata=null;video.onerror=null;video.removeAttribute('src');video.load();}
+    video.onerror=()=>finish(undefined);video.onloadeddata=()=>{video.currentTime=Math.min(2,(video.duration||0)*.1);};video.onseeked=()=>{try{const canvas=document.createElement('canvas');canvas.width=240;canvas.height=135;canvas.getContext('2d')?.drawImage(video,0,0,240,135);finish(canvas.toDataURL('image/jpeg',.65));}catch{finish(undefined);}};video.src=url;
+  });}finally{video.onloadeddata=null;video.onseeked=null;video.onerror=null;video.removeAttribute('src');video.load();}
 }
 
 async function waitForMedia(media:HTMLMediaElement,eventName:string,ready:()=>boolean,signal:AbortSignal,trigger?:()=>void):Promise<void>{
@@ -134,8 +128,6 @@ function App(){
   const [offlineMessage,setOfflineMessage]=useState('');
   const [pending,setPending]=useState<Project|null>(null);
   const [dragging,setDragging]=useState(false);
-  const [quickOptions,setQuickOptions]=useState(false);
-  const [toolsOpen,setToolsOpen]=useState(false);
   const starting=!sources.length&&!pending;
   const hasFootage=!!sources.length;
   useEffect(()=>{
@@ -343,7 +335,7 @@ function App(){
   useEffect(()=>{
     const hasFiles=(event:DragEvent)=>Array.from(event.dataTransfer?.types||[]).includes('Files');
     const over=(event:DragEvent)=>{if(hasFiles(event))event.preventDefault();};
-    const drop=(event:DragEvent)=>{if(!hasFiles(event))return;const handled=event.defaultPrevented;event.preventDefault();if(handled||busy)return;const files=Array.from(event.dataTransfer?.files||[]);if(tab==='videos'||tab==='auto')return;if(tab==='edit'&&files.length===1&&/\.json$/i.test(files[0].name)){void loadProject(files[0]);return;}if(tab==='edit'&&files.length&&files.every(file=>file.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)))void addFiles(files);else setNotice('Видео можно перетащить в редактор. Аудио добавляй через «Добавить звуки» — файлы останутся в твоей библиотеке.');};
+    const drop=(event:DragEvent)=>{if(!hasFiles(event))return;const handled=event.defaultPrevented;event.preventDefault();if(handled||busy)return;const files=Array.from(event.dataTransfer?.files||[]);if(tab==='videos'||tab==='auto')return;if(tab==='edit'&&files.length===1&&/\.json$/i.test(files[0].name)){void loadProject(files[0]);return;}if(tab==='edit'&&files.length&&files.every(file=>file.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)))void addFiles(files);else setNotice('Сюда можно перетащить видео. Звук добавь на вкладке «Звуки», он останется в списке.');};
     window.addEventListener('dragover',over);window.addEventListener('drop',drop);return()=>{window.removeEventListener('dragover',over);window.removeEventListener('drop',drop);};
   });
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;abortRef.current?.abort();sourceUrls.clear();cancelEncoder();};},[sourceUrls]);
@@ -417,7 +409,7 @@ function App(){
     if(sources.some(s=>s.id===sourceKey(file)))throw new Error('Эта запись уже в проекте. Открой вкладку «Видео».');
     if(!await addFiles([file]))throw new Error('Не удалось подключить запись. Проверь формат и длительность видео.');
     if(full)commandPreview(total,false);
-    setSelectedId(sourceKey(file));setTab('edit');history.replaceState(null,'',location.pathname+location.search);
+    setSelectedId(sourceKey(file));setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
     window.scrollTo({top:0,behavior:'instant'});
   }
   function removeSource(id:string){if(busy)return;stopPreview();const index=sources.findIndex(item=>item.id===id),source=sources[index];if(!source)return;sourceUrls.revoke(source.url);setRemovedSource({source:{...source,url:''},index,kept:timeline.filter(c=>c.sourceId===id),edited});setSources(items=>items.filter(item=>item.id!==id));setSegments(items=>items.filter(item=>item.sourceId!==id));if(!pending&&sources.length===1){setSettings(current=>({...current,videoCuts:false}));setActiveProject(null);}if(selectedId===id)setSelectedId(sources.find(item=>item.id!==id)?.id||null);invalidate();}
@@ -435,7 +427,7 @@ function App(){
     if(sound.id===selectedSoundId||layers.some(layer=>layer.soundId===sound.id))return;
     if(layers.length>=3){setNotice('Уже наложено три звука. Убери один, чтобы добавить другой.');return;}
     updateSettings({soundLayers:[...layers,{soundId:sound.id,name:sound.name,start:0,volume:.3}]});
-    setNotice(`Наложен звук «${sound.name}». Начало и громкость — в разделе «Громкость дорожек».`);
+    setNotice('');
   }
   function rememberSubtitles(track:VoiceSubtitles){
     const cache=subtitleCache.current;cache.delete(track.soundId);cache.set(track.soundId,track);
@@ -472,7 +464,7 @@ function App(){
     setDetached({track:music,id:selectedSoundId,mix:{voiceSubtitles:subtitleTrack,musicStart:settings.musicStart,musicRanges:settings.musicRanges,bpm:settings.bpm,musicVolume:settings.musicVolume}});
     sourceUrls.revoke(music.url);setMusic(null);setSelectedSoundId(null);restoredMusicName.current=null;historyReset.current=true;
     const audio=audioRef.current;if(audio){audio.pause();audio.removeAttribute('src');audio.load();}
-    setSettings(s=>({...s,voiceSubtitles:undefined,bpm:null,musicStart:0,musicRanges:undefined}));setNotice('Звук убран из ролика. Файл остался в «Твоих звуках».');
+    setSettings(s=>({...s,voiceSubtitles:undefined,bpm:null,musicStart:0,musicRanges:undefined}));setNotice('Звук убран из ролика. Файл остался в списке звуков.');
   }
   function restoreDetached(){
     if(!detached||music||busy||pending)return;
@@ -485,7 +477,7 @@ function App(){
     setDetached(null);const url=sourceUrls.create(file);if(music)sourceUrls.revoke(music.url);
     setMusic({file,url,name:sound.name,duration:sound.duration,analysis:null});setSelectedSoundId(sound.id);
     setSettings(current=>({...current,soundLayers:current.soundLayers?.filter(layer=>layer.soundId!==sound.id),voiceSubtitles:current.voiceSubtitles?.soundId===sound.id?current.voiceSubtitles:undefined,musicStart:restoring?Math.min(current.musicStart,Math.max(0,sound.duration-.1)):0,musicRanges:restoring?current.musicRanges:undefined,bpm:restoring?current.bpm:null}));
-    restoredMusicName.current=null;invalidate();setNotice(restoring?'Звук проекта подключён. Начало трека и BPM сохранены.':'Звук выбран. Его можно использовать в любом следующем ролике.');
+    restoredMusicName.current=null;invalidate();setNotice(restoring?'Звук проекта подключён. Начало трека и BPM сохранены.':'');
   }
   async function autoPlan(reanalyze=false,exportAfter=false){
     if(busy||!sources.length)return;if(full){if(exportAfter)await doExport();return;}stopPreview();invalidate();setError('');setNotice('');setJob('analyze');
@@ -551,7 +543,7 @@ function App(){
   async function doExport(){
     if(busy||!valid)return;
     stopPreview();setError('');setNotice('');invalidate();const controller=new AbortController();abortRef.current=controller;
-    try{await encodeMontage(sources,playback,renderSettings,controller);}catch(error){if(controller.signal.aborted)setNotice('Экспорт остановлен. Можно попробовать быстрый пресет 720p / 30 fps.');else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;}
+    try{await encodeMontage(sources,playback,renderSettings,controller);}catch(error){if(controller.signal.aborted)setNotice('Экспорт остановлен. С настройкой «Быстрый» соберу скорее: 720p и 30 fps.');else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;}
   }
   function cancel(){abortRef.current?.abort();if(job==='export')cancelEncoder();setProgress(current=>({...current,message:'Останавливаю…'}));}
   function previewRange(start:number,end:number){
@@ -689,7 +681,7 @@ function App(){
     if(typeof video.requestVideoFrameCallback==='function')decodedFrame=video.requestVideoFrameCallback(start);
     start();return()=>{cancelAnimationFrame(frame);if(decodedFrame!==undefined)video.cancelVideoFrameCallback(decodedFrame);events.forEach(event=>video.removeEventListener(event,start));};
   },[activeSource?.id,settings.fit,settings.format,settings.cutTop,settings.cutBottom]);
-  function openBackups(){if(busy)return;changeTab('edit');requestAnimationFrame(()=>{const details=document.querySelector<HTMLDetailsElement>('.workspace-help');if(details){details.open=true;details.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});}});}
+  function openBackups(){if(busy)return;stopPreview();document.querySelector<HTMLVideoElement>('#montage-output video')?.pause();backups.current?.showModal();}
   async function installOffline(){if(!('serviceWorker' in navigator)){setOfflineMessage('Офлайн-режим недоступен в этом браузере. Скачай исходники и запускай локально.');return;}setOfflineLoading(true);setOfflineMessage('Сохраняю приложение и локальный видеодвижок…');try{const reg=await navigator.serviceWorker.register(import.meta.env.BASE_URL+'sw.js',{scope:import.meta.env.BASE_URL});await reg.update();await Promise.race([new Promise<void>((resolve,reject)=>{if(reg.active&&!reg.installing&&!reg.waiting){resolve();return;}const worker=reg.installing||reg.waiting;if(!worker){reject(new Error('Установка офлайн-версии не началась.'));return;}worker.addEventListener('statechange',()=>{if(worker.state==='activated')resolve();else if(worker.state==='redundant')reject(new Error('Офлайн-версия не сохранилась. Проверь свободное место и интернет.'));});}),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('Загрузка офлайн-версии заняла слишком долго. Попробуй ещё раз при стабильном интернете.')),180000))]);setOffline(true);setOfflineMessage('Приложение сохранено в этом браузере. Браузер может очистить кэш — держи и копию исходников.');if(navigator.storage?.persist)void navigator.storage.persist();}catch(error){setOfflineMessage('Офлайн-копия не сохранена. '+messageOf(error));}finally{setOfflineLoading(false);}}
   function saveProject(){const blob=new Blob([projectText()],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='hitori-cut-project.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice('Проект сохранён. JSON содержит настройки и таймкоды, не сами видео и звуки. Библиотека звуков остаётся в этом браузере; сохрани исходники отдельно.');}
   function showProjects(mode:ShelfMode){
@@ -747,7 +739,7 @@ function App(){
       baseline.current=JSON.stringify(original.project);
       if(draft||draftOffer&&draftOffer.soundId===(saved.music?.id??null)&&JSON.stringify(draftOffer.project)===baseline.current)setDraftOffer(null);
       restoredMusicName.current=null;setActiveProject(saved.info);setError('');
-      setNotice(draft?`Восстановлены правки к проекту «${saved.info.name}».`:`Открыт проект «${saved.info.name}».`);
+      setNotice(draft?'Правки к проекту восстановлены.':'Проект открыт.');
       temp.length=0;window.scrollTo({top:0,behavior:'instant'});return true;
     }finally{
       for(const url of temp)sourceUrls.revoke(url);
@@ -789,7 +781,7 @@ function App(){
     try{cover=await thumbnail(url,new AbortController().signal);}finally{sourceUrls.revoke(url);}
     const info=await saveLocalProject({...reel,cover});
     if(!await openSnapshot(info,undefined,!pending))return;
-    setTab('edit');history.replaceState(null,'',location.pathname+location.search);
+    setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
     setNotice(`Ролик открыт как проект «${info.name}». Двигай склейки, меняй слова и надпись, потом нажми «Скачать MP4».${before?` Прошлый монтаж сохранён как «${before.name}».`:''}`);
   }
   function connectProject(project:Project){
@@ -842,21 +834,26 @@ function App(){
     }catch(error){if(controller.signal.aborted)setNotice('Открытие проекта отменено.');else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;if(projectInput.current)projectInput.current.value='';}
   }
 
-  const recoveryActions=pending&&<div className="cut-recovery" role="region" aria-label="Исходники проекта"><strong>Проект ждёт исходник</strong><p>{missing.map(s=>s.name).join(', ')||'Проверь исходные файлы.'}</p><div>{sources.length>0&&<button className="primary" disabled={busy} onClick={useConnectedFootage}>Монтировать {sources.length===1?'это видео':'открытые видео'}</button>}<button className="quiet" disabled={busy} onClick={()=>fileInput.current?.click()}>Подключить исходник</button></div>{sources.length>0&&<small>При переходе к открытым видео сохраним прежний проект в JSON.</small>}</div>;
-  const cutDock=full&&<div id="player-cut-dock" className="player-cut-dock" tabIndex={-1}>{recoveryActions}<FullVideoTimeline activeEditor={tab==='edit'} onClipEdit={editClip} fps={settings.fps} playing={previewing} onTogglePlay={()=>playMontage()} sources={sources} previewPosition={previewClock} segments={timeline} edited={edited} onSeek={seekTimeline} onCut={removeRange} onKeep={keepRange} onPreviewRange={previewRange} playingRange={transport.playing&&transport.endAt!==null} onCutMusic={removeMusicRange} onTrimMusicTail={()=>removeMusicRange(total,musicDuration,{preview:false})} onDetachMusic={music?detachSound:undefined} onRestoreMusic={!music&&detached?restoreDetached:undefined} musicFile={music?.file} musicRanges={musicEdit.ranges} musicDuration={musicDuration} musicName={music?.name} total={total} checks={checks} busy={busy} blockedReason={pending?'Подключи исходник или выбери открытое видео.':undefined} valid={valid} onExport={()=>void doExport()} canUndo={editHistory.canUndo()} canRedo={editHistory.canRedo()} onUndo={()=>travelHistory('undo')} onRedo={()=>travelHistory('redo')}/></div>;
+  const [bin,setBin]=useState<'edit-clips'|'edit-sounds'>('edit-clips'),[side,setSide]=useState<'edit-frame'|'edit-sound'|'edit-text'|'edit-export'>('edit-frame');
+  const [seenResult,setSeenResult]=useState<Result|null>(null),[layerLengths,setLayerLengths]=useState<Record<string,number|undefined>>({}),backups=useRef<HTMLDialogElement>(null);
+  // The finished file leaves the stage as soon as the montage is played or moved.
+  useEffect(()=>{if(result)setSeenResult(result);},[transport.serial]);
+  const pickSound=()=>{setBin('edit-sounds');requestAnimationFrame(()=>document.querySelector('#desk .bin')?.scrollIntoView({block:'nearest'}));};
+  const recoveryActions=pending&&<div className="cut-recovery" role="region" aria-label="Исходники проекта"><h2>Проект ждёт исходники</h2><p>{missing.map(s=>s.name).join(', ')||'Проверь исходные файлы.'}</p><div>{sources.length>0&&<button type="button" className="btn" disabled={busy} title="Прежний проект сохраню в JSON" onClick={useConnectedFootage}>Монтировать {sources.length===1?'это видео':'открытые видео'}</button>}<button type="button" className="btn solid" disabled={busy} onClick={()=>fileInput.current?.click()}>Подключить исходник</button></div></div>;
+  const draftCard=draftOffer&&<section className="draft-offer" aria-label="Сохранённый черновик"><div><strong>Продолжить прошлый монтаж?</strong><small title={draftOffer.linked?'Подключу файлы сохранённого проекта':'Понадобятся исходные файлы'}>{new Date(draftOffer.savedAt).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}, {draftOffer.project.sources[0]?.name}</small></div><button type="button" className="btn" disabled={busy} onClick={()=>void restoreDraft()}>Восстановить</button><button type="button" className="icon-button" disabled={busy} title="Удалить черновик" aria-label="Удалить черновик" onClick={discardDraft}><Glyph name="trash" size={16}/></button></section>;
+  const removedNote=removedSource&&!sources.some(source=>source.id===removedSource.source.id)&&<div className="removed-source-note" role="status"><span title={removedSource.source.name}>Убрано: {removedSource.source.name}</span><button type="button" className="text-button" disabled={busy||sources.length>=10} onClick={restoreRemovedSource}>Вернуть</button></div>;
+  const stageNotes=<>
+    <EditorNotes error={error} notice={result&&seenResult!==result?'':notice} onError={()=>setError('')} onNotice={()=>setNotice('')}>
+      {draftProblem&&<div className="alert error" role="alert"><Glyph name="warning-circle-fill"/><span>{draftProblem}</span><button type="button" className="text-button" disabled={busy} onClick={discardDraft}>Удалить старый черновик</button></div>}
+    </EditorNotes>
+    {job&&job!=='subtitles'&&<TaskProgressPanel kind={job} progress={progress} onCancel={cancel}/>}
+  </>;
+  const frame=Math.min(Math.ceil(outputTotal*settings.fps),1+Math.floor(previewClock*settings.fps+1e-7)),saved=!draftProblem&&!draftOffer;
+  const cutDock=full&&<div id="player-cut-dock" className="player-cut-dock" tabIndex={-1}><FullVideoTimeline activeEditor={tab==='edit'} onClipEdit={editClip} fps={settings.fps} sources={sources} previewPosition={previewClock} segments={timeline} onSeek={seekTimeline} onCut={removeRange} onKeep={keepRange} onPreviewRange={previewRange} playingRange={transport.playing&&transport.endAt!==null} onCutMusic={removeMusicRange} onTrimMusicTail={()=>removeMusicRange(total,musicDuration,{preview:false})} onDetachMusic={music?detachSound:undefined} onRestoreMusic={!music&&detached?restoreDetached:undefined} musicFile={music?.file} musicRanges={musicEdit.ranges} musicDuration={musicDuration} musicName={music?.name} words={subtitleWords} layers={settings.soundLayers?.map(l=>({...l,length:layerLengths[l.soundId]}))} total={total} checks={checks} busy={busy} blockedReason={pending?'Подключи исходник или выбери открытое видео.':undefined} canUndo={editHistory.canUndo()} canRedo={editHistory.canRedo()} onUndo={()=>travelHistory('undo')} onRedo={()=>travelHistory('redo')}/></div>;
   return <>
-    <a className="skip" href="#workspace">К редактору</a>
-    <header className="app-header">
-      <a className="wordmark" href={import.meta.env.BASE_URL} onClick={event=>{if(event.ctrlKey||event.metaKey||event.shiftKey)return;event.preventDefault();changeTab('edit');}}>
-        <img src={import.meta.env.BASE_URL+'icon.svg'} width="36" height="36" alt=""/><span>HITORI <b>CUT</b></span>
-      </a>
-      <div className="header-actions">
-        <ThemeSwitch/>
-        <button className="quiet" onClick={installOffline} disabled={offlineLoading||busy} title={offline?'Обновить офлайн-копию':'Сохранить редактор для работы без интернета'}><ToolIcon name={offline?'check':'offline'}/><span className="header-wide-label">{offlineLoading?'Сохраняю…':offline?'Обновить офлайн':'Сохранить офлайн'}</span><span className="header-compact-label">Офлайн</span></button>
-        <button className="quiet copies-button" onClick={openBackups} disabled={busy}><ToolIcon name="backup"/><span className="header-wide-label">Мои копии</span><span className="header-compact-label">Копии</span></button>
-      </div>
-    </header>
-    <WorkTabs tab={tab} select={changeTab} disabled={busy} job={filmJob??autoJob}/>
+    <a className="skip" href="#workspace">К содержимому</a>
+    <TopBar home={()=>changeTab('auto')}/>
+    <Rail page={tab} select={changeTab} disabled={busy} job={filmJob??autoJob} offline={offline} saving={offlineLoading} onOffline={()=>void installOffline()} onBackups={openBackups}/>
     <main id="workspace">
       {offlineMessage&&<p className="offline-status" role="status"><ToolIcon name="offline"/>{offlineMessage}<button className="dismiss-tool" aria-label="Закрыть статус офлайн-копии" onClick={()=>setOfflineMessage('')}><ToolIcon name="close"/></button></p>}
       <div id="videos-panel" role="tabpanel" aria-labelledby="tab-videos" hidden={tab!=='videos'}>{tab==='videos'&&<VideoArchive onBusyChange={setArchiveBusy} onUseInEditor={useArchiveVideo} onOpenEditor={()=>changeTab('edit')}/>}</div>
@@ -877,93 +874,119 @@ function App(){
             commandPreview(offset+(at<0?0:reviewAt-timeline[index].start),false);
           }else if(full)commandPreview(total+reviewAt,false);
           else setSelectedId(sourceKey(files[0]));
-          setTab('edit');history.replaceState(null,'',location.pathname+location.search);
+          setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
           requestAnimationFrame(()=>document.querySelector('#edit-panel .preview-panel')?.scrollIntoView({block:'start'}));
           return;
         }
-        setDetached(null);if(separate){stopPreview();invalidate();historyReset.current=true;restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');history.replaceState(null,'',location.pathname+location.search);}}/></div>
-      <div id="edit-panel" className={starting?'studio-start':'cut-workspace-open'} role="tabpanel" aria-labelledby="tab-edit" hidden={tab!=='edit'}>
-      {starting?
-        <NewMontage busy={busy} onAuto={()=>startAuto()} onFilm={()=>{showMontage('film');changeTab('auto');}} onAdd={()=>fileInput.current?.click()} onOpen={()=>showProjects('open')} onImport={()=>changeTab('import')} onArchive={()=>changeTab('videos')}/>:
-        <div className="page-title">
-          <div className="desk-identity"><h1 title={activeProject?.name}>{activeProject?.name??'Видеоредактор'}</h1><span>{pending?'Подключи исходники':`${clock(outputTotal,true)} · ${settings.resolution}p · ${settings.fps} fps`}</span></div>
-          <div className="project-actions">
-            {full&&sources.length>0&&<button className="quiet scissors" onClick={()=>{const dock=document.getElementById('player-cut-dock');dock?.focus({preventScroll:true});dock?.scrollIntoView({block:'center'});}}><ToolIcon name="cut"/>Ножницы</button>}
-            <button className="quiet" disabled={busy||!sources.length||!!pending} title="Собрать из этих записей готовый ролик с твоей озвучкой. Этот монтаж не изменится" onClick={()=>startAuto(sources.map(s=>({file:s.file})))}><ToolIcon name="auto"/>Автомонтаж</button>
-            <button className="quiet" disabled={busy} onClick={()=>showProjects('open')}>Открыть проект</button>
-            <button className="quiet" disabled={busy||!sources.length} onClick={()=>showProjects('save')}>Сохранить проект</button>
-          </div>
-        </div>}
+        setDetached(null);if(separate){stopPreview();invalidate();historyReset.current=true;restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);}}/></div>
+      <div id="edit-panel" role="tabpanel" aria-labelledby="tab-edit" hidden={tab!=='edit'}
+        onDragOver={event=>{if(!busy&&event.dataTransfer.types.includes('Files'))setDragging(true);}} onDragLeave={event=>{if(!(event.relatedTarget instanceof Node&&event.currentTarget.contains(event.relatedTarget)))setDragging(false);}} onDrop={()=>setDragging(false)}>
+      {tab==='edit'&&!starting&&<>
+        <InBar side="left"><h1 className="bar-title" title={activeProject?.name}>{activeProject?.name??'Новый монтаж'}</h1><p className="bar-note" role="status" data-warn={!saved||undefined}><Glyph name={saved?'check':'warning-circle'} size={15}/><span>{draftProblem?'Черновик не сохраняется':draftOffer?'Автосохранение ждёт ответа про прошлый монтаж':(draftStatus||'Автосохранение включено').replace(' · ',', ')}</span></p></InBar>
+        <InBar side="right">
+          {result&&seenResult===result&&<button type="button" className="btn plain result-again" onClick={()=>{stopPreview();/* after the effect that puts it away */setTimeout(()=>setSeenResult(null));}}><Glyph name="check-circle-fill"/><span>MP4 готов</span></button>}
+          <button type="button" className="btn plain desk-key" disabled={busy} title="Открыть проект" aria-label="Открыть проект" onClick={()=>showProjects('open')}><Glyph name="folder-open"/><span>Открыть</span></button>
+          <button type="button" className="btn plain desk-key" disabled={busy||!sources.length} title="Сохранить проект (Ctrl+S)" aria-label="Сохранить проект" onClick={()=>showProjects('save')}><Glyph name="floppy-disk"/><span>Сохранить</span></button>
+          <button type="button" className="btn plain desk-key" disabled={busy||!sources.length||!!pending} title="Собрать из этих записей готовый ролик с твоей озвучкой. Этот монтаж не изменится" aria-label="Автомонтаж" onClick={()=>startAuto(sources.map(s=>({file:s.file})))}><Glyph name="lightning"/><span>Автомонтаж</span></button>
+          {result?<a className="btn solid" href={result.url} download={result.name}><Glyph name="download-simple"/>Скачать MP4</a>:<button type="button" className="btn solid" disabled={busy||!valid} title={valid||busy?'Скачать MP4 (Ctrl+Enter)':checks.find(check=>check.kind==='error')?.message} onClick={()=>void doExport()}><Glyph name="download-simple"/>{job==='export'?`Собираю, ${Math.round(clamp(progress.progress,0,1)*100)}%`:'Скачать MP4'}</button>}
+        </InBar>
+      </>}
+      {starting&&<EditorStart busy={busy} over={dragging} settings={settings} draft={<>{draftCard}{removedNote}</>} onPick={id=>updateSettings(applyPreset(settings,id))} onAdd={()=>fileInput.current?.click()} onOpen={()=>showProjects('open')} onImport={()=>changeTab('import')} onArchive={()=>changeTab('videos')}>{stageNotes}</EditorStart>}
       <ProjectShelf mode={shelf} active={activeProject} busy={busy} starting={starting&&tab==='edit'}
         defaultName={sources[0]?.name.replace(/\.[^.]+$/,'')||'Мой монтаж'} sourceBytes={sources.reduce((n,s)=>n+s.file.size,0)}
         canSave={!pending&&!!sources.length} onSave={storeSnapshot} onRestore={openSnapshot} onCancel={()=>setShelf(null)}
         onBrowse={()=>showProjects('open')} onRemove={id=>{if(activeProject?.id===id)setActiveProject(null);}}
         onJson={()=>{setShelf(null);projectInput.current?.click();}} onDownload={()=>{setShelf(null);saveProject();}}/>
-      {draftOffer&&<section className="draft-offer" aria-label="Сохранённый черновик"><div><strong>Продолжить монтаж?</strong><p>{draftOffer.project.sources[0]?.name} · {new Date(draftOffer.savedAt).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}. {draftOffer.linked?'Правки после сохранения проекта. Попробуем подключить его файлы.':'Подключи исходники, чтобы восстановить склейки и настройки.'}</p></div><div><button className="primary" disabled={busy} onClick={()=>void restoreDraft()}>Восстановить</button><button className="text-button" disabled={busy} onClick={discardDraft}>Удалить черновик</button></div></section>}
-      {starting?<section className="start-formats" aria-label="Быстрый старт">
-        <div><h2>Формат ролика</h2><span>Можно изменить в редакторе</span></div>
-        <FormatPicker settings={settings} disabled={busy} onPick={id=>updateSettings(applyPreset(settings,id))}/>
-      </section>:<section className="studio-bar" aria-label="Быстрый старт"><div className={'studio-presets'+(quickOptions?' expanded':'')}><span>Формат ролика</span><button type="button" className="quick-settings-toggle" disabled={busy} aria-expanded={quickOptions} aria-controls="quick-output-options" onClick={()=>setQuickOptions(value=>!value)}>Формат и качество <span>{settings.resolution}p · {settings.fps} fps {quickOptions?'⌃':'⌄'}</span></button><div id="quick-output-options">{PRESETS.map(preset=><button key={preset.id} disabled={busy} aria-pressed={Object.entries(preset.patch).every(([key,value])=>settings[key as keyof EditSettings]===value)} title={preset.description} onClick={()=>{updateSettings(applyPreset(settings,preset.id));setQuickOptions(false);}}>{preset.name}</button>)}</div></div><div className="studio-onepass">{full?<div className="studio-full-note"><Icon name="check" size={22}/><span><strong>Исходники не меняются</strong><small>Вырезание применяется только в монтаже</small></span></div>:<button className="primary" disabled={busy||(full?!valid:!sources.length||total<settings.duration)} onClick={()=>full?void doExport():void autoPlan(false,true)}><Icon name="download" size={18}/>{full?'Сохранить видео целиком':'Собрать черновик MP4'}</button>}</div></section>}
-      <div className="studio-status">
-        {starting&&<button className="show-tools" aria-controls="desk" aria-expanded={toolsOpen} onClick={()=>setToolsOpen(!toolsOpen)}><ToolIcon name="adjust"/>{toolsOpen?'Скрыть инструменты':'Все инструменты'}<ToolIcon name="fold" size={14}/></button>}
-        <span role="status" className={draftProblem||(!starting&&draftOffer)?'draft-warning':undefined}><ToolIcon name="shield" size={16}/>{draftProblem||(starting?'Монтаж на устройстве':draftOffer?'Автосохранение приостановлено':draftStatus||'Автосохранение включено')}</span>
-        {draftProblem&&<button className="text-button" disabled={busy} onClick={discardDraft}>Удалить старый черновик</button>}
-        <Shortcuts disabled={busy}/>
-      </div>
-      {!starting&&full&&<DeskLinks focusMode={focusMode} restore={()=>setFocusMode(false)}/>}
-      {starting&&removedSource&&<div className="removed-source-note" role="status"><span>Убрано: <strong>{removedSource.source.name}</strong></span><button className="quiet" disabled={busy} onClick={restoreRemovedSource}>Вернуть</button></div>}
       <input ref={projectInput} type="file" accept=".json,application/json" hidden onChange={event=>void loadProject(event.target.files?.[0])}/>
       <input ref={fileInput} id="video-input" type="file" accept="video/*,.mkv" multiple hidden onChange={event=>void addFiles(event.target.files)}/>
-      {error&&<div className="alert error" role="alert"><div><span>{exportErrorHint(error)||error}</span>{exportErrorHint(error)&&<details className="export-error-details"><summary>Технические подробности</summary><pre>{error}</pre></details>}</div><button className="icon-button" onClick={()=>setError('')} aria-label="Закрыть сообщение об ошибке"><Icon name="close" size={16}/></button></div>}
-      {notice&&<div className="alert notice" role="status"><span>{notice}</span><button className="icon-button" onClick={()=>setNotice('')} aria-label="Закрыть уведомление"><Icon name="close" size={16}/></button></div>}
-      {job&&job!=='subtitles'&&<TaskProgressPanel kind={job} progress={progress} onCancel={cancel}/>}
-      <div id="desk" hidden={starting&&!toolsOpen} className={'workspace-grid'+(focusMode&&activeSource?' monitor-focus':'')}>
-        <aside tabIndex={-1} className="media-bin source-bin" aria-label="Исходные материалы">
-          <div className="panel-title"><h2>Твои записи</h2><span>{sources.length} / 10</span></div>
-          <button className={'dropzone'+(dragging?' dragging':'')} disabled={busy} onClick={()=>fileInput.current?.click()} onDragOver={event=>{event.preventDefault();setDragging(true);}} onDragLeave={()=>setDragging(false)} onDrop={event=>{event.preventDefault();setDragging(false);void addFiles(event.dataTransfer.files);}}><span className="upload-glyph"><Icon name="upload" size={26}/></span><strong>{sources.length?'Добавить записи':'Загрузить геймплей'}</strong><span>или нажми, чтобы выбрать файлы</span><small>До 10 видео · до 5 минут суммарно<br/>MP4 / MOV / WebM · до 1,5 ГБ на файл</small></button>
-          <div className="source-list">{sources.map((source,index)=><div className={'source-row'+(source.id===selectedId?' selected':'')} key={source.id}><button className="source-open" disabled={busy} onClick={()=>{if(full&&!pending){selectSourceForPreview(source.id);return;}stopPreview();setSelectedId(source.id);setSelectedSegment(null);}}><span className="source-thumb" style={source.thumbnail?{backgroundImage:`url(${source.thumbnail})`}:undefined}>{!source.thumbnail&&<Icon name="video"/>}<i>{String(index+1).padStart(2,'0')}</i></span><span className="source-copy"><strong title={source.name}>{source.name}</strong><small>{clock(source.duration)} · {sizeLabel(source.file.size)}</small><em>{full?'Исходная запись':source.candidates.some(item=>item.reason==='manual')?'Есть твои отметки':source.analyzed?'Проанализировано':'Ожидает подбора'}</em></span></button>
-            {full&&!pending&&sources.length>1&&<span className="source-reorder">
-              <button type="button" disabled={busy||!index} aria-label={'Переместить выше: '+source.name} title="Раньше в монтаже" onClick={()=>moveSource(index,-1)}><ToolIcon name="fold" size={16}/></button>
-              <button type="button" disabled={busy||index===sources.length-1} aria-label={'Переместить ниже: '+source.name} title="Позже в монтаже" onClick={()=>moveSource(index,1)}><ToolIcon name="fold" size={16}/></button>
-            </span>}
-            <button className="source-remove icon-button" disabled={busy} onClick={()=>removeSource(source.id)} aria-label={'Убрать '+source.name}><Icon name="close" size={14}/></button></div>)}</div>
-          {!sources.length&&<p className="bin-hint">Добавь оригинальные записи с устройства. Ссылки на ролики — во вкладке Kuaishou.</p>}
-          {!starting&&removedSource&&!sources.some(source=>source.id===removedSource.source.id)&&<div className="removed-source-note" role="status"><span>Убрано: <strong>{removedSource.source.name}</strong></span><button className="quiet" disabled={busy||sources.length>=10} onClick={restoreRemovedSource}>Вернуть</button></div>}
+      <div id="desk" hidden={starting} className="desk edit-desk" data-focus={focusMode&&!!activeSource||undefined} data-over={dragging||undefined}>
+        <aside tabIndex={-1} className="bin" aria-label="Записи и звуки">
+          <Tabs label="Записи и звуки" value={bin} onChange={setBin} tabs={{'edit-clips':'Записи','edit-sounds':'Звуки'}}/>
+          <div className="bin-page source-bin" role="tabpanel" aria-labelledby="side-edit-clips" hidden={bin!=='edit-clips'}>
+            <button type="button" className="btn" disabled={busy||sources.length>=10} title="MP4, MOV, WebM или MKV до 1,5 ГБ. До 10 записей, вместе до 5 минут" onClick={()=>fileInput.current?.click()}><Glyph name="plus"/>Добавить записи</button>
+            {!starting&&draftCard}
+            <ul className="source-list">{sources.map((source,index)=><li className="source-row" key={source.id} data-selected={source.id===selectedId||undefined}>
+              <button type="button" className="source-open" disabled={busy} aria-current={source.id===selectedId||undefined} onClick={()=>selectSourceForPreview(source.id)}><span className="source-thumb" style={source.thumbnail?{backgroundImage:`url(${source.thumbnail})`}:undefined}>{!source.thumbnail&&<Glyph name="film-strip"/>}</span><span className="source-copy"><strong title={source.name}>{source.name}</strong><small>{clock(source.duration)}, {sizeLabel(source.file.size)}</small></span></button>
+              <span className="source-keys">{full&&!pending&&sources.length>1&&<>
+                <button type="button" className="icon-button" disabled={busy||!index} aria-label={'Переместить выше: '+source.name} title="Раньше в монтаже" onClick={()=>moveSource(index,-1)}><Glyph name="arrow-up" size={15}/></button>
+                <button type="button" className="icon-button" disabled={busy||index===sources.length-1} aria-label={'Переместить ниже: '+source.name} title="Позже в монтаже" onClick={()=>moveSource(index,1)}><Glyph name="arrow-down" size={15}/></button></>}
+                <button type="button" className="icon-button" disabled={busy} onClick={()=>removeSource(source.id)} aria-label={'Убрать '+source.name} title="Убрать из монтажа"><Glyph name="x" size={15}/></button></span>
+            </li>)}</ul>
+            {!starting&&removedNote}
+          </div>
+          <div className="bin-page audio-shelf" role="tabpanel" aria-labelledby="side-edit-sounds" hidden={bin!=='edit-sounds'}>
+            <SoundLibrary onLayer={addSoundLayer} layerIds={settings.soundLayers?.map(layer=>layer.soundId)} addLabel="Добавить звук" selectionLabel="В ролике" disabled={busy} active={tab==='edit'&&!starting&&!focusMode&&bin==='edit-sounds'} selectedId={selectedSoundId} currentName={music?.name||null} onSelect={useSavedSound} onRename={sound=>{if(selectedSoundId===sound.id)setMusic(current=>current?{...current,name:sound.name}:current);}} onBusyChange={value=>{if(value)stopPreview();setLibraryBusy(value);}} onListen={stopPreview}/>
+          </div>
         </aside>
-        <aside tabIndex={-1} className="media-bin audio-shelf" aria-label="Свои звуки и музыка">
-          <SoundLibrary onLayer={addSoundLayer} layerIds={settings.soundLayers?.map(layer=>layer.soundId)} selectionTools={music&&selectedSoundId&&<SubtitleControls key={selectedSoundId} track={subtitleTrack} disabled={busy} progress={job==='subtitles'?progress.message:''} problem={subtitleProblem?.id===selectedSoundId?subtitleProblem.text:''} onToggle={()=>void toggleSubtitles()} onRegenerate={()=>void toggleSubtitles(true)} onCancel={cancel} onChange={updateSubtitleTrack}/>} addLabel="Добавить свой звук" selectionLabel="В ролике" disabled={busy} active={tab==='edit'&&(!starting||toolsOpen)&&!focusMode} selectedId={selectedSoundId} currentName={music?.name||null} onSelect={useSavedSound} onRename={sound=>{if(selectedSoundId===sound.id)setMusic(current=>current?{...current,name:sound.name}:current);}} onBusyChange={value=>{if(value)stopPreview();setLibraryBusy(value);}} onListen={stopPreview}/>{music&&<div className="music-controls"><div className="waveform" role="img" aria-label={music.analysis?'Волновая форма музыки':'Музыка добавлена'}>{music.analysis?.waveform.length?music.analysis.waveform.map((value,index)=><i key={index} style={{height:Math.max(2,Math.min(1,value)*32)}}/>):<span>Твой звук · без автоматической нарезки</span>}</div><div className="compact-fields"><label>Начало твоего звука, с<input type="number" min="0" max={Math.max(0,music.duration-.1)} step=".1" value={settings.musicStart} disabled={busy||!!settings.musicRanges} title={settings.musicRanges?'Начало задано вырезками на звуковой дорожке':undefined} onChange={event=>updateSettings({musicStart:clamp(Number(event.target.value)||0,0,Math.max(0,music.duration-.1))})}/></label><button className="text-button" disabled={busy||!!pending} onClick={detachSound}>Убрать звук</button></div>{settings.musicRanges&&<button type="button" className="text-button" disabled={busy} onClick={()=>updateSettings({musicRanges:undefined})}>Вернуть звук без вырезок</button>}{musicDuration<total&&<p className="micro-note">Музыки не хватит до конца: оставшаяся часть будет без неё. Выбери трек длиннее или сдвинь начало.</p>}</div>}
-          <EditorSoundMixer projectFiles={projectLayers} layers={settings.soundLayers} onChange={soundLayers=>updateSettings({soundLayers})} disabled={busy} positionRef={positionRef} serial={transport.serial} playing={tab==='edit'&&previewing&&!pending&&!busy} duration={outputTotal} gameVolume={settings.gameVolume} onGameVolume={gameVolume=>updateSettings({gameVolume})} musicName={music?.name} musicVolume={settings.musicVolume} onMusicVolume={musicVolume=>updateSettings({musicVolume})}/>
+        <section className="stage monitor preview-panel" data-format={settings.format} tabIndex={-1} aria-labelledby="preview-title"><h2 id="preview-title" className="sr-only">{previewing?'Смотрим монтаж':'Предпросмотр'}</h2>
+          <div className="preview-stage">{activeSource?<div className={'video-screen '+settings.fit+' '+settings.format}><canvas ref={canvasRef} width={settings.format==='landscape'?640:360} height={settings.format==='landscape'?360:640} className="blur-backdrop" hidden={settings.fit!=='blur'} aria-hidden="true"/><video ref={videoRef} src={activeSource.url} playsInline disablePictureInPicture={full} controlsList="nofullscreen" preload="metadata" style={picture} onLoadedData={drawBackdrop} onSeeked={drawBackdrop} onError={()=>setError('Браузер не смог открыть эту запись. Попробуй MP4 с H.264.')}/>{full&&<canvas ref={bridgeRef} hidden aria-hidden="true" className="monitor-bridge" style={picture}/>}<BrandPreview settings={settings}/>{introText&&!pending&&(full||previewing)&&<IntroTitlePreview {...outputShape} y={settings.introTitle?.y} text={introText} position={positionRef} time={previewClock} playing={previewing}/>}{!pending&&timeline.length>0&&(full||previewing)&&<OverlayPreview {...outputShape} settings={settings} segments={timeline} duration={outputTotal} position={positionRef} time={previewClock} playing={previewing}/>}{subtitleTrack&&!pending&&(full||previewing)&&<SubtitlePreview {...outputShape} look={settings.captions} words={subtitleWords} position={positionRef} playing={previewing} time={previewClock}/>}{guides.overlay}{canStep&&<button type="button" className="monitor-hit" aria-label={previewing?'Поставить монтаж на паузу':'Воспроизвести монтаж'} disabled={busy} onClick={()=>void playMontage()}/>}</div>:!pending&&<p className="empty-preview">Добавь запись, и она появится здесь.</p>}</div>
+          <div className="transport montage-transport" role="group" aria-label="Управление монтажом">
+            <input aria-label="Перемотка монтажа" type="range" min="0" max={outputTotal||1} step="any" value={previewClock} disabled={busy||!canStep} style={{'--v':`${outputTotal?previewClock/outputTotal*100:0}%`} as React.CSSProperties} onChange={e=>seekTimeline(Number(e.target.value))}/>
+            <div className="timecode transport-time" aria-label="Время"><b>{timecode(previewClock)}</b><span>/ {timecode(outputTotal)}</span>{canStep&&<span className="frame-number" title="Номер кадра в монтаже">кадр {frame}</span>}</div>
+            <div className="transport-keys" aria-label="Воспроизведение" role="group">
+              <button type="button" className="icon-button frame-back" disabled={busy||!canStep||previewClock<=0} title="Предыдущий кадр (Shift ←)" aria-label="Предыдущий кадр" onClick={()=>step(-1)}><Glyph name="caret-down"/></button>
+              <button type="button" className="icon-button play transport-toggle" disabled={busy||!canStep} title={previewing?'Пауза (пробел)':'Смотреть (пробел)'} aria-label={previewing?'Пауза':'Смотреть монтаж'} onClick={()=>void playMontage()}><Glyph name={previewing?'pause-fill':'play-fill'} size={22}/></button>
+              <button type="button" className="icon-button frame-next" disabled={busy||!canStep||previewClock>=outputTotal} title="Следующий кадр (Shift →)" aria-label="Следующий кадр" onClick={()=>step(1)}><Glyph name="caret-down"/></button>
+            </div>
+            <div className="transport-end" role="group" aria-label="Вид">{activeSource&&<>{guides.buttons}<i className="cut-rule"/>
+              <button type="button" className="icon-button focus-toggle" aria-pressed={focusMode} aria-label={focusMode?'Вернуть панели':'Фокус'} title={focusMode?'Вернуть панели (Esc)':'Спрятать панели'} onClick={()=>setFocusMode(!focusMode)}><Glyph name="sidebar-simple"/></button>
+              <PreviewFullscreen disabled={busy} target={()=>videoRef.current?.closest<HTMLElement>('.preview-panel')||null}/></>}</div>
+          </div>
+          {(guides.hint||holdMusic&&previewClock>=total&&previewClock<outputTotal)&&<p className="stage-hint" role="status">{holdMusic&&previewClock>=total&&previewClock<outputTotal?'Видео кончилось, звук доигрывает на последнем кадре.':guides.hint}</p>}
+          {recoveryActions}{!starting&&stageNotes}
+          {result&&<FinishedVideo result={result} busy={busy} hidden={seenResult===result} onVideos={()=>changeTab('videos')} onBack={()=>{setNotice('');setSeenResult(result);}}/>}
+          <audio ref={audioRef} hidden/><p className="sr-only" aria-live="polite">{previewing?'Воспроизводится монтаж':''}</p>
+        </section>
+        <aside className="inspector settings-panel" tabIndex={-1} aria-label="Настройки видео">
+          <Tabs label="Настройки видео" value={side} onChange={setSide} tabs={{'edit-frame':'Кадр','edit-sound':'Звук','edit-text':'Надписи','edit-export':'Экспорт'}}/>
+          <div className="inspector-page" role="tabpanel" aria-labelledby="side-edit-frame" hidden={side!=='edit-frame'}><fieldset disabled={busy}>
+            <section>
+              <div className="field"><span>Формат</span><div className="switch wide" id="format" role="group" aria-label="Формат">{([['vertical','9:16, ТикТок'],['landscape','16:9, YouTube']] as const).map(([format,name])=><button type="button" key={format} aria-pressed={settings.format===format} onClick={()=>{if(settings.format!==format)updateSettings({format});}}>{name}</button>)}</div></div>
+              <label className="field" htmlFor="fit"><span>Как вписать запись</span><select id="fit" value={settings.fit} onChange={event=>updateSettings({fit:event.target.value as EditSettings['fit']})}><option value="blur">Весь кадр и размытый фон</option><option value="crop">Заполнить экран, края обрежу</option><option value="contain">Весь кадр и чёрные поля</option></select></label>
+              {settings.fit==='blur'&&settings.pictureShape!==undefined&&sourceShape>outputShape.width/outputShape.height+.02&&<Slider name="Сколько видно по ширине" said={Math.round(Math.min(1,settings.pictureShape/sourceShape)*100)+'%'} min={outputShape.width/outputShape.height} max={sourceShape} step={.005} value={Math.min(sourceShape,settings.pictureShape)} onChange={pictureShape=>updateSettings({pictureShape})}/>}
+              {(settings.fit==='crop'||settings.fit==='blur'&&settings.pictureShape!==undefined&&sourceShape>outputShape.width/outputShape.height+.02)&&<Slider name="Центр кадра" said={Math.round(settings.cropX*100)+'%'} min={0} max={1} step={.01} value={settings.cropX} onChange={cropX=>updateSettings({cropX})}/>}
+            </section>
+            {full&&activeSource&&<section><h3>Срезать лишнее</h3>
+              <Slider name="Сверху" title="Чужой канал или название чужого чита" said={Math.round((settings.cutTop??0)*100)+'%'} min={0} max={Math.max(.25,settings.cutTop??0)} step={.005} value={settings.cutTop??0} onChange={cut=>updateSettings({cutTop:cut||undefined})}/>
+              <Slider name="Снизу" title="Версия игры, дата и пинг" said={Math.round((settings.cutBottom??0)*100)+'%'} min={0} max={Math.max(.25,settings.cutBottom??0)} step={.001} value={settings.cutBottom??0} onChange={cut=>updateSettings({cutBottom:cut||undefined})}/></section>}
+            <BrandControls settings={settings} onChange={updateSettings}/>
+          </fieldset></div>
+          <div className="inspector-page" role="tabpanel" aria-labelledby="side-edit-sound" hidden={side!=='edit-sound'}>
+            <section className="music-controls"><h3>Озвучка или музыка</h3>
+              {music?<><div className="layer-name"><strong title={music.name}>{music.name}</strong><button type="button" className="icon-button" disabled={busy||!!pending} title="Убрать звук из ролика" aria-label="Убрать звук" onClick={detachSound}><Glyph name="trash" size={16}/></button></div>
+                <label className="field beside"><span>Начать с, секунд</span><input type="number" min="0" max={Math.max(0,music.duration-.1)} step=".1" value={settings.musicStart} disabled={busy||!!settings.musicRanges} title={settings.musicRanges?'Начало задано вырезками на звуковой дорожке':undefined} onChange={event=>updateSettings({musicStart:clamp(Number(event.target.value)||0,0,Math.max(0,music.duration-.1))})}/></label>
+                {settings.musicRanges&&<div><button type="button" className="text-button" disabled={busy} onClick={()=>updateSettings({musicRanges:undefined})}>Вернуть звук без вырезок</button></div>}
+                {musicEdit.issue?<p className="warn-line">{musicEdit.issue}</p>:musicDuration<total&&<small>Кончится на {timecode(musicDuration)}, раньше видео.</small>}</>:
+              <><p>Пока слышно только игру.</p><div className="pair"><button type="button" className="btn" disabled={busy} onClick={pickSound}>Выбрать звук</button>{detached&&<button type="button" className="btn" disabled={busy||!!pending} title={detached.track.name} onClick={restoreDetached}>Вернуть убранный</button>}</div></>}
+            </section>
+            <EditorSoundMixer projectFiles={projectLayers} layers={settings.soundLayers} onChange={soundLayers=>updateSettings({soundLayers})} onLengths={setLayerLengths} disabled={busy} positionRef={positionRef} serial={transport.serial} playing={tab==='edit'&&previewing&&!pending&&!busy} duration={outputTotal} gameVolume={settings.gameVolume} onGameVolume={gameVolume=>updateSettings({gameVolume})} musicName={music?.name} musicVolume={settings.musicVolume} onMusicVolume={musicVolume=>updateSettings({musicVolume})}/>
+          </div>
+          <div className="inspector-page" role="tabpanel" aria-labelledby="side-edit-text" hidden={side!=='edit-text'}>
+            {music&&selectedSoundId?<SubtitleControls key={selectedSoundId} track={subtitleTrack} disabled={busy} progress={job==='subtitles'?progress.message:''} problem={subtitleProblem?.id===selectedSoundId?subtitleProblem.text:''} onToggle={()=>void toggleSubtitles()} onRegenerate={()=>void toggleSubtitles(true)} onCancel={cancel} onChange={updateSubtitleTrack}>
+              {settings.captions&&<Slider name="Высота субтитров" said={Math.round(settings.captions.y*100)+'%'} min={.3} max={.92} step={.005} value={settings.captions.y} onChange={y=>updateSettings({captions:{...settings.captions!,y}})}/>}
+            </SubtitleControls>:<section aria-label="Субтитры озвучки"><Toggle name="Субтитры" note="Сделаю по озвучке, сначала поставь её на дорожку" on={false} disabled onChange={()=>{}}/><div><button type="button" className="text-button" disabled={busy} onClick={pickSound}>Выбрать озвучку</button></div></section>}
+            <fieldset disabled={busy}>
+              <IntroTitleControls title={settings.introTitle} canPreview={!pending&&timeline.length>0} onChange={introTitle=>updateSettings({introTitle})} onPreview={()=>playMontage(true)}/>
+              <OverlayControls settings={settings} segments={timeline} canPreview={!busy&&!pending&&timeline.length>0} onChange={updateSettings} onPreview={outro=>commandPreview(Math.max(0,outputTotal-outro.seconds-.4),true)}/>
+            </fieldset>
+          </div>
+          <div className="inspector-page" role="tabpanel" aria-labelledby="side-edit-export" hidden={side!=='edit-export'}>
+            <fieldset disabled={busy}><section>
+              <div className="field"><span>Готовые настройки</span><FormatPicker settings={settings} disabled={busy} onPick={id=>updateSettings(applyPreset(settings,id))}/></div>
+              <div className="pair"><label className="field"><span>Разрешение</span><select aria-label="Разрешение экспорта" value={settings.resolution} onChange={event=>updateSettings({resolution:Number(event.target.value) as 720|1080})}><option value="1080">1080p</option><option value="720">720p, быстрее</option></select></label><label className="field"><span>Плавность</span><select aria-label="Кадров в секунду" value={settings.fps} onChange={event=>updateSettings({fps:Number(event.target.value) as EditSettings['fps']})}><option value="60">60 fps</option>{settings.fps===48&&<option value="48">48 fps, как в записи</option>}<option value="30">30 fps, быстрее</option></select></label></div>
+            </section></fieldset>
+            <section><h3>Что получится</h3><ul className="facts"><li><span>Файл</span><span>MP4, H.264 и AAC</span></li><li><span>Кадр</span><span>{outputShape.width}×{outputShape.height}</span></li><li><span>Длина</span><span>{timecode(outputTotal)}{edited?'':', целиком'}</span></li>{activeSource&&<li><span>Исходник</span><span>{activeSource.width}×{activeSource.height}</span></li>}</ul></section>
+            {full&&settings.format==='vertical'&&!pending&&total>0&&<OpeningReview busy={busy} reviewing={previewing&&transport.endAt===3} canTrim={!previewing&&previewClock>=.1&&previewClock<=total-.2+1e-9} position={previewClock} onPreview={()=>!previewing?playMontage(true,3):stopPreview()} onTrim={()=>removeRange(0,positionRef.current,{opening:true})}/>}
+          </div>
         </aside>
-        <section className="preview-panel" tabIndex={-1} aria-labelledby="preview-title"><div className="panel-title"><h2 id="preview-title">{previewing?(full?'Смотрим монтаж':'Смотрим подборку'):'Предпросмотр'}</h2>
-            {activeSource&&<button type="button" className="focus-toggle" aria-pressed={focusMode} onClick={e=>{
-              const panel=e.currentTarget.closest('.preview-panel');setFocusMode(!focusMode);
-              requestAnimationFrame(()=>panel?.scrollIntoView({block:'start'}));
-            }}>{focusMode?'Вернуть панели':'Фокус'}</button>}
-            {activeSource&&<PreviewFullscreen disabled={busy} target={()=>videoRef.current?.closest<HTMLElement>('.preview-stage')||null}/>}
-            <span>{settings.format==='vertical'?'9:16':'16:9'}</span></div>
-          {activeSource&&<><div className="monitor-tools">{guides.buttons}
-            {canStep&&<div className="frame-step" role="group" aria-label="Покадровая перемотка">
-              <button disabled={busy||previewClock<=0} title="Предыдущий кадр (Shift ←)" aria-label="Предыдущий кадр" onClick={()=>step(-1)}>−1</button>
-              <span title="Номер кадра в монтаже">Кадр {Math.min(Math.ceil(outputTotal*settings.fps),1+Math.floor(previewClock*settings.fps+1e-7))}</span>
-              <button disabled={busy||previewClock>=outputTotal} title="Следующий кадр (Shift →)" aria-label="Следующий кадр" onClick={()=>step(1)}>+1</button>
-            </div>}
-          </div>{guides.hint}</>}
-          <div className={'preview-stage '+(settings.format==='landscape'?'landscape':'')}><button type="button" className="preview-fullscreen-exit quiet" onClick={()=>void document.exitFullscreen().catch(()=>{})}>Выйти из полного экрана · Esc</button><div className={'video-screen '+settings.fit+' '+settings.format}>{activeSource?<><canvas ref={canvasRef} width={settings.format==='landscape'?640:360} height={settings.format==='landscape'?360:640} className="blur-backdrop" hidden={settings.fit!=='blur'} aria-hidden="true"/><video ref={videoRef} src={activeSource.url} playsInline controls={!full&&!previewing} disablePictureInPicture={full} controlsList="nofullscreen" preload="metadata" style={picture} onTimeUpdate={event=>setTime(event.currentTarget.currentTime)} onLoadedData={drawBackdrop} onSeeked={drawBackdrop} onError={()=>setError('Браузер не смог открыть эту запись. Попробуй MP4 с H.264.')} />{full&&<canvas ref={bridgeRef} hidden aria-hidden="true" className="monitor-bridge" style={picture}/>}<BrandPreview settings={settings}/>{guides.overlay}{introText&&!pending&&(full||previewing)&&<IntroTitlePreview {...outputShape} y={settings.introTitle?.y} text={introText} position={positionRef} time={previewClock} playing={previewing}/>}{!pending&&timeline.length>0&&(full||previewing)&&<OverlayPreview {...outputShape} settings={settings} segments={timeline} duration={outputTotal} position={positionRef} time={previewClock} playing={previewing}/>}{subtitleTrack&&!pending&&(full||previewing)&&<SubtitlePreview {...outputShape} look={settings.captions} words={subtitleWords} position={positionRef} playing={previewing} time={previewClock}/>}{full&&timeline.length>0&&!pending&&<button type="button" className="monitor-hit" aria-label={previewing?'Поставить монтаж на паузу':'Воспроизвести монтаж'} disabled={busy} onClick={()=>void playMontage()}/>}</>:<div className="empty-preview"><div className="preview-cross"><Icon name="play" size={34}/></div><strong>Здесь будет твоё видео</strong><span>Сначала добавь хотя бы одну запись</span><div className="empty-frame" aria-hidden="true"><i/><i/><i/><i/></div></div>}</div></div>{full&&!pending&&timeline.length>0&&<div className="montage-transport" role="group" aria-label="Управление монтажом"><button type="button" className="transport-toggle" disabled={busy} aria-label={previewing?'Пауза':'Смотреть монтаж'} onClick={()=>void playMontage()}><span aria-hidden="true">{previewing?'Ⅱ':'▶'}</span>{previewing?'Пауза':'Смотреть'}</button><input aria-label="Перемотка монтажа" type="range" min="0" max={outputTotal} step="any" value={clamp(previewClock,0,outputTotal)} disabled={busy} onChange={e=>seekTimeline(Number(e.target.value))}/><span className="transport-time">{clock(previewClock,true)} / {clock(outputTotal,true)}</span></div>}{holdMusic&&previewClock>=total&&previewClock<outputTotal&&<p className="micro-note" role="status">Видео закончилось — музыка доигрывает поверх последнего кадра.</p>}<div className="preview-caption"><span>{activeSource?activeSource.name:'Никаких стоков. Только твой геймплей.'}</span>{activeSource&&!full&&<span>{clock(time,true)} / {clock(activeSource.duration)}</span>}</div>{activeSource&&<div className="export-options-summary" role="group" aria-label="Параметры видео"><span>Исходник {activeSource.width}×{activeSource.height}</span><span>MP4 · {outputShape.width}×{outputShape.height} · {settings.fps} fps</span>{(settings.logoOpacity||0)>0&&<span>hsoftt · {Math.round(settings.logoOpacity!*100)}%</span>}</div>}<div className="preview-buttons">{!full&&<button className="quiet" onClick={markMoment} disabled={busy||!activeSource||previewing}><Icon name="flag" size={16}/>Здесь килл</button>}{!full&&<button className="quiet" onClick={()=>void playMontage()} disabled={busy||!timeline.length}><Icon name={previewing?'close':'play'} size={15}/>{previewing?'Остановить':'Посмотреть склейку'}</button>}</div><p className="micro-note">{full?'Клик по кадру или пробел — пуск и пауза. Плеер показывает монтаж со склейками и музыкой.':activeSource?'Перемотай к киллу и нажми «Здесь килл», если автоподбор ошибся. Отметка попадёт в следующий подбор.':'Автоподбор ищет пики звука и движение. Это не ИИ-распознавание киллов.'}</p>{!full&&activeSource&&activeSource.candidates.some(item=>item.reason==='manual')&&<div className="manual-marks" role="group" aria-label="Твои отметки на записи">{activeSource.candidates.filter(item=>item.reason==='manual').sort((a,b)=>a.time-b.time).map(item=><span key={item.time}><button disabled={busy||previewing} onClick={()=>{const video=videoRef.current;if(video)video.currentTime=item.time;}}>{clock(item.time,true)}</button><button disabled={busy||previewing} aria-label={'Удалить отметку '+clock(item.time,true)} onClick={()=>{setSources(current=>current.map(source=>source.id===activeSource.id?{...source,candidates:source.candidates.filter(candidate=>candidate!==item)}:source));invalidate();}}>×</button></span>)}</div>}<audio ref={audioRef} hidden/><p className="sr-only" aria-live="polite">{previewing?(full?'Воспроизводится монтаж':'Воспроизводится монтажная подборка'):''}</p></section>
-        {cutDock&&<div className="editing-table">{cutDock}
-          {full&&settings.format==='vertical'&&!pending&&total>0&&<OpeningReview busy={busy} reviewing={previewing&&transport.endAt===3} canTrim={!previewing&&previewClock>=.1&&previewClock<=total-.2+1e-9} position={previewClock} onPreview={()=>!previewing?playMontage(true,3):stopPreview()} onTrim={()=>removeRange(0,positionRef.current,{opening:true})}/>}
-          {!result&&<ExportDock count={sources.length} busy={busy} valid={valid} {...outputShape} fps={settings.fps} onExport={()=>void doExport()}/>}
-        </div>}
-        <aside className="settings-panel" tabIndex={-1} aria-label="Настройки видео"><div className="panel-title"><h2>Настройки</h2><ToolIcon name="adjust" size={20}/></div><fieldset disabled={busy}><legend className="sr-only">Параметры ролика</legend><div className="settings-fields"><div className="settings-framing"><div className="field-label">Длина ролика</div>{full?<p className="full-length-label"><strong>{edited?'После вырезания':'Видео целиком'}</strong><span>{sources.length?clock(outputTotal,true):'Как в исходнике'}</span></p>:<div className="duration-options">{[20,25,30].map(value=><button type="button" className={settings.duration===value?'chosen':''} aria-pressed={settings.duration===value} key={value} onClick={()=>updateSettings({duration:value})}>{value} сек</button>)}</div>}<label className="field-label" htmlFor="format">Формат</label><select id="format" value={settings.format} onChange={event=>updateSettings({format:event.target.value as EditSettings['format']})}><option value="vertical">9:16 · TikTok и Shorts</option><option value="landscape">16:9 · обычное видео</option></select><label className="field-label" htmlFor="fit">Что делать с кадром</label><select id="fit" value={settings.fit} onChange={event=>updateSettings({fit:event.target.value as EditSettings['fit']})}><option value="blur">Весь кадр + размытый фон</option><option value="crop">Заполнить экран, обрезать края</option><option value="contain">Весь кадр + чёрные поля</option></select>{settings.fit==='crop'?<label className="slider-label">Центр кадрирования <span>{Math.round(settings.cropX*100)}%</span><input type="range" min="0" max="1" step=".01" value={settings.cropX} onChange={event=>updateSettings({cropX:Number(event.target.value)})}/></label>:settings.fit==='blur'&&settings.pictureShape!==undefined&&sourceShape>outputShape.width/outputShape.height+.02?<>
-          <label className="slider-label">Сколько видно по ширине <span>{Math.round(Math.min(1,settings.pictureShape/sourceShape)*100)}%</span><input type="range" min={outputShape.width/outputShape.height} max={sourceShape} step=".005" value={Math.min(sourceShape,settings.pictureShape)} onChange={event=>updateSettings({pictureShape:Number(event.target.value)})}/></label>
-          <label className="slider-label">Центр кадрирования <span>{Math.round(settings.cropX*100)}%</span><input type="range" min="0" max="1" step=".01" value={settings.cropX} onChange={event=>updateSettings({cropX:Number(event.target.value)})}/></label>
-        </>:<p className="micro-note">Весь геймплей и HUD остаются в кадре.</p>}{full&&activeSource&&<label className="slider-label" title="Срезает верх записи: чужой канал или название чужого чита">Срезать сверху <span>{Math.round((settings.cutTop??0)*100)}%</span><input type="range" min="0" max={Math.max(.25,settings.cutTop??0)} step=".005" value={settings.cutTop??0} onChange={event=>updateSettings({cutTop:Number(event.target.value)||undefined})}/></label>}{full&&activeSource&&<label className="slider-label" title="Срезает низ записи: версию игры, дату и пинг">Срезать снизу <span>{Math.round((settings.cutBottom??0)*100)}%</span><input type="range" min="0" max={Math.max(.25,settings.cutBottom??0)} step=".001" value={settings.cutBottom??0} onChange={event=>updateSettings({cutBottom:Number(event.target.value)||undefined})}/></label>}</div><div className="settings-audio"><div className="setting-row"><label>Разрешение<select aria-label="Разрешение экспорта" value={settings.resolution} onChange={event=>updateSettings({resolution:Number(event.target.value) as 720|1080})}><option value="1080">1080p</option><option value="720">720p · быстрее</option></select></label><label>Плавность<select aria-label="Кадров в секунду" value={settings.fps} onChange={event=>updateSettings({fps:Number(event.target.value) as EditSettings['fps']})}><option value="60">60 fps</option>{settings.fps===48&&<option value="48">48 fps · как в записи</option>}<option value="30">30 fps · быстрее</option></select></label></div><div className="cut-style"><Icon name="cut" size={17}/><span><strong>{full?'Ручной монтаж':'Чистые склейки'}</strong><small>{full?'Вырезай только то, что выделил сам':'Без «фух-фух» и водяных знаков'}</small></span></div><IntroTitleControls title={settings.introTitle} canPreview={!pending&&timeline.length>0} onChange={introTitle=>updateSettings({introTitle})} onPreview={()=>playMontage(true)}/>{settings.captions&&<label className="slider-label">Высота субтитров <span>{Math.round(settings.captions.y*100)}%</span><input type="range" min=".3" max=".92" step=".005" value={settings.captions.y} onChange={event=>updateSettings({captions:{...settings.captions!,y:Number(event.target.value)}})}/></label>}<BrandControls settings={settings} onChange={updateSettings}/><OverlayControls settings={settings} segments={timeline} canPreview={!busy&&!pending&&timeline.length>0} onChange={updateSettings} onPreview={outro=>commandPreview(Math.max(0,outputTotal-outro.seconds-.4),true)}/>{!full&&<><label className="bpm-field">Темп, BPM <input aria-label="Темп музыки в BPM, необязательно" type="number" min="40" max="240" placeholder="Авто" value={settings.bpm??''} onChange={event=>updateSettings({bpm:event.target.value?clamp(Number(event.target.value)||40,40,240):null})}/></label><p className="micro-note">BPM определяется приблизительно. При необходимости задай темп вручную.</p></>}</div></div></fieldset>{!full&&<button className="primary auto-button" onClick={()=>void autoPlan()} disabled={busy||!sources.length}><Icon name="spark" size={19}/>{segments.length?'Подобрать заново':'Подобрать моменты'}</button>}<span className="local-label">Без API-ключей и подписок</span></aside>
+        {cutDock}
       </div>
-      {!full&&<section className="timeline-panel" aria-labelledby="timeline-title"><div className="history-tools"><button disabled={busy||!editHistory.canUndo()} title="Ctrl+Z" onClick={()=>travelHistory('undo')}>↶ Отменить</button><button disabled={busy||!editHistory.canRedo()} title="Ctrl+Shift+Z" onClick={()=>travelHistory('redo')}>↷ Вернуть</button><span>История склеек и настроек</span>{segments.length>1&&<button disabled={busy} onClick={()=>{stopPreview();invalidate();setSegments(current=>strongOpening(current));}}>Сильный момент в начало</button>}</div><div className="timeline-header"><div><h2 id="timeline-title">Твоя нарезка</h2><span>{segments.length?segments.length+' фрагментов · '+total.toFixed(1)+' сек':'Здесь появятся отобранные моменты'}</span></div>{segments.length>0&&<button className="text-button" disabled={busy} onClick={()=>{stopPreview();setSegments([]);invalidate();}}>Очистить подборку</button>}</div><div className="ruler" aria-hidden="true">{[0,5,10,15,20,25,30].map(value=><span key={value}>{clock(value)}</span>)}</div>{segments.length?<div className="timeline-clips">{segments.map((segment,index)=>{const source=sources.find(source=>source.id===segment.sourceId);return <div className={'clip-card '+(selectedSegment===segment.id?'active':'')} key={segment.id} style={{'--clip-color':['#677cac','#427f83','#81649b','#96816a'][index%4]} as React.CSSProperties}><button className="clip-select" disabled={busy} onClick={()=>selectSegment(segment)}><span className="clip-image" style={source?.thumbnail?{backgroundImage:`url(${source.thumbnail})`}:undefined}><b>{index+1}</b><span>{segment.duration.toFixed(1)} с</span></span><strong title={source?.name}>{source?.name||'Исходник не подключён'}</strong><small>{reasonNames[segment.reason]}</small></button><div className="clip-trim"><label>С<input type="number" aria-label={'Начало фрагмента '+(index+1)} min="0" max={Math.max(0,(source?.duration||0)-segment.duration)} step=".1" value={Number(segment.start.toFixed(2))} disabled={busy} onChange={event=>editSegment(segment.id,{start:Number(event.target.value)||0})}/></label><label>Длина<input type="number" aria-label={'Длительность фрагмента '+(index+1)} min=".3" max={Math.min(30,source?.duration||30)} step=".1" value={Number(segment.duration.toFixed(2))} disabled={busy} onChange={event=>editSegment(segment.id,{duration:Number(event.target.value)||.3})}/></label></div><div className="clip-actions"><button aria-label={'Передвинуть фрагмент '+(index+1)+' левее'} disabled={busy||index===0} onClick={()=>moveSegment(index,-1)}>←</button><button className="replace" disabled={busy} onClick={()=>replaceSegment(segment)}>Заменить</button><button aria-label={'Передвинуть фрагмент '+(index+1)+' правее'} disabled={busy||index===segments.length-1} onClick={()=>moveSegment(index,1)}>→</button><button aria-label={'Удалить фрагмент '+(index+1)} disabled={busy} onClick={()=>{stopPreview();setSegments(items=>items.filter(item=>item.id!==segment.id));invalidate();}}>×</button></div></div>;})}</div>:<div className="empty-timeline"><Icon name="cut" size={22}/><p>Добавь записи, музыку и нажми <strong>«Подобрать моменты»</strong>.<br/><span>Сайт предложит фрагменты. Плохие можно заменить одним нажатием.</span></p></div>}{segments.length>0&&<details className={'preflight'+(issues.some(item=>item.kind==='error')?' has-error':'')}><summary>Проверка перед экспортом · {issues.length?issues.length+' замечаний':'критичных замечаний нет'}</summary><ul>{checks.map(check=><li key={check.id} className={check.kind}>{check.message}</li>)}</ul></details>}{music&&<div className="music-track"><Icon name="music" size={14}/><span>{music.name}</span><small>с {clock(settings.musicStart)} · непрерывный звук</small></div>}<div className="export-bar"><div><strong>{result?'Твой MP4 готов':segments.length?`${total.toFixed(1)} секунды твоей игры`:'Готовый файл — MP4'}</strong><p>{segments.length&&!valid?'Для экспорта нужна подборка длиной от 20 до 30 секунд, без неверных диапазонов.':'H.264 + AAC · один файл для TikTok и Shorts · твой логотип по настройке'}</p></div><button className="export-button" onClick={()=>void doExport()} disabled={busy||!valid}><Icon name="download" size={20}/>{job==='export'?'Собираю…':'Скачать MP4'}</button></div></section>}
-      <details className="workspace-help"><summary>Мои копии и сохранённые файлы</summary><p>Видео обрабатывается на твоём устройстве. Исходник не меняется и не отправляется для AI-обработки. Звуки, черновик и готовые ролики в «Мои видео» хранятся в этом браузере. Скачай важные MP4 отдельно. Очистка данных браузера может удалить локальную библиотеку. Офлайн-копия приложения не содержит твоих записей.</p><SoundBackup disabled={busy} onBusyChange={setLibraryBusy}/></details>
-      {result&&<section id="montage-output" className="output-panel" aria-label="Готовый ролик"><div><div className="success-label"><Icon name="check" size={18}/>Готово. Это твой файл.</div><h2>{clock(result.duration,true)} · {sizeLabel(result.size)}</h2><div className="export-options-summary"><span>{result.width}×{result.height}</span><span>{result.fps} fps · H.264 / AAC</span><span>{result.hasLogo?'Твой логотип hsoftt':'Без добавленного логотипа'}</span></div>{result.archiveIssue?<p role="alert">Не удалось добавить в «Мои видео»: {result.archiveIssue} Проверь загрузки браузера.</p>:<p>Копия в этом браузере: <button type="button" className="text-button" disabled={busy} onClick={()=>changeTab('videos')}>Открыть «Мои видео»</button></p>}<a className="export-button download-ready" href={result.url} download={result.name}><Icon name="download" size={20}/>Скачать ещё раз</a></div><video className="output-video" src={result.url} controls playsInline preload="metadata"/></section>}
-      <section className="help-panel"><details><summary>Как пользоваться и что важно знать</summary><div className="help-grid"><div><h3>Три простых шага</h3><ol><li>Добавь видео с компьютера или получи его из Kuaishou.</li><li>Нажми на видео в месте разреза и выбери «Разделить» (Ctrl+B или S). Повтори в конце ненужной части. Нажми на эту часть и выбери «Удалить» (Delete). Края можно тянуть мышью или пальцем.</li><li>Для точного выделения нажми «Интервал» и протяни по видео. На музыкальной дорожке выделяй сразу. Вторая дорожка не изменится.</li><li>Нажми «Скачать MP4». Загрузка начнётся автоматически после обработки. Публикуешь его ты сам.</li></ol></div><div><h3>Честно про ограничения</h3><p>Без ручных вырезок записи сохраняются целиком в порядке добавления. Автоматического поиска киллов и удаления голосов здесь нет. Общая длительность — до 5 минут; если лимит превышен, выдаём ошибку, а не обрезанный файл.</p><p>1080p / 60 fps требует много памяти и времени. Лучше Chrome или Edge на компьютере. Если вкладка не справляется, выбери 720p / 30 fps. Держи её открытой до конца.</p></div><div><h3>Качество и музыка</h3><p>Кодирование с высоким качеством, но не побитовое копирование. 60 fps не превратит исходные 30 в настоящие 60. Соцсети дополнительно пережимают загрузки.</p><p>Используй музыку, которую тебе разрешено публиковать. Сайт не даёт прав на трек и не гарантирует отсутствие блокировок площадок.</p></div><div><h3>Как оставить себе надолго</h3><p>Сохрани приложение офлайн, скачай исходники с GitHub и резервную копию звуков в «Моих копиях». Кэш браузера может быть очищен, бесплатный хостинг может изменить условия. Для постоянной копии запускай проект локально по инструкции в README.</p><p>Проект JSON хранит только настройки, имена и таймкоды. Исходные видео и музыку сохраняй отдельно.</p></div></div></details></section>
       </div>
-    </main><footer className="app-footer"><span>HITORI CUT · 1.28</span><a href="https://github.com/Jitteryy/hitori-cut" target="_blank" rel="noopener noreferrer">Код и инструкция</a></footer>
+    </main>
+    <dialog ref={backups} className="workspace-help" aria-labelledby="backups-title" onKeyDown={event=>event.stopPropagation()} onClick={event=>{if(event.target===event.currentTarget)backups.current?.close();}}><div>
+      <header><h2 id="backups-title">Копия звуков и проектов</h2><button type="button" className="dismiss-tool" aria-label="Закрыть" onClick={()=>backups.current?.close()}><Glyph name="x"/></button></header>
+      <div className="backups-body"><p>Звуки, проекты и готовые видео лежат только в этом браузере. Очистка данных сайта их удалит, поэтому важное держи и отдельно.</p><SoundBackup disabled={busy} onBusyChange={setLibraryBusy}/><p>Проект переносится файлом JSON: «Сохранить», потом «Скачать JSON без файлов». Исходные видео понадобятся те же.</p></div>
+    </div></dialog>
   </>;
 }
 createRoot(document.getElementById('root')!).render(<AppBoundary><App/></AppBoundary>);

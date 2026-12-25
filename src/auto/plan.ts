@@ -54,7 +54,7 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 const DARK = 28, CLEAR = 62;
 const seen = (light: readonly number[] | undefined, from: number, to: number): number => {
   const part = light?.slice(Math.max(0, Math.floor(from / LIGHT_STEP)), Math.max(1, Math.ceil(to / LIGHT_STEP))) ?? [];
-  return part.length ? .62 + .38 * clamp((part.reduce((a, b) => a + b, 0) / part.length - DARK) / (CLEAR - DARK), 0, 1) : 1;
+  return part.length ? .5 + .5 * clamp((part.reduce((a, b) => a + b, 0) / part.length - DARK) / (CLEAR - DARK), 0, 1) : 1;
 };
 const worth = (e: FightEvent) => (e.kind === 'elimination' ? 1 : e.kind === 'knock' ? .7 : .3) * (.6 + .4 * e.confidence);
 
@@ -105,6 +105,9 @@ export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scen
     strength *= seen(light, first - 1.6, last + .6);
     // A scene that can only begin with the shooting itself leaves no time to find the enemy.
     strength *= .6 + .4 * clamp(Math.min(first - floor - fireOf(group[0]), group[0].calm ?? Infinity) / .8, 0, 1);
+    // A result nobody sees coming is worth little, and so is a scene where the enemy appears only for its end.
+    const looks = group.flatMap(e => e.seen === undefined ? [] : [clamp(e.seen / 1.1, 0, 1)]);
+    if (looks.length) strength *= .55 + .45 * looks.reduce((a, b) => a + b, 0) / looks.length;
     // Of two equal fights the one without somebody's words looks better.
     if (words?.some(w => w.start < last + .5 && w.end > first - 1.2)) strength *= .85;
     const key = (e: FightEvent) => `${sourceId}:${e.result.toFixed(2)}`, follows = old && i && parts[i - 1].includes(before) ? { follows: key(parts[i - 1][0]) } : {};
@@ -113,14 +116,18 @@ export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scen
 }
 
 type Part = { lead: number; tail: number };
+/** A scene begins this long before its enemy comes into sight, and never shows less than this before the result. */
+const EARLIER = .15, SEEN = .9;
 type Limits = { lead: [number, number, number]; tail: [number, number, number] };
 /** Least, comfortable and longest time before and after the result. Before the first shot there is time to see the enemy, and no earlier shooting unless the scene would be over at once. The opening pays off sooner. */
 function limits(scene: Scene, taste: Taste, opening: boolean): Limits {
   const event = scene.events[0], fire = fireOf(event), before = (look: number) => fire + Math.max(Math.min(look, (event.calm ?? Infinity) - .12), Math.min(look, 1.6 - fire), .3);
   const max = Math.min(scene.lead, opening ? taste.maxOpening : taste.maxLead, Math.max(LEAD, before(opening ? taste.look : taste.maxLook))), wanted = before(taste.look * (opening ? .67 : 1));
-  const min = Math.min(max, Math.max(LEAD, Math.min(1.2, scene.first - event.action + .45), Math.min(before(taste.look * .7), 4.2)));
+  // Before the enemy comes into sight there is nothing to look at, the very first frame above all: it becomes the cover.
+  const known = event.seen, sight = known ? Math.max(SEEN, known + (opening ? -.04 : EARLIER)) : Infinity;
+  const min = Math.min(max, sight, Math.max(LEAD, Math.min(1.2, scene.first - event.action + .45), Math.min(before(taste.look * .7), 4.2)));
   const top = Math.min(scene.tail, taste.maxTail), low = Math.min(scene.tail, TAIL);
-  return { lead: [min, clamp(Math.max(1.1, wanted), min, max), max], tail: [low, clamp(.8, low, top), top] };
+  return { lead: [min, clamp(Math.max(1.1, wanted), min, Math.min(max, sight)), Math.min(max, sight)], tail: [low, clamp(.8, low, top), top] };
 }
 
 /** Exact lengths in output frames, or null when the footage cannot fill the time. */
@@ -152,9 +159,9 @@ const merged = (list: Bans): Bans => {
 function settle(order: readonly Scene[], parts: readonly Part[], taste: Taste, fps: number): Part[] {
   const sides = order.flatMap((scene, i): Side[] => {
     const { lead, tail } = limits(scene, taste, i === 0), before = scene.jumps.filter(j => j < scene.first), after = scene.jumps.filter(j => j > scene.last);
-    const leads = (scrap: number) => merged(before.map(j => [scene.first - j - .004, scene.first - j + LOOK + scrap])), tails = (scrap: number) => merged(after.map(j => [j - LOOK - 1 / fps - scene.last, j + scrap - scene.last]));
+    const leads = (scrap: number): Bans => merged(before.map(j => [scene.first - j - .004, scene.first - j + LOOK + scrap])), hidden = scene.events[0].gaps ?? [], tails = (scrap: number) => merged(after.map(j => [j - LOOK - 1 / fps - scene.last, j + scrap - scene.last]));
     return [
-      { value: parts[i].lead, least: Math.min(parts[i].lead, Math.max(.6, lead[0] * .8)), most: Math.min(scene.lead, lead[2] + (i ? .3 : .15)), bans: leads(SCRAP), worst: leads(FLASH) },
+      { value: parts[i].lead, least: Math.min(parts[i].lead, Math.max(.6, lead[0] * .8)), most: Math.min(scene.lead, lead[2] + (i ? .3 : .15)), bans: merged([...leads(SCRAP), ...hidden]), worst: leads(FLASH) },
       { value: parts[i].tail, least: Math.min(parts[i].tail, .3), most: Math.min(scene.tail, tail[2] + .3), bans: tails(SCRAP), worst: tails(FLASH) },
     ];
   });
@@ -196,19 +203,31 @@ function build(order: readonly Scene[], frames: number, fps: number, taste: Tast
     const start = Math.max(0, scene.first - parts[i].lead);
     return { id: `auto-${i + 1}`, sourceId: scene.sourceId, start: Math.round(start * 1e6) / 1e6, duration: count / fps, score: Math.round(scene.strength * 1000), reason: 'motion' };
   });
-  const last = order[order.length - 1], final = segments[segments.length - 1], hit = last.events[last.events.length - 1];
-  if (taste.punch && order.length > 1 && hit.kind !== 'action') {
-    const at = Math.max(final.start + .2, Math.min(hit.action, hit.result - .06));
-    if (final.start + final.duration - at > .35) final.punch = { at: Math.round(at * 1e4) / 1e4, scale: PUNCH };
-  }
+  if (taste.punch && order.length > 1) segments[segments.length - 1].punch = pushFor(order[order.length - 1], segments[segments.length - 1]);
   const events = order.flatMap(s => s.events), count = (kind: FightEvent['kind']) => events.filter(e => e.kind === kind).length;
   return { segments, scenes: [...order], eliminations: count('elimination'), knocks: count('knock'), guesses: count('action'), payoff: parts[0].lead, signature: order.map(s => s.key).join('|'), score };
+}
+
+/** A small push into the picture at the last hit of a scene. */
+function pushFor(scene: Scene, piece: Segment): Segment['punch'] {
+  const hit = scene.events[scene.events.length - 1], at = Math.max(piece.start + .2, Math.min(hit.action, hit.result - .06));
+  return hit.kind !== 'action' && piece.start + piece.duration - at > .35 ? { at: Math.round(at * 1e4) / 1e4, scale: PUNCH } : undefined;
+}
+/** The one push goes to the strongest scene that ends before `until`: over the last seconds the invitation asks for the attention. */
+export function pushBefore(edit: AutoEdit, until: number): AutoEdit {
+  if (!edit.segments.some(s => s.punch)) return edit;
+  let passed = 0;
+  const found = edit.segments.map((piece, i) => { const scene = edit.scenes[i], at = passed + scene.last - piece.start; passed += piece.duration; return { i, at, strength: scene.strength, punch: i ? pushFor(scene, piece) : undefined }; }).filter(f => f.punch && f.at < until - .2).sort((a, b) => b.strength - a.strength)[0];
+  if (!found) return edit;
+  return { ...edit, segments: edit.segments.map(({ punch: _, ...piece }, i) => i === found.i ? { ...piece, punch: found.punch } : piece) };
 }
 
 /** The price of showing one result twice. */
 const REPEAT = .8;
 /** An opening that takes longer than this to its first result is worth a little less for every second more. */
 const PROMPT = 1.6, WAIT = .35;
+/** The price of a first frame without an enemy. */
+const BLIND = .6;
 /** By the number of scenes. Four to seven leave time to see the aiming; an eighth has to be worth a whole kill. */
 const SIZES = [-9, -6, -2.2, -.7, 0, .25, .3, .15, -.9, -1.9];
 /** A kill that was already shown in another edit counts for this part of its strength, so the ones nobody has seen come first. */
@@ -219,12 +238,17 @@ export type Shown = { sourceId?: string; at: number };
 export const familiar = (events: readonly Pick<FightEvent, 'sourceId' | 'result'>[], shown: readonly Shown[]): number => events.filter(e => shown.some(s => (s.sourceId ?? e.sourceId) === e.sourceId && Math.abs(s.at - e.result) < .45)).length / Math.max(1, events.length);
 /** Different edits of the same footage, the best one first. Each differs in its opening and in what follows. `shown` is what earlier edits have used up. */
 export function planEdits(footage: readonly Footage[], length: number, fps: OutputFps, taste: Taste = DEFAULT_TASTE, limit = 6, shown: readonly Shown[] = []): AutoEdit[] {
+  const edits = plan(footage, length, fps, taste, limit, shown);
+  // Where scenes that begin with the enemy in sight cannot fill the time, they begin earlier, as if nothing was known about him.
+  return edits.length || !footage.some(f => f.events.some(e => e.seen !== undefined)) ? edits : plan(footage.map(f => ({ ...f, events: f.events.map(({ seen: _, gaps: __, ...e }) => e) })), length, fps, taste, limit, shown);
+}
+function plan(footage: readonly Footage[], length: number, fps: OutputFps, taste: Taste, limit: number, shown: readonly Shown[]): AutoEdit[] {
   const frames = Math.round(length * fps), order = new Map(footage.map((f, i) => [f.sourceId, i]));
   const byTime = (a: Scene, b: Scene) => order.get(a.sourceId)! - order.get(b.sourceId)! || a.first - b.first;
   const scenes = footage.flatMap(f => findScenes(f, taste)).map(s => shown.length ? { ...s, strength: s.strength * (1 - (1 - SHOWN) * familiar(s.events, shown)) } : s).sort((a, b) => b.strength - a.strength).slice(0, 13).sort(byTime);
   const plain = scenes.map(s => { const l = limits(s, taste, false), body = s.last - s.first; return [0, 1, 2].map(i => body + l.lead[i] + l.tail[i]); });
   const ahead = scenes.map(s => { const l = limits(s, taste, true), body = s.last - s.first; return [0, 1, 2].map(i => body + l.lead[i] + l.tail[i]); });
-  const first = scenes.map(s => limits(s, taste, true).lead[1]);
+  const first = scenes.map(s => limits(s, taste, true).lead[1]), blind = scenes.map((s, i) => s.events[0].seen !== undefined && s.events[0].seen < first[i] - .1 ? BLIND : 0);
   // An old line is only natural right after its own scene.
   const pairs = scenes.flatMap((s, i) => { const before = s.follows ? scenes.findIndex(o => o.key === s.follows) : -1; return before < 0 ? [] : [[before, i]]; });
   const found: { mask: number; opening: number; final: number; score: number }[] = [];
@@ -241,7 +265,7 @@ export function planEdits(footage: readonly Footage[], length: number, fps: Outp
       const pause = Math.max(0, length - wanted) / length, rush = Math.max(0, wanted - length) / length;
       const place = (i: number) => i === opening ? -1 : i === final ? members.length : members.filter(m => m < i && m !== opening && m !== final).length;
       const repeats = pairs.filter(([a, b]) => mask & 1 << a && mask & 1 << b && !(place(a) < place(b) && !members.some(m => place(m) > place(a) && place(m) < place(b)))).length;
-      found.push({ mask, opening, final, score: strength + .9 * scenes[opening].strength + (others.length ? .6 * scenes[final].strength : 0) - 4.2 * pause - 5 * rush - WAIT * Math.max(0, first[opening] - PROMPT) - REPEAT * repeats + SIZES[members.length] });
+      found.push({ mask, opening, final, score: strength + .9 * scenes[opening].strength + (others.length ? .6 * scenes[final].strength : 0) - 4.2 * pause - 5 * rush - blind[opening] - WAIT * Math.max(0, first[opening] - PROMPT) - REPEAT * repeats + SIZES[members.length] });
     }
   }
   found.sort((a, b) => b.score - a.score || a.mask - b.mask || a.opening - b.opening);

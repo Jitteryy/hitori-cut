@@ -1,8 +1,8 @@
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from 'react';
 import type {RefObject} from 'react';
 import type {SoundLayer} from './contracts';
 import {loadSound,type SavedSound} from './sound-library';
-import './editor-sound-layers.css';
+import {Glyph,type GlyphName} from './ui/Glyph';
 
 const EMPTY:readonly SoundLayer[]=[];
 const bound=(n:number,max:number)=>Math.max(0,Math.min(n,max));
@@ -90,56 +90,48 @@ export function useEditorSoundLayers(options:Options){
     edit:(id:string,patch:Partial<Pick<SoundLayer,'volume'|'start'>>)=>onChange(layers.map(l=>l.soundId===id?{...l,...patch}:l)),
   };
 }
-function VolumeSlider({label,name,value,disabled,onChange}:{label:string;name?:string;value:number;disabled?:boolean;onChange:(volume:number)=>void}){
+function VolumeSlider({label,name,kind,glyph,value,disabled,onChange}:{label:string;name?:string;kind?:'voice'|'music';glyph:GlyphName;value:number;disabled?:boolean;onChange:(volume:number)=>void}){
   const percent=Math.round(value*100),previous=useRef(.5);
   useLayoutEffect(()=>{if(value>0)previous.current=value;},[value]);
   const action=(value>0?'Выключить':'Включить')+' звук: '+(name??label);
-  return <div className="track-volume">
-    <span><span>{label}</span><b>{percent}%</b></span>
-    <div className="mix-fader">
-      <button type="button" className="mix-mute" disabled={disabled} title={action} aria-label={action} data-muted={!value} onClick={()=>onChange(value>0?0:previous.current)}>
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none">
-          <path d="M3 9h4l5-4v14l-5-4H3Z"/><path d={value>0?'M15.5 9a4 4 0 010 6m3-9a8 8 0 010 12':'m16 9 6 6m0-6-6 6'}/>
-        </svg>
-      </button>
-      <input type="range" min="0" max="100" step="1" value={percent} disabled={disabled} aria-label={name??label} aria-valuetext={percent+'%'} onChange={e=>onChange(e.currentTarget.valueAsNumber/100)}/>
-    </div>
+  return <div className="fader track-volume" data-kind={kind}>
+    <button type="button" className="mix-mute" disabled={disabled} title={value>0?'Выключить':'Включить'} aria-label={action} data-muted={!value||undefined} onClick={()=>onChange(value>0?0:previous.current)}><Glyph name={value>0?glyph:'speaker-slash'}/></button>
+    <span title={name??label}>{label}</span>
+    <input type="range" min="0" max="100" step="1" value={percent} disabled={disabled} aria-label={name??label} aria-valuetext={percent+'%'} style={{'--v':percent+'%'} as CSSProperties} onChange={e=>onChange(e.currentTarget.valueAsNumber/100)}/><output>{percent}%</output>
   </div>;
 }
 
 type Model=ReturnType<typeof useEditorSoundLayers>;
 function EditorSoundLayers({model,disabled=false}:{model:Model;disabled?:boolean}){
   const {layers,info,duration}=model;
-  return <div className="editor-sound-layers">
-    <div className="layer-heading"><h3>Наложенные звуки</h3><span>{layers.length} / 3</span></div>
-    {!layers.length?<p>Нажми «Наложить» на звуке в библиотеке, чтобы добавить отдельную дорожку.</p>:<ul>{layers.map(l=>{
-      const start=duration?bound(l.start/duration,1):0,length=info[l.soundId]?.length;
-      const width=duration&&length&&Number.isFinite(length)?bound(length/duration,1-start):0;
-      return <li key={l.soundId}>
-        <div className="layer-heading"><strong>{l.name}</strong><button type="button" className="text-button" disabled={disabled} aria-label={'Убрать слой: '+l.name} onClick={()=>model.remove(l.soundId)}>Убрать</button></div>
-        <div className="layer-span" aria-hidden="true"><i style={{marginLeft:`${start*100}%`,width:`${width*100}%`}}/></div>
-        <div className="layer-controls"><label>Начало, с<input type="number" min="0" max={duration||0} step="0.1" disabled={disabled||!duration} value={l.start} aria-label={'Начало слоя в секундах: '+l.name} onChange={e=>{const n=e.currentTarget.valueAsNumber;if(Number.isFinite(n)||!e.currentTarget.value)model.edit(l.soundId,{start:bound(Number.isFinite(n)?n:0,duration)});}}/></label>
-        <VolumeSlider label="Громкость" name={'Громкость слоя: '+l.name} value={l.volume} disabled={disabled} onChange={volume=>model.edit(l.soundId,{volume})}/></div>
-        <button type="button" className="mix-align" disabled={disabled||!duration} aria-label={'Начать от курсора: '+l.name} onClick={()=>model.align(l.soundId)}>Начать от курсора</button>
-        {info[l.soundId]?.error&&<p role="status">{info[l.soundId].error}</p>}
-        {duration>0&&l.start>=duration&&<p>Слой начинается за пределами ролика. Уменьши время начала.</p>}
-      </li>;
-    })}</ul>}
-  </div>;
+  return <section className="editor-sound-layers">
+    <h3 className="counted">Звуки поверх<span>{layers.length} из 3</span></h3>
+    {!layers.length?<p>Нажми на три точки у звука слева и выбери «Наложить», чтобы он лёг отдельной дорожкой.</p>:<ul>{layers.map(l=><li key={l.soundId}>
+      <div className="layer-name"><strong title={l.name}>{l.name}</strong><button type="button" className="icon-button" disabled={disabled} title="Убрать слой" aria-label={'Убрать слой: '+l.name} onClick={()=>model.remove(l.soundId)}><Glyph name="trash" size={16}/></button></div>
+      <VolumeSlider label="Громкость" kind="music" glyph="music-notes" name={'Громкость слоя: '+l.name} value={l.volume} disabled={disabled} onChange={volume=>model.edit(l.soundId,{volume})}/>
+      <div className="layer-start"><label><span>Начало, с</span><input type="number" min="0" max={duration||0} step="0.1" disabled={disabled||!duration} value={l.start} aria-label={'Начало слоя в секундах: '+l.name} onChange={e=>{const n=e.currentTarget.valueAsNumber;if(Number.isFinite(n)||!e.currentTarget.value)model.edit(l.soundId,{start:bound(Number.isFinite(n)?n:0,duration)});}}/></label>
+        <button type="button" className="btn mix-align" disabled={disabled||!duration} aria-label={'Начать от курсора: '+l.name} title="Начать там, где сейчас курсор" onClick={()=>model.align(l.soundId)}>От курсора</button></div>
+      {info[l.soundId]?.error&&<p className="warn-line" role="status">{info[l.soundId].error}</p>}
+      {duration>0&&l.start>=duration&&<p className="warn-line">Слой начинается после конца ролика. Уменьши начало.</p>}
+    </li>)}</ul>}
+  </section>;
 }
 type MixerOptions=Options&{
   disabled?:boolean; gameVolume:number; onGameVolume:(volume:number)=>void;
   musicName?:string; musicVolume:number; onMusicVolume:(volume:number)=>void;
+  /** How long every layer is, for its track. */ onLengths?:(lengths:Record<string,number|undefined>)=>void;
 };
-export default function EditorSoundMixer({disabled,gameVolume,onGameVolume,musicName,musicVolume,onMusicVolume,...options}:MixerOptions){
-  const model=useEditorSoundLayers(options);
-  return <section className="editor-sound-mixer" aria-labelledby="sound-mixer-title">
-    <div className="layer-heading"><h2 id="sound-mixer-title">Громкость дорожек</h2></div>
-    <p>Меняй уровни во время просмотра. Те же уровни сохранятся в MP4.</p>
-    <div className="mixer-base-tracks">
-      <VolumeSlider label="Звук видео" value={gameVolume} disabled={disabled} onChange={onGameVolume}/>
-      {musicName&&<VolumeSlider key={musicName} label={'Озвучка или музыка: '+musicName} value={musicVolume} disabled={disabled} onChange={onMusicVolume}/>}
-    </div>
+export default function EditorSoundMixer({disabled,gameVolume,onGameVolume,musicName,musicVolume,onMusicVolume,onLengths,...options}:MixerOptions){
+  const model=useEditorSoundLayers(options),tell=useRef(onLengths);tell.current=onLengths;
+  useEffect(()=>tell.current?.(Object.fromEntries(Object.entries(model.info).map(([id,{length}])=>[id,length&&Number.isFinite(length)?length:undefined]))),[model.info]);
+  return <>
+    <section className="editor-sound-mixer" aria-labelledby="sound-mixer-title">
+      <h3 id="sound-mixer-title">Громкость</h3>
+      <div>
+        <VolumeSlider label="Игра" name="Звук видео" glyph="speaker-high" value={gameVolume} disabled={disabled} onChange={onGameVolume}/>
+        {musicName&&<VolumeSlider key={musicName} label="Твой звук" name={'Озвучка или музыка: '+musicName} kind="voice" glyph="waveform" value={musicVolume} disabled={disabled} onChange={onMusicVolume}/>}
+      </div>
+    </section>
     <EditorSoundLayers model={model} disabled={disabled}/>
-  </section>;
+  </>;
 }

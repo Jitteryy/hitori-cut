@@ -1,26 +1,31 @@
-# Hitori Cut: a graphite editing desk
+# HITORI CUT: a montage desk
 
 ## Direction
 
-Use a quiet, dark studio by default with a switchable light gallery. Keep the monitor and filmstrip in view together, with one full-width timeline below the player. Keep the first interaction direct: scrub, split, select, trim or remove. Offer range selection explicitly or with Shift-drag. Hitori Cut is a working editor. Keep the existing tabs, labels, editing order and actions. Don't add social buttons, stock thumbnails or a promotional splash screen to imitate the reference. The one discovery feed lives in the Kuaishou tab: a single centred clip per screen, its actions in a rail beside it (below it on phones), no thumbnails grid and no counters of likes.
+A tool for making videos, not a landing page. The footage is the only thing with colour; everything round it is graphite without a tint. No hero pictures, no gradients, no glow, no cards inside cards, no text that explains what a label already says.
 
-## Surfaces and hierarchy
+Every workspace is the same desk: material on the left, the picture in the middle, what belongs to the chosen thing on the right, tracks below. The person learns it once.
 
-- Night: canvas `#101116`, panels `#191b23`, raised controls `#232631`, type `#edf0fa`, annotations `#a6aabd`, lilac selection `#b7a1ff`, mint audio `#76ddbe`.
-- Day: wall `#fff`, control surface `#f5f5f5`, divider `#dedede`, text `#181818`, secondary text `#606064`. Reserve blue for focus or selection and semantic colours for real statuses.
-- Use the bundled Manrope variable fonts for the shell and editing desk, with a local sans-serif fallback. Large titles identify the current workspace; compact labels and explanatory text support the controls.
-- The masthead groups the brand, four workspace tabs and local-file utilities on desktop. On mobile the tabs occupy their own row. Settings and media tools reflow without changing their keyboard order.
-- The night welcome screen layers a moonlit city panorama and foreground cables. The light version uses a mountain eclipse and a curved contact print. All illustrations are original local assets. The archive reuses the landscape crop. The import and archive headings stay compact to give the footage priority. Saved videos and import results use a responsive gallery without reordering files. The editor's empty preview uses monochrome graphics, not a fabricated gameplay thumbnail.
-- Keep media geometry and content separate from the theme: no global filters, video colour treatment, changes to burned captions, or changes to the hsoftt watermark. Status and selection must be visible in both themes; preserve keyboard outlines and reduced-motion preferences.
+## Where things live
 
-- Keep named projects separate from final MP4s and lightweight autosave. Recent edits appear only when available, using real local footage, duration and file count. Clearly distinguish browser storage from portable JSON.
-- The automatic edit has one obvious action. The finished video stands in the centre, its facts and actions beside it (below it on phones). Progress shows the real stage, measured share and elapsed time, never an invented one. Setup, phrases and mix are folded away after the first use.
-- Use one time window for video, audio, the ruler and playhead. Waveforms reflect decoded audio, never decorative bars. Preserve independent music timing for video-only edits and expose selection preview before a destructive action.
+- `src/ui/tokens.css`: every colour, size of type, radius, shadow and duration. No other file names a colour. Night is the default, `data-theme=day` is the light one.
+- `src/ui/base.css`: buttons, fields, chips, ranges, switches, progress, notes, dialogs.
+- `src/ui/shell.css`, `Shell.tsx`: the bar at the top, the rail with the four workspaces, «Ещё».
+- `src/ui/desk.css`, `Monitor.tsx`, `Timeline.tsx`, `Tabs.tsx`: the montage desk for the short reel and for YouTube.
+- `src/ui/feed.css`, `archive.css`, `editor.css`: the other three workspaces.
+- `src/ui/glyphs.ts`, `Glyph.tsx`: one family of icons (Phosphor, regular weight), only the ones in use.
 
-## Implementation
+## Rules
 
-`src/gallery.css` loads the late, presentation-only styles for the shell, editor, collections and tools. Preserve the timeline interval geometry, native playback controls, panel semantics, hidden states, file pickers and accessible names. The standalone sound-pack receiver has its own stylesheet. HTML starts dark and restores the stored theme before the first paint. Keep night overrides scoped to the theme attribute. `src/splice.css` contains shared desk geometry and controls.
+- **Colour means something.** Cyan: playing, chosen, in work. It is the accent of the captions and of the channel in the finished videos as well. The tracks have their own dull colours: narration cyan, shots amber, music green. Green, amber and red are kept for done, careful and broken. White is the main button, and there is one on a screen.
+- **Type.** Onest for the interface, Martian Mono for times and numbers that change, Unbounded Black only for the name and for what is burnt into the videos. Six sizes, 11 to 30 px.
+- **Space** goes in steps of 4. Panels touch each other with a hairline between them, like in an editing program; only what floats has a shadow.
+- **Words.** Short plain Russian, no praise for the program, no exclamation marks. A button says what happens. Numbers are real: a stage, a measured share, the time that has passed.
+- **Movement** is short (0.14 s, 0.28 s) and only answers the person. With reduced motion there is none.
+- The theme never touches the video: no filters over the picture, the same captions and the same logo in both.
+- Everything works with the keyboard, focus is always visible, the panels keep their names and roles.
+- On a phone the rail goes to the bottom, the desk becomes one column: picture, main button, settings, tracks.
 
-`src/afterglow.css` and `src/studio-night.css` style welcome interactions. Use one finite opening sequence and short input-driven transitions. Limit pointer parallax to the welcome artwork on fine pointers. Under reduced motion, keep the static composition, all selection cues and the same layout. Do not animate seeking or timeline geometry.
+## Fonts and icons
 
-Bundled Manrope font files ship with their existing license (`public/licenses/manrope-OFL.txt`). No external fonts, reference-site assets or tracking are required.
+Onest 1.x and Martian Mono (variable, Cyrillic and Latin subsets of Google Fonts) and Unbounded Black are served from `public/fonts`, licences in `public/licenses`. Manrope is only used for the small lines burnt into the videos. The icons are paths from Phosphor Icons 2 (MIT). Nothing is loaded from elsewhere.

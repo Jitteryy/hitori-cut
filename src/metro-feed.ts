@@ -25,13 +25,13 @@ function direction(value:unknown){
   const raw=[...atob(value)].map(c=>c.charCodeAt(0)<<24>>24),length=Math.hypot(...raw);
   return length?raw.map(v=>v/length):[];
 }
-export function parseLibrary(value:unknown):Library{
+export function parseLibrary(value:unknown,longest=600):Library{
   const {version,updated,checked,rounds,items}=object(value);
   if(version!==2||!count(updated)||!updated||!count(checked)||!Array.isArray(items))throw new Error('Неверный ответ автопоиска.');
   const clips=new Map<string,Clip>();
   for(const row of items.slice(-3000)){
     const {id,t,a,d,p,n,s,z,c,f,r,x,m,v}=object(row),preview=previewLink(p);
-    if(typeof id!=='string'||!/^3x[a-z0-9]{13}$/.test(id)||!preview||!count(n)||typeof d!=='number'||!(d>0&&d<=600))continue;
+    if(typeof id!=='string'||!/^3x[a-z0-9]{13}$/.test(id)||!preview||!count(n)||typeof d!=='number'||!(d>0&&d<=longest))continue;
     const moments=Array.isArray(m)?m.filter((at):at is number=>typeof at==='number'&&at>=0&&at<d).slice(0,12):[];
     clips.set(id,{id,url:'https://www.kuaishou.com/short-video/'+id,title:words(t,280)||'Metro Royale',author:words(a,80)||undefined,duration:d,preview,
       added:n,clarity:share(s),size:size(z),coverage:share(c),fight:share(f),likeness:share(r),ratio:typeof x==='number'&&x>=.3&&x<=3?x:16/9,moments,detectedAt:moments[0],style:direction(v)});

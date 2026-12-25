@@ -1,9 +1,10 @@
 import {useEffect, useRef, useState} from 'react';
 import {getVideoMetadata} from './analyze';
-import {clock} from './project';
 import {type ArchivedVideo, listVideos, saveVideo, loadVideo, deleteVideo} from './video-archive';
-import ArchiveFrame from './ArchiveFrame';
-import './video-archive.css';
+import ArchiveFrame, {frameShape} from './ArchiveFrame';
+import {Glyph} from './ui/Glyph';
+import {Monitor, timecode} from './ui/Monitor';
+import {InBar} from './ui/Shell';
 
 type Props = {
   onBusyChange: (busy: boolean) => void;
@@ -11,19 +12,15 @@ type Props = {
   onOpenEditor?: () => void;
 };
 const byName = new Intl.Collator('ru', {numeric: true, sensitivity: 'base'});
-const icons = {
-  plus: 'M12 4v16M4 12h16',
-  cut: 'M8 8l12 12M8 16L20 4M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-  download: 'M12 3v13m-5-5 5 5 5-5M4 17v4h16v-4',
-  remove: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
-  close: 'M6 6l12 12M6 18L18 6',
-  storage: 'M3 5h18v14H3zM3 13h18M6 16h1m3 0h1',
-};
-function Icon({name}: {name: keyof typeof icons}) {
-  return <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[name]}/></svg>;
-}
+const lengths = {all: 'Все', short: 'До минуты', long: 'Длиннее'};
 type Preview = {id: string; url: string};
-const date = new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'});
+const date = new Intl.DateTimeFormat('ru-RU', {day:'numeric', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit'});
+const dayOf = (at: number) => new Date(at).toLocaleDateString('ru-RU', {day:'numeric', month:'short', ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : {year:'numeric'})}).replace('.', '');
+/** Without the extension and without the date that the montage puts before the caption: it stands below anyway. */
+const title = (name: string) => { const bare = name.replace(/\.(mp4|webm|mov|m4v|mkv)$/i, ''); return bare.replace(/^\p{L}+ \d\d\.\d\d\.\d{4} \d\d-\d\d-\d\d /u, '') || bare; };
+/** Until the frame is here: the site makes short videos upright and long ones wide. */
+const guess = (item: ArchivedVideo) => frameShape(item.id) ?? (item.duration > 90 ? 16 / 9 : 9 / 16);
+const LIMIT = 4 * 1024 ** 3;
 const number = new Intl.NumberFormat('ru-RU', {maximumFractionDigits:1});
 function bytes(n: number) {
   if (n < 1024) return `${n} Б`;
@@ -33,14 +30,33 @@ function bytes(n: number) {
 }
 function detail(e: unknown) { return e instanceof Error ? e.message : String(e); }
 
+/** The length of the video under the picture, to seek in it. It moves without renders. */
+function Scrub({video, length}: {video: HTMLVideoElement | null; length: number}) {
+  const track = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const input = track.current;
+    if (!video || !input) return;
+    let frame = 0;
+    const draw = () => { input.value = String(video.currentTime); input.style.setProperty('--v', `${Math.min(100, 100 * video.currentTime / length)}%`); };
+    const run = () => { draw(); frame = requestAnimationFrame(run); }, rest = () => { cancelAnimationFrame(frame); draw(); };
+    const listen = new AbortController(), {signal} = listen;
+    video.addEventListener('playing', () => { cancelAnimationFrame(frame); run(); }, {signal}); video.addEventListener('pause', rest, {signal}); video.addEventListener('seeked', draw, {signal});
+    video.addEventListener('timeupdate', () => input.setAttribute('aria-valuetext', `${timecode(video.currentTime, false)} из ${timecode(length, false)}`), {signal});
+    draw(); if (!video.paused) run();
+    return () => { listen.abort(); cancelAnimationFrame(frame); };
+  }, [video, length]);
+  return <input ref={track} className="archive-scrub" type="range" min={0} max={length} step={.05} defaultValue={0} aria-label="Перемотка" onChange={event => { if (video) video.currentTime = Number(event.target.value); }}/>;
+}
+
 export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}: Props) {
   const [sort, setSort] = useState('new');
   const [length, setLength] = useState('all');
   const [dragging, setDragging] = useState(false);
-  const alert = useRef<HTMLParagraphElement>(null);
-  const playback = useRef<HTMLVideoElement>(null);
+  const alert = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null), confirm = useRef<HTMLDialogElement>(null);
+  const [player, setPlayer] = useState<HTMLVideoElement | null>(null);
+  const [doomed, setDoomed] = useState<ArchivedVideo | null>(null), [shapes, setShapes] = useState<Record<string, number>>({});
   const [items, setItems] = useState<ArchivedVideo[] | null>(null);
-  const [operation, setOperation] = useState('Открываю архив…');
+  const [operation, setOperation] = useState('Открываю видео…');
   const [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const picker = useRef<HTMLInputElement>(null), owner = useRef<AbortController | null>(null);
@@ -49,6 +65,21 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
   busyChange.current = onBusyChange;
 
   useEffect(() => { if (error) alert.current?.scrollIntoView({block:'nearest'}); }, [error]);
+  useEffect(() => { if (doomed) confirm.current?.showModal(); }, [doomed]);
+  // Not at once: when the length becomes known, the player shows its keys as in a pause.
+  useEffect(() => {
+    const start = () => void player?.play().catch(() => { /* The player waits for a press. */ });
+    if (player && player.readyState > 1) start(); else player?.addEventListener('loadeddata', start, {once: true});
+    return () => player?.removeEventListener('loadeddata', start);
+  }, [player]);
+  // The sheet becomes narrower when the player opens. The chosen frame must not leave the sight.
+  useEffect(() => { if (preview) sheet.current?.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'}); }, [preview?.id]);
+  useEffect(() => {
+    if (!preview) return;
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented && !document.fullscreenElement && !document.querySelector('dialog[open]')) closePreview(); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [preview]);
 
   function releasePreview() {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
@@ -71,7 +102,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
       }
     }
   }
-  const reload = () => run('Открываю архив…', refresh);
+  const reload = () => run('Открываю видео…', refresh);
   useEffect(() => {
     void reload();
     return () => {
@@ -99,7 +130,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
       }
       if (signal.aborted) return;
       if (added) { setLength('all'); setSort('new'); }
-      setNotice(`Добавлено файлов: ${added} из ${files.length}.`);
+      setNotice(added ? `Добавил ${added} из ${files.length}.` : '');
       setError(failures.join('\n'));
       await refresh(signal);
     });
@@ -113,7 +144,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
     });
   }
   function edit(item: ArchivedVideo) {
-    playback.current?.pause();
+    player?.pause();
     void run('Открываю в редакторе…', async signal => {
       const blob = await loadVideo(item.id);
       if (!signal.aborted) await onUseInEditor(new File([blob], item.name, {type: blob.type, lastModified: item.savedAt}));
@@ -129,12 +160,12 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
     });
   }
   function remove(item: ArchivedVideo) {
-    if (!window.confirm(`Удалить «${item.name}» из архива?\n${date.format(item.savedAt)}, ${bytes(item.size)}\n\nКопию в браузере нельзя будет восстановить. Если видео нужно, сначала скачай его на устройство.`)) return;
+    confirm.current?.close();
     void run('Удаляю копию…', async signal => {
       await deleteVideo(item.id); if (signal.aborted) return;
       if (preview?.id === item.id) closePreview();
       setItems(old => old?.filter(video => video.id !== item.id) ?? null);
-      setNotice(`Копия «${item.name}» удалена из архива.`);
+      setNotice(`Удалил «${title(item.name)}».`);
     });
   }
   const locked = Boolean(operation);
@@ -144,8 +175,10 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
   if (sort === 'name') visible.sort((a,b) => byName.compare(a.name, b.name));
   if (sort === 'size') visible.sort((a,b) => b.size - a.size);
   if (sort === 'duration') visible.sort((a,b) => b.duration - a.duration);
-  const addButton = <button type="button" className="va-add" disabled={locked} onClick={() => picker.current?.click()}><Icon name="plus"/>Добавить видео</button>;
-  return <section className="video-archive" aria-labelledby="video-archive-title" data-dragging={dragging}
+  const shown = preview && items?.find(item => item.id === preview.id);
+  const full = used > LIMIT * .85;
+  const addButton = (solid = false) => <button type="button" className={solid ? 'btn solid tall' : 'btn'} disabled={locked} onClick={() => picker.current?.click()}><Glyph name="plus"/>{solid ? 'Добавить видео' : <span>Добавить</span>}</button>;
+  return <section className="archive" aria-labelledby="video-archive-title" data-over={dragging || undefined} data-open={!!shown || undefined}
     onDragOver={event => {
       if (!event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
@@ -154,51 +187,63 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
     }}
     onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
     onDrop={event => { event.preventDefault(); setDragging(false); if (!locked) void add(Array.from(event.dataTransfer.files)); }}>
+    <h1 className="sr-only" id="video-archive-title">Мои видео</h1>
     <input ref={picker} type="file" hidden multiple accept="video/*,.mp4,.webm,.mov,.m4v,.mkv" aria-label="Добавить видео в архив" onChange={e => { const files = Array.from(e.currentTarget.files || []); e.currentTarget.value = ''; void add(files); }}/>
-    <div className="va-heading"><div><h2 id="video-archive-title">Мои видео</h2>
-      <p>Готовые ролики и записи с устройства. Всё хранится в этом браузере.</p></div>
-      {!!items?.length && addButton}
+    {!!items?.length && <>
+      <InBar side="left"><div className="switch" role="group" aria-label="Фильтр по длительности">{Object.entries(lengths).map(([key, name]) => <button type="button" key={key} disabled={locked} aria-pressed={length === key} onClick={() => { if (key !== length) { closePreview(); setLength(key); } }}>{name}</button>)}</div></InBar>
+      <InBar side="right">{addButton()}</InBar>
+    </>}
+    <div className="archive-sheet" ref={sheet}>
+      {error && <div className="alert error" ref={alert} role="alert"><div>{error}</div><button type="button" className="text-button" disabled={locked} onClick={() => void reload()}>Обновить список</button></div>}
+      {items && (items.length === 0 ? <div className="start">
+        <h2>Здесь будут твои видео</h2>
+        <p>Готовые ролики попадают сюда сами. Можно добавить и файлы с устройства, до 1 ГБ каждый.</p>
+        <div className="start-keys">{addButton(true)}{onOpenEditor && <button type="button" className="btn" disabled={locked} onClick={onOpenEditor}><Glyph name="scissors"/>Открыть редактор</button>}</div>
+        <small>{operation || 'Файлы можно просто перетащить сюда'}</small>
+      </div> : <>
+        <header className="archive-line">
+          <p role="status">{operation || <>{length === 'all' ? items.length : `${visible.length} из ${items.length}`} видео, <span data-full={full || undefined}>{bytes(used)} из 4 ГБ</span>{notice && <b>{notice}</b>}</>}</p>
+          <select aria-label="Сортировка видео" disabled={locked} value={sort} onChange={event => setSort(event.target.value)}>
+            <option value="new">Сначала новые</option><option value="old">Сначала старые</option><option value="name">По названию</option><option value="size">Сначала тяжёлые</option><option value="duration">Сначала длинные</option>
+          </select>
+        </header>
+        {!visible.length && <div className="archive-none"><p>Видео такой длины нет.</p><button type="button" className="text-button" onClick={() => setLength('all')}>Показать все</button></div>}
+        <ul className="archive-list">{visible.map(item => {
+          const shape = shapes[item.id] ?? guess(item), open = preview?.id === item.id;
+          return <li key={item.id} data-wide={shape > 1.2 || undefined} data-loose={Math.abs(shape / (shape > 1.2 ? 16 / 9 : 9 / 16) - 1) > .26 || undefined}>
+            <div className="archive-screen">
+              <button type="button" className="archive-play" disabled={locked} aria-current={open || undefined} aria-label={`${open ? 'Закрыть' : 'Смотреть'}: ${item.name}`} onClick={() => play(item)}>
+                <ArchiveFrame id={item.id} onShape={value => setShapes(old => old[item.id] === value ? old : {...old, [item.id]: value})}/>
+                <span className="archive-time">{timecode(item.duration, false)}</span>
+              </button>
+              <div className="archive-quick">
+                <button type="button" className="icon-button" disabled={locked} title="В редактор" aria-label={`Открыть в редакторе: ${item.name}`} onClick={() => edit(item)}><Glyph name="scissors" size={16}/></button>
+                <button type="button" className="icon-button" disabled={locked} title="Скачать" aria-label={`Скачать: ${item.name}`} onClick={() => download(item)}><Glyph name="download-simple" size={16}/></button>
+                <button type="button" className="icon-button" disabled={locked} title="Удалить" aria-label={`Удалить копию: ${item.name}`} onClick={() => setDoomed(item)}><Glyph name="trash" size={16}/></button>
+              </div>
+            </div>
+            <strong title={item.name}>{title(item.name)}</strong>
+            <small><time dateTime={new Date(item.savedAt).toISOString()}>{dayOf(item.savedAt)}</time>, {bytes(item.size)}</small>
+          </li>;
+        })}</ul>
+        <p className="archive-rule">Видео лежат только в этом браузере. Если очистить данные сайта, они пропадут, поэтому важное скачай.</p>
+      </>)}
+      {!items && !error && <p className="archive-wait" role="status">{operation}</p>}
     </div>
-    <div className="va-status" role="status">{operation || notice}</div>
-    {error && <div className="va-error"><p ref={alert} role="alert">{error}</p><button type="button" disabled={locked} onClick={() => void reload()}>Обновить список</button></div>}
-    {items && (items.length === 0 ? <div className="va-start">
-      <span className="va-prints" aria-hidden="true" style={{display:'var(--va-art, none)'}}><i/><i/><i/></span>
-      <h3>Здесь появится твой первый ролик</h3>
-      <p>Сохрани MP4 в редакторе — копия появится здесь автоматически. Можно и просто добавить готовые видео с устройства.</p>
-      <div>{addButton}{onOpenEditor && <button type="button" disabled={locked} onClick={onOpenEditor}><Icon name="cut"/>Открыть редактор</button>}</div>
-      <small><span>Перетащи файлы сюда. </span>До 1 ГиБ на видео.</small>
-    </div> : <>
-      <div className="va-toolbar">
-        <div role="status"><strong>{length === 'all' ? `${items.length} видео` : `${visible.length} из ${items.length} видео`}</strong>
-          <span>{bytes(used)} из 4 ГиБ</span>
-          <span className="va-capacity" aria-hidden="true" style={{display:'var(--va-art, none)'}}><i style={{width:`${Math.min(100, 100 * used / (4 * 1024 ** 3))}%`}}/></span>
-        </div>
-        <select aria-label="Фильтр по длительности" disabled={locked} value={length} onChange={event => { closePreview(); setLength(event.target.value); }}>
-          <option value="all">Любая длина</option><option value="short">До минуты</option><option value="long">От минуты</option>
-        </select>
-        <select aria-label="Сортировка видео" disabled={locked} value={sort} onChange={event => setSort(event.target.value)}>
-          <option value="new">Сначала новые</option><option value="old">Сначала старые</option><option value="name">По названию</option><option value="size">По размеру ↓</option><option value="duration">По длине ↓</option>
-        </select>
-      </div>
-      {!visible.length && <div className="va-reset">Нет видео такой длины. <button type="button" onClick={() => setLength('all')}>Показать все</button></div>}
-      <ul className="va-list">{visible.map(item => <li key={item.id}>
-        <div className="va-screen">
-          {preview?.id === item.id ? <>
-            <video ref={playback} key={preview.url} controls playsInline autoPlay src={preview.url} aria-label={item.name} onError={() => { if (previewUrl.current === preview.url) { closePreview(); setError('Не удалось воспроизвести видео. Скачай файл и открой его в другом плеере.'); } }}/>
-            <button type="button" className="va-close" aria-label={`Закрыть: ${item.name}`} onClick={closePreview}><Icon name="close"/></button>
-          </> : <button type="button" className="va-play" disabled={locked} aria-label={`Смотреть: ${item.name}`} onClick={() => play(item)}>
-            <ArchiveFrame id={item.id}/>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="m7 3 14 9-14 9z"/></svg>
-            <span className="va-time">{clock(item.duration)}</span>
-          </button>}
-        </div>
-        <div className="va-info"><strong title={item.name}>{item.name}</strong><div className="va-meta"><time dateTime={new Date(item.savedAt).toISOString()}>{date.format(item.savedAt)}</time><span>{bytes(item.size)}</span></div></div>
-        <div className="va-tools">
-          <button type="button" disabled={locked} aria-label={`Открыть в редакторе: ${item.name}`} onClick={() => edit(item)}><Icon name="cut"/>В редактор</button>
-          <button type="button" disabled={locked} title="Скачать" aria-label={`Скачать: ${item.name}`} onClick={() => download(item)}><Icon name="download"/></button>
-          <button type="button" disabled={locked} title="Удалить копию" aria-label={`Удалить копию: ${item.name}`} onClick={() => remove(item)}><Icon name="remove"/></button>
-        </div>
-      </li>)}</ul></>)}
-    <p className="va-storage"><Icon name="storage"/>Очистка данных сайта удалит архив. Скачай важные ролики на устройство.</p>
+    {shown && preview && <aside className="archive-viewer" aria-label="Просмотр">
+      <header><h2 title={shown.name}>{title(shown.name)}</h2><button type="button" className="icon-button" title="Закрыть (Esc)" aria-label={`Закрыть: ${shown.name}`} onClick={closePreview}><Glyph name="x"/></button></header>
+      <Monitor id={shown.id} url={preview.url} label={shown.name} onVideo={setPlayer}><Scrub video={player} length={shown.duration}/></Monitor>
+      <footer>
+        <p><time dateTime={new Date(shown.savedAt).toISOString()}>{date.format(shown.savedAt)}</time>, {bytes(shown.size)}</p>
+        <div><button type="button" className="btn solid" disabled={locked} onClick={() => download(shown)}><Glyph name="download-simple"/>Скачать</button>
+          <button type="button" className="btn" disabled={locked} onClick={() => edit(shown)}><Glyph name="scissors"/>В редактор</button>
+          <button type="button" className="icon-button" disabled={locked} title="Удалить" aria-label={`Удалить копию: ${shown.name}`} onClick={() => setDoomed(shown)}><Glyph name="trash"/></button></div>
+      </footer>
+    </aside>}
+    <dialog ref={confirm} className="archive-confirm" aria-labelledby="archive-confirm-title" onClose={() => setDoomed(null)} onClick={event => { if (event.target === event.currentTarget) confirm.current?.close(); }}>{doomed && <div>
+      <h2 id="archive-confirm-title">Удалить «{title(doomed.name)}»?</h2>
+      <p>Вернуть это видео не получится. Если оно нужно, сначала скачай его.</p>
+      <div><button type="button" className="btn" autoFocus onClick={() => confirm.current?.close()}>Оставить</button><button type="button" className="btn danger" onClick={() => remove(doomed)}><Glyph name="trash"/>Удалить</button></div>
+    </div>}</dialog>
   </section>;
 }

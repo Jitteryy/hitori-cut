@@ -5,6 +5,11 @@ import type { Rect } from '../picture';
  * Measured on 53 clips of the feed and 9 other recordings: the version ends 2.65 % above the edge, the ping 4.12 %.
  */
 export const GAME_LINE = .042;
+/**
+ * A reel shows the middle of the picture only, and there the strength and the health of the player lie right above that line: two thin stripes that look like the bar of a video player.
+ * On the same clips the upper one begins 5.7 % above the edge, and the ammunition ends above 6.2 %.
+ */
+export const STATUS_LINE = .059;
 
 /** Four bytes a point to one. */
 export const greyOf = (data: Uint8ClampedArray): Uint8Array => Uint8Array.from({ length: data.length / 4 }, (_, i) => (data[i * 4] * 77 + data[i * 4 + 1] * 150 + data[i * 4 + 2] * 29) >> 8);

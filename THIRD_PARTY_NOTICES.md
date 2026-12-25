@@ -29,6 +29,10 @@ The upstream Dockerfile/build scripts describe the FFmpeg, x264 and other linked
 - Unmodified corresponding source is included in the pinned npm source distribution: https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.5.tgz (`src/`), also available from https://github.com/Vanilagy/mediabunny . No changes are made to the dependency's source.
 - WebCodecs uses browser-provided codecs on the device. No external video-conversion API or subscription is used.
 
+## Enlargement of the picture
+
+`src/clarity.ts` contains a GLSL port of two passes, EASU and RCAS, of AMD FidelityFX Super Resolution 1.0 (https://github.com/GPUOpen-Effects/FidelityFX-FSR), Copyright (c) 2021 Advanced Micro Devices, Inc., MIT. The port is shortened and changed; the calming pass before it and the light correction are own work. Full notice: `public/licenses/fidelityfx-fsr1-MIT.txt`. This project is not affiliated with AMD.
+
 ## React, React DOM and Scheduler
 
 - Packages and exact versions are recorded in `package-lock.json`.
@@ -38,7 +42,11 @@ The upstream Dockerfile/build scripts describe the FFmpeg, x264 and other linked
 
 ## Fonts
 
-Manrope, Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope), SIL Open Font License 1.1. Unmodified Google Fonts v23 variable Cyrillic/Latin WOFF2 subsets are bundled under `public/fonts/`; full license: `public/licenses/manrope-OFL.txt`. Source URLs and design decisions are recorded in `DESIGN.md`. Fonts are served locally, not from a runtime CDN.
+Onest, Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest), SIL Open Font License 1.1, and Martian Mono, Copyright 2021 The Martian Mono Project Authors (https://github.com/evilmartians/mono), SIL Open Font License 1.1. Unmodified variable Cyrillic and Latin WOFF2 subsets of Google Fonts are bundled under `public/fonts/`; full licences: `public/licenses/onest-OFL.txt`, `public/licenses/martian-mono-OFL.txt`. Fonts are served locally, not from a runtime CDN.
+
+Icons: paths from Phosphor Icons (https://github.com/phosphor-icons/core), Copyright 2023 Phosphor Icons, MIT, `public/licenses/phosphor-icons-MIT.txt`. Only the ones in use are bundled (`src/ui/glyphs.ts`).
+
+Manrope, Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope), SIL Open Font License 1.1: small lines burnt into the videos (`public/licenses/manrope-OFL.txt`).
 
 Unbounded, Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded), SIL Open Font License 1.1. The Google Fonts v12 Black WOFF2 subsets for Cyrillic and Latin are bundled in `public/fonts/` with `unbounded-OFL.txt`.
 

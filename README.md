@@ -24,14 +24,14 @@ Autosave remains a separate lightweight draft. If its source files still match a
 
 Open [Автомонтаж](https://jitteryy.github.io/hitori-cut/#auto) and choose a narration once. After that one press makes a finished vertical video of about the narration's length: the narration once and uncut, clean gunshots in step with the picture, your tune behind them, one-word captions, a short opening title, a kill counter, an invitation to the channel over the last seconds, and the logo.
 
-- **Автомонтаж** (later **Найти другой**) takes the clip of the feed below that gives the strongest video for this narration. The kills in the feed are counted beforehand (see [below](#what-needs-the-network)), so usually one download is enough; the page still looks through the clip itself before it cuts anything. Clips nobody counted yet come after the strong ones, and without the numbers several originals are tried until one carries the whole narration.
+- **Собрать ролик** (later **Собрать новый ролик**) takes the clip of the feed below that gives the strongest video for this narration. The kills in the feed are counted beforehand (see [below](#what-needs-the-network)), so usually one download is enough; the page still looks through the clip itself before it cuts anything. Clips nobody counted yet come after the strong ones, and without the numbers several originals are tried until one carries the whole narration.
 - **Every clip is used once.** When only soft or jerky recordings and ones with somebody else's words are left, the page says so before it downloads anything. **Собрать из прошлых роликов** makes another edit of a clear clip that was used before, first of all with the kills nobody has seen yet; **Взять новый как есть** takes one of those that are left.
-- **Videos made elsewhere** are not known to this browser. If the folder with the narration also has `used-sources.txt`, or any text file with links to Kuaishou clips is given in **Настройки автомонтажа → Уже использованные ролики**, those clips and reposts of the same fights are left alone.
-- **Смонтировать** next to the feed clip or at an imported link, **Смонтировать свой файл**, and **Автомонтаж** above an open montage make the same edit from exactly that footage. The choice is never replaced. If the usual rules find too little, the result is labelled as a draft; if there is no fight, it says so and makes nothing.
-- **Переделать** changes the selection: another opening, and kills that were not in the video yet come first. Where the recording has no more of them, at least a quarter of the scenes are different. If the footage has no other good selection, it says so.
-- **Править вручную** opens the reel as an ordinary project with the same pieces, words, title and mix. The montage that was open is saved as its own project first.
+- **Videos made elsewhere** are not known to this browser. If the folder with the narration also has `used-sources.txt`, or any text file with links to Kuaishou clips is given in **Настройки → Уже использованные ролики**, those clips and reposts of the same fights are left alone.
+- **Смонтировать** next to the feed clip or at an imported link, **Свой файл** on the montage desk, and **Автомонтаж** above an open montage make the same edit from exactly that footage. The choice is never replaced. If the usual rules find too little, the result is labelled as a draft; if there is no fight, it says so and makes nothing.
+- **Другая сборка** changes the selection: another opening, and kills that were not in the video yet come first. Where the recording has no more of them, at least a quarter of the scenes are different. If the footage has no other good selection, it says so.
+- **В редактор** opens the reel as an ordinary project with the same pieces, words, title and mix. The montage that was open is saved as its own project first.
 
-The narration, checked words, title phrases, invitation, logo strength, framing and mix are kept in this browser. If the site data was cleared, the screen names the file to choose again. Words are recognised on the device (GigaAM, 225 MB, first use only) and can be corrected; **Сохранить слова в файл** writes them to a small file that restores them without the model.
+The narration, checked words, title phrases, invitation, logo strength, framing and mix are kept in this browser. If the site data was cleared, the screen names the file to choose again. Words are recognised on the device (GigaAM, 225 MB, first use only) and can be corrected; **Слова в файл** writes them to a small file that restores them without the model.
 
 ### Sound
 
@@ -54,9 +54,9 @@ The tune and the narration stay in the browser. Mind the rights to the tune when
 - **The game's small line is gone.** At its lower edge the game writes its version, the date and the ping. The lowest 4.2 % of the game's picture are cut off in every video, with a blurred fill as well, and the frame comes that little bit closer, so nothing is stretched. Black bars that are part of a recording go too, because the line stands above them. In the editor this is the slider **Срезать снизу**; a recording that a person opens there without **Автомонтаж** is not cut by itself.
 - The captions stay above the place where the phone app writes the name and the description.
 - A word of one or two letters shares the screen with the next word, so nothing flashes by.
-- Under a finished video there is a ready text for publishing with **Скопировать подпись**.
+- Under a finished video there is a ready text for publishing under **Подпись для публикации**.
 
-All of it can be changed or turned off in **Настройки автомонтажа → Призыв и счётчик**, and for a single video in the editor (**Призыв в конце**, **Счётчик киллов**). Projects of earlier versions keep their look. The preview and both exporters draw from the same module, `src/overlay.ts`.
+All of it can be changed or turned off in **Настройки → Призыв и счётчик**, and for a single video in the editor (**Призыв в конце**, **Счётчик киллов**). Projects of earlier versions keep their look. The preview and both exporters draw from the same module, `src/overlay.ts`.
 
 ### How moments are found
 
@@ -67,7 +67,7 @@ Everything runs in the browser. A worker decodes the recording and reads the pla
 - Cuts already present in the recording are found first, and a piece never crosses one. When the whole picture changes at once, the mini-map tells whether it was a cut or only a scope: the map is the part of the corner that hardly moves from frame to frame and still differs over the whole recording.
 - A piece does not begin or end with a scrap of another picture. If a cut, a scope or a flash lies within half a second of its edge, the edges of all pieces move a little and the length stays the same. Neighbouring pieces cannot overlap, so nothing is shown twice.
 - **The cheat should be seen.** For the clips of the feed the finder's network looks at three pictures right before every kill and says how clearly an enemy is marked there. A kill where nothing of the cheat is seen counts for about half, so the video and the choice of the clip go to the fights that show it. In your own files nobody has looked, there every kill counts the same.
-- **First the enemy, then the shot.** A scene begins about 1.3 s before the first shot (**Настройки автомонтажа → Картинка → Смотреть на врага до выстрела**, 0.5 to 2.5 s), but not in an earlier burst and never before a cut of the recording. Where the shooting never pauses, the kill comes at least about a second and a half after the beginning. A scene without such a look counts for less.
+- **First the enemy, then the shot.** A scene begins about 1.3 s before the first shot (**Настройки → Картинка → Смотреть на врага до выстрела**, 0.5 to 2.5 s), but not in an earlier burst and never before a cut of the recording. Where the shooting never pauses, the kill comes at least about a second and a half after the beginning. A scene without such a look counts for less. Where a cheat draws in pure green or red, the page looks eight times a second for these colours in the part a phone shows, and the scene begins when the enemy comes into sight.
 - The first kill comes within 2.8 seconds, sooner where the footage allows it, a strong moment closes the video, and four to seven scenes are preferred. A fight in the dark counts for less, because little of it is seen on a phone. The last kill gets one small push into the picture, which can be turned off.
 - Menus, the bag and pictures laid over the game are left out. If somebody's subtitles stay in the picture, the captions move away from them.
 
@@ -90,14 +90,17 @@ Only the automatic choice and feed clips: the list comes from the `metro-index` 
 
 ### Picture
 
-The output is 1080×1920 H.264 High with AAC 48 kHz. The frame rate follows the recording: 60 fps only when it really has them, 48 for the few made at 38 to 49, 30 otherwise. Most originals are 720p: they are scaled, not restored, and the screen states the source size. Denoising, sharpening and deblocking were compared with plain scaling on dark, moving, distant and 60 fps scenes; the difference was not visible, so the simpler way stays. There is one lossy encode, at up to 12 Mbit/s.
+The output is 1080×1920 H.264 High with AAC 48 kHz. The frame rate follows the recording: 60 fps only when it really has them, 48 for the few made at 38 to 49, 30 otherwise. Most originals are 720p and are enlarged on the graphics card (`src/picture.ts`): a quiet pass against the noise of the recording, then EASU and RCAS of AMD's FSR 1. That keeps edges clean, it does not bring back details that were never recorded, and the screen states the source size. Without WebGL2 the plain canvas does the scaling. Black, white and the middle brightness are measured once per piece and corrected gently, so dark scenes can be seen on a phone and nothing flickers. There is one lossy encode, at up to 12 Mbit/s.
 
 ## Video for YouTube
 
-The second choice on the automatic montage tab makes a horizontal video of several minutes: a teaser, all fights with the boring parts cut or sped up, slow motion on the decisive kill, a kill counter, chapters, a Russian narrator, clean gunshots, ducked music and the invitation from the settings of the short video. Everything happens on this device.
+The second choice on the automatic montage tab makes a horizontal video. Everything happens on this device. There are two kinds:
+
+- **Целая катка**: one long recording runs from beginning to end in its own order, at least ten minutes where the recording allows it. Only loading pictures and frozen moments go, quiet roads run a little faster. A brazen narrator says hello, talks in the first person over most of the video, praises himself and the cheats, calls every kill at its frame and never says a line twice (`whole.ts`, `bragger.ts`). A recording of eight minutes or more chooses this kind by itself.
+- **Нарезка боёв**: a teaser, all fights with the boring parts cut or sped up, slow motion on the decisive kill, a kill counter, chapters, narrator, clean gunshots, ducked music and the invitation from the settings of the short video.
 
 - **Собрать из ленты** takes the clearest unused clips of the feed, as many as the length needs (up to 8 of at most 14 downloads). They count as used afterwards, also for the short video.
-- **Из своих записей** takes up to 8 files of up to 40 minutes each, whole matches as well. A broken file among good ones is left out and named, and so is the same match given twice. Whether the enemies are highlighted cannot be read from a recording: the person says it with a checkbox, and without it neither the narrator nor the description mentions it.
+- **Свои записи** takes up to 8 files of up to 40 minutes each, whole matches as well. A broken file among good ones is left out and named, and so is the same match given twice. Whether the enemies are highlighted cannot be read from a recording: the person says it with a checkbox, and without it neither the narrator nor the description mentions it.
 - **Звук игры** is «Только выстрелы» unless the person chooses otherwise: the songs, voices and noises of the recordings are not even opened, and every shot is a clean recorded one from the kit of the reel, at the moment the ammo counter falls. The shots follow the picture through slow motion and hurried pieces, and under a held picture nobody shoots. «Как в записи» keeps the sound of the recordings, with everything that was mixed into it. Under the video stands how the shots were found, and a recording without any is named.
 - **Музыка** offers the tunes of the reel and the long sounds of the library. **Добавить мелодию** works here as well: the tune is then offered in both places, and the reel goes on playing its own. Without a tune the video has no music.
 - Length 3, 5 or 8 minutes, narrator, 1080p (60 fps when most of the shown footage has it) or 720p30. When there are not enough fights the video gets shorter and says why; nothing is stretched.
@@ -199,7 +202,7 @@ Words follow the attached narration, not the gameplay sound: changing its start 
 
 ## Night studio interface
 
-The editor, Kuaishou importer and sound library share a graphite interface with lilac accents, a mint waveform and self-hosted Manrope Cyrillic/Latin variable type. The header switches between this default and the light gallery theme; the browser remembers the choice. Browser/PWA chrome also uses the dark palette. Tablet settings form two groups; phones use a single column with readable inputs. No video processing or stored sound IDs were changed by the redesign. See `DESIGN.md` for palette, typography and font provenance.
+All workspaces share one montage desk: material on the left, the picture in the middle, settings on the right, tracks below. Graphite is the default, the light theme is under **Ещё**; the browser remembers the choice. On a phone the desk becomes one column and the workspaces move to the bottom. The theme changes nothing in a video. Values, rules and the origin of fonts and icons are in `DESIGN.md`.
 
 ## Reusable sound library
 

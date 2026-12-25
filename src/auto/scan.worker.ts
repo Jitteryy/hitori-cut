@@ -3,11 +3,12 @@ import { createLoudness, type Loudness } from './gunfire';
 import { createObserver, LOOKS, READS } from './observe';
 import type { ScanMessage } from './scan';
 import { LOOK } from './shots';
+import { SIGHTS } from './sight';
 
 // Reads the whole recording once, on this device. Only small grids stay in memory, never the frames.
 const post = (message: ScanMessage) => (self as unknown as { postMessage(m: ScanMessage): void }).postMessage(message);
 // Pictures are gathered on a sheet and read back together: every read makes the graphics card finish its queue.
-const LOOK_ROWS = 16, CROP_ROWS = 6;
+const LOOK_ROWS = 16, CROP_ROWS = 6, MARK_ROWS = 6;
 /** The part of the work that is the sound of the whole recording. The page gives up on a worker that is silent for long, so a long recording has to speak up here as well. */
 const HEARD = .06;
 
@@ -28,6 +29,8 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
     const observer = createObserver(id, width, height), { frame, crop: { x, y, width: w, height: h } } = observer;
     const crop = new OffscreenCanvas(w, h * CROP_ROWS).getContext('2d', { alpha: false, willReadFrequently: false })!;
     crop.imageSmoothingQuality = 'high';
+    const { frame: tiny, crop: part } = observer.sight, marks = new OffscreenCanvas(part.width, part.height * MARK_ROWS).getContext('2d', { alpha: false, willReadFrequently: false })!, markTimes: number[] = [];
+    marks.imageSmoothingQuality = 'high';
     const grey = new Uint8Array(LOOK.width * LOOK.height);
     const lookTimes: number[] = [], cropTimes: number[] = [];
     const readLooks = () => {
@@ -45,14 +48,20 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
       cropTimes.forEach((time, row) => observer.read(time, data.subarray(row * size, (row + 1) * size)));
       cropTimes.length = 0;
     };
+    const readMarks = () => {
+      if (!markTimes.length) return;
+      const { data } = marks.getImageData(0, 0, part.width, part.height * markTimes.length), size = part.width * part.height * 4;
+      markTimes.forEach((time, row) => observer.mark(time, data.subarray(row * size, (row + 1) * size)));
+      markTimes.length = 0;
+    };
     const begun = sound ? HEARD : 0;
-    let frames = 0, nextLook = 0, nextRead = 0, told = 0, first = -1, last = 0;
+    let frames = 0, nextLook = 0, nextRead = 0, nextMark = 0, told = 0, first = -1, last = 0;
     for await (const sample of new VideoSampleSink(video).samples()) {
       try {
         const time = sample.timestamp;
         if (first < 0) first = time;
         frames++; last = time;
-        if (time < nextLook - .004 && time < nextRead - .004) continue;
+        if (time < nextLook - .004 && time < nextRead - .004 && time < nextMark - .004) continue;
         if (time >= nextLook - .004) {
           nextLook = Math.max(nextLook + 1 / LOOKS, time + .5 / LOOKS);
           sample.draw(small, 0, lookTimes.length * LOOK.height, LOOK.width, LOOK.height);
@@ -66,11 +75,19 @@ onmessage = async ({ data: { file, id } }: MessageEvent<{ file: File; id: string
           crop.restore();
           if (cropTimes.push(time) === CROP_ROWS) readCrops();
         }
+        if (time >= nextMark - .004) {
+          nextMark = Math.max(nextMark + 1 / SIGHTS, time + .5 / SIGHTS);
+          const top = markTimes.length * part.height;
+          marks.save(); marks.beginPath(); marks.rect(0, top, part.width, part.height); marks.clip();
+          sample.draw(marks, -part.x, top - part.y, tiny.width, tiny.height);
+          marks.restore();
+          if (markTimes.push(time) === MARK_ROWS) readMarks();
+        }
         const now = performance.now();
         if (now - told > 120) { told = now; post({ type: 'progress', progress: begun + (1 - begun) * Math.min(1, time / stated) }); }
       } finally { sample.close(); }
     }
-    readLooks(); readCrops();
+    readLooks(); readCrops(); readMarks();
     // Putting a long recording together takes a while too.
     post({ type: 'progress', progress: 1 });
     // Nothing is planned beyond the last frame that really opened.

@@ -3,7 +3,7 @@ import {listSounds,loadSound,saveSound,SOUND_LIBRARY_LIMITS} from './sound-libra
 import {readSoundDuration} from './sound-metadata';
 import {createSoundBackup,readSoundBackup} from './sound-backup';
 import {sizeLabel} from './project';
-import './sound-backup.css';
+import {Glyph} from './ui/Glyph';
 
 type Props={disabled:boolean;onBusyChange:(busy:boolean)=>void};
 export default function SoundBackup({disabled,onBusyChange}:Props){
@@ -45,5 +45,11 @@ export default function SoundBackup({disabled,onBusyChange}:Props){
     }catch(problem){if(mounted.current){const ending=added?` Уже добавлено ${added}; существующие звуки не менялись.`:' Библиотека не менялась.';if(abort.signal.aborted)setStatus('Восстановление остановлено.'+ending);else{setError((problem instanceof Error?problem.message:String(problem))+ending);setStatus('');}}}
     finally{if(input.current)input.current.value='';finish();}
   }
-  return <section className="sound-backup" aria-labelledby="sound-backup-title"><h3 id="sound-backup-title">Копия библиотеки звуков</h3><p>В один файл — сами звуки и их названия. Можно перенести в другой браузер или офлайн-редактор. Ничего не загружается на сервер.</p><div className="sound-backup-actions"><button className="quiet" disabled={disabled||busy} onClick={()=>void backup()}>Подготовить копию звуков</button><button className="quiet" disabled={disabled||busy} onClick={()=>input.current?.click()}>Восстановить из копии</button>{busy&&<button className="text-button" onClick={()=>controller.current?.abort()}>Остановить</button>}</div><input ref={input} type="file" accept=".hitori-sounds,application/octet-stream" hidden onChange={event=>void restore(event.target.files?.[0])}/>{download&&<a className="sound-backup-download" href={download.url} download={'hitori-sounds-'+download.date+'.hitori-sounds'}>Скачать копию · {sizeLabel(download.size)}</a>}{status&&<p className="sound-backup-status" role="status">{status}</p>}{error&&<p className="sound-backup-error" role="alert">{error}</p>}<small>Восстановление добавляет недостающие звуки, не очищает библиотеку и не заменяет выбранную музыку. Проект и исходные видео сохраняй отдельно.</small></section>;
+  return <section className="sound-backup" aria-label="Копия библиотеки звуков">
+    <div className="sound-backup-actions"><button type="button" className="btn" disabled={disabled||busy} onClick={()=>void backup()}><Glyph name="archive-box"/>Собрать копию</button><button type="button" className="btn" disabled={disabled||busy} onClick={()=>input.current?.click()}><Glyph name="folder-open"/>Восстановить</button>{busy&&<button type="button" className="text-button" onClick={()=>controller.current?.abort()}>Остановить</button>}</div>
+    <input ref={input} type="file" accept=".hitori-sounds,application/octet-stream" hidden onChange={event=>void restore(event.target.files?.[0])}/>
+    {status&&<p className="sound-backup-status" role="status">{status}</p>}{error&&<p className="sound-error" role="alert">{error}</p>}
+    {download&&<a className="btn solid sound-backup-download" href={download.url} download={'hitori-sounds-'+download.date+'.hitori-sounds'}><Glyph name="download-simple"/>Скачать копию, {sizeLabel(download.size)}</a>}
+    <small>Восстановление только добавляет недостающие звуки: ничего не удаляет и не меняет выбранную музыку.</small>
+  </section>;
 }

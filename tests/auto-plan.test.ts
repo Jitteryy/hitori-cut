@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {exportRequest,outputFps,reelSeconds,reelSettings,soundPlan,withTracks,type Voice} from '../src/auto/assemble';
 import {steadyWords,suggestAccents,tidyWords} from '../src/auto/captions';
 import type {FightEvent,FightKind} from '../src/auto/events';
-import {GAME_LINE} from '../src/auto/borders';
+import {STATUS_LINE} from '../src/auto/borders';
 import {chooseLook} from '../src/auto/layout';
 import {confirmed,DEFAULT_TASTE,differs,DRAFT_TASTES,familiar,findScenes,grounded,planEdits,shortage,type Footage} from '../src/auto/plan';
 import type {Scan} from '../src/auto/scan';
@@ -115,7 +115,7 @@ test('a scene does not begin with the line of the kill before, or it follows tha
 });
 test('a fight in the dark gives way to the same fight in the light',()=>{
   const light=Array.from({length:120},(_,i)=>i<60?20:110),scenes=findScenes({...eight,light}),plain=findScenes(eight);
-  assert.ok(scenes[0].strength<plain[0].strength*.7&&scenes[0].strength>plain[0].strength*.6);assert.ok(Math.abs(scenes[7].strength-plain[7].strength)<1e-9);
+  assert.ok(scenes[0].strength<plain[0].strength*.6&&scenes[0].strength>plain[0].strength*.45);assert.ok(Math.abs(scenes[7].strength-plain[7].strength)<1e-9);
   const twelve=footage([3,8,13,18,23,28,33,38,43,48,53,57].map(t=>event(t)),{light}),share=(list:Footage)=>{const {scenes}=planEdits([list],LENGTH,30)[0];return scenes.filter(s=>s.first<30).length/scenes.length;};
   assert.ok(share(twelve)<=.25&&share({...twelve,light:undefined})>.4,`${share(twelve)}`);
   assert.ok(planEdits([{...twelve,light:Array(120).fill(20)}],LENGTH,30).length>0,'a dark recording can still be used');
@@ -264,7 +264,7 @@ test('the words cover neither the result nor the logo, and a small recording is 
   const tall=chooseLook([{width:1556,height:720}],areas);
   assert.equal(tall.fit,'crop');
   // Without the lowest strip everything stands a little lower.
-  const y=tall.captions!.y,low=(v:number)=>v/(1-GAME_LINE);
+  const y=tall.captions!.y,low=(v:number)=>v/(1-STATUS_LINE);
   for(const [top,bottom] of [[low(.74),low(.8)],[logo.y/1920,(logo.y+logo.height)/1920]])assert.ok(y<top||y-.04>bottom,`${y}`);
   const small=chooseLook([{width:960,height:430}],[]);
   assert.equal(small.fit,'blur');assert.ok(small.pictureShape!>.5625&&small.pictureShape!<=1);assert.ok(small.titleY<.2);
@@ -273,7 +273,7 @@ test('the words cover neither the result nor the logo, and a small recording is 
 });
 test('somebody\'s subtitles that stay in the picture are not covered by ours',()=>{
   const source=[{width:1556,height:720}],free=chooseLook(source,[]).captions!.y,moved=chooseLook(source,[],'auto',[{top:.72,bottom:.79}]).captions!.y;
-  assert.ok(free>.7&&free<.8);assert.ok(moved<.72/(1-GAME_LINE)||moved-.04>.79/(1-GAME_LINE),`${moved}`);
+  assert.ok(free>.7&&free<.8);assert.ok(moved<.72/(1-STATUS_LINE)||moved-.04>.79/(1-STATUS_LINE),`${moved}`);
 });
 test('the preview, the canvas and FFmpeg share one picture',()=>{
   const box=pictureWindow(1080,1920,960,430,'blur',.75);
@@ -342,11 +342,11 @@ test('captions make room only for subtitles that are really in the chosen pieces
   const {start,duration}=edit.segments[1],none=place([]);
   assert.equal(place([{start:58,end:60}]),none);assert.notEqual(place([{start,end:start+duration}]),none);
 });
-test('a title of three lines stands a little higher, off the first target',()=>{
+test('a title of two or of three lines ends above the first target',()=>{
   const {edit}=reel(),title=(text:string,cut=0)=>reelSettings(edit,new Map([[id,scan()]]),voice,{logoOpacity:.45,frame:'auto',cut},text,30).introTitle!;
   const three=title('Первый, второй, третий, кто дальше?'),two=title('Без разминки, сразу в бой');
-  assert.deepEqual([three.text.split('\n').length,two.text.split('\n').length],[3,2]);assert.deepEqual([three.y,two.y],[.245,.27]);
-  assert.deepEqual([title('Первый, второй, третий, кто дальше?',.15).y,title('Без разминки, сразу в бой',.15).y],[.225,.25]);
+  assert.deepEqual([three.text.split('\n').length,two.text.split('\n').length],[3,2]);assert.deepEqual([three.y,two.y],[.19,.19]);
+  assert.deepEqual([title('Первый, второй, третий, кто дальше?',.15).y,title('Без разминки, сразу в бой',.15).y],[.19,.19]);
 });
 test('the voice and its words do not depend on the chosen moments',()=>{
   const edits=planEdits([{...eight,sourceId:id,events:eight.events.map(e=>({...e,sourceId:id}))}],reelSeconds(voice.duration,30),30,DEFAULT_TASTE,4);

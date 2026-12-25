@@ -13,11 +13,14 @@ export type FilmFiles = { recordings: readonly (readonly [string, File])[]; spee
 /** Takes the bytes of the file in any order. */
 export type Sink = { write(position: number, data: Uint8Array<ArrayBuffer>): void };
 
-/** What YouTube recommends, with a little more for the grass of this game. */
-export const bitrateOf = ({ height, fps }: Pick<YouTubeProject, 'height' | 'fps'>): number => (height > 720 ? fps > 30 ? 12 : 8 : fps > 30 ? 7.5 : 5) * 1_000_000;
 export const AUDIO_BITRATE = 192_000;
+/** What YouTube recommends, with a little more for the grass of this game. */
+const best = ({ height, fps }: Pick<YouTubeProject, 'height' | 'fps'>): number => (height > 720 ? fps > 30 ? 12 : 8 : fps > 30 ? 7.5 : 5) * 1_000_000;
+/** «Мои видео» takes 1 GB. A film that would grow over it gets less for every second, but never less than half. */
+const ROOM = 940_000_000;
+export const bitrateOf = (project: Pick<YouTubeProject, 'height' | 'fps'>, seconds = 0): number => Math.round(seconds ? Math.max(best(project) / 2, Math.min(best(project), (ROOM * 8 / seconds - AUDIO_BITRATE) / 1.05)) : best(project));
 /** Bytes of the finished file, with room for a coder that takes more than it was given. */
-export const sizeOf = (project: Pick<YouTubeProject, 'height' | 'fps'>, seconds: number): number => (bitrateOf(project) * 1.15 + AUDIO_BITRATE) * seconds / 8 + 4_000_000;
+export const sizeOf = (project: Pick<YouTubeProject, 'height' | 'fps'>, seconds: number): number => (bitrateOf(project, seconds) * 1.15 + AUDIO_BITRATE) * seconds / 8 + 4_000_000;
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 /** `spent` seconds have passed since the first of these frames. */
@@ -135,7 +138,7 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
   const seenAs = new Map([...footage].map(([id, { width: w, height: h }]) => [id, { framing: framings.get(id)!, marks: (project.marks?.[id] ?? []).map(({ left, top, right, bottom }) => ({ left: left * w, right: right * w, top: top * h, bottom: bottom * h })) }]));
   const painter = await openPainter(project, places, card => wordsUnder(card, places, width, height, seenAs)), camera = createCamera(width, height), canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d', { alpha: false })!;
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  const bitrate = bitrateOf(project), choice = await chooseEncoder(width, height, bitrate, fps, promise => promise);
+  const bitrate = bitrateOf(project, seconds), choice = await chooseEncoder(width, height, bitrate, fps, promise => promise);
   if (!choice) throw new StoryProblem('Этот браузер не умеет записывать видео такого размера. Выбери 720p или открой сайт в свежем Chrome или Edge на компьютере.');
   const output = new mb.Output({
     // The index goes to the beginning, where players and YouTube look for it first; its size is known beforehand.

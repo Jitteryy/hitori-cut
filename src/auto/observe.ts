@@ -4,6 +4,7 @@ import { createPanels } from './panels';
 import { NOTICE_AREA, readPlates, type Crop } from './plates';
 import type { Scan } from './scan';
 import { createScreen } from './screen';
+import { createSight, withSeen } from './sight';
 import { createSentenceReader, SENTENCE_REACH } from './sentence';
 import { brightness, createLooker, createOverlay, findShots, median, without } from './shots';
 
@@ -19,9 +20,13 @@ export function createObserver(id: string, width: number, height: number) {
   /** The part of the frame that `read` wants. The size of the letters follows the height, so in a narrow picture a long sentence takes more of the width. */
   const left = Math.min(notice.x, Math.max(0, Math.round(frame.width / 2 - frame.height * SENTENCE_REACH))), right = Math.max(notice.x + notice.width, Math.min(frame.width, Math.round(frame.width / 2 + frame.height * SENTENCE_REACH)));
   const crop = { x: left, y: notice.y, width: right - left, height: notice.height };
-  const looker = createLooker(), overlay = createOverlay(width / height), screen = createScreen(width / height), panels = createPanels(width / height), readSentence = createSentenceReader(), samples: Sample[] = [];
+  const looker = createLooker(), overlay = createOverlay(width / height), screen = createScreen(width / height), panels = createPanels(width / height), readSentence = createSentenceReader(), sight = createSight(width, height), samples: Sample[] = [];
   return {
     frame, crop,
+    /** The whole frame small, the part of it that `mark` wants. */
+    sight: { frame: sight.whole, crop: sight.crop },
+    /** Colours of the cheats, SIGHTS times a second. Without them nothing is known about when an enemy can be seen. */
+    mark(time: number, data: Uint8ClampedArray): void { sight.add(time, data); },
     /** A grey picture of the whole frame, LOOK.width by LOOK.height. */
     look(time: number, grey: Uint8Array): void {
       if (looker.looks.length % 3 === 0) { overlay.add(grey); screen.add(time, grey); panels.add(time, grey); }
@@ -39,7 +44,7 @@ export function createObserver(id: string, width: number, height: number) {
       return {
         duration, width, height, fps, sound, clutter: overlay.share(),
         shots, cuts: cuts.map(c => c.time), jumps, light: brightness(looker.looks, duration),
-        events, words: screen.words(usualRows(events)), ...(loot.length ? { loot } : {}),
+        events: withSeen(events, sight.finish()), words: screen.words(usualRows(events)), ...(loot.length ? { loot } : {}),
       };
     },
   };

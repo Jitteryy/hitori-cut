@@ -1,39 +1,59 @@
-import {useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent, type KeyboardEvent} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent, type KeyboardEvent} from 'react';
 import {keepVideoRange} from './keep-video-range';
 import {clipAt,snapPosition} from './clip-edit';
 import {useClipTools,type ClipOptions} from './ClipTools';
 import {visiblePieces, windowStart} from './timeline-window';
 import type {Segment, VideoSource} from './contracts';
 import type {MontageCheck} from './montage-tools';
+import {killTimes} from './kill-counter';
 import {clock} from './project';
+import {Shortcuts} from './StudioControls';
+import {Glyph, type GlyphName} from './ui/Glyph';
+import {timecode} from './ui/Monitor';
 import {useFilmstrip} from './use-filmstrip';
 import MusicWaveform from './MusicWaveform';
-import './full-video.css';
 
 type Track='video'|'music';
 type Props = ClipOptions & {
   sources:(VideoSource & {thumbnail?:string})[]; segments:Segment[]; total:number;
-  checks:MontageCheck[]; busy:boolean; blockedReason?:string; valid?:boolean; onExport?:()=>void;
+  checks:MontageCheck[]; busy:boolean; blockedReason?:string;
   canUndo:boolean; canRedo:boolean; onUndo:()=>void; onRedo:()=>void;
   onKeep?:(start:number,end:number)=>void;
   onPreviewRange?:(start:number,end:number)=>void; playingRange?:boolean;
   onCut:(start:number,end:number)=>void; musicDuration:number; musicName?:string; onDetachMusic?:()=>void; onRestoreMusic?:()=>void;
   musicFile?:File; musicRanges?:{start:number;duration:number}[]; onCutMusic?:(start:number,end:number)=>void; onTrimMusicTail?:()=>void;
-  edited?:boolean; onSeek?:(position:number)=>void; previewPosition?:number;
+  onSeek?:(position:number)=>void; previewPosition?:number;
+  /** Captions in output seconds. */ words?:readonly {text:string;start:number;end:number;accent?:boolean}[];
+  /** Sounds laid over the main one. The length is not known until the file is open. */ layers?:readonly {soundId:string;name:string;start:number;length?:number}[];
 };
 type Drag = {id:number; track:Track; mode:'draw'|'move'|'start'|'end'|'scrub'; at:number; x:number; a:number; b:number; moved:boolean};
 const clamp=(n:number,min:number,max:number)=>Math.min(max,Math.max(min,n));
 const pct=(n:number,total:number)=>`${100*clamp(n/total,0,1)}%`;
 const fmt=(n:number)=>clock(n,true);
 const names={video:'Видео',music:'Музыка / озвучка'};
+const lanes:Record<Track,{name:string;glyph:GlyphName}>={video:{name:'Видео',glyph:'film-strip'},music:{name:'Звук',glyph:'waveform'}};
 const emptyPicture:Segment[]=[];
+const steps=[.1,.2,.5,1,2,5,10,15,30,60];
+
+/** Frames at fixed places of the recording. A cut then changes only the two frames at its edges, all the others are already known. */
+function tilesOf(segments:readonly Segment[],span:number){
+  const step=2**Math.round(Math.log2(span/13));
+  return segments.flatMap(s=>{
+    const tiles:(Segment&{place:string})[]=[],end=s.start+s.duration;
+    for(let k=Math.floor(s.start/step+1e-6);k*step<end-1e-6;k++){
+      const from=Math.max(s.start,k*step),to=Math.min(end,(k+1)*step);
+      if(to-from>1e-6)tiles.push({...s,id:`${s.id}/${k}`,start:from,duration:to-from,place:`${s.sourceId}/${step}/${k}`});
+    }
+    return tiles;
+  });
+}
 
 function fraction(e:PointerEvent<HTMLDivElement>){
   const {left,width}=e.currentTarget.getBoundingClientRect();
   return clamp((e.clientX-left)/width,0,1);
 }
 
-function CutEditor({activeEditor,onClipEdit,fps,onTogglePlay,playing,revision,sources,segments,total,busy,blockedReason,onCut,onKeep,onPreviewRange,playingRange,onSeek,previewPosition,musicDuration,musicRanges,musicFile,musicName,onCutMusic,onDetachMusic,onRestoreMusic,target,setTarget}:Props & {revision:string;target:Track;setTarget:(t:Track)=>void}){
+function CutEditor({activeEditor,onClipEdit,fps,revision,sources,segments,total,busy,blockedReason,onCut,onKeep,onPreviewRange,playingRange,onSeek,previewPosition,musicDuration,musicRanges,musicFile,musicName,onCutMusic,onDetachMusic,onRestoreMusic,target,setTarget,words,layers,history,remarks}:Props & {revision:string;target:Track;setTarget:(t:Track)=>void;/** Undo and redo. */history:ReactNode;/** What to look at before the export. */remarks:ReactNode}){
   const audio=useMemo(()=>musicRanges??(musicDuration>0?[{start:0,duration:musicDuration}]:[]),[musicRanges,musicDuration]);
   const lengths={video:total,music:audio.reduce((n,r)=>n+r.duration,0)};
   const output=Math.max(total,lengths.music), limit=lengths[target];
@@ -57,7 +77,20 @@ function CutEditor({activeEditor,onClipEdit,fps,onTogglePlay,playing,revision,so
   const picture=useMemo(()=>zoom===1?segments:visiblePieces(segments,from,to),[segments,zoom,from,to]);
   const sound=useMemo(()=>zoom===1?audio:visiblePieces(audio,from,to),[audio,zoom,from,to]);
   // Do not restart video decoding on every pointer move across a long recording.
-  const strips=useFilmstrip(sources,panning?emptyPicture:picture,span);
+  const tiles=useMemo(()=>tilesOf(picture,span),[picture,span]);
+  const strips=useFilmstrip(sources,panning?emptyPicture:tiles,span),seen=useRef(new Map<string,string>());
+  useEffect(()=>{
+    for(const tile of tiles){const frame=strips[tile.id]?.[0];if(frame)seen.current.set(tile.place,frame);}
+    // Only the frames of the last views are worth keeping.
+    while(seen.current.size>240)seen.current.delete(seen.current.keys().next().value!);
+  },[strips,tiles]);
+  /** The same place, or a known frame close to it while the exact one is being read. */
+  function near({place,sourceId,start,duration}:Segment&{place:string}){
+    const known=seen.current.get(place);if(known)return known;
+    let best:string|undefined,gap=span/3;
+    for(const [key,frame] of seen.current){if(!key.startsWith(sourceId+'/'))continue;const [step,k]=key.slice(sourceId.length+1).split('/').map(Number),far=Math.abs((k+.5)*step-start-duration/2);if(far<gap){gap=far;best=frame;}}
+    return best;
+  }
   function magnify(next:number){
     if(locked||drag.current||next<1||next>maxZoom)return;
     setFrom(windowStart(inside(head)?head:from+span/2,output/next,output));
@@ -169,50 +202,82 @@ function CutEditor({activeEditor,onClipEdit,fps,onTogglePlay,playing,revision,so
     if(e.key==='Home'||e.key==='End')seek(e.key==='Home'?0:output);
     else nudge(e.key==='ArrowLeft'?-step:step);
   }
-  const hint=blockedReason||(busy?'Идёт обработка видео.':unavailable?(lengths.music?'Эта звуковая дорожка доступна только для просмотра.':'Подключи музыку или озвучку, чтобы вырезать интервал.'):outside?`Укажи границы от 0 до ${limit.toFixed(2)} с.`:whole?'Оставь хотя бы часть дорожки: сдвинь одну из границ.':range?`Выделено ${fmt(b-a)}. ${target==='music'?'Видео не изменится.':hasKeep&&!canKeep?'Чтобы оставить выделенное, выбери не менее 0,2 с в каждом фрагменте.':'Музыка и озвучка не изменятся.'}`:a!==null&&b!==null?'Поставь конец позже начала.':a!==null?'Перемести указатель и нажми «Конец здесь».':b!==null?'Перемести указатель и нажми «Начало здесь».':guided?'Выбери начало и конец на дорожке или введи время ниже.':'Протяни по нужной дорожке, чтобы выделить интервал.');
+  /** Marks take the place of the clip tools, so the row never grows. */
+  const ranging=!onClipEdit||target==='music'||tools.marking||a!==null||b!==null;
+  const hint=blockedReason||(busy?'Закончу, и дорожки снова откроются.':unavailable?(lengths.music?'Эту звуковую дорожку можно только слушать.':'Добавь озвучку или музыку, чтобы вырезать из неё кусок.'):outside?`Границы: от 0 до ${limit.toFixed(2)} с.`:whole?'Оставь хотя бы часть дорожки: сдвинь одну из границ.':range?hasKeep&&!canKeep?`${timecode(b-a)}. Чтобы оставить только это, выдели не меньше 0,2 с в каждом фрагменте.`:`${timecode(b-a)}, ${target==='music'?'видео':'звук'} не изменится`:a!==null&&b!==null?'Поставь конец позже начала.':a!==null?'Поставь курсор на конец и нажми «Конец».':b!==null?'Поставь курсор на начало и нажми «Начало».':guided?'Сначала выбери начало и конец.':ranging?'Протяни по дорожке, чтобы выделить кусок.':'');
+  const said=!locked&&!guided&&tools.info||hint;
   function cut(){
     if(!locked&&!unavailable&&range&&!whole){(target==='video'?onCut:onCutMusic)?.(a,b);clearMarks();return;}
     guide(true);rails.current[target]?.focus({preventScroll:true});
   }
+  const locate=(start:number,end:number)=>({left:position(start),width:pct(Math.min(end,to)-Math.max(start,from),span)});
   function lane(track:Track,content:ReactNode){
-    const active=target===track;
+    const active=target===track,{name,glyph}=lanes[track];
     return <div className={`cut-lane cut-${track}-lane`} data-active={active}>
-      <div className="cut-lane-heading"><button className="cut-lane-name" disabled={locked} aria-pressed={active} onClick={()=>activate(track)}>
-        <svg display="none" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          {track==='video'?<><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 9l5 3-5 3Z" fill="currentColor" stroke="none"/></>:<path d="M3 10v4M7.5 6v12M12 3v18M16.5 8v8M21 10v4"/>}
-        </svg>
-        {names[track]} <small>{fmt(lengths[track])}</small>
-      </button>
-        {track==='music'&&onDetachMusic&&<button type="button" className="cut-detach" disabled={locked} onClick={onDetachMusic} title="Убрать весь добавленный звук из ролика, не удаляя файл из библиотеки"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>Удалить звук</button>}
-        {track==='music'&&onRestoreMusic&&<button type="button" className="cut-detach" disabled={locked} onClick={onRestoreMusic}>↶ Вернуть звук</button>}</div>
-      <div ref={el=>{rails.current[track]=el;}} className="cut-track" tabIndex={locked?-1:0} role="slider" aria-label={`Позиция: ${names[track]}`} aria-disabled={locked} aria-valuemin={0} aria-valuemax={output} aria-valuenow={head} aria-valuetext={fmt(head)} aria-describedby="cut-help" onKeyDown={e=>keyboard(e,track)} aria-keyshortcuts={track==='video'?'I O Escape Control+B Meta+B S Delete Backspace Q W':'I O Escape'} onPointerDown={e=>begin(e,track)} onPointerMove={update} onPointerUp={e=>{if(drag.current?.id===e.pointerId){update(e);drag.current=null;}}} onLostPointerCapture={()=>{drag.current=null;}}>
+      <div className="cut-lane-heading"><button type="button" className="cut-lane-name" disabled={locked} aria-pressed={active} aria-label={names[track]} title={track==='video'?'Резать видео':'Резать звук'} onClick={()=>activate(track)}><Glyph name={glyph} size={16}/><span>{name}</span></button>
+        {track==='music'&&onDetachMusic&&<button type="button" className="icon-button cut-detach" disabled={locked} onClick={onDetachMusic} aria-label="Удалить звук" title="Убрать звук из ролика. Файл останется в «Твоих звуках»"><Glyph name="trash" size={16}/></button>}
+        {track==='music'&&onRestoreMusic&&<button type="button" className="icon-button cut-detach" disabled={locked} onClick={onRestoreMusic} aria-label="Вернуть звук" title="Вернуть звук"><Glyph name="arrow-counter-clockwise" size={16}/></button>}</div>
+      <div ref={el=>{rails.current[track]=el;}} className="cut-track" data-scrub={track==='video'&&!ranging||undefined} tabIndex={locked?-1:0} role="slider" aria-label={`Позиция: ${names[track]}`} aria-disabled={locked} aria-valuemin={0} aria-valuemax={output} aria-valuenow={head} aria-valuetext={fmt(head)} aria-describedby="cut-help" onKeyDown={e=>keyboard(e,track)} aria-keyshortcuts={track==='video'?'I O Escape Control+B Meta+B S Delete Backspace Q W':'I O Escape'} onPointerDown={e=>begin(e,track)} onPointerMove={update} onPointerUp={e=>{if(drag.current?.id===e.pointerId){update(e);drag.current=null;}}} onLostPointerCapture={()=>{drag.current=null;}}>
         <div className="cut-rail">{content}</div>
         {track==='video'&&tools.selection}
         {active&&range&&b>from&&a<to&&<div className="cut-selection" data-drag="move" style={{left:position(a),right:pct(to-b,span)}}><i hidden={!inside(a)} data-drag="start"/><i hidden={!inside(b)} data-drag="end"/></div>}
         {active&&!outside&&a!==null&&b===null&&inside(a)&&<div className="cut-pin" data-drag="start" style={{left:position(a)}}/>}
         {active&&!outside&&b!==null&&a===null&&inside(b)&&<div className="cut-pin" data-drag="end" style={{left:position(b)}}/>}
-        {inside(head)&&<div className="cut-playhead" style={{left:position(head)}}/>}
       </div>
     </div>;
   }
-  const cannotMark=locked||unavailable||head>limit;
+  /** The ruler and the lanes that are only watched: a press goes to that place. */
+  const scrub={onPointerDown:(e:PointerEvent<HTMLDivElement>)=>{if(!locked&&e.button===0){e.currentTarget.setPointerCapture(e.pointerId);rails.current[target]?.focus({preventScroll:true});seek(point(e));}},onPointerMove:(e:PointerEvent<HTMLDivElement>)=>{if(!locked&&e.currentTarget.hasPointerCapture(e.pointerId))seek(point(e));}};
+  const passive=(key:string,kind:'words'|'music',name:string,glyph:GlyphName,content:ReactNode)=><div className="cut-lane" key={key} data-kind={kind}>
+    <div className="cut-lane-heading"><span className="cut-lane-name" title={name}><Glyph name={glyph} size={16}/><span>{kind==='words'?name:'Поверх'}</span></span></div>
+    <div className="cut-track" role="group" aria-label={name} data-scrub {...scrub}><div className="lane" data-kind={kind}>{content}</div></div>
+  </div>;
+  const cannotMark=locked||unavailable||head>limit,step=steps.find(n=>span/n<=12)??Math.ceil(span/720)*60;
+  const ticks=[];
+  for(let k=Math.ceil(from/step-1e-6);k*step<to-span*.02;k++)ticks.push(k*step);
+  const kills=killTimes(segments).filter(inside),tail=lengths.music-total;
   return <div className="cut-tools" onKeyDown={shortcuts}>
+    <div className="cut-bar">
+      {history}<i className="cut-rule"/>
+      {ranging?<div className="cut-controls" role="group" aria-label="Выделенный интервал">
+        <button type="button" className="tool" disabled={cannotMark} data-marked={a!==null} aria-keyshortcuts="I" aria-label="Начало здесь" title="Начало здесь (I)" onClick={()=>setA(head)}>Начало</button>
+        <span className="cut-exact"><input type="number" aria-label="Начало, с" min={0} max={limit} step="any" disabled={locked||unavailable} value={a===null?'':Number(a.toFixed(3))} placeholder="0" onChange={e=>input(e.target.value,'a')}/></span>
+        <button type="button" className="tool" disabled={cannotMark} data-marked={b!==null} aria-keyshortcuts="O" aria-label="Конец здесь" title="Конец здесь (O)" onClick={()=>setB(head)}>Конец</button>
+        <span className="cut-exact"><input type="number" aria-label="Конец, с" min={0} max={limit} step="any" disabled={locked||unavailable} value={b===null?'':Number(b.toFixed(3))} placeholder={limit.toFixed(1)} onChange={e=>input(e.target.value,'b')}/></span>
+        <button type="button" className="tool cut-clear" disabled={locked||(a===null&&b===null)} onClick={clearMarks} aria-label="Снять выделение" aria-keyshortcuts="Escape" title="Снять выделение (Esc)"><Glyph name="x" size={16}/></button>
+        <i className="cut-rule"/>
+        {onPreviewRange&&<button type="button" className="tool" disabled={locked||!range} aria-keyshortcuts="P" aria-label={playingRange?'Пауза':'Посмотреть выделение'} title="Посмотреть выделение со звуком (P)" onClick={()=>{if(range)onPreviewRange(a,b);}}><Glyph name={playingRange?'pause-fill':'play-fill'} size={16}/><span>{playingRange?'Пауза':'Посмотреть'}</span></button>}
+        {onKeep&&target==='video'&&<button type="button" className="tool cut-keep" disabled={locked||!canKeep} aria-label="Оставить выделенное" title="Убрать видео до и после выделения" onClick={()=>{if(canKeep&&range&&!locked){onKeep(a,b);clearMarks();}}}><Glyph name="crop"/><span>Оставить</span></button>}
+        <button type="button" className="tool cut-remove" disabled={locked||unavailable} aria-label={target==='video'?'Вырезать из видео':'Вырезать из звука'} title="Вырезать выделенное (Delete)" onClick={cut}><Glyph name="scissors"/><span>Вырезать</span></button>
+      </div>:tools.toolbar}
+      {tools.range&&<><i className="cut-rule"/>{tools.range}</>}
+      <p id="cut-help" className="cut-feedback" role="status" title={said||undefined}>{said}</p>
+      {remarks}
+      {target==='video'&&segments.length>1&&<div className="clip-jumps"><button type="button" className="tool" aria-label="Предыдущий стык" title="Предыдущий стык (↑)" disabled={locked||head<=0} onClick={()=>tools.jump(-1)}><Glyph name="skip-back"/></button><button type="button" className="tool" aria-label="Следующий стык" title="Следующий стык (↓)" disabled={locked||head>=total-segments[segments.length-1].duration-1e-8} onClick={()=>tools.jump(1)}><Glyph name="skip-forward"/></button></div>}
+      {maxZoom>1&&<div className="cut-zoom" role="group" aria-label="Масштаб дорожек">
+        <button type="button" className="tool" disabled={locked||zoom===1} aria-label="Уменьшить масштаб" title="Уменьшить масштаб (−)" onClick={()=>magnify(zoom/2)}><Glyph name="magnifying-glass-minus"/></button>
+        <button type="button" className="tool cut-scale" disabled={locked||zoom===1} aria-label={`Масштаб ${zoom}×. Показать всё`} title="Показать всё (0)" onClick={()=>magnify(1)}>{zoom}×</button>
+        <button type="button" className="tool" disabled={locked||zoom===maxZoom} aria-label="Увеличить масштаб" title="Увеличить масштаб (+)" onClick={()=>magnify(zoom*2)}><Glyph name="magnifying-glass-plus"/></button>
+      </div>}
+      <Shortcuts disabled={busy} bare/>
+    </div>
     <div className="cut-editor">
-      {tools.toolbar}
-      <div className="cut-time">
-        {onTogglePlay&&<button type="button" className="splice-play" aria-label={playing?'Пауза монтажа':'Воспроизвести монтаж'} title="Пробел" disabled={locked} onClick={onTogglePlay}><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d={playing?'M3 2h4v12H3zM9 2h4v12H9z':'M3 1l11 7-11 7z'}/></svg></button>}
-        <button type="button" disabled={locked||head<=0} onClick={()=>nudge(-.1)} aria-label="Назад на 0,1 секунды">−0,1 с</button>
-        <strong>{fmt(head)}</strong>
-        <button type="button" disabled={locked||head>=output} onClick={()=>nudge(.1)} aria-label="Вперёд на 0,1 секунды">+0,1 с</button>
-        {target==='video'&&segments.length>1?<div className="clip-jumps"><button aria-label="Предыдущий стык" title="Предыдущий стык (↑)" disabled={locked||head<=0} onClick={()=>tools.jump(-1)}>‹</button><button aria-label="Следующий стык" title="Следующий стык (↓)" disabled={locked||head>=total-segments[segments.length-1].duration-1e-8} onClick={()=>tools.jump(1)}>›</button></div>:<span className="cut-key-guide">← → 0,1 с · Shift + ← → 1 с</span>}
-        {maxZoom>1&&<div className="cut-zoom" role="group" aria-label="Масштаб дорожек">
-          <button type="button" disabled={locked||zoom===1} aria-label="Уменьшить масштаб" title="Уменьшить масштаб (−)" onClick={()=>magnify(zoom/2)}>−</button>
-          <button type="button" disabled={locked||zoom===1} aria-label={`Масштаб ${zoom}×. Показать всё`} title="Показать всё (0)" onClick={()=>magnify(1)}>{zoom}×</button>
-          <button type="button" disabled={locked||zoom===maxZoom} aria-label="Увеличить масштаб" title="Увеличить масштаб (+)" onClick={()=>magnify(zoom*2)}>+</button>
-        </div>}
-      </div>
+      <div className="cut-lane"><span/>
+        <div className="cut-ruler ruler" title="Нажми или проведи для перемотки" {...scrub}>{ticks.map(t=><span key={t} aria-hidden="true" style={{left:position(t)}}>{timecode(t,step<1)}</span>)}</div></div>
+      {lane('video',<>{picture.map(s=>{
+        const source=sources.find(v=>v.id===s.sourceId);
+        return <div className="cut-piece" data-selected={tools.selected?.clip.id===s.id||undefined} key={s.id} style={{width:pct(s.duration,span)}}><div className="cut-tiles" aria-hidden="true">{tiles.filter(t=>t.id.startsWith(s.id+'/')).map(t=>{const frame=strips[t.id]?.[0]??near(t);return <i key={t.id} style={{flexGrow:t.duration,backgroundImage:frame&&`url(${frame})`}}/>;})}</div><span className="piece" style={{left:0,width:'100%'}}><b>{source?.name||'Видео'}</b></span></div>;
+      })}{tail>1e-9&&to>total&&<div className="cut-hold" style={{width:pct(to-Math.max(total,from),span)}} title="Видео кончилось, а звук ещё идёт: на экране останется последний кадр"><span>Последний кадр</span></div>}
+      {kills.map((k,i)=><span className="kill" key={i} aria-hidden="true" style={{left:position(k)}}><Glyph name="skull-fill" size={11}/></span>)}</>)}
+      {!!words?.length&&passive('words','words','Слова','subtitles',words.filter(w=>w.end>from&&w.start<to).map((w,i)=><span className="word" key={i} data-accent={w.accent||undefined} style={locate(w.start,w.end)}><b>{w.text}</b></span>))}
+      {lane('music',<>
+        {sound.length?sound.map((r,i)=><div className="cut-sound-piece" key={i} style={{width:pct(r.duration,span)}}><span>{musicName||'Звук'}</span></div>):<span className="cut-no-sound lane-empty">{onRestoreMusic?'Звук убран':'Без озвучки и музыки'}</span>}
+        {musicFile&&<MusicWaveform file={musicFile} ranges={sound} duration={span}/>}
+      </>)}
+      {layers?.map(l=>passive(l.soundId,'music','Поверх: '+l.name,'music-notes',l.start<to&&(l.length===undefined||l.start+l.length>from)&&<span className="block" style={locate(l.start,Math.min(output,l.start+(l.length??output)))}><b>{l.name}</b></span>))}
+      <div className="cut-heads" aria-hidden="true">{inside(head)&&<div className="cut-playhead playhead" style={{left:position(head)}}/>}</div>
       {zoom>1&&<div className="cut-overview">
-        <button type="button" disabled={locked||from<=0} aria-label="Сдвинуть шкалу влево" onClick={()=>setFrom(Math.max(0,from-span/2))}>‹</button>
+        <button type="button" disabled={locked||from<=0} aria-label="Сдвинуть шкалу влево" onClick={()=>setFrom(Math.max(0,from-span/2))}><Glyph name="caret-down" size={12}/></button>
         <div className="cut-pan" role="slider" tabIndex={locked?-1:0} aria-disabled={locked} aria-label="Видимый интервал дорожек" aria-valuemin={0} aria-valuemax={output-span} aria-valuenow={from} aria-valuetext={`${fmt(from)} – ${fmt(to)}`} title="Перетащи окно по всей записи" onKeyDown={panKeys}
         onPointerDown={e=>{
           if(locked||e.button!==0)return;
@@ -226,50 +291,9 @@ function CutEditor({activeEditor,onClipEdit,fps,onTogglePlay,playing,revision,so
             <i style={{left:pct(head,output)}}/>
           </div>
         </div>
-        <button type="button" disabled={locked||to>=output} aria-label="Сдвинуть шкалу вправо" onClick={()=>setFrom(Math.min(output-span,from+span/2))}>›</button>
+        <button type="button" disabled={locked||to>=output} aria-label="Сдвинуть шкалу вправо" onClick={()=>setFrom(Math.min(output-span,from+span/2))}><Glyph name="caret-down" size={12}/></button>
       </div>}
-      <div className="cut-ruler" title="Нажми или проведи по шкале для перемотки" onPointerDown={e=>{if(!locked&&e.button===0){e.currentTarget.setPointerCapture(e.pointerId);rails.current[target]?.focus({preventScroll:true});seek(point(e));}}} onPointerMove={e=>{if(!locked&&e.currentTarget.hasPointerCapture(e.pointerId))seek(point(e));}}>
-        <span>{fmt(from)}</span><span>{fmt(from+span/2)}</span><span>{fmt(to)}</span>
-        <span className="cut-quarter">{fmt(from+span/4)}</span><span className="cut-quarter">{fmt(from+3*span/4)}</span>
-        {inside(head)&&<i style={{left:position(head)}}/>}
-      </div>
-      {lane('video',picture.map(s=>{
-        const source=sources.find(v=>v.id===s.sourceId), frames=strips[s.id]||[];
-        return <div className="cut-piece" data-selected={tools.selected?.clip.id===s.id} key={s.id} style={{width:pct(s.duration,span)}}><div className="cut-tiles" aria-hidden="true">{frames.map((frame,i)=><img key={i} src={frame} alt="" draggable={false}/>)}</div><span>{source?.name||'Видео'}</span></div>;
-      }))}
-      {lane('music',<>
-        {sound.length?sound.map((r,i)=><div className="cut-sound-piece" key={i} style={{width:pct(r.duration,span)}}>
-          <span>{musicName||'Звук'}</span>
-        </div>):<span className="cut-no-sound">Нет звука</span>}
-        {musicFile&&<MusicWaveform file={musicFile} ranges={sound} duration={span}/>}
-      </>)}
     </div>
-    <div className="cut-controls" hidden={!!onClipEdit&&target==='video'&&!tools.marking&&a===null&&b===null}>
-      <div className="cut-marks">
-        <button type="button" disabled={cannotMark} data-marked={a!==null} aria-keyshortcuts="I" title="Начало здесь (I)" onClick={()=>setA(head)}>Начало здесь <kbd aria-hidden="true">I</kbd><small>{a===null?'—':fmt(a)}</small></button>
-        <button type="button" disabled={cannotMark} data-marked={b!==null} aria-keyshortcuts="O" title="Конец здесь (O)" onClick={()=>setB(head)}>Конец здесь <kbd aria-hidden="true">O</kbd><small>{b===null?'—':fmt(b)}</small></button>
-        <button type="button" className="cut-clear" disabled={locked||(a===null&&b===null)} onClick={clearMarks} aria-label="Снять выделение" aria-keyshortcuts="Escape" title="Снять выделение (Esc)">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 5l14 14M5 19L19 5"/></svg>
-        </button>
-      </div>
-      <div className="cut-actions">
-      {onKeep&&target==='video'&&<button type="button" className="cut-keep" disabled={locked||!canKeep} title="Убрать видео до и после выделения" onClick={()=>{if(canKeep&&range&&!locked){onKeep(a,b);clearMarks();}}}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 12h18M9 4H6v16h3M15 4h3v16h-3"/></svg>Оставить выделенное
-      </button>}
-      <button className="cut-remove" disabled={locked||unavailable} onClick={cut}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 13 13M8 16 21 3"/></svg>{target==='video'?'Вырезать из видео':'Вырезать из звука'}</button>
-      </div>
-    </div>
-    <div className="cut-selection-info">
-      {range&&onPreviewRange&&<button type="button" disabled={locked} aria-keyshortcuts="P" title="Просмотр выделенного интервала со звуком (P)" onClick={()=>onPreviewRange(a,b)}>
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d={playingRange?'M3 2h4v12H3zM9 2h4v12H9z':'M3 1l11 7-11 7z'}/></svg>
-        {playingRange?'Пауза':'Посмотреть выделение'}
-      </button>}
-      <p id="cut-help" className="cut-feedback" role="status">{(!locked&&!guided&&tools.info)||hint}</p>
-    </div>
-    <details className="cut-exact"><summary>Точно по времени</summary><div>
-      <label>Начало, с<input type="number" min={0} max={limit} step="any" disabled={locked||unavailable} value={a??''} placeholder="—" onChange={e=>input(e.target.value,'a')}/></label>
-      <label>Конец, с<input type="number" min={0} max={limit} step="any" disabled={locked||unavailable} value={b??''} placeholder="—" onChange={e=>input(e.target.value,'b')}/></label>
-    </div></details>
   </div>;
 }
 
@@ -283,23 +307,22 @@ export default function FullVideoTimeline(props:Props){
   const hasTail=total>0&&tail>1e-9;
   const tailLabel=tail<.1?'меньше 0,1 с':`${new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(tail)} с`;
   const revision=JSON.stringify([segments.map(s=>[s.id,s.sourceId,s.start,s.duration]),props.musicRanges,props.musicDuration,props.musicName]);
+  const history=<div className="cut-history" role="group" aria-label="История правок">
+    <button type="button" className="tool" disabled={busy||!!blockedReason||!canUndo} onClick={onUndo} title="Отменить (Ctrl+Z)" aria-label="Отменить"><Glyph name="arrow-counter-clockwise"/></button>
+    <button type="button" className="tool" disabled={busy||!!blockedReason||!canRedo} onClick={onRedo} title="Вернуть (Ctrl+Shift+Z)" aria-label="Вернуть"><Glyph name="arrow-clockwise"/></button>
+  </div>;
+  const advice=!blockedReason&&segments.length>0?[smallPicture&&'Картинка мелкая',hasTail&&`Звук длиннее на ${tailLabel}`].filter(Boolean):[];
+  const remarks=sources.length>0&&(errors.length>0||advice.length>0)&&<details className="cut-remarks" onBlur={e=>{if(!(e.relatedTarget instanceof Node&&e.currentTarget.contains(e.relatedTarget)))e.currentTarget.open=false;}} onKeyDown={e=>{if(e.key==='Escape'&&e.currentTarget.open){e.stopPropagation();e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}>
+    <summary className="tool" data-error={errors.length>0||undefined}><Glyph name="warning-circle"/><span>{errors.length?`Исправить: ${errors.length}`:advice.length>1?`Замечания: ${advice.length}`:advice[0]}</span></summary>
+    <div role="group" tabIndex={-1} aria-label="Проверка перед сохранением">
+      {errors.map(c=><p key={c.id} data-error>{c.message}</p>)}
+      {!blockedReason&&smallPicture&&<p>{smallPicture.message}</p>}
+      {!blockedReason&&hasTail&&<><p>Звук длиннее видео на {tailLabel}: пока он доигрывает, на экране останется последний кадр.</p>
+        {props.onTrimMusicTail&&<button type="button" className="btn" disabled={busy} onClick={props.onTrimMusicTail}>Обрезать звук по концу видео</button>}</>}
+    </div>
+  </details>;
   return <section className="full-video-panel cut-dock" aria-labelledby="full-video-title">
-    <header className="cut-header"><h2 id="full-video-title">Дорожки монтажа</h2>
-      <div>
-        <button disabled={busy||!!blockedReason||!canUndo} onClick={onUndo} title="Отменить (Ctrl+Z)" aria-label="Отменить">
-          <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M9 4 4 9l5 5M4 9h11a5 5 0 0 1 0 10h-3"/></svg>
-        </button>
-        <button disabled={busy||!!blockedReason||!canRedo} onClick={onRedo} title="Вернуть (Ctrl+Shift+Z)" aria-label="Вернуть">
-          <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="m15 4 5 5-5 5M20 9H9a5 5 0 0 0 0 10h3"/></svg>
-        </button>
-      </div>
-    </header>
-    {segments.length>0&&total>0?<CutEditor revision={revision} {...props} target={target} setTarget={setTarget}/>:<p className="cut-empty">Добавь видео, чтобы выделить и вырезать лишние кадры.</p>}
-    {!blockedReason&&segments.length>0&&(hasTail||smallPicture)&&<aside className="cut-publish-check" aria-label="Проверка ролика перед экспортом">
-      {smallPicture&&<p>{smallPicture.message}</p>}
-      {hasTail&&<div><p>После конца видео последний кадр останется на экране, пока доигрывает звук ({tailLabel}).</p>
-        {props.onTrimMusicTail&&<button type="button" disabled={busy} onClick={props.onTrimMusicTail}>Обрезать звук по концу видео</button>}</div>}
-    </aside>}
-    {sources.length>0&&errors.length>0&&<details className="cut-errors"><summary>Что исправить перед сохранением ({errors.length})</summary><ul>{errors.map(c=><li key={c.id}>{c.message}</li>)}</ul></details>}
+    <h2 id="full-video-title" className="sr-only">Дорожки монтажа</h2>
+    {segments.length>0&&total>0?<CutEditor revision={revision} {...props} target={target} setTarget={setTarget} history={history} remarks={remarks}/>:<div className="cut-tools"><div className="cut-bar">{history}<p className="cut-feedback">{blockedReason||'Добавь видео, и дорожки появятся здесь.'}</p>{remarks}</div></div>}
   </section>;
 }

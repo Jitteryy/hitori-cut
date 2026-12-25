@@ -5,7 +5,7 @@ import { DEFAULT_KILL_COUNTER, MAX_MARKS } from '../kill-counter';
 import type { Outro } from '../outro';
 import { DEFAULT_SETTINGS } from '../project';
 import { chooseLook, type FrameChoice } from './layout';
-import type { Bars } from './names';
+import type { Bars, Names } from './names';
 import { confirmed, type AutoEdit } from './plan';
 import type { Scan } from './scan';
 import { covered } from './screen';
@@ -29,6 +29,24 @@ export const markKills = (edit: AutoEdit): AutoEdit => ({ ...edit, segments: edi
   return kills.length ? { ...piece, kills } : piece;
 }) });
 
+/** Longer than this between two kills a number that stands still looks broken, when enemies go down meanwhile. */
+const STALE = 6;
+/** A knock is no kill and is never counted as one. Where most of what is seen are knocks, no number is better than one that stops. */
+export function keepsCounting(edit: AutoEdit, length: number): boolean {
+  const kills: number[] = [], knocks: number[] = [];
+  let passed = 0;
+  for (const [i, { start, duration }] of edit.segments.entries()) {
+    for (const e of edit.scenes[i].events) if (e.kind !== 'action' && e.result >= start && e.result < start + duration) (confirmed(e) ? kills : knocks).push(passed + e.result - start);
+    passed += duration;
+  }
+  if (!kills.length || kills.length < .6 * (kills.length + knocks.length)) return false;
+  kills.sort((a, b) => a - b);
+  return kills.every((at, i) => { const next = kills[i + 1] ?? length; return next - at <= STALE || !knocks.some(k => k > at && k < next); });
+}
+
+/** Every piece keeps the light that was measured for it. */
+export const lit = (edit: AutoEdit, light: Names['light']): AutoEdit => light?.length ? { ...edit, segments: edit.segments.map(piece => { const found = light.find(l => l.sourceId === piece.sourceId && Math.abs(l.start - piece.start) < 1e-3); return found ? { ...piece, grade: found.grade } : piece; }) } : edit;
+
 /** The settings of an ordinary project. The editor opens the same edit, so nothing here is special to this mode. */
 export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, voice: Voice, style: Style, title: string, fps: OutputFps): EditSettings {
   const used = [...new Set(edit.segments.map(s => s.sourceId))].map(id => scans.get(id)!);
@@ -36,11 +54,9 @@ export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, v
   const foreign = [...new Set(edit.segments.map(s => s.sourceId))].flatMap(id => { const { words } = scans.get(id)!; return covered(words, edit.segments.filter(s => s.sourceId === id).map(s => ({ start: s.start, end: s.start + s.duration }))) > .1 ? [words] : []; });
   const counted = !!style.counter && edit.segments.some(s => s.kills?.length);
   const { titleY, captions, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame, foreign, counted, style.cut, style.bars);
-  // Three lines move up, off the first target.
-  const heading = titleLines(title), above = heading.split('\n').length > 2 && titleY > .2 ? .025 : 0;
   return {
     ...DEFAULT_SETTINGS, keepFullVideo: true, videoCuts: true, format: 'vertical', resolution: 1080, fps,
-    ...look, captions: { ...captions!, pairs: true }, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: heading, y: Math.round((titleY - above) * 1000) / 1000, look: 'heavy' },
+    ...look, captions: { ...captions!, pairs: true }, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: titleLines(title), y: titleY, look: 'heavy' },
     ...(counted ? { killCounter: { ...DEFAULT_KILL_COUNTER } } : {}), ...(style.outro ? { outro: style.outro } : {}),
     // Nothing of the recording's own sound: its shots come back on a track of their own.
     musicStart: 0, musicVolume: 1, gameVolume: 0, bpm: null,

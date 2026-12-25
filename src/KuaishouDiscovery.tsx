@@ -1,33 +1,29 @@
-import {useEffect,useEffectEvent,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent} from 'react';
+import {useEffect,useEffectEvent,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent,type ReactNode} from 'react';
+import {fetchFacts,type Facts} from './auto/known';
+import {confirmed} from './auto/plan';
 import {loadFeedback,moveReview,rememberWatched,saveFeedback,undoSkip,type Candidate,type Feedback} from './discovery';
 import {bestClips,clipsIn,fetchLibrary,planFeed,seenClips,since,type Clip,type Library,type Slot} from './metro-feed';
-import {ClipPlayer,useReel} from './ClipReel';
-import './kuaishou-discovery.css';
+import {ClipBar,ClipPlayer,useReel} from './ClipReel';
+import {ClipStrip} from './ClipStrip';
+import {timecode} from './ui/Monitor';
+import {stageVideo} from './ui/clip-frames';
+import {Glyph} from './ui/Glyph';
+import {InBar} from './ui/Shell';
 
 type Tab='feed'|'top'|'later'|'skipped';
 const tabs:Record<Tab,string>={feed:'Для тебя',top:'Топ-10',later:'На потом',skipped:'Отклонённые'};
 const tabKeys=Object.keys(tabs) as Tab[];
-const icons={
-  auto:'M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3z',
-  edit:'M4 4h16v16H4zM4 9h16M9 4 7 9m8-5-2 5m-3 4 4 2-4 2z',
-  later:'M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z',
-  no:'M6 6l12 12M18 6 6 18',
-  back:'M8 4 2 10l6 6M3 10h12a5 5 0 0 1 0 10h-3',
-  sound:'M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',
-  muted:'M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5',
-  link:'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
-  up:'m5 15 7-7 7 7',down:'m5 9 7 7 7-7',
-  short:'M21 13a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM10 1h4m-2 7v5l3 2',
-};
-function Icon({name}:{name:keyof typeof icons}){
-  return <svg className="ks-icon" aria-hidden="true" viewBox="0 0 24 24"><path d={icons[name]}/></svg>;
-}
 const SOUND='hitori-cut:feed-sound:v1';
 function storedSound(){try{return localStorage.getItem(SOUND)==='on';}catch{return false;}}
 function clipWord(n:number){
   const tail=n%100>10&&n%100<20?0:n%10;
   return tail===1?'ролик':tail>1&&tail<5?'ролика':'роликов';
 }
+const NO_KILLS:readonly number[]=[];
+/** Kills that the game itself confirmed to the player. */
+const killsOf=(facts:Facts|undefined)=>facts?.events.filter(e=>e.own&&confirmed(e)).map(e=>e.result);
+const sight=(clip:Clip)=>clip.coverage>=.5?'Читы видно почти весь ролик':clip.coverage>=.25?'Читы видно в большинстве боёв':'Читы видно в отдельных боях';
+const Fact=({name,children}:{name:string;children:ReactNode})=><div><dt>{name}</dt><dd>{children}</dd></div>;
 const toSlots=(clips:Clip[]):Slot[]=>clips.map(clip=>({key:clip.id,clip,again:false}));
 
 type Props={
@@ -48,6 +44,9 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
   const [undo,setUndo]=useState<{clip:Clip;message:string}|null>(null),[notice,setNotice]=useState(''),[failure,setFailure]=useState('');
   const [transfer,setTransfer]=useState<{message:string;canStop:boolean;progress?:number}|null>(null);
   const [seen]=useState(seenClips),failures=useRef(0),busy=useRef(false),selected=useRef<HTMLButtonElement>(null);
+  const [facts,setFacts]=useState<ReadonlyMap<string,Facts>>(new Map()),[video,setVideo]=useState<HTMLVideoElement|null>(null),[started,setStarted]=useState(false),[full,setFull]=useState(false);
+  const stage=useRef<HTMLDivElement>(null);
+  const follow=(player:HTMLVideoElement|null)=>{setVideo(player);stageVideo(player);};
   const open=active&&visible,locked=disabled||!!transfer;
   const all=library?.clips;
   const clips=useMemo(()=>(all??[]).filter(c=>!broken.has(c.id)&&(!shortOnly||c.duration<=60)),[all,broken,shortOnly]);
@@ -79,6 +78,24 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
     window.addEventListener('online',online);
     return ()=>{disposed=true;clearTimeout(timer);clearTimeout(next);request.abort();window.removeEventListener('online',online);};
   },[open,round]);
+  // Kills are counted on a server too. Without the numbers the feed works as before.
+  const updated=library?.updated;
+  useEffect(()=>{
+    if(!open||!updated)return;
+    const request=new AbortController();
+    void fetchFacts(request.signal).then(found=>{if(found.size&&!request.signal.aborted)setFacts(found);});
+    return ()=>request.abort();
+  },[open,updated]);
+  useEffect(()=>{
+    const change=()=>setFull(!!stage.current&&document.fullscreenElement===stage.current);
+    document.addEventListener('fullscreenchange',change);
+    return ()=>document.removeEventListener('fullscreenchange',change);
+  },[]);
+  function toggleFull(){
+    if(document.fullscreenElement)void document.exitFullscreen();
+    else if(stage.current?.requestFullscreen)void stage.current.requestFullscreen().catch(()=>{});
+    else (video as HTMLVideoElement&{webkitEnterFullscreen?:()=>void}|null)?.webkitEnterFullscreen?.();
+  }
   useEffect(()=>{
     if(!open||!current)return;
     setFailure('');
@@ -135,19 +152,21 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
     setSound(!sound);
     try{localStorage.setItem(SOUND,sound?'off':'on');}catch{/* Session only. */}
   }
+  function seek(way:1|-1){if(video&&current)video.currentTime=Math.min(Math.max(0,video.currentTime+way*(current.clip.duration<90?1:5)),current.clip.duration-.1);}
   const press=useEffectEvent((event:globalThis.KeyboardEvent)=>{
     if(event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!current||locked)return;
-    if(document.fullscreenElement||document.querySelector('dialog[open]'))return;
+    if(document.fullscreenElement&&document.fullscreenElement!==stage.current||document.querySelector('dialog[open]'))return;
     const element=event.target instanceof Element?event.target:null;
     if(element?.closest('input,textarea,select,[contenteditable],audio,summary')||event.key===' '&&element?.closest('button,a'))return;
     const actions:Record<string,()=>void>={
       ArrowDown:()=>step(1),PageDown:()=>step(1),ArrowUp:()=>step(-1),PageUp:()=>step(-1),Space:()=>setPlaying(!playing),KeyM:toggleSound,
+      ArrowLeft:()=>seek(-1),ArrowRight:()=>seek(1),
       KeyX:()=>{if(tab!=='skipped')decide('skipped');},KeyL:()=>{if(tab!=='later')decide('later');},
     };
     const run=actions[event.code];
     if(!run)return;
     event.preventDefault();
-    if(!event.repeat)run();
+    if(!event.repeat||event.code==='ArrowLeft'||event.code==='ArrowRight')run();
   });
   useEffect(()=>{
     if(!open)return;
@@ -164,83 +183,96 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
 
   function slide(slot:Slot,i:number){
     const {clip}=slot,now=i===place;
-    const facts=[clip.coverage>=.5?'Читы видно почти весь ролик':clip.coverage>=.25?'Читы видно в большинстве боёв':'Читы видно в отдельных боях',clip.likeness>=.8&&'Похоже на твои монтажи'].filter(Boolean);
-    return <section className="ks-slide" key={slot.key} inert={!now} aria-label={now?`Ролик ${place+1}`:undefined}>
-      {open?<ClipPlayer clip={clip} current={now} sound={sound} playing={playing&&!transfer&&!stalled} onPlaying={setPlaying} onMuted={()=>setSound(false)}
-        onStart={()=>{failures.current=0;}} onBroken={()=>lose(clip)}/>:<div className="ks-frame" style={{'--ratio':clip.ratio} as CSSProperties}/>}
-      <div className="ks-rail">
-        <button className="ks-primary" disabled={locked} title="Готовый ролик с твоей озвучкой одной кнопкой" onClick={()=>onAuto(clip)}><Icon name="auto"/><span>Смонтировать</span></button>
-        <button disabled={locked} title="Открыть ролик в редакторе целиком" onClick={()=>void edit(clip)}><Icon name="edit"/><span>В монтаж</span></button>
-        {tab!=='later'&&<button disabled={locked} onClick={()=>decide('later')}><Icon name="later"/><span>На потом</span></button>}
-        {tab==='feed'||tab==='top'?<button disabled={locked} onClick={()=>decide('skipped')}><Icon name="no"/><span>Не то</span></button>:
-          <button disabled={locked} onClick={()=>decide('fresh')}><Icon name="back"/><span>Вернуть</span></button>}
-        <button aria-pressed={sound} onClick={toggleSound}><Icon name={sound?'sound':'muted'}/><span>{sound?'Со звуком':'Без звука'}</span></button>
-        <a href={clip.url} target="_blank" rel="noopener noreferrer"><Icon name="link"/><span>Оригинал</span></a>
-      </div>
-      <div className="ks-about">
-        <p className="ks-facts">{tab==='top'&&<b>№ {i+1}</b>}{slot.again&&<b>Повтор</b>}{facts.map(text=><span key={String(text)}>{text}</span>)}</p>
-        <p className="ks-title" dir="auto" title={clip.title}>{clip.author&&<strong>{clip.author}</strong>} {clip.title}</p>
-      </div>
-      {now&&transfer&&<div className="ks-transfer">
-        <span role="status">{transfer.message}</span>
-        <progress aria-label="Загрузка ролика" value={transfer.progress} max={1}/>
-        {transfer.canStop&&<button onClick={onStop}>Остановить</button>}
-      </div>}
-      {now&&stalled&&!transfer&&<div className="ks-transfer">
-        <span role="alert">Видео не открываются. Похоже, нет связи с Kuaishou.</span>
-        <button onClick={retry}>Попробовать снова</button>
-      </div>}
+    return <section className="feed-slide" key={slot.key} inert={!now} aria-label={now?`Ролик ${place+1}`:undefined}>
+      <div className="feed-view">{open?<ClipPlayer clip={clip} current={now} sound={sound} playing={playing&&!transfer&&!stalled} onPlaying={setPlaying} onMuted={()=>setSound(false)} onVideo={follow}
+        onStart={()=>{failures.current=0;setStarted(true);}} onBroken={()=>lose(clip)}/>:<div className="feed-frame" style={{'--ratio':clip.ratio} as CSSProperties}/>}</div>
+      <p className="feed-about" dir="auto"><b>{sight(clip)}</b>{clip.author&&<strong>{clip.author}</strong>} {clip.title}</p>
     </section>;
   }
   const first=Math.max(0,place-1),counts:Record<Tab,number>={feed:fresh,top:lists.top.length,later:lists.later.length,skipped:lists.skipped.length};
-  const empty=tab==='later'?['Отложенных роликов пока нет','Нажми «На потом» под роликом, и он появится здесь.']:
-    tab==='skipped'?['Отклонённых роликов нет','Здесь собирается всё, что отмечено «Не то». Любой ролик можно вернуть.']:
-    !library?[offline?'Не получается загрузить ленту':'Открываю ленту…',offline?'Проверь интернет. Повторяю автоматически.':'']:
+  const loading=!library&&!offline&&tab!=='later'&&tab!=='skipped',clip=current?.clip,known=clip&&facts.get(clip.id),kills=useMemo(()=>killsOf(known)??NO_KILLS,[known]);
+  const empty=tab==='later'?['Отложенных роликов нет','Нажми «На потом» у ролика, и он появится здесь.']:
+    tab==='skipped'?['Отклонённых роликов нет','Сюда попадает всё, что отмечено «Не то». Любой ролик можно вернуть.']:
+    !library?['Лента не загрузилась','Проверь интернет. Повторяю сам каждые 15 секунд.']:
     shortOnly?['Роликов до минуты больше нет','Сними фильтр, чтобы увидеть остальные.']:
-    ['Все найденные ролики разобраны','Поиск идёт сам, новые ролики появятся здесь без твоего участия.'];
+    ['Все найденные ролики разобраны','Ищу дальше сам, новые появятся здесь.'];
+  const views=tabKeys.map(key=>({key,name:tabs[key],count:counts[key]}));
   // A mouse click must not leave the focus on a button, or the next Space would press it again.
-  return <section className="ks-discovery" aria-label="Metro Royale с читами" onMouseDown={event=>{if((event.target as Element).closest('button'))event.preventDefault();}}>
-    <div className="ks-navigation">
-      <div className="ks-queues" role="group" aria-label="Разделы">
-        {tabKeys.map(key=><button key={key} ref={tab===key?selected:null} onKeyDown={event=>stepTab(event,key)} disabled={locked} aria-pressed={tab===key} onClick={()=>browse(key)}>
-          {tabs[key]} <span>{counts[key]}</span>
-        </button>)}
-      </div>
-      {(tab==='feed'||tab==='top')&&<button className="ks-short" disabled={locked} aria-pressed={shortOnly} onClick={()=>setShortOnly(!shortOnly)}><Icon name="short"/><span>До минуты</span></button>}
-    </div>
-    <div className="ks-stage">
-      {current?<>
-        <div className="ks-reel" ref={reel} key={tab}>
+  const found=library&&<>Проверил {library.checked.toLocaleString('ru-RU')} {clipWord(library.checked)}, с читами {library.clips.length.toLocaleString('ru-RU')}{library.foundToday>0&&`, за сутки +${library.foundToday}`}.<br/>Искал {since(library.updated)}.{offline&&' Сейчас нет связи.'}</>;
+  return <section className="feed" data-plain={!clip&&!loading&&!feedback.approved.length||undefined} aria-label="Metro Royale с читами" onMouseDown={event=>{if((event.target as Element).closest('button'))event.preventDefault();}}>
+    {open&&<InBar side="left">
+      <div className="switch feed-views" role="group" aria-label="Разделы ленты">{views.map(({key,name,count})=><button type="button" key={key} ref={tab===key?selected:null} onKeyDown={event=>stepTab(event,key)} disabled={locked} aria-pressed={tab===key} onClick={()=>browse(key)}>{name}{library&&<span>{count}</span>}</button>)}</div>
+      <select className="feed-pick" aria-label="Раздел ленты" disabled={locked} value={tab} onChange={event=>browse(event.target.value as Tab)}>{views.map(({key,name,count})=><option key={key} value={key}>{name}{library&&`, ${count}`}</option>)}</select>
+    </InBar>}
+    {open&&(tab==='feed'||tab==='top')&&<InBar side="right"><button type="button" className="chip feed-short" disabled={locked} aria-pressed={shortOnly} onClick={()=>setShortOnly(!shortOnly)}>До минуты</button></InBar>}
+    <div className="stage feed-stage" ref={stage}>
+      {current&&clip?<>
+        <div className="feed-reel" ref={reel} key={tab}>
           <div aria-hidden="true" style={{height:`${first*100}%`}}/>
           {slots.slice(first,place+2).map((slot,i)=>slide(slot,first+i))}
           <div aria-hidden="true" style={{height:`${Math.max(0,slots.length-place-2)*100}%`}}/>
         </div>
-        <div className="ks-pager" role="group" aria-label="Листать ролики">
-          <button disabled={locked||!place} aria-label="Предыдущий ролик" onClick={()=>step(-1)}><Icon name="up"/></button>
-          <button disabled={locked||place>=slots.length-1} aria-label="Следующий ролик" onClick={()=>step(1)}><Icon name="down"/></button>
+        <ClipBar clip={clip} video={video} kills={kills} playing={playing&&!transfer&&!stalled} sound={sound} full={full} onPlaying={setPlaying} onSound={toggleSound} onFull={toggleFull}>
+          <div className="feed-pager" role="group" aria-label="Листать ролики">
+            <button type="button" className="icon-button" disabled={locked||!place} aria-label="Предыдущий ролик" title="Предыдущий ролик (стрелка вверх)" onClick={()=>step(-1)}><Glyph name="arrow-up"/></button>
+            <button type="button" className="btn" disabled={locked||place>=slots.length-1} aria-label="Следующий ролик" title="Следующий ролик (стрелка вниз)" onClick={()=>step(1)}><span>Следующий</span><Glyph name="arrow-down"/></button>
+          </div>
+        </ClipBar>
+        {transfer?<div className="feed-note">
+          <p role="status">{transfer.message}</p><progress aria-label="Загрузка ролика" value={transfer.progress} max={1}/>
+          {transfer.canStop&&<div><button type="button" className="btn" onClick={onStop}>Остановить</button></div>}
+        </div>:stalled&&<div className="feed-note">
+          <p role="alert">Видео не открываются. Похоже, нет связи с Kuaishou.</p><div><button type="button" className="btn" onClick={retry}><Glyph name="arrow-clockwise"/>Попробовать снова</button></div>
+        </div>}
+      </>:loading?<><div className="feed-slide feed-loading"><div className="feed-view"><div className="feed-frame" style={{'--ratio':2.1} as CSSProperties}/></div><span className="sr-only" role="status">Открываю ленту</span></div><div className="feed-bar"/></>:<div className="start feed-empty">
+        <h2 role="status">{empty[0]}</h2>{empty[1]&&<p>{empty[1]}</p>}
+        <div className="start-keys">
+          {!library&&(tab==='feed'||tab==='top')&&<button type="button" className="btn" onClick={()=>setRound(n=>n+1)}><Glyph name="arrow-clockwise"/>Повторить</button>}
+          {tab!=='feed'&&feed.length>0&&<button type="button" className="btn" onClick={()=>browse('feed')}><Glyph name="cards"/>Смотреть ленту</button>}
+          {tab==='feed'&&library&&shortOnly&&<button type="button" className="btn" onClick={()=>setShortOnly(false)}>Показать любые</button>}
+          {tab==='feed'&&library&&!shortOnly&&lists.skipped.length>0&&<button type="button" className="btn" onClick={()=>browse('skipped')}>Пересмотреть отклонённые</button>}
         </div>
-      </>:<div className="ks-empty">
-        <h3 role="status">{empty[0]}</h3>{empty[1]&&<p>{empty[1]}</p>}
-        {tab!=='feed'&&feed.length>0&&<button onClick={()=>browse('feed')}>Смотреть ленту</button>}
-        {tab==='feed'&&library&&!shortOnly&&lists.skipped.length>0&&<button onClick={()=>browse('skipped')}>Пересмотреть отклонённые</button>}
+        {found&&!feedback.approved.length&&<small>{found}</small>}
       </div>}
-      {undo&&<div className="ks-toast"><span role="status">{undo.message}</span><button disabled={locked} onClick={restore}>Отменить</button></div>}
+      {undo&&<div className="feed-toast"><span role="status">{undo.message}</span><button type="button" className="text-button" disabled={locked} onClick={restore}>Отменить</button></div>}
     </div>
-    {(failure||storageWarning||notice)&&<p className="ks-notice" data-problem={!!failure||storageWarning} role={failure||storageWarning?'alert':'status'}>
-      {failure||(storageWarning?'Браузер не сохранил выбор. Он действует только в этой вкладке.':notice)}
-    </p>}
-    <div className="ks-search" data-state={offline?'offline':!library?'loading':Date.now()/1000-library.updated>12*3600?'limited':'done'}>
-      <p>{library?<>
-        {current&&tab==='feed'&&!fresh?'Новые закончились, показываю лучшие ещё раз. ':''}Поиск обновлён {since(library.updated)}. Проверено {library.checked.toLocaleString('ru-RU')} {clipWord(library.checked)}, с читами {library.clips.length.toLocaleString('ru-RU')}{library.foundToday>0&&`, за сутки +${library.foundToday}`}.{offline&&' Сейчас нет связи.'}
-      </>:offline?'Нет связи с лентой. Повторю через 15 секунд.':'Загружаю найденные ролики…'}</p>
-      <p className="ks-keys"><kbd>↑</kbd><kbd>↓</kbd> листать <kbd>X</kbd> не то <kbd>L</kbd> на потом <kbd>M</kbd> звук</p>
-    </div>
-    {feedback.approved.length>0&&<details className="ks-selects"><summary>Были в монтаже <span>{feedback.approved.length}</span></summary><ul>{[...feedback.approved].reverse().map(item=><li key={item.id}>
-      <a href={item.url} target="_blank" rel="noopener noreferrer" dir="auto">{item.title}</a><div>
-        <button disabled={locked} onClick={()=>void edit(all?.find(c=>c.id===item.id)??item)}>В монтаж</button>
-        <button disabled={locked} onClick={()=>setNotice(onQueue(item.url))}>В поле импорта</button>
-        <button disabled={locked} onClick={()=>persist({...feedback,approved:feedback.approved.filter(c=>c.id!==item.id)})}>Убрать</button>
+    <aside className="inspector" aria-label="О ролике">
+      <div className="inspector-page">
+        {(clip||loading)&&<section className="feed-do" aria-label="Что сделать с роликом">
+          <button type="button" className="btn solid tall" disabled={locked||!clip} title="Готовый ролик с твоей озвучкой одной кнопкой" onClick={()=>clip&&onAuto(clip)}><Glyph name="lightning-fill"/>Смонтировать</button>
+          <button type="button" className="btn feed-edit" disabled={locked||!clip} title="Открыть ролик в редакторе целиком" onClick={()=>clip&&void edit(clip)}><Glyph name="scissors"/>В редактор</button>
+          {tab!=='later'&&<button type="button" className="btn" disabled={locked||!clip} title="Отложить (L). Похожих роликов станет больше" onClick={()=>decide('later')}><Glyph name="bookmark-simple"/>На потом<kbd aria-hidden="true">L</kbd></button>}
+          {tab==='feed'||tab==='top'?<button type="button" className="btn" disabled={locked||!clip} title="Убрать (X). Похожих роликов станет меньше" onClick={()=>decide('skipped')}><Glyph name="thumbs-down"/>Не то<kbd aria-hidden="true">X</kbd></button>:
+            <button type="button" className="btn" disabled={locked||!clip} title="Вернуть в ленту" onClick={()=>decide('fresh')}><Glyph name="arrow-counter-clockwise"/>Вернуть</button>}
+        </section>}
+        {(failure||storageWarning||notice)&&<div className={failure||storageWarning?'alert error':'alert notice'} role={failure||storageWarning?'alert':'status'}>
+          <span>{failure||(storageWarning?'Браузер не сохранил выбор. Он действует только в этой вкладке.':notice)}</span>
+        </div>}
+        {clip&&<section>
+          <h2>{sight(clip)}</h2>
+          <dl className="facts">
+            {tab==='top'&&<Fact name="Место">{place+1} из {slots.length}</Fact>}
+            {known&&<Fact name="Киллы">{kills.length?`${kills.length}${known.score>0?', на ролик хватит':kills.length<4?', на ролик маловато':''}`:'не подтвердились'}</Fact>}
+            <Fact name="Длина">{timecode(clip.duration,false)}</Fact>
+            {known&&<Fact name="Видео">{known.width}×{known.height}, {Math.round(known.fps)} к/с</Fact>}
+            {clip.likeness>=.8&&<Fact name="Стиль">как в твоих монтажах</Fact>}
+            <Fact name="Найден">{since(clip.added)}</Fact>
+            {current.again&&<Fact name="Повтор">уже был в ленте</Fact>}
+          </dl>
+        </section>}
+        {clip&&<section className="feed-author">
+          <p dir="auto" title={clip.title}>{clip.author&&<strong>{clip.author}</strong>} {clip.title}</p>
+          <a className="text-button" href={clip.url} target="_blank" rel="noopener noreferrer">Открыть на Kuaishou</a>
+        </section>}
+        {feedback.approved.length>0&&<details className="fold feed-used"><summary>Были в монтаже <small>{feedback.approved.length}</small></summary><ul>{[...feedback.approved].reverse().map(item=><li key={item.id}>
+          <a href={item.url} target="_blank" rel="noopener noreferrer" dir="auto" title={item.title}>{item.title}</a>
+          <button type="button" className="icon-button" disabled={locked} title="В редактор" aria-label={`В редактор: ${item.title}`} onClick={()=>void edit(all?.find(c=>c.id===item.id)??item)}><Glyph name="scissors" size={16}/></button>
+          <button type="button" className="icon-button" disabled={locked} title="Загрузить по ссылке" aria-label={`Загрузить по ссылке: ${item.title}`} onClick={()=>setNotice(onQueue(item.url))}><Glyph name="link-simple" size={16}/></button>
+          <button type="button" className="icon-button" disabled={locked} title="Убрать из списка" aria-label={`Убрать из списка: ${item.title}`} onClick={()=>persist({...feedback,approved:feedback.approved.filter(c=>c.id!==item.id)})}><Glyph name="x" size={16}/></button>
+        </li>)}</ul></details>}
       </div>
-    </li>)}</ul></details>}
+      <p className="feed-search" data-state={offline?'offline':undefined}>{found??(offline?'Нет связи с лентой.':'Загружаю найденные ролики.')}{current&&tab==='feed'&&!fresh&&<><br/>Новые закончились, показываю лучшие ещё раз.</>}</p>
+    </aside>
+    {(slots.length>0||loading)&&<ClipStrip slots={slots} place={place} name={tab==='feed'?'Дальше':tabs[tab]} note={loading?'':tab==='feed'?fresh>1?`${fresh-1} новых`:'повторы лучших':`${place+1} из ${slots.length}`} numbered={tab==='top'} go={started} kills={clip=>killsOf(facts.get(clip.id))?.length} disabled={locked} onPick={move}/>}
   </section>;
 }

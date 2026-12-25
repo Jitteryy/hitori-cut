@@ -2,14 +2,14 @@ import type { EditSettings, ExportRequest, ExportResult, OutputFps, VideoSource 
 import type { Feedback } from '../discovery';
 import type { Clip } from '../metro-feed';
 import { serializeProject, sourceKey } from '../project';
-import { exportRequest, markKills, outputFps, reelSeconds, reelSettings, soundPlan, withTracks, type Voice } from './assemble';
+import { exportRequest, keepsCounting, lit, markKills, outputFps, reelSeconds, reelSettings, soundPlan, withTracks, type Voice } from './assemble';
 import { accentInvitation, steadyWords } from './captions';
 import { chooseHeading, inviteSeconds } from './invite';
 import { KitProblem, kitVolumes, type Kit, type KitFiles, type VoiceKit } from './kit';
 import { asCounted, withSight, type Facts } from './known';
 import { addReel, addUnsuitable, addUsed, alreadyUsed, avoidedClips, countRatings, forgetRatings, linkedClips, poorClips, toggleComplaint, usedClips, type Complaint, type Memory, type Unsuitable } from './memory';
 import { BATCH, BATCHES, shortlist } from './pick';
-import { confirmed, differs, DRAFT_TASTES, familiar, grounded, planEdits, shortage, type AutoEdit, type Footage, type Shown, type Taste } from './plan';
+import { confirmed, differs, DRAFT_TASTES, familiar, grounded, planEdits, pushBefore, shortage, type AutoEdit, type Footage, type Shown, type Taste } from './plan';
 import { rulesFrom, type Rules } from './ratings';
 import type { Trace } from './reposts';
 import { nameless, type Names } from './names';
@@ -199,16 +199,18 @@ export function createRunner(deps: Deps) {
   /** What somebody laid over the pieces of this edit. */
   async function look(material: readonly Material[], edit: AutoEdit, signal: AbortSignal): Promise<Names> {
     let cut = 0, left = false, bars: Names['bars'];
+    const light: NonNullable<Names['light']> = [];
     for (const { source } of material) {
       const pieces = edit.segments.filter(s => s.sourceId === source.id).map(s => ({ start: s.start, end: s.start + s.duration }));
       if (!pieces.length || !deps.inspect) continue;
       const names = await deps.inspect(source.file, pieces, signal);
       signal.throwIfAborted();
       cut = Math.max(cut, names.cut); left ||= names.left;
+      light.push(...(names.light ?? []).map(l => ({ ...l, sourceId: source.id })));
       // All recordings of a reel are cut alike.
       if (names.bars) bars = { top: Math.max(names.bars.top, bars?.top ?? 0), bottom: Math.max(names.bars.bottom, bars?.bottom ?? 0) };
     }
-    return { cut, left, ...(bars ? { bars } : {}) };
+    return { cut, left, ...(bars ? { bars } : {}), ...(light.length ? { light } : {}) };
   }
   /** The first edit where nobody else is advertised. What stands in every piece cannot be avoided, then the best one stays. */
   async function cleanest(material: readonly Material[], edits: AutoEdit[], signal: AbortSignal): Promise<{ edits: AutoEdit[]; names: Names }> {
@@ -283,11 +285,12 @@ export function createRunner(deps: Deps) {
     if (!known) step('scan', 'Проверяю, нет ли чужих надписей');
     // Nobody follows a call into a channel under the name of another one.
     const names = known ?? await look(used, planned, signal);
-    // A number is only counted aloud when no other kill is in doubt.
-    const counter = kit.counter && rules.counter && seen.exact, edit = counter ? markKills(planned) : planned;
+    // A number is only counted aloud when no other kill is in doubt and it does not stand still.
+    const counter = kit.counter && rules.counter && seen.exact && keepsCounting(planned, length);
     const { phrase, title } = chooseTitle(kit.phrases, seen, state.memory.reels.map(r => r.phrase), state.memory.reels.length);
     const { on, headings, ...texts } = kit.invite, invite = on ? chooseHeading(headings, state.memory.reels.flatMap(r => r.invite ?? [])) : undefined;
     const outro = invite === undefined ? undefined : { seconds: inviteSeconds(opened.voice.words, length), heading: invite, ...texts };
+    const aimed = outro ? pushBefore(planned, length - outro.seconds) : planned, edit = lit(counter ? markKills(aimed) : aimed, names.light);
     const told = outro ? accentInvitation(opened.voice.words, length - outro.seconds) : opened.voice.words;
     const words = steadyWords(told, opened.voice.duration).map(({ accent, ...word }) => accent && rules.accents ? { ...word, accent } : word);
     const voice: Voice = { ...opened.voice, words };

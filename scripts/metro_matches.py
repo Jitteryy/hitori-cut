@@ -85,9 +85,9 @@ def sheet(path, times, frames, looks, columns=8):
 def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=weigh, alive=m.still_public):
     """One round. Returns the new list of matches and changes `state`: what was judged is not asked for again."""
     started = time.monotonic()
-    items = {item['id']: item for item in matches.get('items', [])}
+    items = {item['id']: item for item in matches.get('items', []) if item['id'] not in m.REFUSED}
     checked, retries = dict.fromkeys(state.get('checked', [])), state.get('wholeRetries', {})
-    todo = [card for card in state.get('whole', []) if card['id'] not in items and card['id'][2:] not in checked]
+    todo = [card for card in state.get('whole', []) if card['id'] not in items and card['id'] not in m.REFUSED and card['id'][2:] not in checked]
 
     def work(card):
         if time.monotonic() - started >= seconds:

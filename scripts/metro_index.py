@@ -37,6 +37,8 @@ FEED = 'https://media.157.228.191.202.sslip.io/api/kuaishou/discover?feed=1'
 SEARCH = 'https://semlp-partner.kuaishou.com/dynamic?query='
 WIDTH, HEIGHT = 800, 448
 TOKEN = re.compile('3x[a-z0-9]{13}')
+# Clips a person took out for good, with the reason. The site leaves them out as well, whatever the published list says.
+REFUSED = frozenset(json.loads((ROOT / 'src/metro-refused.json').read_text(encoding='utf-8')))
 SHORTEST, LONGEST = 6, 480
 # Recordings of this length may be a whole match. They need another look: see metro_matches.py.
 WHOLE = 480, 2400
@@ -58,7 +60,7 @@ TALK = re.compile(r'教程|教学|下载|安装|开箱|灵敏度|招募|讲解|�
 
 
 def eligible(card, shortest=SHORTEST, longest=LONGEST):
-    return bool(TOKEN.fullmatch(card.get('id', '')) and shortest <= card.get('duration', 0) <= longest
+    return bool(TOKEN.fullmatch(card.get('id', '')) and card['id'] not in REFUSED and shortest <= card.get('duration', 0) <= longest
                 and not REVIEW.search(f"{card['title']} {card.get('author', '')}")
                 and (GAME.search(card['title']) or not OTHER.search(card['title']))
                 and discovery_preview([{'url': card.get('preview')}], card['id']))
@@ -295,7 +297,7 @@ def still_public(item):
 def build(library, state, judge, now, seconds, rng=random, find=search, feed=None, load=clip_frames, alive=still_public):
     """One round: ask new questions, look at new clips, extend the library."""
     started = time.monotonic()
-    items = {item['id']: item for item in library.get('items', [])}
+    items = {item['id']: item for item in library.get('items', []) if item['id'] not in REFUSED}
     checked = dict.fromkeys(state.get('checked', []))
     stats = state.get('queries', {})
     # A cheat in another mode is not for the feed, but its author may have posted a Metro clip too.

@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import metro_index as m
@@ -80,6 +81,12 @@ class MatchTests(unittest.TestCase):
         again, state = go([long_card(1)], lambda *_: self.fail('opened'), matches, state, now=NOW + 60)
         self.assertEqual((again['items'][0]['n'], again['checked'], len(again['rounds'])), (NOW, 1, 2))
         self.assertEqual(go([], ALWAYS, again, alive=lambda item: False)[0]['items'], [])
+
+    def test_a_match_refused_by_a_person_never_comes_back(self):
+        matches, state = go([long_card(1)], ALWAYS)
+        with patch.object(m, 'REFUSED', {long_card(1)['id']}):
+            again, state = go([long_card(1)], lambda *_: self.fail('opened'), matches, state | {'checked': []})
+        self.assertEqual((again['items'], state['whole']), ([], []))
 
     def test_a_person_can_check_what_was_accepted(self):
         with tempfile.TemporaryDirectory() as folder:

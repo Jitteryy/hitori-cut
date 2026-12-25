@@ -138,6 +138,13 @@ class LibraryTests(unittest.TestCase):
         with patch.object(m.http.client.HTTPSConnection, 'request', side_effect=OSError()):
             self.assertTrue(m.still_public(library['items'][0]))
 
+    def test_a_clip_refused_by_a_person_leaves_the_library_and_never_comes_back(self):
+        library, state = run([card(1), card(2)])
+        with patch.object(m, 'REFUSED', {card(1)['id'], card(3)['id']}):
+            library, state = run([card(1), card(3)], library, state | {'checked': []}, load=lambda *a: self.fail('opened'))
+        self.assertEqual([item['id'] for item in library['items']], [card(2)['id']])
+        self.assertTrue(m.REFUSED and all(m.TOKEN.fullmatch(key) for key in m.REFUSED))
+
     def test_unusable_cards_are_never_opened(self):
         bad = [card(1, duration=4), card(2, duration=481), card(3, preview=card(4)['preview']), card(5, preview='https://evil.test/a.mp4'),
                card(6, title='#地铁逃生 视频巡查 外挂'), card(7, author='猎鹰巡查员'), card(8, title='#地铁跑酷 新皮肤'), {'id': 'x', 'title': 'x'}]

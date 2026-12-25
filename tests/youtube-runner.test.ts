@@ -214,10 +214,10 @@ test('a second try goes on where the first one broke', async () => {
 test('changed words are spoken anew, the others are not, and the old file is let go', async () => {
   const said: Line[][] = [], w = world({ one: match('one', 1), two: match('two', 2) }, { speak: async lines => { said.push([...lines]); return lines.filter(l => l.spoken).map(l => ({ id: l.id, rate: 1000, pcm: new Float32Array(Math.round(estimate(l.spoken) * 1000)) })); } });
   await w.runner.files([file('one'), file('two')], CHOICE);
-  const first = w.runner.get().film!, lines = first.outline.lines.map((l, i) => i === 1 ? { ...l, spoken: 'Прив+ет, это мой текст.', shown: 'Привет, это мой текст.' } : i === 2 ? { ...l, spoken: '', shown: '' } : l);
+  const first = w.runner.get().film!, lines = first.outline.lines.map((l, i) => i === 1 ? { ...l, spoken: 'Прив+ет, это мой текст.', shown: 'Привет, это мой текст.' } : i === 2 ? { ...l, spoken: '', shown: '' } : l), before = said.length;
   assert.equal(await w.runner.again(lines), true);
   const film = w.runner.get().film!;
-  assert.deepEqual(said[1].filter(l => l.spoken).map(l => l.spoken), ['Прив+ет, это мой текст.']); assert.equal(w.log.filter(l => l.startsWith('scan')).length, 2);
+  assert.deepEqual(said.slice(before).flat().filter(l => l.spoken).map(l => l.spoken), ['Прив+ет, это мой текст.']); assert.equal(w.log.filter(l => l.startsWith('scan')).length, 2);
   assert.match(film.subtitles, /Привет, это мой текст\./); assert.ok(film.unspoken.includes(lines[2].id)); assert.equal(film.title, first.title); assert.notEqual(film.id, first.id);
   assert.deepEqual(w.revoked, [first.url]); assert.deepEqual(w.runner.get().past.map(p => p.id), [film.id], 'the same video is remembered once');
 });

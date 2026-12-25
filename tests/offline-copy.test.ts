@@ -7,16 +7,16 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
-type Line = { answers: boolean; asked: string[]; site?: Record<string, string>; breaksAfter?: number };
+type Line = { answers: boolean; asked: string[]; site?: Record<string, string>; breaksAfter?: number; /** Letters that fit on the disk. */ room?: number; /** This file is damaged on the disk. */ unreadable?: string; /** Another update is being saved. */ installing?: boolean };
 /** A browser with just what the worker uses: its copies, its open tabs, and one worker that is active. */
 function browser(online: Line) {
   const boxes = new Map<string, Map<string, string>>(), clean = (r: { url: string } | string) => new URL(typeof r === 'string' ? r : r.url, 'https://site.example/hitori-cut/').pathname, b = { boxes, tabs: [] as string[], active: null as ReturnType<typeof start> | null, start, update, get, home };
-  const open = async (name: string) => { const box = boxes.get(name) ?? new Map<string, string>(); boxes.set(name, box); return { put: async (r: { url: string } | string, response: Response) => { box.set(clean(r), await response.text()); }, match: async (r: { url: string } | string) => { const text = box.get(clean(r)); return text === undefined ? undefined : new Response(text); }, keys: async () => [...box.keys()].map(url => ({ url })), delete: async (r: { url: string } | string) => box.delete(clean(r)) }; };
+  const open = async (name: string) => { const box = boxes.get(name) ?? new Map<string, string>(); boxes.set(name, box); return { put: async (r: { url: string } | string, response: Response) => { const text = await response.text(), used = [...boxes.values()].flatMap(box => [...box.values()]).reduce((sum, text) => sum + text.length, 0); if (used + text.length > (online.room ?? Infinity)) throw new DOMException('No room', 'QuotaExceededError'); box.set(clean(r), text); }, match: async (r: { url: string } | string) => { const text = box.get(clean(r)); if (text === undefined) return undefined; const file = new Response(text); if (clean(r) === online.unreadable) file.arrayBuffer = async () => { throw new TypeError('Failed to fetch'); }; return file; }, keys: async () => [...box.keys()].map(url => ({ url })), delete: async (r: { url: string } | string) => box.delete(clean(r)) }; };
   function start(text: string) {
     const listeners: Record<string, (event: unknown) => void> = {};
     vm.runInNewContext(text, { URL, Response, Error, Uint8Array, btoa, crypto, encodeURIComponent, location: { origin: 'https://site.example' }, caches: { open, keys: async () => [...boxes.keys()], delete: async (name: string) => boxes.delete(name) }, Request: class { url: string; constructor(url: string) { this.url = url; } },
       fetch: async (r: { url: string }) => { const url = clean(r); online.asked.push(url); if (!online.answers || online.asked.length > (online.breaksAfter ?? Infinity)) throw new TypeError('Failed to fetch'); return new Response(online.site ? online.site[url.slice(12) || 'index.html'] : `net ${url}`); },
-      self: { addEventListener: (name: string, run: (event: unknown) => void) => { listeners[name] = run; }, clients: { matchAll: async () => b.tabs.map(id => ({ id, postMessage() {} })), claim: async () => {} }, skipWaiting: async () => {} } });
+      self: { addEventListener: (name: string, run: (event: unknown) => void) => { listeners[name] = run; }, clients: { matchAll: async () => b.tabs.map(id => ({ id, postMessage() {} })), claim: async () => {} }, registration: { get installing() { return online.installing ? {} : null; } }, skipWaiting: async () => {} } });
     return { fire: async (name: string, more: object = {}) => { const all: Promise<unknown>[] = []; let answer: Promise<Response> | undefined; listeners[name]({ waitUntil: (p: Promise<unknown>) => all.push(p), respondWith: (p: Promise<Response>) => { answer = p; }, ...more }); const response = await answer; await Promise.all(all); return response?.text(); } };
   }
   /** What the browser does with another text of the worker: it becomes the active one only when its installation is through. */
@@ -73,4 +73,25 @@ test('an installation that broke off goes on where it stopped, and until then th
   online.answers = true; online.breaksAfter = undefined; await b.update(workerFor(second));
   assert.deepEqual(online.asked, ['/hitori-cut/index.html', '/hitori-cut/sounds/shots.json'], 'the page and the app were saved before the line broke');
   online.answers = false; assert.equal(await b.home(), 'page 2'); for (const [url, text] of Object.entries(second)) assert.equal(await b.get('/hitori-cut/' + url), text);
+});
+
+test('an update fits on a disk without room for a second whole copy', async () => {
+  const build = { ...first, 'models/net-1/0.part': 'w'.repeat(1000), 'models/net-1/1.part': 'v'.repeat(1000) }, online: Line = { answers: true, asked: [], site: build }, b = browser(online);
+  b.tabs = ['one']; await b.update(workerFor(build));
+  const next = { ...build, 'index.html': 'page 2', 'sounds/shots.json': 'shots 2' }; online.site = next; online.room = 3200; await b.update(workerFor(next));
+  assert.deepEqual(copies(b), [[], ['', ...Object.keys(next)].sort()]); online.answers = false;
+  for (const [url, text] of Object.entries(next)) assert.equal(await b.get('/hitori-cut/' + url), text);
+});
+
+test('a damaged file of the earlier copy is loaded again instead of stopping every update', async () => {
+  const online: Line = { answers: true, asked: [], site: first }, b = browser(online); await b.update(workerFor(first));
+  online.site = second; online.unreadable = '/hitori-cut/models/net-1/0.part'; await b.update(workerFor(second)); assert.ok(online.asked.includes(online.unreadable));
+});
+
+test('tidying up leaves a copy alone that is being saved at the same moment', async () => {
+  const online: Line = { answers: true, asked: [], site: first }, b = browser(online); b.tabs = ['one']; await b.update(workerFor(first));
+  // The third build comes while the second one tidies up: its files must stay, its own turn follows.
+  b.boxes.set('hitori-cut-0123456789abcd', new Map([['/hitori-cut/index.html', 'page 3']])); online.site = second; online.installing = true; await b.update(workerFor(second));
+  assert.equal(b.boxes.get('hitori-cut-0123456789abcd')!.get('/hitori-cut/index.html'), 'page 3');
+  online.site = third; online.installing = false; await b.update(workerFor(third)); assert.deepEqual(copies(b).at(-1), ['', ...Object.keys(third)].sort());
 });

@@ -138,6 +138,11 @@ test('a squad mate with more lines than the player is still not the player',()=>
   const his=(victim:number,sign:'dead'|'down')=>readPlates(draw({killer:4,victim,badge:BLUE,sign})),mates=(sign:'dead'|'down'):[number,number,Sample['plates']][]=>[2,3,4,6,7,8,9].map((victim,i)=>[12+i*4,14+i*4,his(victim,sign)]);
   for(const sign of ['dead','down'] as const)assert.deepEqual(brief(observe(timeline(44,[[3,5,kill(2)],[7,9,kill(3)],...mates(sign)]))),[['elimination',3,true],['elimination',7,true],...mates(sign).map(([at])=>[sign==='dead'?'elimination':'knock',at,false])]);
 });
+test('shots before a cut say nothing about the kill after it',()=>{
+  const event=(gunshots:number[])=>observe(timeline(14,[[10,12,kill(2)]]),{gunshots,cuts:[8.5],shots:[{start:0,end:8.5},{start:8.5,end:14}]})[0],before=event([8,8.2]),after=event([8,8.2,9.4]);
+  assert.ok(!before.evidence.includes('shots'));assert.ok(Math.abs(before.action-9.85)<.01,`${before.action}`);
+  assert.ok(after.evidence.includes('shots'));assert.ok(Math.abs(after.action-9.4)<.01&&after.confidence>before.confidence);
+});
 test('letters in another row are not the line of the game',()=>{
   const stray=(lower:number)=>readPlates(draw({killer:7,victim:9,badge:NONE,lower})),events=(lower:number)=>brief(observe(timeline(20,[[3,5,kill(2)],[8,9.5,stray(lower)],[13,15,kill(3)]])));
   assert.ok(stray(34).notice);assert.equal(stray(34).badge,null);

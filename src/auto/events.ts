@@ -367,7 +367,7 @@ export function fightEvents(sourceId: string, { samples, shots, cuts, gunshots, 
   for (const notice of notices) {
     const shot = shotOf(notice.time);
     if (!shot) continue;
-    const near = gunshots.filter(t => t > notice.time - 2.2 && t < notice.time + .05), fight = openingShot(gunshots, notice.time, shot.start), evidence: Evidence[] = [];
+    const near = gunshots.filter(t => t > Math.max(notice.time - 2.2, shot.start) && t < notice.time + .05), fight = openingShot(gunshots, notice.time, shot.start), evidence: Evidence[] = [];
     if (notice.sign) evidence.push('sign');
     if (notice.reward) evidence.push('reward');
     if (notice.sign || notice.badge || notice.said) evidence.push('notice');

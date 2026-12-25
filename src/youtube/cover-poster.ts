@@ -173,9 +173,9 @@ function playerOf(make: Make, scene: Scene | undefined, tall: number, wide: numb
   ctx.putImageData(person, 0, 0); return { canvas: ctx.canvas, width: w, height: h, real: true };
 }
 /** Sets him on the cover: a dark halo that parts him from what is behind, light around him, a thin line. */
-function setPlayer(ctx: Context, make: Make, { canvas, width, height }: Player, x: number, bottom: number, tint: Tint): void {
+function setPlayer(ctx: Context, make: Make, { canvas, width, height }: Player, x: number, bottom: number, tint: Tint): Room {
   const left = x - width / 2, top = bottom - height, line = sheet(make, width + 60, height + 60); for (let i = 0; i < 20; i++) { const a = i / 20 * 6.2832; line.drawImage(canvas, 30 + Math.cos(a) * 4, 30 + Math.sin(a) * 4); } line.globalCompositeOperation = 'source-in'; line.fillStyle = tint.rim; line.fillRect(0, 0, width + 60, height + 60);
-  ctx.save(); for (const [colour, r] of [['rgba(0,0,0,.95)', 90], [tint.glow, 70], [tint.glow, 34], [tint.glow, 12]] as const) { ctx.shadowColor = colour; ctx.shadowBlur = r; ctx.drawImage(line.canvas, left - 30, top - 30); } ctx.restore(); ctx.drawImage(canvas, left, top);
+  ctx.save(); for (const [colour, r] of [['rgba(0,0,0,.95)', 90], [tint.glow, 70], [tint.glow, 34], [tint.glow, 12]] as const) { ctx.shadowColor = colour; ctx.shadowBlur = r; ctx.drawImage(line.canvas, left - 30, top - 30); } ctx.restore(); ctx.drawImage(canvas, left, top); return { x: left, y: top, width, height };
 }
 
 /* ---------- the posters ---------- */
@@ -189,7 +189,7 @@ function crowd({ ctx, make, next, pose }: Stage, rows: number, each: number, box
 }
 /** An enemy as the cheat shows him: he glows, whatever stands before him, in a thin frame. */
 function seen(ctx: Context, make: Make, x: number, y: number, size: number, pose: Pose, flip: boolean): void {
-  const figure = enemySprite(make, size, pose, { left: '#fff6b0', right: '#ffb02e', top: '#ff5330', low: '#c8001e', eyes: '#fffbe0', edge: 1.6 });
+  const figure = enemySprite(make, size, pose, { left: '#fff27a', right: '#ffb02e', top: '#ff6a2a', low: '#a30016', eyes: '#ffffff', edge: 2 });
   lamp(ctx, x, y - size * .5, size * .72, [255, 20, 20], .85); ctx.save(); ctx.shadowColor = 'rgb(255,30,20)'; ctx.shadowBlur = 26; stand(ctx, figure, x, y, 1, flip); ctx.restore();
   const w = size * .6, h = size * 1.06, l = size * .15; ctx.strokeStyle = '#ff2a2a'; for (const [line, a] of [[size * .04, .3], [Math.max(3, size * .014), 1]]) { ctx.lineWidth = line; ctx.globalAlpha = a; for (const [sx, sy] of [[-1, 0], [1, 0], [-1, 1], [1, 1]]) { const cx = x + sx * w / 2, cy = y + size * .02 - (1 - sy) * h; ctx.beginPath(); ctx.moveTo(cx - sx * l, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + (sy ? -l : l)); ctx.stroke(); } } ctx.globalAlpha = 1;
 }
@@ -201,7 +201,7 @@ function finish(ctx: Context, seed: number): void {
 }
 
 export type PosterDrawn = { /** The player is from the recording. */ real: boolean; /** Enemies on the picture. */ enemies: number };
-type Stage = { ctx: Context; make: Make; words: CoverWords; seed: number; next: () => number; pose: (i: number) => Pose; /** Puts the player in, the last thing before the dust. */ hero: (tall: number, wide: number, x: number, tint: Tint) => void };
+type Stage = { ctx: Context; make: Make; words: CoverWords; seed: number; next: () => number; pose: (i: number) => Pose; /** Puts the player in, the last thing before the dust, and says where he stands. */ hero: (tall: number, wide: number, x: number, tint: Tint) => Room };
 const away = (...rooms: readonly Room[]) => (x: number, y: number): boolean => !rooms.some(b => x > b.x - 20 && x < b.x + b.width + 20 && y > b.y - 24 && y < b.y + b.height + 40);
 const DARK: readonly [Three, Three] = [[24, 4, 6], [120, 16, 14]], AMBER: readonly [Three, Three] = [[60, 14, 0], [196, 74, 0]];
 
@@ -213,7 +213,7 @@ const DRAW: Record<PosterName, (stage: Stage) => number> = {
     smoke(ctx, make, tint.haze, seed + 5, (_, y) => smooth(.35, 1, y) * .95);
     const digits = words.top.length, big = drawSolid(ctx, make, { text: words.top, x: digits > 2 ? 360 : digits > 1 ? 440 : 620, y: 438, tall: digits > 2 ? 320 : 372, width: digits > 2 ? 890 : digits > 1 ? 790 : 470, face: tint.face, side: tint.side, deep: .15, way: -.5, turn: -5, light: .42 }, seed + 2);
     const low = drawSolid(ctx, make, { text: words.bottom, x: 520, y: 618, tall: 116, width: 725, face: STEEL, side: DARK, deep: .15, way: -.5, turn: -5 }, seed + 3);
-    hero(590, 500, 245, tint); dust(ctx, tint.light, seed + 7, away(big, low)); return enemies;
+    dust(ctx, tint.light, seed + 7, away(big, low, hero(590, 500, 245, tint))); return enemies;
   },
   split({ ctx, make, words, seed, next, pose, hero }) {
     const cut = [[690, -10], [610, 170], [668, 196], [566, 430], [632, 452], [520, 730]] as const, line = (to: Context) => { to.beginPath(); cut.forEach(([x, y], i) => i ? to.lineTo(x, y) : to.moveTo(x, y)); }; let enemies = 0;
@@ -225,14 +225,14 @@ const DRAW: Record<PosterName, (stage: Stage) => number> = {
     other.globalAlpha = 1; other.globalCompositeOperation = 'destination-in'; line(other); other.lineTo(WIDTH + 10, 730); other.lineTo(WIDTH + 10, -10); other.closePath(); other.fillStyle = '#000'; other.fill(); ctx.drawImage(other.canvas, 0, 0);
     ctx.save(); ctx.shadowColor = '#35d8ff'; for (const [wide, colour, r] of [[22, 'rgba(20,150,255,.75)', 50], [11, '#7df0ff', 26], [5, '#ffffff', 8]] as const) { line(ctx); ctx.lineWidth = wide; ctx.strokeStyle = colour; ctx.shadowBlur = r; ctx.stroke(); } ctx.restore();
     const a = drawSolid(ctx, make, { text: words.top, x: 28, y: 150, tall: 96, width: 560, face: [[0, '#ffffff'], [1, '#aab0ba']], side: [[14, 14, 16], [70, 70, 76]], way: .4, turn: -3 }, seed + 2), b = drawSolid(ctx, make, { text: words.bottom, x: 706, y: 152, tall: 112, width: 556, face: GOLD, side: AMBER, way: -.4, turn: -3, light: .45 }, seed + 3);
-    hero(480, 500, 455, TINTS.ice); dust(ctx, [120, 220, 255], seed + 7, away(a, b), .7); return enemies;
+    dust(ctx, [120, 220, 255], seed + 7, away(a, b, hero(480, 500, 455, TINTS.ice)), .7); return enemies;
   },
   crowd(stage) {
     const { ctx, make, words, seed, next, hero } = stage, tint = TINTS.fire; evening(ctx, tint, { x: 820, y: 360 }, next); smoke(ctx, make, [255, 150, 60], seed + 1, (_, y) => smooth(.2, .7, y) * .6, true);
     const enemies = crowd(stage, 4, 9, { left: 330, right: WIDTH + 30, far: 500, near: 740 }, { far: 120, near: 350 }, d => ({ left: '#ffc06a', right: '#ff6a26', top: rgb([mix(150, 62, d), mix(74, 52, d), mix(44, 50, d)]), low: rgb([mix(90, 14, d), mix(30, 10, d), mix(20, 12, d)]), eyes: '#ff2a1a', edge: 1.5 }), row => smoke(ctx, make, [190, 66, 20], seed + 10 + row, (_, y) => smooth(.5, .85, y) * .5));
     smoke(ctx, make, tint.haze, seed + 3, (_, y) => smooth(.74, 1, y) * 1.15);
     const a = drawSolid(ctx, make, { text: words.top, x: 470, y: 152, tall: 112, width: 780, face: STEEL, side: DARK, way: -.4 }, seed + 2), b = drawSolid(ctx, make, { text: words.bottom, x: 450, y: 314, tall: 134, width: 800, face: GOLD, side: tint.side, way: -.4, light: .4 }, seed + 3);
-    hero(640, 560, 262, tint); dust(ctx, tint.light, seed + 7, away(a, b)); return enemies;
+    dust(ctx, tint.light, seed + 7, away(a, b, hero(640, 540, 255, tint))); return enemies;
   },
   board({ ctx, make, words, seed, next, pose, hero }) {
     const tint = TINTS.fire, count = clamp(Number(/\d+/.exec(words.top)?.[0] ?? 0), 0, MOST_TARGETS), rows = count > 5 ? 2 : 1, first = Math.ceil(count / rows), w = Math.min(rows > 1 ? 168 : 214, 1130 / Math.max(1, first)), h = w * 1.24, busts = POSES.map(p => enemySprite(make, h * 1.5, p, { left: '#dfe8f2', right: '#ffffff', top: '#4a525c', low: '#14171c', eyes: '#ff3a2a', edge: 1.3 })); burst(ctx, tint, 640, 330);
@@ -243,19 +243,19 @@ const DRAW: Record<PosterName, (stage: Stage) => number> = {
       ctx.lineCap = 'round'; for (const [colour, line] of [['rgba(40,0,0,.85)', w * .16], ['#f3121e', w * .11]] as const) { ctx.strokeStyle = colour; ctx.lineWidth = line; for (const s of [-1, 1]) { ctx.beginPath(); ctx.moveTo(-w * .38 * s, -h * .38); ctx.quadraticCurveTo(4 * s, 5, w * .37 * s, h * .39); ctx.stroke(); } } ctx.restore();
     }
     const a = drawSolid(ctx, make, { text: words.top, x: 36, y: 548, tall: 122, width: 700, face: STEEL, side: DARK, way: .4 }, seed + 2), b = drawSolid(ctx, make, { text: words.bottom, x: 50, y: 684, tall: 112, width: 690, face: GOLD, side: tint.side, way: .4, light: .4 }, seed + 3);
-    hero(520, 520, 985, tint); dust(ctx, tint.light, seed + 7, away(a, b), .8); return count;
+    dust(ctx, tint.light, seed + 7, away(a, b, hero(520, 520, 985, tint)), .8); return count;
   },
   aim({ ctx, make, words, seed, pose, hero }) {
     const x = 880, y = 392, r = 300, glass = sheet(make, WIDTH, HEIGHT), round = (to: Context, q: number) => { to.beginPath(); to.arc(x, y, q, 0, 7); }; wall(ctx, false, seed + 1); ctx.fillStyle = 'rgba(2,8,26,.62)'; ctx.fillRect(0, 0, WIDTH, HEIGHT);
     wall(glass, true, seed + 1); lamp(glass, x, y, r, [30, 130, 255], .6); seen(glass, make, x - 190, y + 214, 300, pose(1), false); seen(glass, make, x + 196, y + 210, 300, pose(2), true); seen(glass, make, x, y + 250, 440, pose(0), false); glass.globalCompositeOperation = 'destination-in'; round(glass, r); glass.fillStyle = '#000'; glass.fill(); ctx.drawImage(glass.canvas, 0, 0);
     ctx.save(); ctx.shadowColor = '#ff2020'; ctx.shadowBlur = 26; for (const [line, colour, q] of [[26, '#0a0c12', 0], [6, '#ff2a2a', 12], [3, '#ffffff', 14]] as const) { round(ctx, r + q); ctx.lineWidth = line; ctx.strokeStyle = colour; ctx.stroke(); } ctx.strokeStyle = '#ff2a2a'; ctx.lineWidth = 5; for (const [c, s] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.beginPath(); ctx.moveTo(x + c * (r + 34), y + s * (r + 34)); ctx.lineTo(x + c * r * .52, y + s * r * .52); ctx.stroke(); } ctx.restore();
     const a = drawSolid(ctx, make, { text: words.top, x: 34, y: 148, tall: 104, width: 700, face: STEEL, side: [[4, 14, 40], [20, 70, 170]], way: .4 }, seed + 2), b = drawSolid(ctx, make, { text: words.bottom, x: 455, y: 672, tall: 108, width: 580, face: GOLD, side: AMBER, way: -.4, light: .4 }, seed + 3);
-    hero(500, 450, 225, TINTS.ice); dust(ctx, [120, 220, 255], seed + 7, away(a, b), .7); return 3;
+    dust(ctx, [120, 220, 255], seed + 7, away(a, b, hero(500, 450, 225, TINTS.ice)), .7); return 3;
   },
 };
 /** Draws one poster of 1280 x 720. The font has to be loaded before. Without a scene, or when its player cannot be cut out, a drawn soldier takes his place. */
 export function drawPoster(ctx: Context, { name, words }: Poster, scene: Scene | undefined, seed: number, make: Make = (width, height) => new OffscreenCanvas(width, height)): PosterDrawn {
-  let real = false; const enemies = DRAW[name]({ ctx, make, words, seed, next: dice(seed + 41), pose: i => POSES[(i + Math.abs(seed) % 3) % 3], hero: (tall, wide, x, tint) => { const player = playerOf(make, scene, tall, wide, tint, seed); real = player.real; setPlayer(ctx, make, player, x, HEIGHT + 2, tint); } });
+  let real = false; const enemies = DRAW[name]({ ctx, make, words, seed, next: dice(seed + 41), pose: i => POSES[(i + Math.abs(seed) % 3) % 3], hero: (tall, wide, x, tint) => { const player = playerOf(make, scene, tall, wide, tint, seed); real = player.real; return setPlayer(ctx, make, player, x, HEIGHT + 2, tint); } });
   finish(ctx, seed + 8); return { real, enemies };
 }
 

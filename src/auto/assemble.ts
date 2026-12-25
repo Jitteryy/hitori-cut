@@ -5,6 +5,7 @@ import { DEFAULT_KILL_COUNTER, MAX_MARKS } from '../kill-counter';
 import type { Outro } from '../outro';
 import { DEFAULT_SETTINGS } from '../project';
 import type { Area } from './events';
+import { follow } from './follow';
 import { chooseLook, type FrameChoice } from './layout';
 import type { Bars, Names } from './names';
 import { confirmed, type AutoEdit } from './plan';
@@ -47,6 +48,12 @@ export function keepsCounting(edit: AutoEdit, length: number): boolean {
 
 /** Every piece keeps the light that was measured for it. */
 export const lit = (edit: AutoEdit, light: Names['light']): AutoEdit => light?.length ? { ...edit, segments: edit.segments.map(piece => { const found = light.find(l => l.sourceId === piece.sourceId && Math.abs(l.start - piece.start) < 1e-3); return found ? { ...piece, grade: found.grade } : piece; }) } : edit;
+
+/** The window goes after an enemy who stands at the side before he falls. Only where a phone shows a part of the width. */
+export const followed = (edit: AutoEdit, scans: ReadonlyMap<string, Pick<Scan, 'marks'>>, { fit, pictureShape, cutTop = 0, cutBottom = 0 }: Pick<EditSettings, 'fit' | 'pictureShape' | 'cutTop' | 'cutBottom'>): AutoEdit => fit !== 'crop' && pictureShape === undefined ? edit : { ...edit, segments: edit.segments.map((piece, i) => {
+  const marks = scans.get(piece.sourceId)?.marks, pan = marks && follow(piece, marks, edit.scenes[i].events.filter(e => e.kind !== 'action'), 1 - cutTop - cutBottom);
+  return pan ? { ...piece, pan } : piece;
+}) };
 
 /** The game writes more than one line about a result, some for a few seconds and lower than usual. What begins right after one is taken for its own, nobody's subtitles. */
 const NOTICE = 3.3;

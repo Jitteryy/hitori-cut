@@ -350,8 +350,8 @@ test('a missing song and a weak browser are told before the long work', async ()
 });
 
 test('a chosen tune that does not come for want of a connection is waited for, and a change of the film is tried again as a change', async () => {
-  let lost = 0; const song = 'site-hard-mode', tune = async (id: string) => { if (lost-- > 0) throw lost % 2 ? new TypeError('Failed to fetch') : new DOMException('signal timed out', 'TimeoutError'); return { id, file: file('song') }; }, w = world(plenty(), { tune });
-  lost = 2; assert.equal(await w.runner.make({ ...CHOICE, music: song }, 2), true); assert.equal(w.runner.get().notice, 'Готово: 2 видео.'); assert.equal(w.log.filter(l => l === 'pause').length, 2); assert.ok(w.projects.every(p => p.music));
+  let lost = 0; const song = 'site-hard-mode', tune = async (id: string) => { if (lost-- > 0) throw [new DOMException('signal timed out', 'TimeoutError'), new TypeError('Failed to fetch'), new DOMException('The user aborted a request.', 'AbortError')][lost]; return { id, file: file('song') }; }, w = world(plenty(), { tune });
+  lost = 3; assert.equal(await w.runner.make({ ...CHOICE, music: song }, 2), true); assert.equal(w.runner.get().notice, 'Готово: 2 видео.'); assert.equal(w.log.filter(l => l === 'pause').length, 3); assert.ok(w.projects.every(p => p.music));
   const { lines } = w.runner.get().film!.outline, before = w.log.length, { title } = w.runner.get().film!; lost = 1;
   assert.equal(await w.runner.again(lines, { music: 'site-tension' }), false); assert.deepEqual([w.runner.get().problem!.kind, w.runner.get().problem!.offers, w.runner.get().film!.title], ['offline', ['retry'], title]); assert.match(w.runner.get().problem!.text, /^Мелодия не загрузилась\. Проверь интернет/);
   assert.equal(await w.runner.retry(), true); assert.equal(w.runner.get().film!.ready.choice.music, 'site-tension'); assert.deepEqual(w.log.slice(before).map(l => l.split(' ')[0]), ['render', 'verify']);

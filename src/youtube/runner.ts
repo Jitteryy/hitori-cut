@@ -263,7 +263,7 @@ export function createFilmRunner(deps: Deps) {
     try { return await deps.tune(wish, deps.stock().films, signal); } catch (error) {
       if (signal.aborted) throw error;
       // Without a connection no other tune would come either: a series waits for it.
-      if (error instanceof TypeError || error instanceof DOMException && error.name === 'TimeoutError') throw stop('offline', 'Мелодия не загрузилась. Проверь интернет и нажми ещё раз.', 'retry');
+      if (error instanceof TypeError || error instanceof DOMException && /^(Timeout|Abort)Error$/.test(error.name)) throw stop('offline', 'Мелодия не загрузилась. Проверь интернет и нажми ещё раз.', 'retry');
       throw stop('music', 'Эта мелодия не открылась. Выбери другую или «Без музыки» и нажми ещё раз.');
     }
   }

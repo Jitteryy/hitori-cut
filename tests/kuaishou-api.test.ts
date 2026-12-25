@@ -18,6 +18,31 @@ test('accepts complete mobile long-video share messages and Chinese wrappers',()
     assert.deepEqual(extractKuaishouLinks(`${left}https://v.kuaishou.com/LongClip${right}`),['https://v.kuaishou.com/LongClip']);
   }
 });
+test('separates links pasted one right after the other and ends each at the first sign the importer refuses',()=>{
+  const a='https://v.kuaishou.com/Qm7Rt2',b='https://v.kuaishou.com/8wLpZk',c='https://www.kuaishou.com/short-video/3xh4j5k6m7n8p9q',d=c+'?authorId=3xr2s3t4u5v6w7x&streamSource=find';
+  const mobile='https://v.m.chenzhongtech.com/fw/photo/3xq1w2e3r4t5y6u?fid=1234567890&cc=share_copylink&followRefer=151&shareMethod=TOKEN&shareToken=X-8AbCdEf_gh&et=1_a%2F2000000000000_sl0&timestamp=1700000000000';
+  const encoded=c+'?from=https%3A%2F%2Fwww.kuaishou.com%2Fprofile%2F3xabc&cc=1',ten=Array.from({length:10},(_,i)=>'https://v.kuaishou.com/Clip0'+i);
+  const cases:[string,string[]][]=[
+    // Ctrl+V, Ctrl+V: nothing between the links
+    [a+b,[a,b]],[d+a,[d,a]],[a+d,[a,d]],[mobile+d,[mobile,d]],[encoded+b,[encoded,b]],[a+a,[a]],[ten.join(''),ten],[a+'/'+b+'/',[a+'/',b+'/']],[c+'?searchKey='+b,[c+'?searchKey=',b]],
+    ['HTTPS://V.KUAISHOU.COM/Qm7Rt2HTTPS://v.kuaishou.com/8wLpZk',[a,b]],['http://v.kuaishou.com/Old111'+a,[a]],['https://t.me/channel/12'+a,[a]],[a+'https://t.me/channel/12',[a]],['https://www.kuaishou.com/'+a,[a]],
+    // Only a sign, a word or blanks between them
+    ...[',',';','|','.','+','&','*','~','、','，','。','；','：','～','…','—','·','🔥','\u200b','\ufeff','\u3000','\t','    ','\r\n','и','和','(с 1:20)',',clip one\n'].map((sign):[string,string[]]=>[a+sign+b,[a,b]]),
+    ...['，','。','…','🔥','\u200b','смотри','复制此消息'].map((sign):[string,string[]]=>[d+sign+a,[d,a]]),
+    // Whole messages in several languages, brackets and quotes
+    [`看了这么多视频，还是这个最有意思 ${a} 复制此消息，打开【快手】直接观看！${b} 地铁逃生 #PUBG 该作品在快手被播放过 23.5 万次，点击链接，打开【快手】直接观看！`,[a,b]],
+    [`看了这么多视频${a}复制此消息，打开【快手】直接观看！`,[a]],[`Вот два ролика: «${a}», а ещё ${b}. Второй лучше!`,[a,b]],[`영상 ${a}보기 を見て${b}を見て`,[a,b]],
+    ...['()','[]','{}','<>','（）','〈〉','〔〕','«»','„“','""',"''",'``','**','~~'].map((pair):[string,string[]]=>[pair[0]+a+pair[1],[a]]),[`[clip](${d})`,[d]],[`["${a}","${b}"]`,[a,b]],
+    // An address inside an address: encoded it stays, plain it ends the first link and counts only when it is a clip itself
+    [encoded,[encoded]],[c+'?from=https://www.kuaishou.com/&cc=1',[c+'?from=']],[`https://www.google.com/url?q=${a}&sa=D`,[a]],[c+'?searchKey=地铁逃生&area=find',[c+'?searchKey=']],
+    [a+' v.kuaishou.com/8wLpZk',[a]],
+  ];
+  for(const [text,links] of cases)assert.deepEqual(extractKuaishouLinks(text),links,text);
+  // What the page counts, the importer takes: the patterns of validate_url.
+  for(const link of cases.flatMap(([text])=>extractKuaishouLinks(text)))assert.match(link,/^https:\/\/(www\.kuaishou\.com\/(short-video|f)|v\.kuaishou\.com|(m\.gifshow|v\.m\.chenzhongtech)\.com\/fw\/(photo|long-video))\/[A-Za-z0-9_-]+\/?(\?[!-~]*)?$/);
+  for(const text of ['v.kuaishou.com/Qm7Rt2','www.kuaishou.com/short-video/3xh4j5k6m7n8p9q','http://v.kuaishou.com/Qm7Rt2'])assert.throws(()=>extractKuaishouLinks(text),/Нужна HTTPS-ссылка/);
+  assert.throws(()=>extractKuaishouLinks(ten.join('')+a),/до 10 ссылок/);
+});
 test('rejects private, deceptive, credentialed and non-HTTPS hosts',()=>{
   for(const link of ['http://v.kuaishou.com/a','https://kuaishou.com.evil.example/a','https://127.0.0.1/a','file:///tmp/test','https://user:pass@kuaishou.com/a','https://v.kuaishou.com:8443/a','https://www.kuaishou.com/'])assert.throws(()=>extractKuaishouLinks(link));
 });

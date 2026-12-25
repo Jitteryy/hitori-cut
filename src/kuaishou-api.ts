@@ -5,7 +5,8 @@ const SHARE_HOSTS=new Set(['www.kuaishou.com','kuaishou.com','v.kuaishou.com','m
 export const MAX_IMPORT_BYTES=250*1024**2;
 export function extractKuaishouLinks(text:string):string[]{
   if(text.length>20000)throw new Error('Слишком длинный текст. Вставь до 10 ссылок.');
-  const candidates=text.match(/https?:\/\/(?:(?![,;]https?:)[^\s<>"'，。！？；）)\]}【】《》「」『』“”‘’])+/gi)||[];
+  // A link ends where the next one begins, its path at the first sign that the importer refuses (validate_url in backend/kuaishou_service.py).
+  const candidates=text.match(/https?:\/\/[\w.-]+(?:\/(?:(?!https?:\/\/)[\w-])+)+\/?(?:\?(?:(?!https?:\/\/)[\w\-.~:\/?@!$&*+,;=%])*)?/gi)||[];
   const urls:string[]=[];
   for(const raw of candidates){
     let url:URL;try{url=new URL(raw.replace(/[.,;!?]+$/,''));}catch{continue;}

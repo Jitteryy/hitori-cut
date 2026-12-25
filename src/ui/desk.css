@@ -103,3 +103,4 @@
   .inspector{order:3;border:0}.inspector-page{overflow:visible}.inspector-tabs{position:sticky;top:var(--bar);background:var(--app);z-index:2}
   .start>h2{font-size:26px}.stage-note{bottom:60px}
 }
+.save-folder>.btn{justify-content:flex-start;min-width:0}.save-folder>.btn>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

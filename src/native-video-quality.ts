@@ -334,9 +334,14 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     if (audio && !audioConfig) return null;
     const actualDuration = await wait(input.computeDuration(sourceAudio ? [video, sourceAudio] : [video]));
     const statedDuration = cut?.sourceDuration ?? options.duration, tracks = [video, ...(sourceAudio ? [sourceAudio] : [])].map(track => new mb.EncodedPacketSink(track));
-    // Behind the break nothing can be looked up, and the length of the whole file reads as nothing.
-    const wholeDuration = statedDuration - actualDuration > 0.25 ? Math.max(actualDuration, await wholePart(statedDuration, async time =>
-      (await Promise.all(tracks.map(sink => wait(sink.getPacket(time, { metadataOnly: true }))))).every(Boolean))) : actualDuration;
+    const container = await wait(input.getFormat()), whole = !cut || cut.start === 0 && options.duration >= cut.sourceDuration - 0.001;
+    // Only FFmpeg follows an edit list that leaves a part out, and counts a recording that begins later from its first picture.
+    // Such a file goes to it as a whole, and what is not MP4 went there before in pieces too.
+    if (options.framing && actualDuration - statedDuration > 0.25 && (whole || container !== mb.MP4)) return null;
+    // Behind the break nothing can be looked up, and the length of the whole file reads as nothing. Matroska keeps no table of its
+    // pictures: there the length is what is in the file, and a look behind the break finds the last picture before it.
+    const wholeDuration = statedDuration - actualDuration > 0.25 ? Math.max(actualDuration, container === mb.MATROSKA || container === mb.WEBM ? await wait(input.computeDuration())
+      : await wholePart(statedDuration, async time => (await Promise.all(tracks.map(sink => wait(sink.getPacket(time, { metadataOnly: true }))))).every(Boolean))) : actualDuration;
     const lengthIssue = sourceLengthIssue(file.name, wholeDuration, statedDuration, (cut?.start ?? 0) + options.duration);
     if (lengthIssue) throw new Error(lengthIssue);
     const displayWidth = await wait(video.getDisplayWidth());

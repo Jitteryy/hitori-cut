@@ -44,8 +44,6 @@ export type NativeVideoOptions = {
   firstOutputFrame?: number;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
-  /** The picture lies in the usual range of brightness, but the stream still says that it is the full one: see narrowRange(). */
-  onNarrowed?: () => void;
 };
 export const NATIVE_OUTPUT_LIMIT = 242 * 1024 * 1024;
 const INPUT_LIMIT = 250 * 1024 * 1024;
@@ -245,17 +243,6 @@ export function nativeFrameLead(shown: number, next: number | undefined, start: 
   return half - Math.max(0, start - shown) % step;
 }
 
-/** Whether this browser writes a canvas in the full range of brightness. Its first picture tells. */
-let writesFullRange = false;
-const OTHER_RANGE = new Error('Другой диапазон яркости.');
-/** Phones and players take a video for one of the usual range, 16 to 235: written in the full one, its dark places drown in black and its light ones burn out.
- * 36 parts of 255 of this grey over the finished picture leave exactly that range. */
-export function narrowRange(context: Pick<CanvasRenderingContext2D, 'save' | 'restore' | 'fillRect' | 'globalAlpha' | 'fillStyle'>, width: number, height: number): void {
-  context.save();
-  context.globalAlpha = 36 / 255; context.fillStyle = 'rgb(113,113,113)'; context.fillRect(0, 0, width, height);
-  context.restore();
-}
-
 /**
  * Local native WebCodecs H.264 encoding. Null means unavailable native encoding/decoding or AAC-copy capability.
  * All operational/validation errors reject. Cancellation always rejects with AbortError (never null).
@@ -293,7 +280,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
   let upcoming: VideoSample | undefined;
   let canvas: OffscreenCanvas | HTMLCanvasElement | undefined;
   let logo:ImageBitmap|undefined;
-  const parts = new NativeVideoParts(), narrow = !!options.framing && writesFullRange;
+  const parts = new NativeVideoParts();
   const check = () => { if (controller.signal.aborted) throw controller.signal.reason; };
   const stop = (reason: unknown) => { if (!controller.signal.aborted) controller.abort(reason); };
   const release = () => {
@@ -410,9 +397,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
       codec: 'avc', quality: new mb.Quality({ bitrate, bitrateMode: choice.bitrateMode }),
       hardwareAcceleration: choice.hardwareAcceleration, fullCodecString: choice.fullCodecString,
       latencyMode: 'quality', alpha: 'discard', keyFrameInterval: 2,
-      onEncodedPacket(packet, meta) {
-        const full = meta?.decoderConfig?.colorSpace?.fullRange;
-        if (options.framing && typeof full === 'boolean' && full !== narrow) { writesFullRange = full; stop(OTHER_RANGE); return; }
+      onEncodedPacket(packet) {
         // Catch missing, duplicate or shifted native timestamps before returning a falsely labelled CFR file.
         const index = Math.round(packet.timestamp * fps);
         if (index < 0 || index >= frameCount || Math.abs(packet.timestamp - index / fps) > 0.000002
@@ -487,7 +472,6 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
         if(over)options.overlay!.draw(context,over);
         drawnOverlay=overKey;
         drawSubtitle(context, options.width, options.height, caption, 1, options.captions);
-        if (narrow) narrowRange(context, options.width, options.height);
         drawnSubtitle = caption;
         drawn = current;
       }
@@ -511,11 +495,8 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     const result = parts.finish(`${file.name.replace(/\.[^.]+$/, '') || 'video'}-${options.framing ? `${options.height}p${fps}` : '1080p60'}.mp4`);
     check();
     report(1, `Полная запись ${options.width}×${options.height} / ${fps} fps готова.`);
-    if (narrow) options.onNarrowed?.();
     return result;
   } catch (error) {
-    // Only the first picture of a browser can say this. The piece begins anew with what is known now.
-    if (controller.signal.reason === OTHER_RANGE) return nativeEncodeVideo(file, options);
     if (controller.signal.aborted) throw controller.signal.reason;
     throw error;
   } finally {

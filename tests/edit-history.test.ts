@@ -317,22 +317,6 @@ test('another main sound keeps the cuts of the picture to take back and never ge
   assert.deepEqual(steps, [['a:0+10', 1, 1], ['a:0+20', 1, 1], ['a:0+20', 1, 0], ['a:0+20', 0, 0]], 'the sound that is back has its cuts to take back too');
 });
 
-test('the return of a cut recording is no step to undo, also when the others show whole by then', () => {
-  const kept = [piece('a', 0, 2), piece('a', 3, 2)], b = { recordings: [footage[1]], sound: null }, history = createEditHistory(montage([], []));
-  // The only recording leaves, another one comes, the first one is back.
-  history.move(montage([piece('a', 0, 20)], ['a']), on(1));history.push(montage(kept, ['a']));
-  history.move(montage([], [], { videoCuts: false }), on(0));history.move(montage([], ['b'], { videoCuts: false }), b);
-  history.returning('a', kept);history.move(montage([...kept, piece('b', 0, 12)], ['a', 'b']), on(2));
-  assert.equal(history.canUndo(), false, 'nobody has ever seen the first one whole beside the second');
-  history.push(montage([kept[0], piece('b', 0, 12)], ['a', 'b']));
-  const back = history.undo()!;assert.equal(seen(back), 'a:0+2 a:3+2 b:0+12');assert.equal(back.settings.videoCuts, true);assert.equal(history.undo(), null);
-  // The others were shown whole by the person: that press stays a step.
-  history.reset(montage([...kept, piece('b', 0, 5)], ['a', 'b']), on(2));
-  history.move(montage([piece('b', 0, 5)], ['b']), b);history.push(montage([], ['b'], { videoCuts: false }));
-  history.returning('a', kept);history.move(montage([...kept, piece('b', 0, 12)], ['a', 'b']), on(2));
-  assert.equal(seen(history.undo()), 'a:0+2 a:3+2 b:0+5');assert.equal(history.undo(), null);assert.equal(seen(history.redo()), 'a:0+2 a:3+2 b:0+12');
-});
-
 test('a montage begun on a cleared desk is told from one whose recording was replaced or came back', () => {
   const sound = 'sound-' + '1'.repeat(64), history = createEditHistory(montage([], [])), none = montage([], []);
   const show = (id: string, main: string | null = null) => {

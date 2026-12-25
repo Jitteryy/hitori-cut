@@ -37,8 +37,6 @@ jobs:
           path: public/models/voice-*/
           key: voice-${{ hashFiles('src/youtube/voice-assets.json') }}
       - run: npm run build
-      # A tab that is open now goes on loading the parts of its own build.
-      - run: node scripts/keep-parts.mjs https://jitteryy.github.io/hitori-cut/
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:

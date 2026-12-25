@@ -4,7 +4,7 @@ import {Shortcuts} from '../StudioControls';
 import {useTheme} from '../ThemeSwitch';
 import {Glyph,type GlyphName} from './Glyph';
 
-export const VERSION='2.4';
+export const VERSION='2.3';
 
 /** What the open page puts into the bar on top. */
 export function InBar({side,children}:{side:'left'|'right';children:ReactNode}){

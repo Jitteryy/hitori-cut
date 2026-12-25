@@ -55,15 +55,6 @@ export async function fetchLibrary(signal:AbortSignal){
   }
 }
 
-/** The clip of the feed that a pasted link leads to. Its file is public, so it can be fetched even when Kuaishou shows its pages to nobody but people. */
-export async function feedClip(link:string,signal:AbortSignal):Promise<Clip|undefined>{
-  const id=/\/short-video\/(3x[a-z0-9]{13})(?:[/?#]|$)/.exec(link)?.[1];
-  if(!id)return undefined;
-  const library=await fetchLibrary(signal).catch(()=>null);
-  signal.throwIfAborted();
-  return library?.clips.find(clip=>clip.id===id);
-}
-
 // Taste starts from the owner's own edits: the scanner measures how close the overlay
 // of a clip is to theirs (`likeness`). Every vote then pulls similar clips up or down.
 type Vote={style:number[];author?:string};

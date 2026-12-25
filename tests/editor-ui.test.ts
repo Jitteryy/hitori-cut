@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,stoppedText,previewProblem,isLivePreviewPatch,mayBeRecording,recordingProblem,refusedText,removedNote,afterListRead,giveOut} from '../src/editor-ui';
+import {exportFileName,elapsedLabel,progressLabel,exportErrorHint,isLivePreviewPatch,mayBeRecording,recordingProblem,refusedText,removedNote,afterListRead,giveOut} from '../src/editor-ui';
 import {DEFAULT_SETTINGS} from '../src/project';
 test('download names retain source identity, quality and the enabled user logo',()=>{
   assert.equal(exportFileName(['My game.mp4'],DEFAULT_SETTINGS),'My game-1080p60-hsoftt.mp4');
@@ -52,12 +52,6 @@ test('common progress phases use plain Russian; source-specific text is retained
 });
 test('actionable hints distinguish memory, unsupported file reads and output validation, not a generic network error',()=>{
   assert.match(exportErrorHint('memory access out of bounds')!,/памяти/);
-  // Stopped by the person: the faster setting is no advice when it is on already.
-  assert.match(stoppedText({resolution:1080,fps:60}),/^Экспорт остановлен\. .*«Быстрый»/);assert.match(stoppedText({resolution:720,fps:60}),/«Быстрый»/);
-  assert.equal(stoppedText({resolution:720,fps:30}),'Экспорт остановлен.');
-  // An MP4 with H.264 that breaks in the middle is not helped by the advice to take an MP4 with H.264.
-  assert.match(previewProblem(3,'0:07'),/повреждена около 0:07/);assert.doesNotMatch(previewProblem(3,'0:07')+previewProblem(2,'0:07'),/H\.264/);
-  assert.match(previewProblem(2,'0:07'),/больше не читается/);assert.match(previewProblem(4,'0:00'),/H\.264/);assert.equal(previewProblem(undefined,'0:00'),previewProblem(4,'0:00'));
   assert.match(exportErrorHint('WORKERFS is unavailable; memory-copy fallback limited')!,/Chrome/);
   assert.match(exportErrorHint('Full output video track verification failed; no partial result')!,/Неполный/);
   assert.equal(exportErrorHint('Автор ограничил доступ к видео'),null);

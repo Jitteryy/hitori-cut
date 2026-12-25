@@ -8,7 +8,7 @@ import { balance, blend, createColour, createEar, createLimiter, createRoom, cue
 import { effectCues, effectSound } from './effects-sound';
 import { landHits, powerOfAll, stressOf, type Hit, type Placed } from './impact';
 import { aheadOf, montageOf } from './montage';
-import { dropsOf, follow, pieceGain, planMusic, sidestep, songOf, turnsOf, type Piece, type Song } from './score';
+import { dropsOf, follow, pieceGain, planMusic, rideOf, sidestep, songOf, turnsOf, type Piece, type Song } from './score';
 import { framesOf, killMoments, type Place } from './timeline';
 
 /** Reads any place of a sound track as 48 kHz stereo and keeps only what the next block needs. Going on where the last block ended costs no new start. */
@@ -92,7 +92,7 @@ export type Track = { reader: SoundReader; seconds: number };
 /** The beat of a tune is looked for in a small copy of it: every third sample, one channel, no more than five minutes. */
 const SMALL = 3, MAPPED = 300;
 /** Listens to a tune once: how loud it is, where it really begins and ends, its bars. Null when less than two seconds of it sound. */
-async function learn({ reader, seconds }: Track, most: number, tell: (samples: number) => void): Promise<{ song: Song; level: number; readers: SoundReader[] } | null> {
+async function learn({ reader, seconds }: Track, most: number, tell: (samples: number) => void): Promise<{ song: Song; level: number; ride: Float32Array; readers: SoundReader[] } | null> {
   const size = Math.floor(Math.min(seconds * RATE, most)), ear = createEar(size), small = new Float32Array(Math.floor(Math.min(size, MAPPED * RATE) / SMALL));
   for (let at = 0; at < size; at += BLOCK) {
     const count = Math.min(BLOCK, size - at), block = silence(count), [l, r] = block;
@@ -108,7 +108,7 @@ async function learn({ reader, seconds }: Track, most: number, tell: (samples: n
   for (let i = from, sum = 0; i < to; i++) { sum += power[i] - (i - from >= wide ? power[i - wide] : 0); if (i - from >= wide && sum / wide < least) { const at = (i - wide) * HOP / RATE, end = i * HOP / RATE, last = silent.at(-1); if (last && at - last.to < 4) last.to = end; else silent.push({ from: at, to: end }); } }
   // A tune without a beat simply goes round.
   try { map = mapMusic([small, small], RATE / SMALL); } catch { /* Too short for a map. */ }
-  return { song: songOf(map, from * HOP / RATE, Math.min(size, to * HOP) / RATE, silent), level: gain(Math.min(16, Math.max(-30, LEVEL.music - whole))), readers: [reader, reader.twin()] };
+  return { song: songOf(map, from * HOP / RATE, Math.min(size, to * HOP) / RATE, silent), level: gain(Math.min(16, Math.max(-30, LEVEL.music - whole))), ride: rideOf(power, whole), readers: [reader, reader.twin()] };
 }
 /** The shot that brought a kill down stands out, and the ones of a burst are never all alike. */
 export function accents(shots: readonly { time: number; gain: number }[], kills: readonly number[]): number[] {
@@ -164,11 +164,11 @@ export async function openMixer(project: YouTubeProject, places: readonly Place[
   if (songs.length) for (const piece of planMusic({ seconds: film, hello }, songs.map(s => s.song), turns, drops)) stretches.push({ piece, reader: songs[piece.song].readers[turn[piece.song]++ % 2] });
   const readMusic = async (at: number, count: number, out: Stereo) => {
     for (const { piece, reader } of stretches) {
-      const start = Math.round(piece.at * RATE), from = Math.max(at, start), to = Math.min(at + count, start + Math.round(piece.seconds * RATE)), { level } = songs[piece.song];
+      const start = Math.round(piece.at * RATE), from = Math.max(at, start), to = Math.min(at + count, start + Math.round(piece.seconds * RATE)), { level, ride } = songs[piece.song], first = Math.round(piece.from * RATE) - start;
       if (from >= to) continue;
       const part = silence(to - from);
-      await reader.read(Math.round(piece.from * RATE) + from - start, to - from, part, 0);
-      for (let i = 0; i < to - from; i++) { const g = level * pieceGain(piece, (from + i - start + .5) / RATE); out[0][from - at + i] += part[0][i] * g; out[1][from - at + i] += part[1][i] * g; }
+      await reader.read(first + from, to - from, part, 0);
+      for (let i = 0; i < to - from; i++) { const h = (first + from + i) / HOP, n = Math.floor(h), a = ride[n] ?? 1, g = level * (a + ((ride[n + 1] ?? a) - a) * (h - n)) * pieceGain(piece, (from + i - start + .5) / RATE); out[0][from - at + i] += part[0][i] * g; out[1][from - at + i] += part[1][i] * g; }
     }
   };
 

@@ -77,13 +77,21 @@ export function planMusic({ seconds, hello }: Pick<Story, 'seconds' | 'hello'>, 
   });
   return out.filter(p => p.seconds > .02);
 }
+/** Loudness units under the whole tune that its soft parts may stay, and the most they are lifted. Under a film they would be holes. */
+const SOFT = 3, LIFT = 12;
+/** A slow hand on the tune's own soft parts: a gain for every hop of it. `power`: its loudness power, `whole`: its loudness. */
+export function rideOf(power: ArrayLike<number>, whole: number): Float32Array {
+  const n = power.length, reach = Math.round(1.5 * RATE / HOP), sums = new Float64Array(n + 1), least = 10 ** ((whole - SOFT + .691) / 10);
+  for (let i = 0; i < n; i++) sums[i + 1] = sums[i] + power[i];
+  return Float32Array.from({ length: n }, (_, i) => { const from = Math.max(0, i - reach), to = Math.min(n, i + reach + 1), here = (sums[to] - sums[from]) / (to - from); return here >= least ? 1 : Math.min(gain(LIFT), Math.sqrt(least / Math.max(here, 1e-12))); });
+}
 /** Gain of a stretch at `time` seconds from its beginning. Two different places add up like noise, so their powers are kept. */
 export const pieceGain = ({ seconds, fadeIn, fadeOut }: Piece, time: number): number =>
   (time < fadeIn ? Math.sin(Math.PI / 2 * Math.max(0, time) / fadeIn) : 1) * (time > seconds - fadeOut ? Math.cos(Math.PI / 2 * Math.min(1, (time - seconds + fadeOut) / fadeOut)) : 1);
 
 /** Decibels: how low the music goes where nothing happens, how far it rises on a drop, and the breath before one. */
 /** `stop`: under a second look and a held picture. */
-export const MOOD = { calm: -4, drop: 3, breath: -15, stop: -9 } as const;
+export const MOOD = { calm: -3, drop: 3, breath: -15, stop: -9 } as const;
 /** Seconds in which it swells before a kill and sinks again behind it, how long a drop stays, how long the end takes. */
 const SWELL = 4.5, SINK = 8, STAY = 9, OPENING = 6, FINISH = 2.6;
 /** How the music follows: a gain at every border of a hop, and how dark it is there, 0 open to 1. `beats`: seconds of a beat at every drop. */

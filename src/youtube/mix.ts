@@ -290,6 +290,9 @@ export function balance({ hops, game, owner, wanted, gameUnder, shot, music, tal
   return { game: gameGain, music: musicGain, whole: all <= -70 ? 1 : gain(clamp(LEVEL.whole - all, -20, talk.length ? MOST_WITH_VOICE : shot === undefined ? 20 : SHOTS.most)) };
 }
 
+/** Half way between two samples a wave can be higher than on both. Eight samples around the place tell how high, close enough up to 16 kHz. */
+const HALF = [-3, -2, -1, 0, 1, 2, 3, 4].map(k => { const x = k - .5; return Math.sin(Math.PI * x) / (Math.PI * x) * Math.cos(Math.PI * x / 9); }), HALF_SUM = HALF.reduce((a, b) => a + b, 0);
+function between(sound: Float32Array, i: number): number { let sum = 0; for (let k = 0; k < 8; k++) sum += (sound[i + k - 3] ?? 0) * HALF[k]; return Math.abs(sum / HALF_SUM); }
 /** What a loud voice leaves to the rest at least, as a share of the ceiling. */
 const ROOM_LEFT = .6;
 /**
@@ -308,7 +311,11 @@ export function createLimiter(length: number, ceiling = CEILING) {
       const end = base + joined[0].length, last = end >= length;
       for (; (known + 1) * STEP <= end || last && known < steps; known++) {
         let high = 0;
-        for (let i = known * STEP - base, to = Math.min(joined[0].length, i + STEP); i < to; i++) high = Math.max(high, Math.abs(joined[0][i]), Math.abs(joined[1][i]));
+        for (let i = known * STEP - base, to = Math.min(joined[0].length, i + STEP); i < to; i++) for (const channel of joined) {
+          const v = Math.abs(channel[i]); if (v > high) high = v;
+          // Only a loud place can hide something higher.
+          if (v > ceiling * .6 && !front) high = Math.max(high, between(channel, i), between(channel, i - 1));
+        }
         let free = ceiling;
         if (front) for (let i = known * STEP - base, to = Math.min(front[0].length, i + STEP); i < to; i++) free = Math.min(free, ceiling - Math.abs(front[0][i]), ceiling - Math.abs(front[1][i]));
         free = Math.max(free, ceiling * ROOM_LEFT); need[known] = high > free ? free / high : 1;

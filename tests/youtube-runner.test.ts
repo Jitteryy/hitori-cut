@@ -460,6 +460,11 @@ test('a decoder that hangs keeps neither the screen on nor the other tabs waitin
   const w = world(plenty(), { scan: () => new Promise(() => {}), awake: () => { lit++; return () => { lit--; }; }, claim: async () => { held++; return () => { held--; }; } }), tick = async () => { for (let i = 0; i < 40; i++) { await Promise.resolve(); t.mock.timers.tick(0); } };
   for (const many of [0, 1] as const) { void w.runner.make(CHOICE, many); for (let i = 0; i < 20 && w.runner.get().job?.stage !== 'scan'; i++) await tick(); assert.ok(lit > 0 && held === 1); w.runner.cancel(); t.mock.timers.tick(8001); await tick(); assert.deepEqual([lit, held], [0, 0]); }
 });
+test('the share of the work begins anew after a match of the feed that was no use', async () => {
+  const whole = ID(77), ids = Array.from({ length: 10 }, (_, i) => ID(i + 1)), shares: number[] = [], w = world({ [whole]: scan(whole, 960, []), ...Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])) }, { library: async () => ids.map(id => clip(id)), matches: async () => [clip(whole, { duration: 960 })] });
+  w.runner.subscribe(() => { const { job } = w.runner.get(); if (job?.progress != null && job.note.startsWith('Ролик')) shares.push(job.progress); });
+  assert.equal(await w.runner.make(CHOICE), true); assert.ok(shares[0] < .1, `${shares[0]}`); assert.ok(shares.every((s, i) => !i || s >= shares[i - 1])); assert.ok(shares.at(-1)! > .8);
+});
 test('a night without a connection does not end a chain, a connection that never comes back does', async () => {
   let lost = 5; const pauses: number[] = [], clips = plenty(), library = async () => { if (lost-- > 0) throw new TypeError('network'); return Object.keys(clips).map(id => clip(id)); };
   const w = world(clips, { library, pause: async ms => { pauses.push(ms); } });

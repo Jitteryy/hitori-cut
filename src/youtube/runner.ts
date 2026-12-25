@@ -424,9 +424,10 @@ export function createFilmRunner(deps: Deps) {
         const found = await through(item);
         // The source does not answer, more requests would not help.
         if (row >= DEAD) break;
-        if (!found) continue;
+        // After a match that was no use the clips begin at the beginning.
+        if (!found) { if (item.whole) share = 0; continue; }
         const long = filmOf(found).whole;
-        if (item.whole && long < WHOLE.recording) { deps.putAside(item.clip.id); files.delete(item.clip.id); continue; }
+        if (item.whole && long < WHOLE.recording) { deps.putAside(item.clip.id); files.delete(item.clip.id); share = 0; continue; }
         material.push(found); have += long; live += lively(found);
         if (item.last !== undefined) again.add(item.clip.id);
         if (item.whole || live >= GATHER || material.length >= LIMITS.recordings) break;

@@ -142,7 +142,7 @@ function App(){
   const [time,setTime]=useState(0);
   const [editHistory]=useState(()=>createEditHistory({segments:[],settings:{...DEFAULT_SETTINGS}}));
   const [,setHistoryRevision]=useState(0);
-  const historyReset=useRef(false),historyReplaying=useRef(false),historySources=useRef(''),press=useRef(0);
+  const historyReset=useRef(false),historyReplaying=useRef(false),historyDesk=useRef(''),press=useRef(0);
   const [draftOffer,setDraftOffer]=useState<EditorDraft|null>(null),[draftRead,setDraftRead]=useState(false),draftAside=useRef(false);
   const baseline=useRef('');
   const [draftStatus,setDraftStatus]=useState(''),[draftProblem,setDraftProblem]=useState('');
@@ -191,7 +191,7 @@ function App(){
   const renderSettings=holdMusic&&!edited?{...settings,videoCuts:true}:settings;
   const introText=settings.introTitle?.look==='heavy'?'':activeIntroText(settings.introTitle);
   const outputShape=getOutputDimensions(settings);
-  const sourceFingerprint=sources.map(source=>source.id).sort().join('|');
+  const mainSound=music?selectedSoundId??`${music.name}|${music.duration}`:null,deskKey=JSON.stringify([sources.map(source=>source.id).sort(),mainSound]);
   const missing=pending?.sources.filter(item=>!sources.some(source=>source.id===item.id))||[];
   const checks=inspectMontage(sources,timeline,music,renderSettings);
   if(missing.length)checks.push({id:'missing-project-sources',kind:'error',message:'Подключи все исходники проекта: '+missing.map(item=>item.name).join(', ')});
@@ -287,10 +287,15 @@ function App(){
   }
   useEffect(()=>{
     if(busy)return;const snapshot={segments,settings,sourceOrder:sources.map(s=>s.id)};
-    if(historyReset.current||historySources.current!==sourceFingerprint){editHistory.reset(snapshot);historyReset.current=false;historyReplaying.current=false;historySources.current=sourceFingerprint;setHistoryRevision(value=>value+1);return;}
+    if(historyReset.current||historyDesk.current!==deskKey){
+      // Another project begins anew. A recording or a sound that came or left keeps the steps made before it.
+      const desk={recordings:sources.map(({id,duration})=>({id,duration})),sound:mainSound};
+      if(historyReset.current||pending)editHistory.reset(snapshot,desk);else editHistory.move(snapshot,desk);
+      historyReset.current=false;historyReplaying.current=false;historyDesk.current=deskKey;setHistoryRevision(value=>value+1);return;
+    }
     if(historyReplaying.current){historyReplaying.current=false;return;}
     if(editHistory.push(snapshot,press.current))setHistoryRevision(value=>value+1);
-  },[segments,settings,busy,sources,sourceFingerprint,editHistory]);
+  },[segments,settings,busy,sources,deskKey,editHistory]);
   // A new press begins a new undo step. A drag with pauses or a text typed slowly stays one.
   useEffect(()=>{const down=()=>{press.current++;};window.addEventListener('pointerdown',down,true);return()=>window.removeEventListener('pointerdown',down,true);},[]);
   useEffect(()=>{
@@ -357,7 +362,7 @@ function App(){
     const recovery=pending?reconcileProjectSources(accepted,pending):null,next=recovery?.sources||accepted;
     setSources(next);
     if(recovery?.issue)setError(recovery.issue);
-    if(recovery?.complete){setSegments(pending!.segments);setPending(null);setNotice('Исходники проекта подключены. Монтаж восстановлен.');}
+    if(recovery?.complete){historyReset.current=true;setSegments(pending!.segments);setPending(null);setNotice('Исходники проекта подключены. Монтаж восстановлен.');}
     else if(!pending&&edited){setSegments(current=>joinSources(sources,next,current,s=>returning?.id===s.id?returning.kept:fullVideoSegments([s])));}
     return next;
   }
@@ -426,7 +431,7 @@ function App(){
   function restoreRemovedSource(){
     if(busy||!removedSource||sources.length>=10||sources.some(source=>source.id===removedSource.source.id))return;
     const restored={...removedSource.source,url:sourceUrls.create(removedSource.source.file)},next=[...sources];next.splice(Math.min(removedSource.index,next.length),0,restored);
-    stopPreview();invalidate();applyConnectedSources(next,{id:restored.id,kept:removedSource.kept});if(!pending&&!edited&&removedSource.edited){setSegments(next.flatMap(s=>s.id===restored.id?removedSource.kept:fullVideoSegments([s])));setSettings(current=>({...current,videoCuts:true}));}setSelectedId(restored.id);setRemovedSource(null);if(!pending)setNotice('Видео возвращено.');
+    stopPreview();invalidate();editHistory.returning(restored.id,removedSource.kept);applyConnectedSources(next,{id:restored.id,kept:removedSource.kept});if(!pending&&!edited&&removedSource.edited){setSegments(next.flatMap(s=>s.id===restored.id?removedSource.kept:fullVideoSegments([s])));setSettings(current=>({...current,videoCuts:true}));}setSelectedId(restored.id);setRemovedSource(null);if(!pending)setNotice('Видео возвращено.');
   }
   function useSavedSound(file:File,sound:SavedSound){
     if(job!==null||importBusy)return;attachSound(file,sound);
@@ -472,18 +477,18 @@ function App(){
     if(!music||busy||pending)return;
     commandPreview(Math.min(positionRef.current,total),false);invalidate();
     setDetached({track:music,id:selectedSoundId,mix:{voiceSubtitles:subtitleTrack,musicStart:settings.musicStart,musicRanges:settings.musicRanges,bpm:settings.bpm,musicVolume:settings.musicVolume}});
-    sourceUrls.revoke(music.url);setMusic(null);setSelectedSoundId(null);restoredMusicName.current=null;historyReset.current=true;
+    sourceUrls.revoke(music.url);setMusic(null);setSelectedSoundId(null);restoredMusicName.current=null;
     const audio=audioRef.current;if(audio){audio.pause();audio.removeAttribute('src');audio.load();}
     setSettings(s=>({...s,voiceSubtitles:undefined,bpm:null,musicStart:0,musicRanges:undefined}));setNotice('Звук убран из ролика. Файл остался в списке звуков.');
   }
   function restoreDetached(){
     if(!detached||music||busy||pending)return;
-    stopPreview();invalidate();historyReset.current=true;setMusic({...detached.track,url:sourceUrls.create(detached.track.file)});setSelectedSoundId(detached.id);setSettings(s=>({...s,...detached.mix}));setDetached(null);setNotice('Звук возвращён в ролик.');
+    stopPreview();invalidate();setMusic({...detached.track,url:sourceUrls.create(detached.track.file)});setSelectedSoundId(detached.id);setSettings(s=>({...s,...detached.mix}));setDetached(null);setNotice('Звук возвращён в ролик.');
   }
   function attachSound(file:File,sound:SavedSound,restore?:boolean){
     const restoring=restore===true||restoredMusicName.current===sound.name||restoredMusicName.current===sound.fileName;
     if(restoring&&settingsRef.current.musicRanges){try{audioRanges(sound.duration,settingsRef.current.musicStart,settingsRef.current.musicRanges);}catch{setError('Этот звук не подходит к сохранённым вырезкам. Подключи исходный аудиофайл.');return;}}
-    historyReset.current=true;stopPreview();setError('');
+    stopPreview();setError('');
     setDetached(null);const url=sourceUrls.create(file);if(music)sourceUrls.revoke(music.url);
     setMusic({file,url,name:sound.name,duration:sound.duration,analysis:null});setSelectedSoundId(sound.id);
     setSettings(current=>({...current,soundLayers:current.soundLayers?.filter(layer=>layer.soundId!==sound.id),voiceSubtitles:current.voiceSubtitles?.soundId===sound.id?current.voiceSubtitles:undefined,musicStart:restoring?Math.min(current.musicStart,Math.max(0,sound.duration-.1)):0,musicRanges:restoring?current.musicRanges:undefined,bpm:restoring?current.bpm:null}));
@@ -902,7 +907,7 @@ function App(){
           requestAnimationFrame(()=>document.querySelector('#edit-panel .preview-panel')?.scrollIntoView({block:'start'}));
           return;
         }
-        setDetached(null);if(separate){stopPreview();invalidate();historyReset.current=true;restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);}}/></div>
+        setDetached(null);if(separate){stopPreview();invalidate();restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);}}/></div>
       <div id="edit-panel" role="tabpanel" aria-labelledby="tab-edit" hidden={tab!=='edit'}
         onDragOver={event=>{if(!busy&&event.dataTransfer.types.includes('Files'))setDragging(true);}} onDragLeave={event=>{if(!(event.relatedTarget instanceof Node&&event.currentTarget.contains(event.relatedTarget)))setDragging(false);}} onDrop={()=>setDragging(false)}>
       {tab==='edit'&&!starting&&<>

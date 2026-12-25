@@ -76,6 +76,8 @@ export type YouTubeProject = {
   title: string;
   /** One whole match in its own order. */
   whole?: true;
+  /** Montage effects on kills, cuts and slow motion (montage.ts), and how many of them. Absent without them. */
+  effects?: 'calm' | 'normal' | 'max';
 };
 
 export type Outline = {

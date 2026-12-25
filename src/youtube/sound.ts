@@ -154,7 +154,10 @@ export async function openMixer(project: YouTubeProject, places: readonly Place[
   const heard = ear.heard();
   const levels = balance({ hops, game: heard, owner, wanted, gameUnder: project.gameUnder, ...(fired ? { shot: oneShot(heard.power, fired) } : {}), music: track && project.music ? { loudness: track.loudness, ...project.music } : null, talk, speech });
 
-  const limiter = createLimiter(length), cues = project.cues.map(({ kind, at, gain }) => { const { sound, lead } = cueSound(kind); return { sound, start: Math.round(at * RATE) - lead, gain }; });
+  const limiter = createLimiter(length), cues = [
+    ...project.cues.map(({ kind, at, gain }) => ({ ...cueSound(kind), at, gain })),
+    ...effectCues(montageOf(project, places)).map(({ kind, at, gain }) => ({ ...effectSound(kind), at, gain })),
+  ].map(({ sound, lead, at, gain }) => ({ sound, start: Math.round(at * RATE) - lead, gain }));
   const spoken = new Map<Said, Float32Array>();
   let position = 0;
   return {

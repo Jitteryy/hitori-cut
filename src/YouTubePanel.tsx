@@ -152,7 +152,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
 /** The cover says more than a frame. Without one a frame of the copy stands there. */
 function Thumb({film}:{film:PastFilm}){
   const [src,setSrc]=useState('');
-  useEffect(()=>{let url='',gone=false;void loadCover(film.id).then(b=>{if(b&&!gone)setSrc(url=URL.createObjectURL(b));});return()=>{gone=true;if(url)URL.revokeObjectURL(url);};},[film.id]);
+  useEffect(()=>{let url='',gone=false;void loadCover(film.id).then(b=>{if(b&&!gone)setSrc(url=URL.createObjectURL(b));});return()=>{gone=true;if(url)URL.revokeObjectURL(url);};},[film.id,film.covers]);
   return src?<span className="va-frame"><img src={src} alt="" draggable={false}/></span>:film.video?<ArchiveFrame id={film.video}/>:<span className="va-frame"/>;
 }
 

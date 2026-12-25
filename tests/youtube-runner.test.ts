@@ -167,6 +167,11 @@ test('after a stop the next film begins with the clips that are here already', a
   assert.equal(await few.runner.make(CHOICE), false); assert.equal(await few.runner.make(CHOICE), true); const next = few.runner.get().film!.ready.material.map(m => m.clip!.id); assert.equal(next.filter(id => !shown.includes(id)).length, 12 - shown.length);
 });
 
+test('the list shows another cover as soon as that one is kept', async () => {
+  const marks: unknown[] = [], entry = () => w.runner.get().past.at(-1)!, w = world({ one: match('one', 1) }, { cover: async () => [new Blob(['a']), new Blob(['b'])], keepCover: async () => { marks.push(w.runner.get().past.length && entry().covers); } });
+  await w.runner.files([file('one')], CHOICE); const before = entry(); assert.equal(await w.runner.recover(), true); assert.deepEqual([marks.length, marks[1]], [2, before.covers], 'not before it is there');
+  assert.equal(entry().id, before.id); assert.notEqual(entry().covers, before.covers); assert.equal(readPast(w.disk).at(-1)!.covers, entry().covers); const second = entry().covers; await w.runner.recover(); assert.notEqual(entry().covers, second);
+});
 test('new clips that did not come down are not reported as no new clips', async () => {
   let dead = false, shown: string[] = []; const w = world(plenty(14), { download: async c => { if (dead && !shown.includes(c.id)) throw new TypeError('Failed to fetch'); return file(c.id); } });
   await w.runner.make(CHOICE); shown = [...w.used()]; dead = true; assert.ok(shown.length <= 10); assert.equal(await w.runner.make(CHOICE), false); assert.equal(await w.runner.make(CHOICE), true);

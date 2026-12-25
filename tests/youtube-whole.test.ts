@@ -156,6 +156,13 @@ test('pictures that stay the same are found, a growing bar does not count as a c
 const between = (material: Material, said: readonly (Line & { at: number; seconds: number })[], from: number, to: number) => { const film = filmOf(material); return said.filter(l => l.at >= filmTime(film, from) - .1 && l.at < filmTime(film, to) - .1).map(l => l.id.replace(/-\d+$/, '')); };
 const MANY = Array.from({ length: 40 }, (_, i) => i + 1);
 
+test('nobody speaks of a quiet minute while the shooting goes on', () => {
+  // Half a minute of shooting that ends with a knock, and one that hits nobody.
+  const long = (from: number, to: number) => Array.from({ length: (to - from) * 4 }, (_, i) => from + i / 4), wrong: string[] = []; let talked = 0;
+  const material = match(987, KILLS, { events: [...KILLS.map(k => event(k)), event(330, 'knock')] }, { fired: [...KILLS.flatMap(k => burst(k - .5)), ...long(300, 331), ...long(660, 700)].sort((a, b) => a - b) });
+  for (const seed of MANY) { const { said } = make(material, seed), words = [...between(material, said, 301, 330), ...between(material, said, 661, 699)]; talked += words.length; wrong.push(...words.filter(w => w === 'calm')); }
+  assert.deepEqual(wrong, []); assert.ok(talked > MANY.length * 5, `he still talks: ${talked}`);
+});
 test('a fight that only knocks somebody down is not told as a kill', () => {
   const kills = [106.4, 409.9, 567, 751.8], knock = 292, material = match(987, kills, { events: [...kills.map(k => event(k)), event(knock, 'knock')].sort((a, b) => a.result - b.result) }, { fired: [...kills, knock].flatMap(k => burst(k - .5)).sort((a, b) => a - b) }), wrong: string[] = []; let called = 0;
   for (const seed of MANY) { const { said } = make(material, seed), words = between(material, said, knock - 12, knock + 9); called += Number(words.includes('knock')); wrong.push(...words.filter(w => ['before', 'quiet'].includes(w))); }

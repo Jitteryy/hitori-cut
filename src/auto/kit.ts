@@ -9,7 +9,7 @@ import { suggestAccents, tidyWords } from './captions';
 import { createLoudness } from './gunfire';
 import { BUILT_IN_PHRASES, isBuiltIn, MAX_PHRASES, shortPhrase } from './titles';
 import { DEFAULT_LOOK } from './plan';
-import { DEFAULT_INVITE, DEFAULT_POST, FIRST_POST, MAX_POST, readInvite, type Invite } from './invite';
+import { DEFAULT_INVITE, DEFAULT_POST, MAX_POST, OLD_POSTS, readInvite, type Invite } from './invite';
 import { apart, isPack, openVoicePack } from './voice-pack';
 
 /** The words belong to one exact recording: the sound ID is a hash of the file. */
@@ -77,7 +77,7 @@ export function readKit(store: KitStore | undefined = siteStore()): Kit {
     frame: raw.frame === 'fill' || raw.frame === 'whole' ? raw.frame : 'auto',
     effects: raw.effects !== false, phrases: phrases.length && !isBuiltIn(phrases) ? phrases : [...BUILT_IN_PHRASES],
     look: between(raw.look, MIN_LOOK, MAX_LOOK) ? raw.look : EMPTY_KIT.look,
-    counter: raw.counter !== false, invite: readInvite(raw.invite), post: typeof raw.post === 'string' && raw.post.trim() && raw.post !== FIRST_POST ? raw.post.slice(0, MAX_POST) : DEFAULT_POST,
+    counter: raw.counter !== false, invite: readInvite(raw.invite), post: typeof raw.post === 'string' && raw.post.trim() && !OLD_POSTS.includes(raw.post) ? raw.post.slice(0, MAX_POST) : DEFAULT_POST,
   };
 }
 export function writeKit(kit: Kit, store: KitStore | undefined = siteStore()): void {

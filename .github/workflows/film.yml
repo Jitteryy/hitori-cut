@@ -1,0 +1,88 @@
+# Trial films of unfinished work, never of main: S/ni-work/films.sh pushes a clone to a branch film-<name>-<time> with its order in .github/trial/order.json.
+# The repository is public, so the log says only how far a film is, and everything that leaves the machine is encrypted.
+name: film
+on:
+  push:
+    branches: ['film-*']
+permissions:
+  contents: read
+jobs:
+  order:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      films: ${{ steps.read.outputs.films }}
+      quality: ${{ steps.read.outputs.quality }}
+      mode: ${{ steps.read.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/trial
+      - id: read
+        run: |
+          jq -r '"films=\([range(1; ([.films, 6] | min) + 1)] | tojson)", "quality=\(.quality)", "mode=\(.mode)"' .github/trial/order.json | tee -a "$GITHUB_OUTPUT"
+  film:
+    needs: order
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        k: ${{ fromJSON(needs.order.outputs.films) }}
+    env:
+      OUT: /tmp/out
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.66.1 @mediabunny/aac-encoder@1.66.5
+      - run: sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null
+      - uses: actions/cache/restore@v4
+        with:
+          path: public/models/gigaam-*/
+          key: gigaam-${{ hashFiles('src/gigaam-assets.json') }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: public/models/voice-*/
+          key: voice-${{ hashFiles('src/youtube/voice-assets.json') }}
+      - name: Build
+        run: |
+          npm run prebuild > build.txt 2>&1 && npx vite build --config .github/trial/vite.config.ts >> build.txt 2>&1 && node scripts/prune-retired-audio.mjs >> build.txt 2>&1 && node scripts/build-offline.mjs >> build.txt 2>&1 || { tail -40 build.txt; exit 1; }
+      - name: Film
+        run: mkdir -p "$OUT" && node .github/trial/film.mjs "$OUT" ${{ matrix.k }} ${{ strategy.job-total }}
+        env:
+          QUALITY: ${{ needs.order.outputs.quality }}
+          MODE: ${{ needs.order.outputs.mode }}
+      - name: Contact sheets
+        if: always()
+        run: bash .github/trial/look.sh "$OUT"
+      - name: Encrypt
+        if: always()
+        env:
+          TRIAL_KEY: ${{ secrets.TRIAL_KEY }}
+        run: |
+          test -n "$TRIAL_KEY" && cd "$OUT" && mkdir /tmp/sent
+          lock() { openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:TRIAL_KEY -out "/tmp/sent/$1.enc"; }
+          tar -cf - --exclude='*.mp4' . | lock look-${{ matrix.k }}
+          if ls *.mp4 > /dev/null 2>&1; then tar -cf - *.mp4 | lock film-${{ matrix.k }}; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look-${{ matrix.k }}
+          path: /tmp/sent/look-${{ matrix.k }}.enc
+          retention-days: 1
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: film-${{ matrix.k }}
+          path: /tmp/sent/film-${{ matrix.k }}.enc
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: ignore

@@ -56,8 +56,8 @@ export function inviteSeconds(words: readonly Pick<SubtitleWord, 'start' | 'end'
 const ended = (text: string) => !text || /[.!?…]$/.test(text) ? text : `${text}.`;
 /** The same reel always gets the same words, on the page and in the folder. */
 const pick = (list: readonly string[], text: string): string => { let h = 2166136261; for (const c of text) h = Math.imul(h ^ c.codePointAt(0)!, 16777619); h ^= h >>> 15; return list[(h >>> 0) % list.length]; };
-/** Cheats and their channel, but not «считай» or «читаешь». */
-const AD = /(?<![а-яё])чит(?:[ыуе]|а(?:м|ми|х)?|о[мв]|ер[а-яё]*)?(?![а-яё])|telegram|телеграм|t\.me/i;
+/** Cheats and their channel, but not «считай», «читаешь» or «вход». */
+const AD = /(?<![а-яёa-z])(?:чит(?:[ыуе]|а(?:м|ми|х)?|о[мв]|ер[а-яё]*|и(?:шь|т[а-яё]*|м|л[аи]?)|ят)?|вх|волхак[а-яё]*|а[ий]мбот[а-яё]*|софт(?:а|у|ом|е|ы)?|тг|телег[аеиу]|wh|wallhack|aimbot|cheats?)(?![а-яёa-z])|telegram|телеграм|t\.me/i;
 /** The text to publish next to the video. It neither advertises cheats nor leads to their channel: the owner has decided so. A title or a question with them stays in the video only. */
 export const postText = (template: string, title: string, heading = ''): string => template
   .replaceAll('{надпись}', () => AD.test(title) ? '' : ended(title.trim())).replaceAll('{призыв}', () => AD.test(heading) ? '' : ended(heading.trim()))

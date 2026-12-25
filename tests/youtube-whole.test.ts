@@ -133,6 +133,16 @@ test('every line is marked once in every word, fits, and promises nothing', () =
   assert.ok(SAYINGS.hello.every(s => unmarked(s.text).startsWith('Всем привет! Сегодня унижаю с читами в Метро Рояль. ')));
 });
 
+test('in the longest film the words last to the end: the pauses are a little longer from the beginning, not long in the last minutes', () => {
+  const voice = { pace: .92 }, whole = { recorded: false, before: [], voice };
+  for (const seed of SEEDS) for (const kills of [[300, 900, 1500, 2100], [35, 340, 645, 940, 1240, 1550, 1840, 2150]]) {
+    const { said, total } = make(match(2400, kills), seed, { whole }, voice.pace), talk = (from: number, to: number) => said.reduce((n, l) => n + Math.max(0, Math.min(to, l.at + l.seconds) - Math.max(from, l.at)), 0) / (to - from);
+    assert.ok(total > 24 * 60, `${total}`); assert.equal(new Set(said.map(l => l.id)).size, said.length, 'nothing is said twice');
+    const holes = said.slice(1).map((l, i) => l.at - said[i].at - said[i].seconds), worst = Math.max(...holes); assert.ok(worst < 6, `seed ${seed}: ${worst} s of silence`);
+    const [first, last] = [talk(0, total / 4), talk(total * .75, total)]; assert.ok(last > first * .85, `seed ${seed}: ${last} after ${first}`);
+  }
+});
+
 test('the teller leaves out what was heard, and takes it back only when nothing else is left', () => {
   const ids = SAYINGS.knock.map(s => s.id), teller = createBragger(1, ids.slice(0, -1));
   assert.equal(teller.say(['knock'])!.id, ids[ids.length - 1]); assert.ok(teller.say(['knock']));

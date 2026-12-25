@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { brandGeometry, LOGO_Y, parseLogoY } from '../src/branding';
 import { ENLARGED, openClarity, partOf, type Clarity } from '../src/clarity';
-import { countLight, DEEPEST, DIMMEST, gradeFilter, gradeLut, gradeOf, LIFT, parseGrade, type Grade } from '../src/grade';
+import { countLight, DEEPEST, DIMMEST, graded, gradeFilter, gradeLut, gradeOf, LIFT, parseGrade, type Grade } from '../src/grade';
 import { drawNativeFrame } from '../src/native-video-quality';
 import { DEFAULT_SETTINGS, parseProject, serializeProject, sourceKey } from '../src/project';
 import { buildClipCommand } from '../src/render';
@@ -20,6 +20,12 @@ test('a hazy scene gets its black and its white back, a clear one is left alone,
   assert.equal(gradeOf(new Uint32Array(256)), undefined);
   for (const grade of [hazy, dark]) assert.deepEqual(parseGrade(grade), grade);
   for (const bad of [null, {}, { ...night, black: .5 }, { ...night, white: NaN }, { ...night, gamma: 2 }, { ...night, gamma: '1' }]) assert.throws(() => parseGrade(bad));
+});
+test('the plain way keeps the light of the scene: nothing is burnt out, black stays black', () => {
+  for (const grade of [{ black: 0, white: 1, gamma: 1 }, { black: .055, white: .8, gamma: 1 }, night, { black: .02, white: .85, gamma: LIFT }, { black: .04, white: .95, gamma: .85 }]) {
+    const [bright, contrast] = [...gradeFilter(grade).matchAll(/\(([\d.]+)\)/g)].map(m => Number(m[1])), css = (v: number) => Math.min(1, Math.max(0, (Math.min(1, v * bright) - .5) * contrast + .5));
+    assert.equal(css(0), 0); for (let v = 0; v <= 1; v += .05) assert.ok(Math.abs(css(v) - graded(grade, v)) < .12, `${JSON.stringify(grade)} ${v}: ${css(v)} ${graded(grade, v)}`);
+  }
 });
 test('light is counted by the weights of HD video', () => {
   const counts = new Uint32Array(256); countLight(Uint8ClampedArray.from([255, 255, 255, 255, 0, 0, 0, 255, 0, 255, 0, 255]), counts);

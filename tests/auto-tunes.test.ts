@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import test,{after,before,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {createElement} from 'react';import {renderToStaticMarkup} from 'react-dom/server';
 import {addSetup,addTunes,EMPTY_KIT,joinTunes,kitVolumes,MAX_TUNES,openKit,readable,sortSetupFiles,readKit,tunesAmong,useVoice,withTune,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from '../src/auto/kit';
 import {keepChange,lostNote,shotsNote,soundChange,volumeLabel,wishOf} from '../src/auto/tunes';
 import {deleteSound,listSounds,saveSound} from '../src/sound-library';
@@ -171,6 +172,14 @@ test('the reason why narrations were left out comes first, and of files that all
   assert.match(note!,/^Помещается 24 озвучки.*Убери лишние.*И ещё не добавилось: 2.$/);
   writeKit(withVoice(EMPTY_KIT,voice(hash('kept 0'))));
   await assert.rejects(addSetup([1,2,3,4,5,6,7].map(n=>file(`voice ${n} 70с.mp3`)),go,quiet),/«voice 1 70с» не добавилась.*И ещё не добавилось: 6.$/);
+});
+test('narrations that came in before the person pressed stop are shown at once',async()=>{
+  const {useSoundWork}=await import('../src/AutoSound'),heard:string[]=[];let work!:ReturnType<typeof useSoundWork>;
+  renderToStaticMarkup(createElement(()=>{work=useSoundWork(kit=>{heard.push('all '+kit.voices.length);},()=>{heard.push('some '+readKit().voices.length);});return null;}));
+  const files=['one','two'].flatMap(text=>[file(`voice ${text} 18с.mp3`,text),file(`слова ${text}.json`,wordsFile(voice(hash(text))))]);
+  writeKit(EMPTY_KIT);measured(()=>{if(readKit().voices.length)work.stop();});await work.run((signal,report)=>addSetup(files,signal,report));
+  assert.deepEqual(heard,['some 1'],'the second one was being measured');
+  measured();await work.run((signal,report)=>addSetup(files,signal,report));assert.deepEqual(heard,['some 1','all 2']);
 });
 test('a sound of the library keeps its own record when the same file comes again',async()=>{
   const old=await saveSound(file('night drive 114с.mp3'),114,'Ночь');

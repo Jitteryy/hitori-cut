@@ -15,10 +15,12 @@ export const SITE_TUNES: readonly SiteTune[] = [
 export const isSiteTune = (id: string | null | undefined): id is SiteTune['id'] => !!id && id.startsWith('site-');
 /** Another one for every film. Null as long as there are none. */
 export const tuneFor = (seed: number): SiteTune | null => SITE_TUNES.length ? SITE_TUNES[Math.abs(Math.floor(seed)) % SITE_TUNES.length] : null;
+/** A tune that takes longer is not worth waiting for. */
+const LOADING = 20_000;
 export async function loadSiteTune(id: string, signal?: AbortSignal): Promise<File> {
   const tune = SITE_TUNES.find(t => t.id === id);
   if (!tune) throw new Error('Этой мелодии на сайте больше нет.');
-  const response = await fetch(new URL(`music/${tune.file}`, document.baseURI), { signal });
+  const response = await fetch(new URL(`music/${tune.file}`, document.baseURI), { signal: AbortSignal.any([AbortSignal.timeout(LOADING), ...(signal ? [signal] : [])]) });
   if (!response.ok) throw new Error(`Мелодия «${tune.name}» не загрузилась.`);
   return new File([await response.blob()], tune.file, { type: response.headers.get('content-type') ?? 'audio/ogg' });
 }

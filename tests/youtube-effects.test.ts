@@ -157,7 +157,7 @@ test('the picture is drawn through the extra camera, blurred only on the way thr
 });
 
 test('every sound begins and ends at zero, has a sensible level and nothing near the edge of hearing', () => {
-  const peaks = { boom: .5, slam: .42, riser: .2, whip: .24, ding: .16, scratch: .22, drop: .26, tick: .12, cash: .19, heartbeat: .4 };
+  const peaks = { boom: .5, slam: .42, riser: .2, whip: .24, ding: .16, scratch: .22, drop: .26, tick: .12, cash: .19, heartbeat: .4, rewind: .2, shutter: .42, pop: .16, up2: .17, up3: .17, up4: .17, up5: .17 };
   for (const kind of EFFECT_SOUNDS) {
     const { sound, lead } = effectSound(kind), peak = sound.reduce((m, v) => Math.max(m, Math.abs(v)), 0); near(peak, peaks[kind], 1e-6, kind); assert.ok(sound[0] === 0); near(sound.at(-1)!, 0, 1e-6, kind); assert.ok(sound.length <= 1.5 * 48_000 && sound.length >= .04 * 48_000 && lead >= 0 && lead <= sound.length); assert.equal(effectSound(kind), effectSound(kind));
     for (let i = 1; i < sound.length; i++) assert.ok(Math.abs(sound[i] - sound[i - 1]) < peak * .8, `${kind} clicks at ${i}`); near(sound.reduce((a, b) => a + b, 0) / sound.length, 0, .012, `${kind} is not pushed to one side`);

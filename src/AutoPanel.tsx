@@ -284,7 +284,7 @@ function UsedClips(){
     catch(error){setSaid(messageOf(error));}
   }
   return <Fold name="Уже использованные ролики" note={count?String(count):undefined}>
-    <p>{count?`Отмечено: ${count}. Новый монтаж их не берёт.`:'Каждый ролик из ленты идёт в монтаж один раз.'} Если собирал видео в другом браузере, загрузи файл со ссылками, например used-sources.txt.</p>
+    <p>{count?`Отмечено: ${count}. Новый монтаж их не берёт.`:'Каждый ролик из ленты идёт в монтаж один раз.'} Если видео собирались в другом браузере, загрузи файл со ссылками, например used-sources.txt.</p>
     <input ref={input} type="file" hidden accept=".txt,text/plain" onChange={e=>{const file=e.target.files?.[0];e.target.value='';void take(file);}}/>
     <button type="button" className="btn" onClick={()=>input.current?.click()}><Glyph name="upload-simple"/>Загрузить список</button>
     {said&&<p role="status">{said}</p>}

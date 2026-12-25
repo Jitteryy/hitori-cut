@@ -20,13 +20,15 @@ const figureOf = (cut: Cut, floor?: number): Figure => { const f = cleanCut(cut,
 
 type Call = readonly [string, ...unknown[]];
 /** A canvas that draws nothing and remembers everything. Pictures read from it are a field. */
+/** How high letters of 100 pixels reach in the font of the covers: the dots of Ё and Й stand a third of a letter above the others. */
+const reach = (text: string) => /[ЁЙ]/.test(text) ? 101 : 75;
 function bench(calls: Call[] = []): Make {
   return ((width: number, height: number) => {
     let depth = 0; const state: Record<string, unknown> = { font: '900 100px x' }, stops = { addColorStop: (at: number, colour: string) => { assert.ok(at >= 0 && at <= 1); calls.push(['stop', at, colour]); } };
     const own: Record<string, unknown> = {
       canvas: { width, height, convertToBlob: async ({ type, quality }: { type: string; quality: number }) => new Blob([new Uint8Array(Math.round(3_000_000 * quality ** 3))], { type }) },
       save: () => { depth++; calls.push(['save']); }, restore: () => { assert.ok(--depth >= 0, 'restored too often'); calls.push(['restore']); },
-      measureText: (text: string) => ({ width: text.length * .84 * Number(/(\d+(\.\d+)?)px/.exec(String(state.font))![1]), actualBoundingBoxAscent: 72 * Number(/(\d+(\.\d+)?)px/.exec(String(state.font))![1]) / 100 }),
+      measureText: (text: string) => ({ width: text.length * .84 * Number(/(\d+(\.\d+)?)px/.exec(String(state.font))![1]), actualBoundingBoxAscent: reach(text) * Number(/(\d+(\.\d+)?)px/.exec(String(state.font))![1]) / 100 }),
       createLinearGradient: () => stops, createRadialGradient: () => stops, getTransform: () => ({}),
       getImageData: (_x: number, _y: number, w: number, h: number) => { assert.ok(w > 0 && h > 0 && Number.isInteger(w) && Number.isInteger(h)); return picture(w, h, (x, y) => field(x, y, h)); },
       depth: () => depth,
@@ -147,6 +149,16 @@ test('words are whole, large and out of the corner with the length', () => {
 });
 
 /* ---------- drawing ---------- */
+test('the dots of Ё and Й are whole: inside the block and clear of the line above', () => {
+  const ctx = bench()(10, 10).getContext('2d') as Context;
+  for (const words of [['ЕЩЁ', 'РАЗНОС'], ['ЧУЖОЙ', 'ЛУТ МОЙ'], ['КУДА', 'УЙДЁШЬ?'], ['ЖЁСТКИЙ', 'ЧИТ', 'ВКЛЮЧЁН']]) for (const [width, height] of [[715, 284], [970, 262], [1100, 240]]) {
+    const { rows, height: all } = setWords(ctx, words, width, height); assert.ok(all <= height + 1e-6);
+    rows.forEach((row, i) => { const top = row.y - reach(row.text) * row.size / 100; assert.ok(top >= -all / 2 - 1e-6, `${row.text} sticks out by ${-all / 2 - top}`); if (i) assert.ok(top > rows[i - 1].y + row.tall * .05, `${row.text} lies on ${rows[i - 1].text}`); });
+  }
+  // Lines without them stand as they always did.
+  const [first, last] = setWords(ctx, ['УНИЖАЮ', 'С ЧИТАМИ'], 1400, 246).rows; assert.ok(Math.abs(first.tall - 100) < 1e-6 && Math.abs(last.tall - 122) < 1e-6 && Math.abs(last.y - last.tall - first.y - 24) < 1e-6);
+});
+
 
 test('a cover is drawn whole, the same for the same seed and another one for another seed', () => {
   const draw = (seed: number, more: Partial<Scene> = {}) => { const calls: Call[] = [], ctx = bench(calls)(WIDTH, HEIGHT).getContext('2d') as Context, drawn = drawCover(ctx, scene(more), { top: 'УНИЖАЮ ВСЕХ', bottom: 'С ЧИТАМИ' }, 'fire', seed, { make: bench() }); assert.equal((ctx as unknown as { depth(): number }).depth(), 0); return { calls, drawn }; };

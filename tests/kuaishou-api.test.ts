@@ -230,8 +230,9 @@ test('one broken connection of six does not ruin the file',async()=>{
     let refused=0;serve((from,to)=>refused++?good(from,to):new Response(null,{status:403}));assert.deepEqual(await read(first(60,5,8)),data);
     // The network is away for a moment.
     const back=Date.now()+60;serve((from,to)=>Date.now()<back?broken():good(from,to));assert.deepEqual(await read(first(300,300,0)),data);
-    // Nothing answers any more.
-    serve(broken);await assert.rejects(read(first(300,300,0)),/не отдал файл целиком/);assert.ok(asked<=15);
+    // Nothing answers any more: that is the internet, so nobody may take the clip for a bad one. A refused rest is the clip itself.
+    serve(broken);await assert.rejects(read(first(300,300,0)),TypeError);assert.ok(asked<=21);
+    serve(()=>new Response(null,{status:404}));await assert.rejects(read(first(300,300,0)),/не отдал файл целиком/);
   }finally{globalThis.fetch=original;}
 });
 test('the automatic download survives a slow connection and gives up on a silent one',async()=>{

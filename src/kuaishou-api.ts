@@ -130,7 +130,7 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
 export async function readInParts(url:string,response:Response,total:number,signal:AbortSignal,grown:(bytes:number)=>void,{part=1024**2,helpers=5,glance=1500,/** Bytes a second. */slow=1024**2,/** Seconds. */patience=8,/** Ms before a failed part is asked for again, twice as long every time. */rest=500,/** Ms without a byte after which a helper counts as broken. */silence=8000}={}):Promise<Uint8Array<ArrayBuffer>>{
   const data=new Uint8Array(total),FREE=0,TAKEN=1,READY=2,parts=new Uint8Array(Math.ceil(total/part)),filled=new Uint32Array(parts.length);
   const over=new AbortController(),running=AbortSignal.any([signal,over.signal]),reader=response.body!.getReader();
-  let have=0,came=0,seen=0,busy=0,alone=true,first=true,finish=()=>{},fail=(_reason:unknown)=>{};
+  let have=0,came=0,seen=0,busy=0,alone=true,first=true,cause:unknown,finish=()=>{},fail=(_reason:unknown)=>{};
   const complete=new Promise<void>((resolve,reject)=>{finish=resolve;fail=reject;});
   // A part may come twice, from a helper and from the first connection, but it counts once.
   const write=(at:number,bytes:Uint8Array)=>{
@@ -139,7 +139,8 @@ export async function readInParts(url:string,response:Response,total:number,sign
     grown(have);
   };
   const ready=(i:number)=>{parts[i]=READY;if(parts.every(state=>state===READY))finish();};
-  const settle=()=>{if(!first&&!busy)fail(new Error('Kuaishou не отдал файл целиком. Попробуй ещё раз.'));};
+  // A TypeError means the network: whoever asked for the clip must not take it for a bad one.
+  const settle=()=>{if(!first&&!busy)fail(cause instanceof TypeError?cause:new Error('Kuaishou не отдал файл целиком. Попробуй ещё раз.'));};
   async function help(){
     for(let faults=0;faults<5&&!running.aborted;){
       const i=parts.lastIndexOf(FREE),from=i*part,to=Math.min(total,from+part),still=new AbortController();let at=from,timer:ReturnType<typeof setTimeout>|undefined;
@@ -161,8 +162,8 @@ export async function readInParts(url:string,response:Response,total:number,sign
         }
         if(at<to&&parts[i]!==READY)throw new Error('Часть не дошла.');
         ready(i);faults=0;
-      }catch{
-        if(parts[i]===TAKEN)parts[i]=FREE;
+      }catch(error){
+        cause=error;if(parts[i]===TAKEN)parts[i]=FREE;
         still.abort(new Error('Часть не дошла.'));
         if(++faults<5)await delay(rest*2**(faults-1),running).catch(()=>{});
       }finally{clearTimeout(timer);}
@@ -181,7 +182,7 @@ export async function readInParts(url:string,response:Response,total:number,sign
         write(front,bytes);front+=bytes.length;
         for(let i=before;i<(front===total?parts.length:here());i++)ready(i);
       }
-    }catch{/* The helpers bring the rest. */}
+    }catch(error){cause=error;/* The helpers bring the rest. */}
     first=false;hire();settle();
   }
   signal.addEventListener('abort',()=>fail(signal.reason),{once:true,signal:over.signal});

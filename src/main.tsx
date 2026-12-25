@@ -31,7 +31,7 @@ import {IntroTitleControls,IntroTitlePreview} from './IntroTitleControls';
 import {OverlayControls,OverlayPreview} from './OverlayControls';
 import {activeIntroText} from './intro-title';
 import {EditorNotes,EditorStart,FinishedVideo,OpeningReview,TaskProgressPanel} from './EditorStatus';
-import {exportFileName,isLivePreviewPatch} from './editor-ui';
+import {exportFileName,isLivePreviewPatch,recordingProblem,refusedText} from './editor-ui';
 import {createSourceUrlPool,prepareSourcePreview} from './source-urls';
 import SoundBackup from './SoundBackup';
 import VideoArchive from './VideoArchive';
@@ -369,23 +369,21 @@ function App(){
     if(!files||job!==null||libraryBusy)return;
     stopPreview();setError('');setNotice('');setJob('upload');
     const controller=new AbortController();abortRef.current=controller;
-    const accepted=[...sources],failures:string[]=[];
+    const accepted=[...sources],failures:[string,string][]=[];
     const incoming=Array.from(files);
     setProgress({progress:0,message:'Проверяю видео…'});
     try{
       for(let index=0;index<incoming.length;index++){
         if(controller.signal.aborted)break;
         const file=incoming[index];let id=sourceKey(file);
-        if(accepted.length>=10){failures.push('Можно добавить максимум 10 записей.');break;}
+        if(accepted.length>=10){failures.push(['','Можно добавить максимум 10 записей.']);break;}
         if(accepted.some(source=>source.id===id))continue;
-        if(file.size>1.5*1024**3){failures.push(`${file.name}: больше 1,5 ГБ. Нужен файл меньшего размера, без сокращения длительности.`);continue;}
-        if(!file.size||(!file.type.startsWith('video/')&&!/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name))){failures.push(`${file.name}: нужен видеофайл.`);continue;}
+        const problem=recordingProblem(file);if(problem){failures.push([file.name,problem]);continue;}
         setProgress({progress:index/incoming.length,message:`Читаю ${file.name}`});
         let url:string|undefined;
         try{
-          const meta=await getVideoMetadata(file,controller.signal);
-          if(meta.duration>301)throw new Error('запись длиннее 5 минут; полная обработка такой длительности пока не поддерживается. Видео не обрезано.');
-          if(meta.duration<.2)throw new Error('запись слишком короткая.');
+          const meta=await getVideoMetadata(file,controller.signal),unfit=recordingProblem(file,meta.duration);
+          if(unfit)throw new Error(unfit);
           if(controller.signal.aborted||!mounted.current)break;
           const restored=pending?findSavedSource(pending.sources,file,id,meta.duration,new Set(accepted.map(source=>source.id))):undefined;
           if(restored)id=restored.id;
@@ -395,16 +393,16 @@ function App(){
           const image=prepared.image;
           accepted.push({id,file,url,name:file.name,...meta,candidates:restored?.candidates||[],analyzed:Boolean(restored?.candidates.length),audioAvailable:null,thumbnail:image});
           url=undefined;
-        }catch(error){if(url)sourceUrls.revoke(url);if(controller.signal.aborted||!mounted.current)break;failures.push(`${file.name}: ${messageOf(error)}`);}
+        }catch(error){if(url)sourceUrls.revoke(url);if(controller.signal.aborted||!mounted.current)break;failures.push([file.name,messageOf(error)]);}
       }
       if(!mounted.current)return;
       if(accepted.length===sources.length){
-        if(failures.length)setError(failures.join(' '));
+        if(failures.length)setError(refusedText(failures));
         else if(incoming.length&&!controller.signal.aborted)setNotice('Эти записи уже в проекте.');
         return false;
       }
       const connected=applyConnectedSources(accepted);if(!selectedId&&connected.length)setSelectedId(connected[0].id);
-      invalidate();if(failures.length)setError(failures.join(' '));
+      invalidate();if(failures.length)setError(refusedText(failures));
       if(!sources.length&&tab==='edit')window.scrollTo({top:0,behavior:'instant'});
       return !controller.signal.aborted&&incoming.every(file=>connected.some(s=>s.file===file||s.id===sourceKey(file)));
     }finally{if(mounted.current){setJob(null);abortRef.current=null;if(fileInput.current)fileInput.current.value='';}}

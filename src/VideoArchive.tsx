@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {getVideoMetadata} from './analyze';
-import {type ArchivedVideo, listVideos, saveVideo, loadVideo, deleteVideo} from './video-archive';
+import {type ArchivedVideo, listVideos, saveVideo, openVideo, deleteVideo} from './video-archive';
+import {saveFolder} from './save-folder';
 import ArchiveFrame, {frameShape} from './ArchiveFrame';
 import {Glyph} from './ui/Glyph';
 import {Monitor, timecode} from './ui/Monitor';
@@ -138,7 +139,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
   function play(item: ArchivedVideo) {
     if (preview?.id === item.id) { closePreview(); return; }
     void run('Открываю видео…', async signal => {
-      const blob = await loadVideo(item.id); if (signal.aborted) return;
+      const blob = await openVideo(item.id, saveFolder.allow); if (signal.aborted) return;
       const url = URL.createObjectURL(blob); releasePreview(); previewUrl.current = url;
       setPreview({id:item.id, url});
     });
@@ -146,13 +147,13 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
   function edit(item: ArchivedVideo) {
     player?.pause();
     void run('Открываю в редакторе…', async signal => {
-      const blob = await loadVideo(item.id);
+      const blob = await openVideo(item.id, saveFolder.allow);
       if (!signal.aborted) await onUseInEditor(new File([blob], item.name, {type: blob.type, lastModified: item.savedAt}));
     });
   }
   function download(item: ArchivedVideo) {
     void run('Готовлю файл…', async signal => {
-      const blob = await loadVideo(item.id); if (signal.aborted) return;
+      const blob = await openVideo(item.id, saveFolder.allow); if (signal.aborted) return;
       const url = URL.createObjectURL(blob);
       downloads.current.set(url, window.setTimeout(() => { URL.revokeObjectURL(url); downloads.current.delete(url); }, 60000));
       const link = document.createElement('a'); link.href = url; link.download = item.name;
@@ -169,7 +170,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
     });
   }
   const locked = Boolean(operation);
-  const used = (items ?? []).reduce((sum, item) => sum + item.size, 0);
+  const used = (items ?? []).reduce((sum, item) => sum + (item.linked ? 0 : item.size), 0);
   const visible = (items ?? []).filter(item => length === 'all' || (length === 'short' ? item.duration < 60 : item.duration >= 60));
   if (sort === 'old') visible.reverse();
   if (sort === 'name') visible.sort((a,b) => byName.compare(a.name, b.name));
@@ -177,7 +178,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
   if (sort === 'duration') visible.sort((a,b) => b.duration - a.duration);
   const shown = preview && items?.find(item => item.id === preview.id);
   const full = used > LIMIT * .85;
-  const addButton = (solid = false) => <button type="button" className={solid ? 'btn solid tall' : 'btn'} disabled={locked} onClick={() => picker.current?.click()}><Glyph name="plus"/>{solid ? 'Добавить видео' : <span>Добавить</span>}</button>;
+  const addButton = (solid = false) => <button type="button" className={solid ? 'btn solid tall' : 'btn'} aria-label="Добавить видео" disabled={locked} onClick={() => picker.current?.click()}><Glyph name="plus"/>{solid ? 'Добавить видео' : <span className="more-words">Добавить</span>}</button>;
   return <section className="archive" aria-labelledby="video-archive-title" data-over={dragging || undefined} data-open={!!shown || undefined}
     onDragOver={event => {
       if (!event.dataTransfer.types.includes('Files')) return;
@@ -223,10 +224,10 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
               </div>
             </div>
             <strong title={item.name}>{title(item.name)}</strong>
-            <small><time dateTime={new Date(item.savedAt).toISOString()}>{dayOf(item.savedAt)}</time>, {bytes(item.size)}</small>
+            <small><time dateTime={new Date(item.savedAt).toISOString()}>{dayOf(item.savedAt)}</time>, {bytes(item.size)}{item.linked && ', в папке'}</small>
           </li>;
         })}</ul>
-        <p className="archive-rule">Видео лежат только в этом браузере. Если очистить данные сайта, они пропадут, поэтому важное скачай.</p>
+        <p className="archive-rule">Видео лежат только в этом браузере, кроме тех, что в твоей папке. Если очистить данные сайта, они пропадут, поэтому важное скачай.</p>
       </>)}
       {!items && !error && <p className="archive-wait" role="status">{operation}</p>}
     </div>
@@ -242,7 +243,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
     </aside>}
     <dialog ref={confirm} className="archive-confirm" aria-labelledby="archive-confirm-title" onClose={() => setDoomed(null)} onClick={event => { if (event.target === event.currentTarget) confirm.current?.close(); }}>{doomed && <div>
       <h2 id="archive-confirm-title">Удалить «{title(doomed.name)}»?</h2>
-      <p>Вернуть это видео не получится. Если оно нужно, сначала скачай его.</p>
+      <p>{doomed.linked ? 'Уберу его только из этого списка. Сам файл останется в твоей папке.' : 'Вернуть это видео не получится. Если оно нужно, сначала скачай его.'}</p>
       <div><button type="button" className="btn" autoFocus onClick={() => confirm.current?.close()}>Оставить</button><button type="button" className="btn danger" onClick={() => remove(doomed)}><Glyph name="trash"/>Удалить</button></div>
     </div>}</dialog>
   </section>;

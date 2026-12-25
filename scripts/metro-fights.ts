@@ -94,8 +94,8 @@ export async function main(folder: string): Promise<void> {
   // Clips nobody looked at go first, the newest at the head, then those judged by older rules.
   const waiting = library.items.filter(({ id }) => clips[id]?.r !== RULES && tries(clips[id]) < TRIES)
     .sort((a, b) => late(clips[a.id]) - late(clips[b.id]) || Number(!!clips[a.id]) - Number(!!clips[b.id]) || b.n - a.n);
-  const place = await mkdtemp(path.join(tmpdir(), 'fights-')), hopeful = waiting.filter(({ id }) => !late(clips[id])).length;
-  let done = 0, failed = 0, gone = 0;
+  const place = await mkdtemp(path.join(tmpdir(), 'fights-'));
+  let done = 0, failed = 0, unclear = 0;
   for (const item of waiting) {
     if (Date.now() - started > minutes * 60_000) break;
     const url = new URL(item.p), copy = path.join(place, 'clip.mp4'), begun = Date.now(), row = clips[item.id] ?? { r: 0 };
@@ -115,16 +115,17 @@ export async function main(folder: string): Promise<void> {
       done++;
       console.log(item.id, `${scan.width}x${scan.height} ${scan.fps.toFixed(0)} fps ${scan.duration.toFixed(0)} s, ${(await stat(copy)).size >> 20} MB, kills ${kills}, cheat seen at ${scan.events.filter(e => e.own && e.kind !== 'action' && (e.visible ?? 0) >= .6).length} of ${scan.events.filter(e => e.own && e.kind !== 'action').length}, score ${found.score.toFixed(2)}${found.names ? `, cut ${(found.names.cut * 100).toFixed(0)} %${found.names.left ? ' and more' : ''}` : ''}, ${((loaded - begun) / 1000).toFixed(0)}+${((Date.now() - loaded) / 1000).toFixed(0)} s`);
     } catch (error) {
-      failed++; if (fault === 'gone') gone++;
+      const silent = fault === 'connection' && late(row) > 0;
+      failed++; if (fault !== 'gone' && !silent) unclear++;
       // Older numbers stay useful; a clip that cannot be read is not tried for ever. The connection may fail as often as it likes.
       clips[item.id] = fault === 'connection' ? { ...row, z: (row.z ?? 0) + 1 } : { ...row, x: tries(row) + 1, y: RULES, z: undefined };
       console.log(item.id, 'failed:', error instanceof Error ? error.message.slice(0, 200) : error);
       // One clip at the end of the queue tells enough. The next would most likely fail as well, and each may take three minutes.
-      if (fault === 'connection' && late(row)) break;
+      if (silent) break;
     } finally { await rm(copy, { force: true }); }
   }
   await rm(place, { recursive: true, force: true });
-  if (hopeful > 5 && !done && failed >= hopeful && gone < failed) throw new Error('No clip could be read; keeping the previous numbers');
+  if (!done && unclear > 5) throw new Error('No clip could be read; keeping the previous numbers');
   await writeFile(file, JSON.stringify({ version: 1, updated: Math.floor(Date.now() / 1000), clips }) + '\n');
   console.log(`clips ${library.items.length}, looked through ${done}, failed ${failed}, still waiting ${waiting.length - done - failed}`);
 }

@@ -66,10 +66,12 @@ test('a clip that is gone, too large or broken is given up after three rounds', 
 });
 test('a round in which nothing at all could be read ends with an error, so that somebody looks at it', async () => {
   rmSync(file, { force: true });
-  await assert.rejects(run(six(null)), /No clip could be read/); await assert.rejects(run({ ...six(null), f: 404 }), /No clip could be read/);
-  broken = 'streams'; await assert.rejects(run(six(200)), /No clip could be read/, 'FFmpeg does not work here'); broken = '';
+  await assert.rejects(run(six(null)), /No clip could be read/);
   assert.equal(existsSync(file), false, 'nothing counts against the clips');
-  assert.equal(await run(six(404)), 'abcdef', 'clips that are gone are no outage');
-  writeFileSync(file, JSON.stringify({ version: 1, clips: Object.fromEntries([...'abcdef'].map(name => [id(name), { r: 0, z: 3 }])) }));
-  assert.equal(await run(six(null)), 'a', 'neither are servers that were silent before');
+  // Clips that are gone are no outage, neither are servers that were silent before.
+  const silent = (names: string) => writeFileSync(file, JSON.stringify({ version: 1, clips: Object.fromEntries([...names].map(name => [id(name), { r: 0, z: 3 }])) }));
+  silent('g'); assert.equal(await run({ ...six(404), g: null }), 'abcdefg');
+  silent('abcdef'); assert.equal(await run(six(null)), 'a');
+  // The servers answer again, but FFmpeg does not work here.
+  silent('abcdef'); broken = 'streams'; await assert.rejects(run(six(200)), /No clip could be read/); broken = '';
 });

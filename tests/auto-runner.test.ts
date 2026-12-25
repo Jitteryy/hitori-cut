@@ -208,6 +208,22 @@ test('with nothing new in the feed the used clips give another edit, but only on
   // Without earlier reels there is nothing to offer.
   const none=world({});await none.runner.auto();assert.equal(none.runner.get().problem?.offer,undefined);
 });
+const spread=(n:number)=>Object.fromEntries(Array.from({length:n},(_,i)=>['3x'+String.fromCharCode(97+i).repeat(13),scan(Array.from({length:8},(_,k)=>Math.round((4+k*(5.3+i*.17)+((k*7+i*3)%5)*.37)*100)/100))]));
+test('used clips whose files are gone do not stand in the way of the others',async()=>{
+  const scans=spread(7),ids=Object.keys(scans),gone=new Set(ids.slice(0,4)),asked:string[]=[],w=world(scans,{download:async c=>{asked.push(c.id);if(gone.has(c.id))throw new Error('Файла больше нет.');return file(c.id);}});
+  w.runner.markUsed(ids.map(i=>'https://www.kuaishou.com/short-video/'+i).join(' '));
+  assert.equal(await w.runner.again(),false);assert.equal(w.runner.get().problem?.kind,'download');assert.deepEqual(asked,ids.slice(0,4));
+  assert.equal(await w.runner.again(),true,'the next press goes on behind them');assert.deepEqual(asked.slice(4),[ids[4]]);
+  // Without a connection nothing is held against the clips.
+  const offline=world(scans,{download:async()=>{throw new TypeError('network');}});offline.runner.markUsed(ids.map(i=>'https://www.kuaishou.com/short-video/'+i).join(' '));
+  assert.equal(await offline.runner.again(),false);assert.deepEqual(offline.memory().unsuitable,[]);
+});
+test('of the used clips of one author every one gets its turn, not only the best three',async()=>{
+  const scans=spread(6),ids=Object.keys(scans),w=world(scans,{library:async()=>ids.map((id,i)=>clip(id,{author:'один',clarity:1-i*.02}))});
+  w.runner.markUsed(ids.map(i=>'https://www.kuaishou.com/short-video/'+i).join(' '));
+  for(const _ of ids)assert.equal(await w.runner.again(),true);
+  assert.deepEqual(w.memory().reels.map(r=>r.clips[0]).sort(),ids);
+});
 test('a remake uses other moments of the same recording and ends with an honest answer',async()=>{
   const w=world({mine:scan(RICH)});await w.runner.edit([{file:file('mine')}]);
   const signatures=[w.runner.get().reel!.edit.signature];

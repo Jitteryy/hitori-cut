@@ -305,7 +305,7 @@ export function createRunner(deps: Deps) {
     const now = new Set(state.memory.reels.slice(-3).flatMap(r => r.clips)), late = (p: Promised) => Number(now.has(p.clip.id));
     const list: Promised[] = [];
     let enough = 0;
-    for (const clip of shortlist(library.filter(c => last.has(c.id)), deps.feedback(), failed, setup.rules, reelSeconds(setup.opened.voice.duration, 30), poorClips(state.memory), Infinity).sort((a, b) => Number(now.has(a.id)) - Number(now.has(b.id)) || age(a, b))) {
+    for (const clip of shortlist(library.filter(c => last.has(c.id)), deps.feedback(), failed, setup.rules, reelSeconds(setup.opened.voice.duration, 30), poorClips(state.memory), Infinity, Infinity).sort((a, b) => Number(now.has(a.id)) - Number(now.has(b.id)) || age(a, b))) {
       const scan = known.get(clip.id), next = scan && other({ source: { id: clip.id }, scan, clip }, clip, setup, loose);
       if (scan && next) list.push({ clip, level: !crisp(scan, scan.names) ? 0 : strong(next.edit) && next.fresh ? 3 : 2, value: worth(next.edit, scan, clip, scan.names) });
       else if (!scan) list.push({ clip, level: 1, value: 0 });
@@ -552,13 +552,21 @@ export function createRunner(deps: Deps) {
       let library: Clip[], known: ReadonlyMap<string, Facts> = new Map();
       try { [library, known] = await Promise.all([deps.library(signal), deps.known?.(signal) ?? known]); } catch (error) { if (signal.aborted) throw error; throw new Stop(SILENT); }
       const list = await earlier(library, known, setup, signal, loose);
-      let spare: { found: Material; edit: AutoEdit; names: Names } | undefined, silent = 0;
+      let spare: { found: Material; edit: AutoEdit; names: Names } | undefined, silent = 0, received = false;
+      const note = (clip: Clip, why: Unsuitable['why']) => remember(memory => addUnsuitable(memory, { id: clip.id, at: deps.now(), why }));
       for (const [i, { clip }] of list.entries()) {
         const where = `Запись ${i + 1}`;
         step('download', `${where}: скачиваю`, 0);
         let found: Material;
-        try { found = await analyse(await deps.download(clip, signal, (_text, progress) => step('download', `${where}: скачиваю`, progress ?? null)), clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу другие киллы`, known.get(clip.id)); }
-        catch (error) { if (signal.aborted) throw error; if (error instanceof ScanProblem) continue; if (++silent >= 4) break; continue; }
+        try { const file = await deps.download(clip, signal, (_text, progress) => step('download', `${where}: скачиваю`, progress ?? null)); received = true; found = await analyse(file, clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу другие киллы`, known.get(clip.id)); }
+        catch (error) {
+          if (signal.aborted) throw error;
+          if (error instanceof ScanProblem) { if (error.kind !== 'browser') note(clip, error.kind === 'codec' ? 'codec' : 'file'); continue; }
+          // A clip whose file is gone waits as in the search, or it would stand in the way of the others at every press. A dead connection is not its fault.
+          if (!(error instanceof TypeError)) note(clip, received ? 'file' : 'busy');
+          if (++silent >= 4) break;
+          continue;
+        }
         const { found: best, result: edit } = either(found, known.get(clip.id), m => other(m, clip, setup, loose)?.edit);
         if (!edit) continue;
         found = best;

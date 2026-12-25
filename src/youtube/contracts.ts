@@ -45,7 +45,9 @@ export type Line = {
   style: 'calm' | 'lively';
 };
 /** Speech of one phrase, one channel, -1..1, silence at both ends cut off. */
-export type Spoken = { id: string; pcm: Float32Array<ArrayBuffer>; rate: number };
+export type Spoken = { id: string; pcm: Float32Array<ArrayBuffer>; rate: number; /** Only for recorded phrases: when every word sounds, in seconds from the first sample. */ words?: readonly Word[] };
+/** A word as it is written, with its punctuation. */
+export type Word = { word: string; from: number; to: number };
 
 /** A phrase at its place in the finished video. */
 export type Narration = Line & { at: number; seconds: number };

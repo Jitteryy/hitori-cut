@@ -13,7 +13,7 @@ export function continuousFootage(segments:readonly Segment[]):Segment[]{
   const result:Segment[]=[];
   for(const piece of segments){
     const prev=result.at(-1);
-    if(prev&&prev.sourceId===piece.sourceId&&Math.abs(prev.start+prev.duration-piece.start)<1e-10&&prev.punch?.at===piece.punch?.at&&prev.punch?.scale===piece.punch?.scale&&sameGrade(prev.grade,piece.grade)){
+    if(prev&&prev.sourceId===piece.sourceId&&Math.abs(prev.start+prev.duration-piece.start)<1e-10&&prev.punch?.at===piece.punch?.at&&prev.punch?.scale===piece.punch?.scale&&prev.pan===piece.pan&&sameGrade(prev.grade,piece.grade)){
       result[result.length-1]={...prev,duration:piece.start+piece.duration-prev.start};
     }else result.push(piece);
   }

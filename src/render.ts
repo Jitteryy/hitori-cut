@@ -13,7 +13,7 @@ import {openClarity,type Clarity} from './clarity';
 import {gradeLut,parseGrade} from './grade';
 import {activeIntroText,INTRO_TITLE_FADE_SECONDS,INTRO_TITLE_SECONDS,introTitlePng,introTitleStrip,parseIntroTitle} from './intro-title';
 import {parseCaptionStyle} from './subtitles';
-import {MAX_CUT,parsePunch,pictureRatio,PUNCH_SECONDS} from './picture';
+import {MAX_CUT,parsePan,parsePunch,pictureRatio,PUNCH_SECONDS} from './picture';
 import type {
   EditSettings, ExportRequest, ExportResult, ProgressCallback, Punch, Segment, VideoSource, OutputFps,
 } from './contracts';
@@ -119,6 +119,7 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
     if (!['audio', 'motion', 'manual', 'fallback'].includes(segment.reason)) throw new Error('Invalid cut reason.');
     if (segment.start + segment.duration > source.duration + EPSILON) throw new Error('A cut extends beyond its recording.');
     if (segment.punch !== undefined) parsePunch(segment.punch);
+    if (segment.pan !== undefined) parsePan(segment.pan);
     if (segment.grade !== undefined) parseGrade(segment.grade);
     if (segment.kills !== undefined) parseKills(segment.kills);
     elapsed += segment.duration;
@@ -716,7 +717,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           // remain visible rather than silently restarting an expensive encode.
           native = await nativeEncodeVideo(clip.source.file, {
             width: plan.width, height: plan.height, duration: clip.segment.duration, fps: request.settings.fps,
-            framing: { fit: request.settings.fit, cropX: request.settings.cropX, shape: request.settings.pictureShape, cutTop: request.settings.cutTop, cutBottom: request.settings.cutBottom }, videoBitrate, punch: clip.segment.punch, clarity, grade: clip.segment.grade,
+            framing: { fit: request.settings.fit, cropX: request.settings.cropX, shape: request.settings.pictureShape, cutTop: request.settings.cutTop, cutBottom: request.settings.cutBottom }, videoBitrate, punch: clip.segment.punch, pan: clip.segment.pan, clarity, grade: clip.segment.grade,
             cut: nativeCut ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
             logoOpacity:request.settings.logoOpacity, logoY:request.settings.logoY, subtitles: request.subtitles, firstOutputFrame: outputFrame,
             introText, introY: request.settings.introTitle?.y, captions: request.settings.captions, overlay,

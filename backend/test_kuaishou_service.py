@@ -925,6 +925,10 @@ class HTTPTests(unittest.TestCase):
             status, _, body = self.request('GET', route, headers={'X-Forwarded-For': forwarded_ip})
             self.assertEqual(status, 200)
             self.assertEqual(body, MP4)
+            # The reader needs a moment to finish.
+            stop = time.monotonic() + 2
+            while self.store.jobs[job['id']]['_readers'] and time.monotonic() < stop:
+                time.sleep(.01)
         for _ in range(3):
             self.assertEqual(self.request('GET', route)[0], 404)
         self.assertEqual(self.request('DELETE', '/v1/jobs/' + job['id'])[0], 204)

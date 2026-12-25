@@ -132,15 +132,27 @@ test('the reward tells whose kill it is when the number in the squad was another
 });
 test('a reward for loot that still stands there does not date the kill that comes under it',()=>{
   const loot=readPlates(draw({reward:true}));
-  for(const long of [.6,1.5,2.9])assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[10-long,10,loot],[10,12.5,kill(3)],[16,18,kill(4)]]))).filter(([kind])=>kind!=='unclear'),[['elimination',3,true],['elimination',10,true],['elimination',16,true]],`loot ${long} s before`);
-  // The game writes its line a moment after the reward, and that moment belongs to the kill.
-  assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[9.7,10,loot],[10,12.5,kill(3)]]))),[['elimination',3,true],['elimination',9.7,true]]);
+  const kills=(entries:[number,number,Sample['plates']][])=>brief(observe(timeline(24,[[3,5,kill(2)],...entries,[16,18,kill(4)]]))).filter(([kind])=>kind!=='unclear').slice(1,-1);
+  for(const long of [1,1.5,2.9])assert.deepEqual(kills([[10-long,10,loot],[10,12.5,kill(3)]]),[['elimination',10,true]],`loot ${long} s before`);
+  // The red counter is read a moment before the line: still one kill.
+  assert.deepEqual(kills([[8.5,9.9,loot],[9.9,10,readPlates(draw({reward:true,counter:true}))],[10,12.5,kill(3)]]),[['elimination',10,true]]);
+  // The game writes its line a moment after the reward, and that moment belongs to the kill. In somebody's slow motion it is a longer one.
+  for(const moment of [.3,.8])assert.deepEqual(kills([[10-moment,10,loot],[10,12.5,kill(3)]]),[['elimination',10-moment,true]]);
   // Somebody's white flash hid the reward as well: the line may have been there all the time.
   assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[9.1,9.5,loot],[9.7,10,loot],[10,12.5,kill(3)]]))),[['elimination',3,true],['elimination',9.1,true]]);
 });
 test('a kill of a squad mate under the reward for loot stays his',()=>{
   const loot=readPlates(draw({reward:true})),his=readPlates(draw({reward:true,killer:4,victim:6,badge:BLUE,sign:'dead'}));
-  for(const long of [.6,1.5,2.9])assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[8,9,kill(3)],[14-long,14,loot],[14,16,his],[19,21,kill(5)]]))).filter(([kind])=>kind!=='unclear'),[['elimination',3,true],['elimination',8,true],['elimination',14,false],['elimination',19,true]],`loot ${long} s before`);
+  const owners=(entries:[number,number,Sample['plates']][])=>brief(observe(timeline(24,[[3,5,kill(2)],[8,9,kill(3)],...entries,[14,16,his],[19,21,kill(5)]]))).filter(([kind])=>kind!=='unclear').map(([kind,,own])=>[kind,own]),expected=[['elimination',true],['elimination',true],['elimination',false],['elimination',true]];
+  for(const long of [.6,.8,1.5,2.9])assert.deepEqual(owners([[14-long,14,loot]]),expected,`loot ${long} s before`);
+  // Letters of the world stood under the reward for a single reading.
+  const stray=readPlates(draw({reward:true,killer:9,victim:9,badge:NONE,sign:'none'}));assert.ok(stray.notice);
+  assert.deepEqual(owners([[12,13.5,loot],[13.5,13.6,stray],[13.6,14,loot]]),expected);
+});
+test('a squad mate who finishes the enemies that the player knocked is not the player',()=>{
+  const his=(victim:number)=>readPlates(draw({reward:true,killer:4,victim,badge:BLUE,sign:'dead'}));
+  // The game pays the player for both, whoever fired the last shot.
+  assert.deepEqual(brief(observe(timeline(30,[[2,4,knock(2)],[7,9,knock(5)],[10.5,12.5,his(5)],[15,17,knock(9)],[18.5,20.5,his(9)]]))),[['knock',2,true],['knock',7,true],['elimination',10.5,true],['knock',15,true],['elimination',18.5,true]]);
 });
 test('a squad mate with more lines than the player is still not the player',()=>{
   const his=(victim:number,sign:'dead'|'down')=>readPlates(draw({killer:4,victim,badge:BLUE,sign})),mates=(sign:'dead'|'down'):[number,number,Sample['plates']][]=>[2,3,4,6,7,8,9].map((victim,i)=>[12+i*4,14+i*4,his(victim,sign)]);

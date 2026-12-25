@@ -59,6 +59,18 @@ test('one reel is never made from a used clip without a question',async()=>{
   assert.deepEqual([problem?.kind,problem?.offer,series?.running,w.reels().length],['empty','again',false,2]);assert.ok(reel);assert.match(problem!.text,/^Новых подходящих роликов пока нет/);
   assert.equal(await w.runner.again(),true,'the button under these words does it');assert.equal(w.reels().length,3);
 });
+test('one reel per press goes on with a shorter narration when the long one fits no fresh clip',async()=>{
+  const w=world(fights(4),{},{...EMPTY_KIT,voices:[{soundId:id('0'),name:'долгая',duration:58,level:-18,words:[{start:.1,end:57,text:'долго'}]},...kitOf('f').voices]});
+  for(let i=0;i<4;i++)assert.equal(await w.runner.series(1),1,`press ${i+1}: ${w.runner.get().problem?.text}`);
+  assert.equal(new Set(w.reels().map(r=>r.clips[0])).size,4);
+  assert.equal(await w.runner.series(1),0);assert.equal(w.runner.get().problem?.offer,'again','now all of them are used');
+});
+test('a series ends by itself when the sound of a narration is gone and the feed is empty',async()=>{
+  for(const letters of ['ab','abcde']){
+    let calls=0;const w=world({},{library:async()=>{if(++calls>40){w.runner.cancel();throw new Error('it goes round and round');}return [];},open:(k,turns)=>openKit(k,async sound=>{if(sound!==id('b'))throw new Error('gone');return new File(['voice'],'voice.mp3');},turns)},kitOf(letters));
+    assert.equal(await w.runner.series(5),0);assert.ok(calls<=12,`${calls} looks into the feed`);assert.match(w.runner.get().problem!.text,/подряд не вышло/);
+  }
+});
 test('a series without an end stops when it is told to, and everything finished stays',async()=>{
   const w=world(fights(5));let seen=0;
   w.runner.subscribe(()=>{const made=w.runner.get().series?.made.length??0;if(made>seen){seen=made;if(made===4)w.runner.cancel();}});
@@ -92,7 +104,7 @@ test('an unsaved reel of a stopped series is not called safe',async()=>{
   let release=()=>{},saving=false;const gate=new Promise<void>(done=>{release=done;}),w=world(fights(3),{deliver:async()=>null,archive:async()=>{saving=true;await gate;throw new Error('Архив заполнен.');}}),work=w.runner.series(5);
   while(!saving)await new Promise(r=>setImmediate(r));
   w.runner.cancel();release();assert.equal(await work,1);
-  const {problem,reel}=w.runner.get();assert.ok(reel);assert.equal(problem?.kind,'unsaved');assert.match(problem!.text,/не сохранился.*Архив заполнен/);
+  const {problem,reel,notice}=w.runner.get();assert.ok(reel);assert.equal(problem?.kind,'unsaved');assert.match(problem!.text,/не сохранился.*Архив заполнен/);assert.doesNotMatch(notice,/на месте/);
 });
 test('a clip that breaks the rendering is left aside and the series goes on',async()=>{
   const w=world(fights(3),{render:async request=>{if(request.sources[0].name==='clip0.mp4')throw new Error('Кодек упал');return {blob:new Blob(['mp4']),fileName:'x',width:1080,height:1920,duration:LENGTH} as unknown as ExportResult;}});

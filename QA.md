@@ -43,7 +43,7 @@ All tests, the types and the build ran on GitHub machines on the joined state. T
 
 **Endurance.** The memory of the work, the countdown, the press for the folder, three broken attempts, a second tab, a sleeping computer, a full disk and half-written files are tested with a made-up browser and folder. A real computer was not switched off in the middle of a film, and no endless series ran for a night. A trial of this part in a real browser on GitHub ended before the page opened, so it shows nothing.
 
-**Corner blur.** Found by pure green letters that stand still in most pieces. Letters of another colour in a corner are not found.
+**Status lines of another cheat.** Found by pure green letters that stand still in most pieces. A long video passes such a clip of the feed over and blurs nothing there; a reel, which never shows the sides, may still take it. Letters of another colour in a corner are not found.
 
 **The desk** was looked at in Chrome at the size of a computer and of a phone: empty, working, finished, failed, a list of films, night and day; that was before the last changes of its start page. No real phone was used.
 

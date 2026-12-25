@@ -2,7 +2,7 @@ import { ALL_FORMATS, BlobSource, Input, VideoSampleSink } from 'mediabunny';
 import { countLight, gradeOf } from '../grade';
 import { blackBorders, greyOf } from './borders';
 import type { Area } from './events';
-import { covering, createNames, LOOKS_A_PIECE, momentsOf, WINDOW, windowOf, windowsOf, type Names, type NamesMessage } from './names';
+import { createNames, LOOKS_A_PIECE, momentsOf, WINDOW, windowOf, windowsOf, type Names, type NamesMessage } from './names';
 import type { Range } from './shots';
 
 /** The whole recording, small: enough to see black bars. Three looks at every piece. */
@@ -39,7 +39,7 @@ onmessage = async ({ data: { file, pieces, wide } }: MessageEvent<{ file: File; 
         for (const [i, { start }] of order.entries()) { const all = new Uint32Array(256); for (let n = from * 256; n < to * 256; n++) all[n % 256] += counts[i][n]; const grade = gradeOf(all); if (grade) light.push({ start, grade }); }
       }
     }
-    const { top, bottom } = blackBorders(looks, WHOLE.width, WHOLE.height), found = names.finish({ top, bottom }), whole = (list?: Area[]) => list?.map(({ left, right, ...rest }) => { const n = Math.floor(left / 2), { x, width: wide } = places[n], at = (v: number) => (x + (v - n * 2) * wide) / width; return { left: at(left), right: at(right), ...rest }; }), stays = whole(found.stays), covers = whole(found.covers);
-    post({ names: covering({ ...found, ...(stays ? { stays } : {}), ...(covers ? { covers } : {}), ...(!wide && (top || bottom) ? { bars: { top, bottom } } : {}), ...(light.length ? { light } : {}) }) });
+    const { top, bottom } = blackBorders(looks, WHOLE.width, WHOLE.height), found = names.finish({ top, bottom }), whole = (list?: Area[]) => list?.map(({ left, right, ...rest }) => { const n = Math.floor(left / 2), { x, width: wide } = places[n], at = (v: number) => (x + (v - n * 2) * wide) / width; return { left: at(left), right: at(right), ...rest }; }), stays = whole(found.stays);
+    post({ names: { ...found, ...(stays ? { stays } : {}), ...(!wide && (top || bottom) ? { bars: found.bars ?? { top, bottom } } : {}), ...(light.length ? { light } : {}) } });
   } catch (error) { post({ problem: error instanceof Error ? error.message : String(error) }); } finally { input.dispose(); }
 };

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STATUS_LINE } from '../src/auto/borders';
 import { chooseLook } from '../src/auto/layout';
-import { CLEAN, covering, createNames, LOOKS_A_PIECE, momentsOf, nameless, WINDOW, windowOf, windowsOf, type Bars, type Names } from '../src/auto/names';
+import { CLEAN, createNames, LOOKS_A_PIECE, momentsOf, nameless, WINDOW, windowOf, windowsOf, type Bars, type Names } from '../src/auto/names';
 import { crisp } from '../src/auto/runner';
 import { drawNativeFrame, validateNativeGeometry } from '../src/native-video-quality';
 import { MAX_CUT, pictureClip, pictureStyle, pictureWindow } from '../src/picture';
@@ -114,6 +114,9 @@ test('a wide picture is looked at next to the middle as well', () => {
   // The green sign of a way out with its number hangs on the compass. While nobody turns it stands still, in one piece or in most of them.
   const exit: Sign = { left: .35, right: .4, top: 6.7, bottom: 11.3, colour: [60, 210, 90], step: 4 };
   assert.equal(wide([], [], [{ ...exit, pieces: [1, 2, 4, 5] }]).cut, 0);
+  // A name at the very top, in the place of the compass, is there in most of the pieces. The compass keeps still where nobody turns, and that is hardly ever twice in the same direction.
+  near(wide([], [], [{ left: .26, right: .74, top: 1.5, bottom: 5.5 }]).cut, .058); near(wide([], [], [{ left: .26, right: .74, top: 1.5, bottom: 5.5, pieces: [0, 1, 3, 4] }]).cut, .058);
+  assert.equal(wide([], [], [{ left: .26, right: .74, top: 1.5, bottom: 5.5, pieces: [0, 3] }]).cut, 0);
   // Somebody's name is there again and again. What a single piece has is only passed on: the game writes messages there too.
   const channel: Sign = { left: .1, right: .9, top: 9, bottom: 12 };
   near(wide([], [], [{ ...channel, pieces: [1, 4] }]).cut, .123);
@@ -132,20 +135,22 @@ test('in a wide picture with black bars a name is cut away only as far as the lo
   // A phone shows less of the width, and its reel may lose more.
   near(looks([{ ...name, top: 22, bottom: 25.2 }], 6, LOOKS_A_PIECE, [], bars).cut, .255);
 });
-test('green lines of a cheat in a lower corner are found and covered, anywhere else they count as a foreign name', () => {
+test('a button of the game is no logo when the game is small between high black bars', () => {
+  // A square video with a wide game in it: the lines of a button are as thick as in a full picture, so it is far denser.
+  const bars = { top: .275, bottom: .275 }, button: Sign[] = [{ left: .4, right: .6, top: 57.6, bottom: 61, frame: true }, { left: .44, right: .56, top: 58.4, bottom: 60.2, frame: true }];
+  for (const windows of [[], [[], []]]) assert.equal(looks(button, 6, LOOKS_A_PIECE, windows, bars).left, false);
+  // Large letters at the same place are.
+  assert.equal(looks([{ left: .3, right: .7, top: 57.6, bottom: 62.5, step: 4 }], 6, LOOKS_A_PIECE, [], bars).left, true);
+});
+test('green lines of another cheat make the clip go out, in a lower corner as well', () => {
   const green = { colour: [40, 240, 60] as [number, number, number], step: 4 }, status: Sign = { ...green, left: .05, right: .45, top: 88, bottom: 90.5 }, expiry: Sign = { ...green, left: .05, right: .6, top: 92.6, bottom: 95 };
   const wide = (left: readonly Sign[], middle: readonly Sign[] = []) => looks(middle, 6, LOOKS_A_PIECE, [left, []]), found = wide([status, expiry, { ...status, top: 84, bottom: 86.5, pieces: [2] }]);
-  // The left window begins at 2. Its shares become those of the recording in the worker, here a window is a quarter of it.
-  assert.ok(found.covers!.length >= 13 && found.covers!.every(c => c.left >= 2.04 && c.right < 2.62)); assert.equal(found.left, false);
-  const { covers, left } = covering({ ...found, covers: found.covers!.map(c => ({ ...c, left: (c.left - 2) / 4 + .1, right: (c.right - 2) / 4 + .1 })) });
-  assert.equal(left, false); assert.equal(covers!.length, 1, 'the place it jumped to is in the same box'); near(covers![0].left, .1); near(covers![0].top, .824); near(covers![0].right, .262); near(covers![0].bottom, .966);
+  // A phone never shows the side, so the clip stays good for a reel. The left window begins at 2, and the place the line jumped to is in the same box.
+  assert.deepEqual([found.left, found.beside, found.stays?.length], [true, true, 1]); for (const [side, at] of [['left', 2.05], ['top', .84], ['bottom', .95]] as const) assert.ok(Math.abs(found.stays![0][side] - at) < .02, `${side} ${found.stays![0][side]}`);
+  const seen = wide([], [{ ...status, top: 70, bottom: 72.5 }]); assert.deepEqual([seen.left, seen.beside], [true, undefined], 'in the middle a phone shows it too');
   // Not in most of the pieces, white like the texts of the game, a badge, or in the strip that is cut away: nothing to do.
-  for (const sign of [{ ...status, pieces: [1, 3] }, { ...status, colour: [235, 235, 235] }, { ...status, colour: [235, 190, 40] }, { ...status, right: .12 }, { ...status, top: 96.5, bottom: 98.5 }] as Sign[]) assert.equal(wide([sign]).covers, undefined);
-  // Under the crosshair a box would hide the weapon, and in the short video there is no other place.
-  assert.deepEqual(covering({ ...CLEAN, covers: [{ left: .45, right: .56, top: .7, bottom: .72 }] }), { cut: 0, left: true }); assert.deepEqual(covering(CLEAN), CLEAN);
+  for (const sign of [{ ...status, pieces: [1, 3] }, { ...status, colour: [235, 235, 235] }, { ...status, colour: [235, 190, 40] }, { ...status, right: .12 }, { ...status, top: 96.5, bottom: 98.5 }] as Sign[]) assert.equal(wide([sign]).left, false);
   assert.equal(looks([{ ...status, top: 70, bottom: 72.5 }]).left, true); assert.equal(looks([{ ...status, top: 95.5, bottom: 97.5 }]).left, false);
-  // What was found by its size and is covered now is no reason to pass a recording over.
-  const box = { left: .1, right: .25, top: .8, bottom: .9 }; assert.equal(covering({ cut: 0, left: true, stays: [box], covers: [box] }).left, false); assert.equal(covering({ cut: 0, left: true, stays: [{ ...box, top: .5, bottom: .6 }], covers: [box] }).left, true);
 });
 test('only the part that will be seen is looked at, nine times a piece', () => {
   assert.deepEqual(windowOf(1600, 720), { x: (1600 - 405) / 2, width: 405 });

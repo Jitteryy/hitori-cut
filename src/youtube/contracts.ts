@@ -71,7 +71,7 @@ export type YouTubeProject = {
   trims?: Record<string, number>;
   /** Where somebody's words stay in the picture of a recording, by its id, as shares of it. Accents keep away from them. */
   marks?: Record<string, Area[]>;
-  /** Small lines of another cheat in a corner of a recording, as shares of it: they are blurred all the time. Somebody's subtitles are, while they are there. */
+  /** Somebody's subtitles in a recording, as shares of it: they are blurred while they are there. */
   covers?: Record<string, Veil[]>;
   narration: Narration[];
   cards: Card[]; cues: Cue[]; chapters: Chapter[];

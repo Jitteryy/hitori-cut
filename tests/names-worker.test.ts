@@ -19,9 +19,9 @@ async function recording(seconds: number): Promise<File> {
 }
 /** Black bars above and below a world that moves, and somebody's name that stays. Its heights are shares of the game. */
 type Box = { left: number; right: number; top: number; bottom: number };
-type Scene = { bars: Bars; name?: Box; /** What the game itself writes, in some of the pieces only. */ own?: (Box & { only?: number[] })[]; /** Its map: a thin frame. */ map?: Box; /** A bright one, against which the bar has a hard edge. */ sky?: boolean };
+type Scene = { bars: Bars; name?: Box; /** Another one, in the lower bar. */ call?: Box; /** What the game itself writes, in some of the pieces only. */ own?: (Box & { only?: number[] })[]; /** Its map: a thin frame. */ map?: Box; /** A bright one, against which the bar has a hard edge. */ sky?: boolean };
 /** The real thread on a page whose canvas draws this scene. */
-async function looked(file: File, { bars, name, own = [], map, sky }: Scene, wide: boolean): Promise<{ names: Names; first: NamesMessage }> {
+async function looked(file: File, { bars, name, call, own = [], map, sky }: Scene, wide: boolean): Promise<{ names: Names; first: NamesMessage }> {
   const g = globalThis as Record<string, unknown>, before = [g.self, g.OffscreenCanvas, g.VideoFrame, g.onmessage, g.OffscreenCanvasRenderingContext2D], said: NamesMessage[] = [];
   g.self = { postMessage: (m: NamesMessage) => { said.push(m); } }; g.onmessage = null;
   g.VideoFrame = class { timestamp: number; constructor(_: unknown, { timestamp }: { timestamp: number }) { this.timestamp = timestamp; } close() {} };
@@ -32,8 +32,8 @@ async function looked(file: File, { bars, name, own = [], map, sky }: Scene, wid
     getImageData(_x: number, _y: number, width: number, height: number) {
       const { t, x, y, w, h } = this.shown, data = new Uint8ClampedArray(width * height * 4).fill(255), us = Array.from({ length: width }, (_, i) => x + (i + .5) / width * w), across = us.map(u => 110 + 50 * Math.sin((u * 1067 + t * 37) / 9));
       for (let j = 0, at = 0; j < height; j++) {
-        const v = y + (j + .5) / height * h, row = (v - bars.top) / (1 - bars.top - bars.bottom), down = 40 * Math.cos((v * 624 + t * 23) / 7), named = name && row > name.top && row < name.bottom && Math.floor(v * 480) % 5 !== 4, lines = own.filter(o => row > o.top && row < o.bottom && Math.floor(v * 480) % 5 !== 4 && (!o.only || o.only.includes(Math.floor((t - 1) / 4)))), rim = map && row > map.top && row < map.bottom && Math.min(row - map.top, map.bottom - row) < .006;
-        for (let i = 0; i < width; i++, at += 4) { const lit = named && us[i] > name.left && us[i] < name.right && Math.floor(us[i] * 1067) % 6 < 3, framed = map && us[i] > map.left && us[i] < map.right && (rim || row > map.top && row < map.bottom && Math.min(us[i] - map.left, map.right - us[i]) < .0025), value = row < 0 || row > 1 ? 0 : framed || lines.some(o => us[i] > o.left && us[i] < o.right && Math.floor(us[i] * 1067) % 6 < 3) ? 30 : sky && row < .3 ? 205 + across[i] / 20 : across[i] + down; data[at] = lit ? 225 : value; data[at + 1] = lit ? 25 : value; data[at + 2] = lit ? 30 : value * .9; }
+        const v = y + (j + .5) / height * h, row = (v - bars.top) / (1 - bars.top - bars.bottom), down = 40 * Math.cos((v * 624 + t * 23) / 7), named = [name, call].find(n => n && row > n.top && row < n.bottom && Math.floor(v * 480) % 5 !== 4), lines = own.filter(o => row > o.top && row < o.bottom && Math.floor(v * 480) % 5 !== 4 && (!o.only || o.only.includes(Math.floor((t - 1) / 4)))), rim = map && row > map.top && row < map.bottom && Math.min(row - map.top, map.bottom - row) < .006;
+        for (let i = 0; i < width; i++, at += 4) { const lit = named && us[i] > named.left && us[i] < named.right && Math.floor(us[i] * 1067) % 6 < 3, framed = map && us[i] > map.left && us[i] < map.right && (rim || row > map.top && row < map.bottom && Math.min(us[i] - map.left, map.right - us[i]) < .0025), value = row < 0 || row > 1 ? 0 : framed || lines.some(o => us[i] > o.left && us[i] < o.right && Math.floor(us[i] * 1067) % 6 < 3) ? 30 : sky && row < .3 ? 205 + across[i] / 20 : across[i] + down; data[at] = lit ? 225 : value; data[at + 1] = lit ? 25 : value; data[at + 2] = lit ? 30 : value * .9; }
       }
       return { data };
     }
@@ -62,6 +62,13 @@ const own = [{ left: .02, right: .17, top: 0, bottom: .05 }, { left: .42, right:
 test('the map and the counter of kills right under a black bar are no name', async () => {
   const file = await recording(17), bars = { top: .1, bottom: .1 }, clean = { cut: 0, left: false };
   for (const wide of [true, false]) for (const sky of [true, false]) { const { cut, left, lone = 0 } = (await looked(file, { bars, own, map, sky }, wide)).names; assert.deepEqual({ cut, left, lone }, { ...clean, lone: 0 }, `${wide ? 'long' : 'short'}${sky ? ', bright sky' : ''}`); }
+});
+test('words in both black bars, or beside the middle in one of them, go with the bars', async () => {
+  const file = await recording(17), bars = { top: .125, bottom: .125 }, inBar = (top: number, bottom: number, left = .39, right = .53) => ({ left, right, top: (top - .125) / .75, bottom: (bottom - .125) / .75 }), call = inBar(.91, .95);
+  for (const wide of [true, false]) { const { names } = await looked(file, { bars, name: inBar(.05, .085), call, own, map, sky: wide }, wide); near(names.cut, .127); assert.equal(names.left, false); if (!wide) { near(names.bars!.top, .127); near(names.bars!.bottom, .127); } }
+  // In a reel nobody sees the corner, but a strip of the bar would stay above the picture. The words below alone go with their bar as well.
+  const corner = (await looked(file, { bars, name: inBar(.05, .085, .02, .2), own, map, sky: true }, false)).names; near(corner.cut, .127); near(corner.bars!.top, .127);
+  const below = (await looked(file, { bars, call, own, map }, false)).names; assert.equal(below.cut, 0); near(below.bars!.bottom, .127); near(below.bars!.top, .127);
 });
 test('black bars do not change the light of a scene', async () => {
   const file = await recording(17), light = async (high: number) => (await looked(file, { bars: { top: high, bottom: high } }, false)).names.light!.map(l => l.grade), full = await light(0), barred = await light(.15);

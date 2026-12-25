@@ -1,4 +1,5 @@
 import type { Input, InputVideoTrack, VideoSample, VideoSampleSink } from 'mediabunny';
+import type { Area } from '../auto/events';
 import { blackBorders, greyOf } from '../auto/borders';
 import type { Guns } from '../auto/sound/reel-sound';
 import { chooseEncoder } from '../native-video-quality';
@@ -138,7 +139,8 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
   const mixer = await openMixer(project, places, game, files.speech, song, songTrack ? await songInput!.computeDuration([songTrack]) : 0,
     share => tell(.01 + (HEARD - .01) * share, 'Слушаю звук и выравниваю громкость'));
 
-  const seenAs = new Map([...footage].map(([id, { width: w, height: h }]) => [id, { framing: framings.get(id)!, marks: (project.marks?.[id] ?? []).map(({ left, top, right, bottom }) => ({ left: left * w, right: right * w, top: top * h, bottom: bottom * h })) }]));
+  const pixels = (id: string, list: readonly Area[] = []) => { const { width: w, height: h } = footage.get(id)!; return list.map(({ left, top, right, bottom }) => ({ left: left * w, right: right * w, top: top * h, bottom: bottom * h })); };
+  const seenAs = new Map([...footage.keys()].map(id => [id, { framing: framings.get(id)!, marks: pixels(id, project.marks?.[id]) }])), covers = new Map([...footage.keys()].map(id => [id, pixels(id, project.covers?.[id])]));
   const painter = await openPainter(project, places, card => wordsUnder(card, places, width, height, seenAs)), camera = createCamera(width, height), canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d', { alpha: false })!;
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   const effects = montageOf(project, places), extras = effects.length ? createEffectPainter(effects, width, height) : null;
@@ -185,13 +187,13 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
   };
   let drawn: VideoSample | undefined, drawnKey = '', told = 0;
   for (const [index, spot] of places.entries()) {
-    const { shot, first, frames } = spot, framing = framings.get(shot.sourceId)!, next = runs.indexOf(runs[index] + 1);
+    const { shot, first, frames } = spot, framing = framings.get(shot.sourceId)!, hidden = covers.get(shot.sourceId)!, next = runs.indexOf(runs[index] + 1);
     if (index && runs[index] !== runs[index - 1]) { await reels.get(runs[index - 1])?.close(); reels.delete(runs[index - 1]); drawn = undefined; }
     for (let n = first; n < first + frames; n++) {
       const time = n / fps, sample = await reel(index).at(sourceTime(spot, time) + leads[index]), eye = cameraAt(places, index, time), push = extraCameraAt(effects, time, width / height), grade = gradeAt(effects, time);
       const key = `${eye.scale.toFixed(5)} ${eye.x} ${eye.y} ${painter.key(time)}${extras ? ` ${Object.values(push).map(v => v.toFixed(5))} ${Object.values(grade).map(v => v.toFixed(3))} ${extras.key(time)}` : ''}`;
       if (sample !== drawn || key !== drawnKey) {
-        if (extras) extras.picture(ctx, push, grade, to => camera.draw(to as OffscreenCanvasRenderingContext2D, sample, framing, eye)); else camera.draw(ctx, sample, framing, eye);
+        if (extras) extras.picture(ctx, push, grade, to => camera.draw(to as OffscreenCanvasRenderingContext2D, sample, framing, eye, hidden)); else camera.draw(ctx, sample, framing, eye, hidden);
         // The counter, the cards and the channel lie on top: rays and cinema bars would darken or cut them.
         extras?.draw(ctx, time); painter.draw(ctx, time); drawn = sample; drawnKey = key;
       }

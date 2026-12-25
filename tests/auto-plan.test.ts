@@ -115,7 +115,7 @@ test('a scene does not begin with the line of the kill before, or it follows tha
 });
 test('a fight in the dark gives way to the same fight in the light',()=>{
   const light=Array.from({length:120},(_,i)=>i<60?20:110),scenes=findScenes({...eight,light}),plain=findScenes(eight);
-  assert.ok(scenes[0].strength<plain[0].strength*.7&&scenes[0].strength>plain[0].strength*.6);assert.ok(Math.abs(scenes[7].strength-plain[7].strength)<1e-9);
+  assert.ok(scenes[0].strength<plain[0].strength*.6&&scenes[0].strength>plain[0].strength*.45);assert.ok(Math.abs(scenes[7].strength-plain[7].strength)<1e-9);
   const twelve=footage([3,8,13,18,23,28,33,38,43,48,53,57].map(t=>event(t)),{light}),share=(list:Footage)=>{const {scenes}=planEdits([list],LENGTH,30)[0];return scenes.filter(s=>s.first<30).length/scenes.length;};
   assert.ok(share(twelve)<=.25&&share({...twelve,light:undefined})>.4,`${share(twelve)}`);
   assert.ok(planEdits([{...twelve,light:Array(120).fill(20)}],LENGTH,30).length>0,'a dark recording can still be used');

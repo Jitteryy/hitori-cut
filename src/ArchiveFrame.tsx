@@ -41,8 +41,8 @@ async function frame(id: string, signal: AbortSignal) {
   try {
     await next('loadeddata', () => { video.src = url; });
     if (signal.aborted || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
-    // The very first frame is often black or a half-shown title.
-    if (video.duration > 2) await next('seeked', () => { video.currentTime = Math.min(1.5, video.duration / 4); });
+    // The very first frame is often black or a half-shown title, and without a seek the browser may not draw at all.
+    await next('seeked', () => { video.currentTime = Math.min(1.5, video.duration / 4); });
     if (signal.aborted || video.readyState < 2) return;
     const canvas = document.createElement('canvas');
     const scale = Math.min(1, 640 / video.videoWidth, 640 / video.videoHeight);

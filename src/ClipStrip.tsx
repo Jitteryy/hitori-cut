@@ -28,12 +28,12 @@ export function ClipStrip({slots,place,name,note,numbered,go,kills,disabled,onPi
     const list=row.current,now=list?.querySelector<HTMLElement>('[aria-current]')?.parentElement;
     if(!list||!now)return;
     // The clip before stays in sight: it can be called back.
-    const left=now.offsetLeft-(place?now.offsetWidth+14:0);
+    const left=now.offsetLeft-14-(place?now.offsetWidth+6:0);
     list.scrollTo({left,behavior:first.current||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});first.current=false;
   },[key,place,from]);
   return <div className="feed-strip">
     <div className="strip-name"><h2>{name}</h2><span>{note}</span></div>
-    <ul ref={row} aria-label="Ролики по порядку">{slots.slice(from,place+AFTER).map((slot,i)=>{
+    <ul ref={row} aria-label="Ролики по порядку">{!slots.length&&Array.from({length:16},(_,i)=><li className="strip-none" key={i}/>)}{slots.slice(from,place+AFTER).map((slot,i)=>{
       const at=from+i,{clip}=slot,count=kills(clip);
       return <li key={slot.key}><button type="button" disabled={disabled} data-past={at<place||undefined} aria-current={at===place||undefined} title={clip.title}
         aria-label={`Ролик ${at+1}, ${clock(clip.duration)}${count?`, киллов: ${count}`:''}`} onClick={()=>onPick(at)}>

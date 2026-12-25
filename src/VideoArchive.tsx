@@ -30,12 +30,30 @@ function bytes(n: number) {
 }
 function detail(e: unknown) { return e instanceof Error ? e.message : String(e); }
 
+/** The length of the video under the picture, to seek in it. It moves without renders. */
+function Scrub({video, length}: {video: HTMLVideoElement | null; length: number}) {
+  const track = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const input = track.current;
+    if (!video || !input) return;
+    let frame = 0;
+    const draw = () => { input.value = String(video.currentTime); input.style.setProperty('--v', `${Math.min(100, 100 * video.currentTime / length)}%`); };
+    const run = () => { draw(); frame = requestAnimationFrame(run); }, rest = () => { cancelAnimationFrame(frame); draw(); };
+    const listen = new AbortController(), {signal} = listen;
+    video.addEventListener('playing', () => { cancelAnimationFrame(frame); run(); }, {signal}); video.addEventListener('pause', rest, {signal}); video.addEventListener('seeked', draw, {signal});
+    video.addEventListener('timeupdate', () => input.setAttribute('aria-valuetext', `${timecode(video.currentTime, false)} из ${timecode(length, false)}`), {signal});
+    draw(); if (!video.paused) run();
+    return () => { listen.abort(); cancelAnimationFrame(frame); };
+  }, [video, length]);
+  return <input ref={track} className="archive-scrub" type="range" min={0} max={length} step={.05} defaultValue={0} aria-label="Перемотка" onChange={event => { if (video) video.currentTime = Number(event.target.value); }}/>;
+}
+
 export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}: Props) {
   const [sort, setSort] = useState('new');
   const [length, setLength] = useState('all');
   const [dragging, setDragging] = useState(false);
   const alert = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null), confirm = useRef<HTMLDialogElement>(null);
-  const playback = useRef<HTMLVideoElement>(null);
+  const [player, setPlayer] = useState<HTMLVideoElement | null>(null);
   const [doomed, setDoomed] = useState<ArchivedVideo | null>(null), [shapes, setShapes] = useState<Record<string, number>>({});
   const [items, setItems] = useState<ArchivedVideo[] | null>(null);
   const [operation, setOperation] = useState('Открываю видео…');
@@ -48,6 +66,12 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
 
   useEffect(() => { if (error) alert.current?.scrollIntoView({block:'nearest'}); }, [error]);
   useEffect(() => { if (doomed) confirm.current?.showModal(); }, [doomed]);
+  // Not at once: when the length becomes known, the player shows its keys as in a pause.
+  useEffect(() => {
+    const start = () => void player?.play().catch(() => { /* The player waits for a press. */ });
+    if (player && player.readyState > 1) start(); else player?.addEventListener('loadeddata', start, {once: true});
+    return () => player?.removeEventListener('loadeddata', start);
+  }, [player]);
   // The sheet becomes narrower when the player opens. The chosen frame must not leave the sight.
   useEffect(() => { if (preview) sheet.current?.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'}); }, [preview?.id]);
   useEffect(() => {
@@ -120,7 +144,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
     });
   }
   function edit(item: ArchivedVideo) {
-    playback.current?.pause();
+    player?.pause();
     void run('Открываю в редакторе…', async signal => {
       const blob = await loadVideo(item.id);
       if (!signal.aborted) await onUseInEditor(new File([blob], item.name, {type: blob.type, lastModified: item.savedAt}));
@@ -186,7 +210,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
         {!visible.length && <div className="archive-none"><p>Видео такой длины нет.</p><button type="button" className="text-button" onClick={() => setLength('all')}>Показать все</button></div>}
         <ul className="archive-list">{visible.map(item => {
           const shape = shapes[item.id] ?? guess(item), open = preview?.id === item.id;
-          return <li key={item.id} data-wide={shape > 1.2 || undefined} data-loose={Math.abs(shape / (shape > 1.2 ? 16 / 9 : 9 / 16) - 1) > .08 || undefined}>
+          return <li key={item.id} data-wide={shape > 1.2 || undefined} data-loose={Math.abs(shape / (shape > 1.2 ? 16 / 9 : 9 / 16) - 1) > .26 || undefined}>
             <div className="archive-screen">
               <button type="button" className="archive-play" disabled={locked} aria-current={open || undefined} aria-label={`${open ? 'Закрыть' : 'Смотреть'}: ${item.name}`} onClick={() => play(item)}>
                 <ArchiveFrame id={item.id} onShape={value => setShapes(old => old[item.id] === value ? old : {...old, [item.id]: value})}/>
@@ -208,7 +232,7 @@ export default function VideoArchive({onBusyChange, onUseInEditor, onOpenEditor}
     </div>
     {shown && preview && <aside className="archive-viewer" aria-label="Просмотр">
       <header><h2 title={shown.name}>{title(shown.name)}</h2><button type="button" className="icon-button" title="Закрыть (Esc)" aria-label={`Закрыть: ${shown.name}`} onClick={closePreview}><Glyph name="x"/></button></header>
-      <Monitor id={shown.id} url={preview.url} label={shown.name} onVideo={video => { playback.current = video; void video?.play().catch(() => { /* The player waits for a press. */ }); }}/>
+      <Monitor id={shown.id} url={preview.url} label={shown.name} onVideo={setPlayer}><Scrub video={player} length={shown.duration}/></Monitor>
       <footer>
         <p><time dateTime={new Date(shown.savedAt).toISOString()}>{date.format(shown.savedAt)}</time>, {bytes(shown.size)}</p>
         <div><button type="button" className="btn solid" disabled={locked} onClick={() => download(shown)}><Glyph name="download-simple"/>Скачать</button>

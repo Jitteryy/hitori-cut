@@ -23,8 +23,12 @@
 
 .archive-viewer{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);width:clamp(380px,40vw,760px);min-height:0;border-left:1px solid var(--edge);animation:fade var(--quick)}
 .archive-viewer>header{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:48px;padding:8px 10px 8px var(--s4);border-bottom:1px solid var(--edge)}.archive-viewer h2{overflow:hidden;font-size:var(--f3);font-weight:600;letter-spacing:0;text-overflow:ellipsis;white-space:nowrap}
+.archive-viewer .monitor-view{grid-template-rows:minmax(0,1fr) 20px;row-gap:8px}.archive-viewer .monitor-failed{grid-area:1/1}.archive-scrub{align-self:end}.archive-viewer .monitor:fullscreen .archive-scrub{width:calc(100% - 28px)}
+.archive-viewer .level,.archive-scrub{--lift:var(--edge-strong)}
+/* There are no kills here to jump between, the length above does the same. */
+.archive-viewer .transport-keys .icon-button:not(.play){display:none}
 .archive-viewer>footer{display:grid;gap:var(--s3);padding:var(--s3) var(--s4) var(--s4);border-top:1px solid var(--edge)}.archive-viewer>footer p{color:var(--text-2);font-size:13px}.archive-viewer>footer div{display:flex;align-items:center;gap:var(--s2)}.archive-viewer>footer .btn{flex:1}
-.archive-confirm>div{display:grid;gap:var(--s3);width:min(400px,100%);padding:20px}.archive-confirm h2{overflow-wrap:anywhere}.archive-confirm p{color:var(--text-2);font-size:13px}.archive-confirm>div>div{display:flex;justify-content:flex-end;gap:var(--s2);margin-top:var(--s1)}
+.archive-confirm>div{display:grid;gap:var(--s3);width:min(400px,calc(100vw - 32px));padding:20px}.archive-confirm h2{overflow-wrap:anywhere}.archive-confirm p{color:var(--text-2);font-size:13px}.archive-confirm>div>div{display:flex;justify-content:flex-end;gap:var(--s2);margin-top:var(--s1)}
 
 @media(hover:none){.archive-quick{display:none}}
 @media(max-width:860px){

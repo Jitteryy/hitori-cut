@@ -193,7 +193,7 @@ export default function KuaishouPanel({active=true,onAuto,onUseInEditor,onBusyCh
       if(!mounted.current)return;
       if(abort.signal.aborted){setProgress(0);setStatus(`Остановлено. Готовых файлов: ${finished}.`);}
       else if(finished){setProgress(1);setStatus(failures.length?`Сохранено ${finished} из ${links.length}. Проверь предупреждения.`:`Готово: ${finished} из ${links.length}.`);}
-      else{setProgress(0);setStatus('Видео не получено. Причина ниже.');}
+      else{setProgress(0);setStatus('Не получилось загрузить.');}
       if(failures.length)setError(failures.join('\n'));
     }finally{finish();}
   }

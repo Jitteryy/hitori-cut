@@ -8,11 +8,11 @@ permissions:
 jobs:
   say:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [0,1,2,3,4,5]
+        part: [0]
     steps:
       - uses: actions/checkout@v4
       - env:

@@ -212,17 +212,35 @@ test('job response validates opaque ids and display-only fields',()=>{
   for(const raw of [null,[],{id:'a'.repeat(32),state:['ready'],progress:1,message:'ok'},{id:'../secret',state:'ready',progress:1,message:'ok'},{id:'x'.repeat(32),state:'ready',progress:NaN,message:'ok'}])assert.throws(()=>parseImportJob(raw));
 });
 // The feed button: a tiny stand-in for the browser's metadata reader, everything else is real.
-function fakeVideoElement(duration:number){
+function fakeVideoElement(duration:number,width=1280){
   const original=(globalThis as {document?:unknown}).document;
   (globalThis as {document?:unknown}).document={createElement(){
     const handlers=new Map<string,()=>void>();
-    return {duration,videoWidth:1280,videoHeight:720,preload:'',src:'',pause(){},removeAttribute(){},
+    return {duration,videoWidth:width,videoHeight:720,preload:'',src:'',pause(){},removeAttribute(){},
       addEventListener(name:string,run:()=>void){handlers.set(name,run);},removeEventListener(name:string){handlers.delete(name);},
       load(){queueMicrotask(()=>handlers.get('loadedmetadata')?.());}};
   }};
   return ()=>{(globalThis as {document?:unknown}).document=original;};
 }
 const clip={url:'https://www.kuaishou.com/short-video/3xabcdefghijklm',preview:'https://cdn.kwimgs.com/upic/2026/a.mp4'};
+test('a clip that this browser cannot show is explained in Russian, and a stop during that check stays a stop',async()=>{
+  const original=globalThis.fetch,restore=fakeVideoElement(21,0),{data,job}=transferFixture();let limit=false;
+  globalThis.fetch=async(_input,init)=>{
+    if(init?.method==='DELETE')return new Response(null,{status:204});
+    if(init?.method==='POST')return limit?Response.json({error:'Лимит'},{status:429}):Response.json(job);
+    return new Response(data,{headers:{'Content-Length':'24'}});
+  };
+  try{
+    // Without a direct address the importer brings the file. With one the direct copy comes and the importer may refuse.
+    for(const item of [{url:clip.url},clip]){
+      limit=item===clip;
+      await assert.rejects(importClip(item,new AbortController().signal,()=>{}),/Браузер не смог открыть видео этого ролика/);
+      const stop=new AbortController(),page=(globalThis as unknown as {document:{createElement():unknown}}).document,create=page.createElement;
+      page.createElement=()=>{stop.abort();return create();};
+      await assert.rejects(importClip(item,stop.signal,()=>{}),{name:'AbortError'});page.createElement=create;
+    }
+  }finally{globalThis.fetch=original;restore();}
+});
 test('the feed button takes the file that is already playing and asks the importer only when that fails',async()=>{
   const original=globalThis.fetch,restore=fakeVideoElement(21),{data,job}=transferFixture();
   try{

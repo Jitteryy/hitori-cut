@@ -1,6 +1,6 @@
 import {IMPORT_API} from './import-contracts';
 import type {ImportJob} from './import-contracts';
-import {getVideoMetadata} from './analyze';
+import {getVideoMetadata as readVideoMetadata} from './analyze';
 const SHARE_HOSTS=new Set(['www.kuaishou.com','kuaishou.com','v.kuaishou.com','m.gifshow.com','v.m.chenzhongtech.com']);
 export const MAX_IMPORT_BYTES=250*1024**2;
 export function extractKuaishouLinks(text:string):string[]{
@@ -105,6 +105,11 @@ async function downloadJobFile(job:ImportJob,signal:AbortSignal,onProgress:(job:
     }
   }
   throw new Error('Не удалось получить файл видео.');
+}
+/** The clip has arrived, but this browser cannot show it (often HEVC). A stop stays a stop. */
+async function getVideoMetadata(file:File,signal:AbortSignal){
+  try{return await readVideoMetadata(file,signal);}
+  catch{signal.throwIfAborted();throw new Error('Браузер не смог открыть видео этого ролика. Возьми другой ролик или открой сайт в свежем Chrome или Edge на компьютере.');}
 }
 export async function importFromKuaishou(url:string,signal:AbortSignal,onProgress:(job:ImportJob)=>void,options:{videoValidation?:'browser'|'caller'}={}):Promise<{file:File;job:ImportJob;metadata?:{duration:number;width:number;height:number}}>{
   if(signal.aborted)throw new DOMException('Отменено','AbortError');

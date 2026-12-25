@@ -455,6 +455,11 @@ test('a chain whose decoder hangs lets go of the button after a stop', async t =
   void w.runner.make(CHOICE, 1); assert.ok(w.runner.get().job, 'the next press works'); w.runner.cancel(); t.mock.timers.tick(8001);
 });
 
+test('a decoder that hangs keeps neither the screen on nor the other tabs waiting after a stop', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); let lit = 0, held = 0;
+  const w = world(plenty(), { scan: () => new Promise(() => {}), awake: () => { lit++; return () => { lit--; }; }, claim: async () => { held++; return () => { held--; }; } }), tick = async () => { for (let i = 0; i < 40; i++) { await Promise.resolve(); t.mock.timers.tick(0); } };
+  for (const many of [0, 1] as const) { void w.runner.make(CHOICE, many); for (let i = 0; i < 20 && w.runner.get().job?.stage !== 'scan'; i++) await tick(); assert.ok(lit > 0 && held === 1); w.runner.cancel(); t.mock.timers.tick(8001); await tick(); assert.deepEqual([lit, held], [0, 0]); }
+});
 test('a night without a connection does not end a chain, a connection that never comes back does', async () => {
   let lost = 5; const pauses: number[] = [], clips = plenty(), library = async () => { if (lost-- > 0) throw new TypeError('network'); return Object.keys(clips).map(id => clip(id)); };
   const w = world(clips, { library, pause: async ms => { pauses.push(ms); } });

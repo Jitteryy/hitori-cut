@@ -204,6 +204,9 @@ export function createFilmRunner(deps: Deps) {
   let own: Blob | null = null;
   const keep = <T,>(map: Map<string, T>, key: string, value: T, most = 48) => { map.set(key, value); if (map.size > most) map.delete(map.keys().next().value!); return value; };
   const set = (patch: Partial<FilmState>) => { state = { ...state, ...patch }; for (const tell of listeners) tell(); };
+  /** What a job has borrowed: the light of the screen and the lock against other tabs. One that hangs never gives it back by itself. */
+  const borrowed = new Set<() => void>();
+  const borrow = (back?: (() => void) | null): (() => void) => { const give = () => { if (borrowed.delete(give)) back?.(); }; borrowed.add(give); return give; };
   const stopped = () => state.film ? 'Остановлено. Прошлое видео на месте.' : 'Остановлено.';
 
   /** One job at a time on the whole device. A stopped or finished job can no longer change anything. */
@@ -211,14 +214,14 @@ export function createFilmRunner(deps: Deps) {
     if (state.job) return false;
     const other = deps.occupied?.();
     if (other) { set({ problem: { kind: 'busy', text: other, offers: [] }, notice: '' }); return false; }
-    const controller = new AbortController(), id = ++serial, startedAt = deps.now(), dark = deps.awake?.();
+    const controller = new AbortController(), id = ++serial, startedAt = deps.now(), dark = borrow(deps.awake?.());
     current = controller; saving = false;
     // A part that is still running somewhere has nothing to say after the end.
     const live = () => current === controller && !controller.signal.aborted;
     set({ job: { mode, stage: mode === 'feed' ? 'search' : mode === 'files' ? 'scan' : 'voice', note: 'Начинаю…', progress: null, startedAt }, problem: null, notice: '' });
     let free: (() => void) | null = null;
     try {
-      if (deps.claim && !(free = await deps.claim())) throw stop('busy', ELSEWHERE);
+      if (deps.claim) { const lock = await deps.claim(); if (!lock) throw stop('busy', ELSEWHERE); free = borrow(lock); }
       const film = await work(controller.signal, (stage, note, progress = null) => { if (live()) set({ job: { mode, stage, note, progress, startedAt } }); }, startedAt);
       if (id !== serial) { deps.revoke(film.url); return false; }
       set({ job: null, film });
@@ -231,7 +234,7 @@ export function createFilmRunner(deps: Deps) {
       if (problem.kind === 'render' || problem.kind === 'fights') for (const { clip } of ready?.material ?? []) if (clip) unlucky.add(clip.id);
       set({ job: null, problem });
       return false;
-    } finally { free?.(); dark?.(); if (id === serial) current = null; }
+    } finally { free?.(); dark(); if (id === serial) current = null; }
   }
 
   function optionsOf(choice: Choice, tune: Tune | null): StoryOptions {
@@ -558,7 +561,7 @@ export function createFilmRunner(deps: Deps) {
   }
   /** Films one after another. One that failed is tried once more and then replaced by another; three failures in a row end it with their reason. Without a connection it waits longer and longer first. `made` films of the same press were finished before the page was closed. */
   async function several(choice: Choice, of: Count, made = 0): Promise<boolean> {
-    const controller = chained = new AbortController(), { signal } = controller, dark = deps.awake?.();
+    const controller = chained = new AbortController(), { signal } = controller, dark = borrow(deps.awake?.());
     let failed = 0, lost = 0;
     const end = (patch: Partial<FilmState>) => { if (chained === controller) { chained = null; set({ chain: null, ...patch }); } };
     const count = () => `${made} видео`;
@@ -586,7 +589,7 @@ export function createFilmRunner(deps: Deps) {
       }
       end({ notice: `Готово: ${count()}.` });
       return true;
-    } finally { dark?.(); end({}); }
+    } finally { dark(); end({}); }
   }
 
   const free = () => !state.job && !state.chain;
@@ -647,7 +650,7 @@ export function createFilmRunner(deps: Deps) {
       current.abort();
       set({ job: { ...job, note: 'Останавливаю…', progress: null } });
       // A decoder that hangs must not keep the button locked.
-      const timer = setTimeout(() => { if (id === serial && state.job) { const made = state.chain?.made; serial++; current = chained = null; set({ job: null, chain: null, notice: made ? `Остановлено. Готово: ${made} видео.` : stopped() }); } }, 8000);
+      const timer = setTimeout(() => { if (id === serial && state.job) { const made = state.chain?.made; serial++; current = chained = null; for (const give of [...borrowed]) give(); set({ job: null, chain: null, notice: made ? `Остановлено. Готово: ${made} видео.` : stopped() }); } }, 8000);
       (timer as { unref?: () => void }).unref?.();
     },
     dismiss(): void { set({ problem: null, notice: '' }); },

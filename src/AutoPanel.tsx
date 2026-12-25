@@ -14,6 +14,7 @@ import {ReelSound,SoundSettings,TunePrompt,useSoundWork,useVoiceFile} from './Au
 import {addVoices,PickVoices,seconds,Voices} from './AutoVoices';
 import {droppedFiles} from './dropped-files';
 import {elapsedLabel} from './editor-ui';
+import {endurance,useEndurance} from './endurance';
 import {OUTRO_LIMITS} from './outro';
 import {loadSound,type SavedSound} from './sound-library';
 import {saveFolder} from './save-folder';
@@ -24,7 +25,7 @@ import {Monitor} from './ui/Monitor';
 import {InBar} from './ui/Shell';
 import {Tabs} from './ui/Tabs';
 import {Timeline,VideoLane,WaveLane,WordLane,type Row} from './ui/Timeline';
-import {loadVideo} from './video-archive';
+import {openVideo} from './video-archive';
 import './ui/desk.css';
 import './ui/reels.css';
 
@@ -68,7 +69,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
     if(busy)return;
     setOpening(true);
     try{const folder=await saveFolder.state();if(folder&&!folder.ready)await saveFolder.allow();}catch{/* The reels wait on the page then. */}finally{setOpening(false);}
-    setTrouble('');setPast(null);setPage('reel');void runner.series(count);
+    setTrouble('');setPast(null);setPage('reel');void endurance.start({kind:'reel',of:count});
   }
   function pick(files:FileList|File[]|null){
     // The browser empties this very list when the picker is cleared.
@@ -87,12 +88,12 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
   }
   async function watch(record:ReelRecord){
     if(!record.video)return;
-    try{const blob=await loadVideo(record.video);setTrouble('');setPage('reel');setPast({record,url:URL.createObjectURL(blob)});document.getElementById('auto-stage')?.scrollIntoView({block:'nearest'});}
-    catch{setTrouble('Этого ролика больше нет в «Моих видео».');}
+    try{const blob=await openVideo(record.video,saveFolder.allow);setTrouble('');setPage('reel');setPast({record,url:URL.createObjectURL(blob)});document.getElementById('auto-stage')?.scrollIntoView({block:'nearest'});}
+    catch(error){setTrouble(messageOf(error));}
   }
   const narration=useVoiceFile(voice?.soundId),shown=past?{url:past.url,name:past.record.name}:reel;
   if(!ready)return <section className="desk" data-plain aria-labelledby="auto-title" onDragOver={e=>e.preventDefault()} onDrop={drop}>
-    <div className="stage"><Setup kit={kit} lost={lost} blocked={blocked} dropped={adding} onReady={(next,note='')=>{setKit(next);setLost('');setTrouble(note);if(waiting){onWaited();void(waiting.chosen?runner.edit(waiting.chosen):runner.series(count));}}}/></div>
+    <div className="stage"><Setup kit={kit} lost={lost} blocked={blocked} dropped={adding} onReady={(next,note='')=>{setKit(next);setLost('');setTrouble(note);if(waiting){onWaited();void(waiting.chosen?runner.edit(waiting.chosen):endurance.start({kind:'reel',of:count}));}}}/></div>
     <Timeline label="Дорожки будущего ролика" seconds={18} rows={planned(null,kit)}/>
   </section>;
   const recent=[...memory.reels].reverse().filter(r=>r.video||r.folder),sounding=job?.mode==='sound',said=trouble||(work?'':problem?.text??notice),going=series?.running?series:null;
@@ -105,7 +106,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
     <h1 className="sr-only" id="auto-title">Автомонтаж</h1>
     <input ref={picker} type="file" accept="video/*,.mkv" multiple hidden onChange={e=>pick(e.target.files)}/>
     {shown&&(past||!work)&&<InBar side="right">{reel&&!past&&(reel.saved||reel.folder)&&<p className="bar-note"><Glyph name="check" size={15}/><span>{series&&series.made.length>1?`Готово роликов: ${series.made.length}`:`${reel.draft?'Черновик собран':'Собрано'} за ${elapsedLabel(reel.seconds*1000)}`}, {reel.folder?`${series&&series.made.length>1?'лежат':'лежит'} в папке «${reel.folder}»`:`${series&&series.made.length>1?'копии':'копия'} в «Моих видео»`}</span></p>}
-      <a className="btn solid auto-download" href={sounding&&!past?undefined:shown.url} aria-disabled={sounding&&!past||undefined} role="link" download={shown.name}><Icon name="down"/>Скачать MP4</a></InBar>}
+      <a className={`btn auto-download${(past?past.record.folder:reel?.folder)?'':' solid'}`} href={sounding&&!past?undefined:shown.url} aria-disabled={sounding&&!past||undefined} role="link" download={shown.name}><Icon name="down"/>Скачать MP4</a></InBar>}
     <aside className="bin" aria-label="Готовые ролики">
       {shown&&!work&&<div className="bin-make auto-actions">{keys}<div className="bin-more">{howMany}<FolderChoice/></div></div>}
       <div className="bin-title"><h2>Готовые ролики</h2>{going&&going.total!==1?<span>{going.made.length}{going.total?` из ${going.total}`:' в этот раз'}</span>:recent.length>0&&<span>{recent.length}</span>}</div>
@@ -171,7 +172,7 @@ function StillWorking({onBack}:{onBack:()=>void}){
   return job&&<div className="still-working"><span>{series?.running&&series.total!==1?`Собираю ролик ${place(series)}`:'Собираю ролик'}: {stages[job.stage].toLowerCase()}{job.progress!==null&&`, ${Math.round(job.progress*100)}%`}</span><button type="button" className="text-button" onClick={onBack}>К монтажу</button></div>;
 }
 function Working(){
-  const {job,series}=useAuto(),[now,setNow]=useState(Date.now);
+  const {job,series}=useAuto(),{note}=useEndurance(),[now,setNow]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),500);return()=>clearInterval(timer);},[]);
   if(!job)return null;
   const steps=order.filter(s=>job.mode==='auto'||s!=='search'&&(s!=='download'||job.stage==='download')&&(s!=='scan'||job.mode!=='remake')),at=steps.indexOf(job.stage),known=job.progress!==null;
@@ -183,7 +184,7 @@ function Working(){
     <progress className="sr-only" max={1} value={job.progress??undefined} aria-label="Выполнение"/>
     <ol style={{'--v':`${Math.round((job.progress??0)*100)}%`} as CSSProperties}>{steps.map((s,i)=><li key={s} data-state={i<at?'done':i===at?'now':undefined} data-open={i===at&&!known||undefined}><span className="sr-only">{stages[s]}</span></li>)}</ol>
     <footer><span>Прошло {elapsedLabel(now-job.startedAt)}</span><button type="button" className="btn" onClick={runner.cancel}><Icon name="stop" size={15}/>Остановить</button></footer>
-    <small>{series?.running&&series.made.length?`Уже готово: ${series.made.length}. ${series.reused?'Свежие бои в ленте кончились, поэтому беру прошлые: с другими киллами и другой озвучкой.':'Их можно смотреть и скачивать, пока собираются остальные.'}`:'Можно уйти в другой раздел сайта, монтаж продолжится. Саму страницу не закрывай.'}</small>
+    <small>{note||series?.running&&series.room||(series?.running&&series.made.length?`Уже готово: ${series.made.length}. ${series.reused?'Свежие бои в ленте кончились, поэтому беру прошлые: с другими киллами и другой озвучкой.':'Их можно смотреть и скачивать, пока собираются остальные.'}`:'Можно уйти в другой раздел сайта, монтаж продолжится. Окно не закрывай и не сворачивай, иначе ноутбук уснёт.')}</small>
   </div>;
 }
 
@@ -235,7 +236,7 @@ function Setup({kit,lost,blocked,dropped,onReady}:{kit:Kit;lost:string;blocked:b
     <p>{lost||'Это один раз. Дальше только кнопка: бои, выстрелы, музыку и субтитры сайт подберёт сам, а озвучки пойдут по очереди.'}</p>
     <PickVoices work={{...work,run:own.run}} main disabled={blocked}>
       {!work.status&&sounds.length>0&&<div className="chips auto-setup-saved"><small>Уже лежат в этом браузере:</small>{sounds.slice(0,3).map(s=><button type="button" className="chip" key={s.id} disabled={blocked} onClick={()=>saved(s)}>{s.name}, {Math.round(s.duration)} с</button>)}</div>}
-      {!work.status&&<small>Подойдёт файл «Озвучки и музыка для сайта» или обычный MP3. Можно просто перетащить сюда. Всё остаётся в этом браузере.{kit.voices.length===0&&' Если слов к озвучке нет, сайт распознает их сам и один раз загрузит модель речи, 225 МБ.'}</small>}
+      {!work.status&&<small>Подойдёт файл «Озвучки и музыка для сайта» или обычный MP3. Можно просто перетащить сюда. Всё остаётся в этом браузере.{kit.voices.length===0&&' Если слов к озвучке нет, сайт распознает их сам и один раз загрузит модель речи, 225\u00a0МБ.'}</small>}
     </PickVoices>
   </div>;
 }
@@ -284,7 +285,7 @@ function UsedClips(){
     catch(error){setSaid(messageOf(error));}
   }
   return <Fold name="Уже использованные ролики" note={count?String(count):undefined}>
-    <p>{count?`Отмечено: ${count}. Новый монтаж их не берёт.`:'Каждый ролик из ленты идёт в монтаж один раз.'} Если собирал видео в другом браузере, загрузи файл со ссылками, например used-sources.txt.</p>
+    <p>{count?`Отмечено: ${count}. Новый монтаж их не берёт.`:'Каждый ролик из ленты идёт в монтаж один раз.'} Если видео собирались в другом браузере, загрузи файл со ссылками, например used-sources.txt.</p>
     <input ref={input} type="file" hidden accept=".txt,text/plain" onChange={e=>{const file=e.target.files?.[0];e.target.value='';void take(file);}}/>
     <button type="button" className="btn" onClick={()=>input.current?.click()}><Glyph name="upload-simple"/>Загрузить список</button>
     {said&&<p role="status">{said}</p>}
@@ -302,7 +303,7 @@ function Invitation({kit,onChange}:{kit:Kit;onChange:(kit:Kit)=>void}){
       <label className="field"><span>Вопросы над карточкой, каждый раз новый</span><textarea rows={6} spellCheck={false} value={headings} onChange={e=>setHeadings(e.target.value)} onBlur={()=>{const list=parseHeadings(headings);setHeadings(list.join('\n'));save({headings:list});}}/></label>
     </>}
     <label className="field"><span>Подпись для публикации</span><textarea rows={4} maxLength={MAX_POST} spellCheck={false} value={post} onChange={e=>setPost(e.target.value)} onBlur={()=>{const text=post.trim()||DEFAULT_POST;setPost(text);onChange({...kit,post:text});}}/></label>
-    <small>{'{надпись}'} и {'{призыв}'} возьму из ролика.</small>
+    <small>{'{надпись}'} и {'{призыв}'} возьму из ролика, {'{ссылка}'} и {'{вопрос}'} каждый раз новые.</small>
     <div><button type="button" className="text-button" onClick={()=>{setHeadings(DEFAULT_INVITE.headings.join('\n'));setPost(DEFAULT_POST);onChange({...kit,counter:true,invite:DEFAULT_INVITE,post:DEFAULT_POST});}}>Вернуть, как было</button></div>
   </Fold>;
 }

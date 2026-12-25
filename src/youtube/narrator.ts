@@ -4,7 +4,7 @@ import side from './narrator-ids.json';
 /**
  * The recorded narrator. Every saying of bragger.ts was spoken beforehand by a lively voice, chosen out of several takes and brought to one
  * loudness, so a film needs neither the model nor time for it. The sounds lie in public/narrator, one Opus stream after another in files of
- * about a megabyte; a stream is cut out by its bytes and decoded alone, so its first sample is exactly where it was put.
+ * about a megabyte; a stream is asked for and decoded alone, so its first sample is exactly where it was put and a film loads only what it says.
  * Made by scripts/build-narrator.py.
  */
 export const RATE = 48_000;
@@ -31,19 +31,19 @@ export const timesOf = (text: string, times: readonly number[]): Word[] => words
 
 export type NarratorParts = {
   pack(): Promise<NarratorPack>;
-  /** One file of the pack. */
-  load(name: string, signal: AbortSignal): Promise<ArrayBuffer>;
+  /** These bytes of one file of the pack, or the whole file from a server that does not cut. */
+  load(name: string, signal: AbortSignal, from: number, to: number): Promise<ArrayBuffer>;
   /** One Ogg Opus stream as 48 kHz mono. */
   decode(bytes: ArrayBuffer): Promise<Float32Array>;
   wait(ms: number): Promise<void>;
 };
-/** How many files come down at once, and how long to wait before asking again. */
-const AT_ONCE = 3, AGAIN = [1000, 4000];
+/** How many files are open at once, how long to wait before asking again, and how many unneeded bytes between two phrases are cheaper than one more question. */
+const AT_ONCE = 6, AGAIN = [1000, 4000], BETWEEN = 40_000;
 let ear: BaseAudioContext | undefined;
 const parts: NarratorParts = {
   pack: async () => (await import('./narrator-pack.json')).default as unknown as NarratorPack,
   // The name of a file changes with its content, so the copy the browser keeps is always the right one.
-  load: async (name, signal) => { const response = await fetch(new URL(`narrator/${name}`, document.baseURI), { signal, cache: 'force-cache' }); if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.arrayBuffer(); },
+  load: async (name, signal, from, to) => { const response = await fetch(new URL(`narrator/${name}`, document.baseURI), { signal, cache: 'force-cache', headers: { Range: `bytes=${from}-${to - 1}` } }); if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.arrayBuffer(); },
   decode: async bytes => (await (ear ??= new OfflineAudioContext(1, 1, RATE)).decodeAudioData(bytes)).getChannelData(0),
   wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
 };
@@ -62,11 +62,11 @@ export async function recorded(lines: readonly Line[], signal: AbortSignal, onPr
   }
   const total = [...wanted.values()].reduce((sum, w) => sum + w.length, 0), queue = [...wanted], stop = new AbortController(), either = AbortSignal.any([signal, stop.signal]);
   let done = 0;
-  const get = async ({ name, size }: NarratorPack['files'][number]): Promise<ArrayBuffer> => {
+  const get = async ({ name, size }: NarratorPack['files'][number], from: number, to: number): Promise<ArrayBuffer> => {
     for (let round = 0; ; round++) {
       try {
-        const bytes = await load(name, either);
-        if (bytes.byteLength !== size) throw new Error('файл пришёл не полностью');
+        const bytes = await load(name, either, from, to);
+        if (bytes.byteLength !== to - from && bytes.byteLength !== size) throw new Error('файл пришёл не полностью');
         return bytes;
       } catch (error) {
         either.throwIfAborted();
@@ -77,9 +77,16 @@ export async function recorded(lines: readonly Line[], signal: AbortSignal, onPr
   };
   const work = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
-      const bytes = await get(files[next[0]]);
-      for (const { line, entry: [, , at, count, samples, times] } of next[1]) {
-        const sound = await decode(bytes.slice(at, at + count)).catch(() => null);
+      const file = files[next[0]];
+      let bytes = new ArrayBuffer(0), from = 0;
+      const rest = next[1].sort((a, b) => a.entry[2] - b.entry[2]);
+      for (const [i, { line, entry: [, , at, count, samples, times] }] of rest.entries()) {
+        if (at + count > from + bytes.byteLength) {
+          // Neighbours come together.
+          let to = at + count; for (const { entry } of rest.slice(i + 1)) if (entry[2] - to <= BETWEEN) to = Math.max(to, entry[2] + entry[3]); else break;
+          bytes = await get(file, at, to); from = bytes.byteLength === file.size ? 0 : at;
+        }
+        const sound = await decode(bytes.slice(at - from, at - from + count)).catch(() => null);
         either.throwIfAborted();
         // The decoder may give a few samples more or less at the end; the phrase is as long as it was made.
         if (sound && Math.abs(sound.length - samples) < RATE / 20) { const pcm = new Float32Array(samples); pcm.set(sound.subarray(0, samples)); out.set(line.id, { id: line.id, pcm, rate: RATE, words: timesOf(line.spoken, times) }); }

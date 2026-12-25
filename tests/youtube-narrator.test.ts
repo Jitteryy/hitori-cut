@@ -37,7 +37,7 @@ test('every recorded phrase says what the bragger says now, lies where the index
   assert.deepEqual(readdirSync(folder).sort(), data.files.map(f => f.name).sort(), 'nothing else is in the folder');
 });
 test('the pack is whole and light, and what is missing is known by name', () => {
-  assert.ok(data.files.reduce((sum, f) => sum + f.size, 0) < 17e6); assert.ok(data.files.every(f => f.size < 1.6e6));
+  assert.ok(data.files.reduce((sum, f) => sum + f.size, 0) < 32e6); assert.ok(data.files.every(f => f.size < 1.6e6));
   for (const s of sayings) if (!s.text.includes('{')) assert.equal(isRecorded(s.id), s.id in data.lines, s.id);
   for (const [id, numbers] of Object.entries(side.counted as Record<string, number[]>)) for (let n = 2; n <= 30; n++) { assert.equal(isRecorded(id, n), `${id}@${n}` in data.lines, `${id} with ${n}`); assert.equal(numbers.includes(n), `${id}@${n}` in data.lines); }
   assert.ok(LEFT_OUT.size < sayings.length * .05, `${LEFT_OUT.size} sayings are missing`);
@@ -48,16 +48,22 @@ const line = (id: string, spoken: string): Line => ({ id, spoken, shown: spoken.
 const some = Object.keys(data.lines).filter((_, i) => i % 9 === 0);
 const parts = (change: Partial<NarratorParts> = {}): { parts: NarratorParts; loads: string[] } => {
   const loads: string[] = [];
-  return { loads, parts: { pack: async () => data, load: async name => { loads.push(name); const b = files[data.files.findIndex(f => f.name === name)]; return b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer; }, decode: async bytes => new Float32Array(samplesOf(Buffer.from(bytes)) + 7).fill(.5), wait: async () => {}, ...change } };
+  return { loads, parts: { pack: async () => data, load: async (name, _, from, to) => { loads.push(`${name} ${from}-${to}`); const b = files[data.files.findIndex(f => f.name === name)]; return b.buffer.slice(b.byteOffset + from, b.byteOffset + to) as ArrayBuffer; }, decode: async bytes => new Float32Array(samplesOf(Buffer.from(bytes)) + 7).fill(.5), wait: async () => {}, ...change } };
 };
-test('recorded phrases come with their words, and every file is loaded once', async () => {
+test('recorded phrases come with their words, and only their bytes are asked for', async () => {
   const { parts: p, loads } = parts(), shares: number[] = [], got = await recorded([...some.map(of), line('new', 'Т+акого он не говор+ил.'), line('calm-1', 'П+равил ег+о слов+а.')], new AbortController().signal, (share, found) => { shares.push(share); assert.equal(found, some.length); }, p);
   assert.deepEqual([...got.keys()].sort(), [...some].sort(), 'changed and new words are not in the pack'); assert.equal(new Set(loads).size, loads.length); assert.equal(shares.at(-1), 1);
+  const asked = loads.reduce((sum, l) => { const [from, to] = l.split(' ')[1].split('-').map(Number); return sum + to - from; }, 0), needed = some.reduce((sum, id) => sum + data.lines[id][3], 0);
+  assert.ok(asked >= needed && asked < needed * 1.35 + 40_000, `${asked} bytes for ${needed}`);
+  // Neighbours come in one piece; a server that does not cut sends each file once.
+  const first = Object.entries(data.lines).filter(([, e]) => e[1] === 0).slice(0, 5).map(([id]) => id), near = parts(); assert.equal((await recorded(first.map(of), new AbortController().signal, undefined, near.parts)).size, 5); assert.equal(near.loads.length, 1);
+  const names: string[] = [], whole = parts({ load: async name => { names.push(name); const b = files[data.files.findIndex(f => f.name === name)]; return b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer; } });
+  assert.equal((await recorded(some.map(of), new AbortController().signal, undefined, whole.parts)).size, some.length); assert.equal(new Set(names).size, names.length);
   for (const id of some) { const { pcm, rate, words } = got.get(id)!; assert.equal(rate, RATE); assert.equal(pcm.length, data.lines[id][4]); assert.equal(words!.map(w => w.word).join(' '), texts.get(id)!.replaceAll('+', '').split(/\s+/).filter(w => /[а-яё]/i.test(w)).join(' ')); }
 });
 test('a file that came down badly is asked for again; without a connection the person is told what to do', async () => {
   let calls = 0;
-  const flaky = parts(), good = flaky.parts.load, got = await recorded([of(some[0])], new AbortController().signal, undefined, { ...flaky.parts, load: async (name, signal) => { calls++; if (calls === 1) throw new TypeError('Failed to fetch'); const b = await good(name, signal); return calls === 2 ? b.slice(5) : b; } });
+  const flaky = parts(), good = flaky.parts.load, got = await recorded([of(some[0])], new AbortController().signal, undefined, { ...flaky.parts, load: async (name, signal, from, to) => { calls++; if (calls === 1) throw new TypeError('Failed to fetch'); const b = await good(name, signal, from, to); return calls === 2 ? b.slice(5) : b; } });
   assert.equal(calls, 3); assert.equal(got.size, 1);
   await assert.rejects(recorded([of(some[0])], new AbortController().signal, undefined, parts({ load: async () => { throw new TypeError('Failed to fetch'); } }).parts), /Голос не загрузился. Проверь интернет/);
 });

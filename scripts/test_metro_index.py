@@ -139,7 +139,7 @@ class LibraryTests(unittest.TestCase):
             self.assertTrue(m.still_public(library['items'][0]))
 
     def test_unusable_cards_are_never_opened(self):
-        bad = [card(1, duration=4), card(2, duration=900), card(3, preview=card(4)['preview']), card(5, preview='https://evil.test/a.mp4'),
+        bad = [card(1, duration=4), card(2, duration=481), card(3, preview=card(4)['preview']), card(5, preview='https://evil.test/a.mp4'),
                card(6, title='#地铁逃生 视频巡查 外挂'), card(7, author='猎鹰巡查员'), card(8, title='#地铁跑酷 新皮肤'), {'id': 'x', 'title': 'x'}]
         library, state = run(bad, load=lambda *a: self.fail('opened'))
         self.assertEqual((library['items'], state['checked']), ([], []))
@@ -213,7 +213,8 @@ class SearchTests(unittest.TestCase):
     def test_a_query_that_shows_known_cheats_is_watched_more_closely(self):
         record = {query: [3, NOW - q.PAUSE * .7, 0, 0, 0] for query in q.seeds()}
         record |= {'пост': [3, NOW - q.PAUSE * .7, 0, 0, 5], 'пусто': [3, NOW - q.PAUSE * .7, 0, 0, 1]}
-        self.assertEqual(q.plan(record, [], NOW, 50, random.Random(1)), ['пост'])
+        with patch.object(q, 'shelves', return_value=[]):
+            self.assertEqual(q.plan(record, [], NOW, 50, random.Random(1)), ['пост'])
         picks = [q.plan(record, [], NOW + q.PAUSE, 200, random.Random(i)) for i in range(20)]
         self.assertGreater(sum('пост' in p for p in picks), 10)
         self.assertLess(sum('пусто' in p for p in picks), 10)
@@ -222,7 +223,8 @@ class SearchTests(unittest.TestCase):
         library, state = run([card(1, title='今天 #地铁逃生 #钢铁阵线之夜'), card(2, title='王者荣耀 #高手')], load=lambda c, *more: clip(5))
         self.assertEqual((library['items'], set(state['ideas'])), ([], {'地铁逃生', '地铁逃生钢铁阵线之夜'}))
         rest = {query: [1, NOW, 0, 0, 0] for query in q.seeds()}
-        self.assertEqual(set(q.plan(rest, [], NOW, 50, random.Random(1), state['ideas'])), set(state['ideas']))
+        with patch.object(q, 'shelves', return_value=[]):
+            self.assertEqual(set(q.plan(rest, [], NOW, 50, random.Random(1), state['ideas'])), set(state['ideas']))
         _, later = run([card(3)], library, state | {'queries': {'地铁逃生': [1, NOW, 0, 0, 0]}}, load=lambda c, *more: clip(5))
         self.assertNotIn('地铁逃生', later['ideas'])
         self.assertIn('地铁逃生钢铁阵线之夜', [*later['ideas'], *later['queries']])
@@ -232,10 +234,21 @@ class SearchTests(unittest.TestCase):
         _, state = run([card(1, title='人海茫茫 #XR国体', author='刀疤直装')], load=lambda c, *more: clip(5))
         self.assertEqual(set(state['ideas']), {'XR国体', 'PUBGXR国体', '刀疤直装', 'PUBG刀疤直装'})
         rest, chatter = {query: [1, NOW, 0, 0, 0] for query in q.seeds()}, [f'地铁逃生闲聊{i}' for i in range(500)]
-        picks = q.plan(rest, [], NOW, 40, random.Random(1), [*chatter, *state['ideas']])
+        with patch.object(q, 'shelves', return_value=[]):
+            picks = q.plan(rest, [], NOW, 40, random.Random(1), [*chatter, *state['ideas']])
         self.assertLessEqual(set(state['ideas']), set(picks))
         self.assertEqual((len(picks), len(set(picks) & set(chatter))), (40, 36), 'chatter fills a round that has nothing better to ask')
         self.assertLessEqual(len(set(q.plan({}, [], NOW, 40, random.Random(1), chatter)) & set(chatter)), 5)
+
+    def test_when_the_short_wordings_rest_thousands_of_mixtures_are_left_to_ask(self):
+        rest = {query: [1, NOW, 0, 0, 0] for query in q.seeds()}
+        first, second = (q.plan(rest, [], NOW, 200, random.Random(i)) for i in (1, 2))
+        self.assertEqual((len(set(first)), len(set(first) & set(rest))), (200, 0))
+        self.assertLess(len(set(first) & set(second)), 40)
+        everything = q.shelves(10 ** 9, random.Random(1))
+        self.assertGreater(len(everything), 15000)
+        self.assertEqual(len(set(everything)), len(everything))
+        self.assertTrue(all(q.METRO.search(query) for query in everything))
 
     def test_a_word_that_brings_hits_lifts_untried_wordings_with_it(self):
         seeds = q.seeds()

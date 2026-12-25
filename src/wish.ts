@@ -1,3 +1,4 @@
+import { siteStore } from './site-store';
 import { type Choice, asChoice } from './youtube/keep';
 
 /** What the person asked for with one press. It is kept until it is done or stopped, so a computer that switches off in the middle does not end it. */
@@ -13,7 +14,7 @@ const BEAT = 30_000;
 /** A page in the background gets its turn once a minute. A longer silence was a sleeping computer. */
 const ASLEEP = 180_000;
 
-export function readWish(store: Store | undefined = globalThis.localStorage, now = Date.now()): Wish | null {
+export function readWish(store: Store | undefined = siteStore(), now = Date.now()): Wish | null {
   let raw: Record<string, unknown> | null = null;
   try { raw = JSON.parse(store?.getItem(KEY) ?? 'null'); } catch { /* A damaged note is none. */ }
   if (!raw || typeof raw !== 'object' || raw.kind !== 'reel' && raw.kind !== 'film' || !Number.isSafeInteger(raw.of) || Number(raw.of) < 0 || Number(raw.of) > 1000 || !Number.isFinite(raw.beat) || now - Number(raw.beat) > OLD) return null;
@@ -22,7 +23,7 @@ export function readWish(store: Store | undefined = globalThis.localStorage, now
   return { kind: raw.kind, of: Number(raw.of), made, ...(raw.kind === 'film' ? { choice: asChoice(raw.choice) } : {}), beat: Number(raw.beat), tries: Number.isSafeInteger(raw.tries) && Number(raw.tries) > 0 ? Number(raw.tries) : 0 };
 }
 /** Private browsing may refuse storage. Then the work goes on and only is not remembered. */
-export function writeWish(wish: Wish | null, store: Store | undefined = globalThis.localStorage): void { try { if (wish) store?.setItem(KEY, JSON.stringify(wish)); else store?.removeItem(KEY); } catch { /* Only not remembered. */ } }
+export function writeWish(wish: Wish | null, store: Store | undefined = siteStore()): void { try { if (wish) store?.setItem(KEY, JSON.stringify(wish)); else store?.removeItem(KEY); } catch { /* Only not remembered. */ } }
 
 const clock = (at: number) => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const when = (at: number, now: number) => new Date(at).toDateString() === new Date(now).toDateString() ? `в ${clock(at)}` : `${new Date(at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })} в ${clock(at)}`;

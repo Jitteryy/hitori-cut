@@ -1,0 +1,30 @@
+{
+  "sets": [
+    ["3x2cp7jj24drnay","3x3cy77gjw7bnhy","3xai2j7b4nprke6","3xi8wntpjfuupb4","3xii86njmri6ye4","3xqe6getxgk7q7e","3xrvtu3raj4qbje"],
+    ["3xi8wntpjfuupb4","3xrahed3g2sp5z4","3xsez23vzew5ndi","3xwc4rtuzhe4h54","3x3ryikyzrg36x2"],
+    ["3x2cp7jj24drnay","3xai2j7b4nprke6","3xddvwiwksb3mnw","3xfvvuignnn4kra","3xi8bn8mqgm63ju","3xrahed3g2sp5z4","3xwc4rtuzhe4h54","3xx7xmzav5x99gy","3x3ryikyzrg36x2"],
+    ["3xai2j7b4nprke6","3xddvwiwksb3mnw","3xfvvuignnn4kra","3xi8bn8mqgm63ju","3xii86njmri6ye4","3xrvtu3raj4qbje","3xsez23vzew5ndi","3xx7xmzav5x99gy","3x3ryikyzrg36x2"],
+    ["3xx7xmzav5x99gy","3xddvwiwksb3mnw","3xsez23vzew5ndi","3xfvvuignnn4kra","3xk8pikjk85vw7s","3xi8wntpjfuupb4","3x3cy77gjw7bnhy","3xi8bn8mqgm63ju","3xmc4dj3ce54piq","3xqe6getxgk7q7e","3xrahed3g2sp5z4","3xai2j7b4nprke6","3xwc4rtuzhe4h54","3xii86njmri6ye4","3x53xkrfzcaj5fc","3x2cp7jj24drnay","3xp89uivb6dyjjg","3xrvtu3raj4qbje","3x3ryikyzrg36x2"]
+  ],
+  "clips": {
+    "3x2cp7jj24drnay": [159,960,720,70,77.2,82.3,89,137.3,149.3,149.6,150.3],
+    "3x3cy77gjw7bnhy": [18.6,1600,720,15.7],
+    "3xai2j7b4nprke6": [107.6,1030,720,49.9,50.6,57.6,57.8,102.4,106,106.7],
+    "3xi8wntpjfuupb4": [186.4,900,720,52.9,71,97.1,98.1,136,136.8,163.4,164.3,166.3],
+    "3xii86njmri6ye4": [31.8,1012,720,8.2,17.2,18.3],
+    "3xqe6getxgk7q7e": [82.8,1600,720,9.1,35,35.8,52.5,53,63.7,64.2,75.4,76.2],
+    "3xrvtu3raj4qbje": [126,960,720,38.6,46,53.8],
+    "3xrahed3g2sp5z4": [209.2,1600,716,9.2,18.7,58.5,79.5],
+    "3xsez23vzew5ndi": [231.3,900,720,59.4,89.3,187],
+    "3xwc4rtuzhe4h54": [28.8,1556,720,3.9,5.2,11.9,16.9,20.4,24.1,28.4],
+    "3x3ryikyzrg36x2": [46.9,1028,576,8.9,36.5,46.1],
+    "3xddvwiwksb3mnw": [31.5,960,720,4.9,7.5,14.1],
+    "3xfvvuignnn4kra": [88.8,1600,720,4.2,19.5,19.7,20.6,45.6,45.9,50.5,60.7,87.8],
+    "3xi8bn8mqgm63ju": [21.2,1016,720,19.4,20.2,21],
+    "3xx7xmzav5x99gy": [15.5,960,720,11.2,12,12.8],
+    "3xk8pikjk85vw7s": [57,1280,720,3.1,11.3,17.3,36,41.3],
+    "3xmc4dj3ce54piq": [10.9,1012,720,4.9,8.7],
+    "3x53xkrfzcaj5fc": [211.7,1600,716,6.2,27.7,32.8,39.1,51.7,55.7,61.9,67.3,72.7],
+    "3xp89uivb6dyjjg": [26.3,1016,720,11.1,13.6,14.2,24.7]
+  }
+}

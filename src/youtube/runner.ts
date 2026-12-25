@@ -250,7 +250,7 @@ export function createFilmRunner(deps: Deps) {
     const kit = deps.kit(), { on, headings, ...texts } = kit.invite, asked = [...deps.memory().reels, ...state.past].sort((a, b) => a.at - b.at).flatMap(r => r.invite ?? []), { titles } = deps.stock();
     // Below a video on YouTube there is a description, not a profile.
     const outro: Outro | null = on ? { seconds: 4, heading: chooseHeading(headings, asked), ...texts, link: texts.link.replace(/в профиле/i, 'в описании') } : null;
-    return { narrator: choice.narrator, look: kit.look, logoOpacity: kit.logoOpacity, counter: kit.counter, outro, music: !!tune, whole: { recorded: !!choice.recorded, before: state.past.flatMap(p => p.said ?? []), titles, voice: voice() } };
+    return { narrator: choice.narrator, look: kit.look, logoOpacity: kit.logoOpacity, counter: kit.counter, outro, music: !!tune, whole: { recorded: !!choice.recorded, before: state.past.flatMap(p => p.said ?? []), titles, voice: voice(), turn: deps.stock().films } };
   }
   const voice = () => ({ ...deps.stock().voice, ...(deps.says ? { says: deps.says } : {}) });
   /** What is missing is told early. A browser that was just opened needs up to 40 seconds to say what it can do, so the first part begins meanwhile and is given up if the answer is no. */

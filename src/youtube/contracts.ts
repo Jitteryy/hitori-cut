@@ -102,7 +102,7 @@ export type Outline = {
 };
 export type StoryOptions = { narrator: boolean; look: number; logoOpacity: number; counter: boolean; outro: Outro | null; music: boolean;
   /** `recorded`: the game is heard as it was recorded. `before`: lines of the films made earlier, the latest last. `titles`: the titles they had. `voice`: how long lines really take, known from the films before. */
-  whole: { recorded: boolean; before: readonly string[]; titles?: readonly string[]; voice?: Pace } };
+  whole: { recorded: boolean; before: readonly string[]; titles?: readonly string[]; voice?: Pace; /** The number of the video: two in a row begin with different scenes. */ turn?: number } };
 
 export type Progress = (progress: number, note: string) => void;
 export type RenderFiles = {

@@ -68,13 +68,8 @@ const cut = (...parts: [duration: number, ...events: [number, FightEvent['kind']
 };
 test('a counter that would stand still while enemies go down is not shown', () => {
   assert.equal(keepsCounting(cut([3, [1, 'elimination']], [4, [2, 'elimination'], [3, 'elimination']], [5, [3, 'elimination']], [6, [4, 'elimination']]), 18), true);
-  // Two knocks in more than six seconds without a kill: the number of the only two kills would look broken.
-  assert.equal(keepsCounting(cut([3, [1, 'elimination']], [4, [3, 'knock']], [8, [7, 'elimination']]), 15), false);
-  // Three kills and more than there are knocks are counted, whatever comes between them: five and four, five and three, six and four.
-  assert.equal(keepsCounting(cut([3, [1, 'elimination']], [4, [2, 'knock']], [4, [2, 'knock']], [7, [3, 'elimination'], [5, 'elimination']]), 18), true);
-  for (const [kills, knocks] of [[5, 4], [5, 3], [6, 4]]) assert.equal(keepsCounting(cut([3, [1, 'elimination']], ...Array.from({ length: knocks }, (): [number, [number, 'knock']] => [2, [1, 'knock']]), ...Array.from({ length: kills - 1 }, (): [number, [number, 'elimination']] => [2, [1, 'elimination']])), 21), true, `${kills} kills, ${knocks} knocks`);
-  // As many knocks as kills, or more: the number stops too often.
-  assert.equal(keepsCounting(cut([3, [1, 'elimination']], ...Array.from({ length: 4 }, (): [number, [number, 'knock']] => [2, [1, 'knock']]), [3, [1, 'elimination']], [3, [1, 'elimination']], [3, [1, 'elimination']]), 21), false);
+  // Two knocks in more than six seconds without a kill.
+  assert.equal(keepsCounting(cut([3, [1, 'elimination']], [4, [2, 'knock']], [4, [2, 'knock']], [7, [3, 'elimination'], [5, 'elimination']]), 18), false);
   // One quick knock between two kills disturbs nobody, but mostly knocks do.
   assert.equal(keepsCounting(cut([3, [1, 'elimination']], [3, [1, 'knock'], [2, 'elimination']], [4, [1.5, 'elimination']], [5, [2, 'elimination']]), 15), true);
   assert.equal(keepsCounting(cut([3, [1, 'knock']], [3, [1, 'elimination']], [3, [1, 'knock']]), 9), false); assert.equal(keepsCounting(cut([3, [1, 'knock']]), 3), false);

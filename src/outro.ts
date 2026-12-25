@@ -22,12 +22,6 @@ export function parseOutro(value: unknown): Outro {
   return { seconds: raw.seconds, ...texts };
 }
 
-/** A line as it may be typed or pasted. With a tab in it the montage could not be saved any more. */
-export const plainLine = (text: string): string => text.replace(/[\x00-\x1f\x7f]+/g, ' ');
-/** What was written last. The words of the person outlive the switch: off and on again does not begin with the example. */
-let written = DEFAULT_OUTRO;
-export function switchOutro(on: boolean, now?: Outro): Outro | undefined { if (now) written = now; return on ? { ...written } : undefined; }
-
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const span = (t: number, from: number, length: number) => clamp((t - from) / length);

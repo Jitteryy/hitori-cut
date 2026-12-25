@@ -80,7 +80,7 @@ def sheet(path, times, frames, looks, columns=8):
     cv2.imwrite(str(path), np.vstack([np.hstack(cells[i:i + columns]) for i in range(0, len(cells), columns)]), [1, 80])
 
 
-def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=weigh, alive=m.still_public, others=()):
+def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=weigh, alive=m.still_public):
     """One round. Returns the new list of matches and changes `state`: what was judged is not asked for again."""
     started = time.monotonic()
     items = {item['id']: item for item in matches.get('items', []) if item['id'] not in m.REFUSED}
@@ -117,7 +117,7 @@ def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=we
             if evidence:
                 items[key] = m.entry(card, evidence, now)
                 found += 1
-    for key in m.vanished([*items.values()], alive, now, others):
+    for key in m.vanished([*items.values()], alive, now):
         del items[key]
         checked.pop(key[2:], None)
     waiting = {card['id'] for card in left}
@@ -132,12 +132,10 @@ def main(folder):
     state = json.loads(state_file.read_bytes())
     matches = json.loads(matches_file.read_bytes()) if matches_file.exists() else {}
     before = len(matches.get('items', []))
-    library_file = folder / 'library.json'
-    clips = json.loads(library_file.read_bytes())['items'][-8:] if library_file.exists() else []
     sheets = os.environ.get('SHEETS')
     if sheets:
         Path(sheets).mkdir(parents=True, exist_ok=True)
-    matches = build(matches, state, m.Judge(), int(time.time()), float(os.environ.get('MATCH_MINUTES') or 8) * 60, sheets, others=clips)
+    matches = build(matches, state, m.Judge(), int(time.time()), float(os.environ.get('MATCH_MINUTES') or 8) * 60, sheets)
     _, _, looked, found = matches['rounds'][-1]
     print(f'long recordings checked {looked}, new matches {found}, matches {before} -> {len(matches["items"])}, waiting {len(state["whole"])}')
     for path, value in (matches_file, matches), (state_file, state):

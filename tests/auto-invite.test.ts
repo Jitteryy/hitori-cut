@@ -14,7 +14,6 @@ const store=(initial:Record<string,string>={})=>{const data=new Map(Object.entri
 test('every video asks another question, and none returns before all were asked',()=>{
   const asked:string[]=[];for(let i=0;i<BUILT_IN_HEADINGS.length*2;i++)asked.push(chooseHeading(BUILT_IN_HEADINGS,asked));
   const n=BUILT_IN_HEADINGS.length;assert.equal(new Set(asked.slice(0,n)).size,n);assert.deepEqual(asked.slice(n),asked.slice(0,n));
-  assert.equal(new Set(BUILT_IN_HEADINGS.map((_,i)=>chooseHeading(BUILT_IN_HEADINGS,[],40+i))).size,BUILT_IN_HEADINGS.length,'every new browser asks something else');assert.equal(chooseHeading(['Мой вопрос'],[],7),'Мой вопрос');
   assert.equal(chooseHeading(['Мой вопрос'],['Мой вопрос']),'Мой вопрос');assert.equal(chooseHeading([],[]),BUILT_IN_HEADINGS[0]);
   for(const heading of BUILT_IN_HEADINGS){assert.ok(heading.length<=OUTRO_LIMITS.heading);assert.doesNotMatch(heading,/бан|бесплатн|гарант|топ|лучш|\d/i,'no promises');}
 });

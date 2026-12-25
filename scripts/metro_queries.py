@@ -58,6 +58,8 @@ AUTHOR = ('地铁逃生', '')
 METRO = re.compile(r'地铁|地鐵|metro', re.I)
 # Cheats are sold under names like 呆呆内部, RB全防 or 刀疤直装.
 NAMED = re.compile(r'(?:[A-Za-z0-9]{1,8}|[\u4e00-\u9fff]{1,5})(?:内部|全防|国体|直装|内核|绘制|改文件|鬼头|内透|免越狱|加速|公益)')
+# Modified files of the game: painted players and things, no grass, no fog.
+FILES = re.compile(r'文件|战神|上色|染色|[红绿黄白紫粉蓝彩]体|内透|发光|荧光|描边|高亮|轮廓|热成像|obb|pak|除草|去草|除雾|[红绿彩]色人物')
 JUNK = re.compile(r'https?:|@|[\ud800-\udfff]')
 COOLDOWN = 6 * 3600
 PAUSE = 30 * 3600
@@ -73,6 +75,11 @@ def seeds():
     versions = [('地铁逃生', version, tool) for version in VERSIONS for tool in ('改文件', '科技', '直装', '绘制', '绿体')]
     slang = [(game, word) for word in SLANG for game in GAMES]
     return [''.join(parts) for parts in (*pairs, *slang, *triples, *places, *versions)] + list(ENGLISH)
+
+
+def files(stats, count):
+    """Questions about modified files, those first that were never asked or rest longest."""
+    return sorted((query for query in dict.fromkeys([*seeds(), *stats]) if FILES.search(query)), key=lambda query: stats.get(query, (0, 0))[1])[:count]
 
 
 def shelves(count, rng):

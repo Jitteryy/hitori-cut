@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDraftStorage, DRAFT_MAX_BYTES, DRAFT_STORAGE_KEY, type DraftStorage } from '../src/draft';
+import { createDraftStorage, EARLIER_DRAFTS_KEY, DRAFT_MAX_BYTES, DRAFT_STORAGE_KEY, type DraftStorage } from '../src/draft';
 import { DEFAULT_SETTINGS, parseProject, serializeProject } from '../src/project';
 
 const projectJson = () => serializeProject([], [], { ...DEFAULT_SETTINGS }, null);
@@ -25,7 +25,7 @@ test('construction has no side effects; missing draft returns null', () => {
   const { drafts, calls } = fixture();
   assert.deepEqual(calls, { get: 0, set: 0, remove: 0 });
   assert.equal(drafts.readDraft(), null);
-  assert.deepEqual(calls, { get: 1, set: 0, remove: 0 });
+  assert.deepEqual(calls, { get: 2, set: 0, remove: 0 }, 'the last montage and the ones put aside');
 });
 
 test('draft round trip preserves project decisions, sound selection, and timestamp', () => {
@@ -161,4 +161,34 @@ test('default facade resolves localStorage lazily and handles a throwing getter'
     if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
+});
+
+test('a new montage begun without an answer about the last one leaves both of them to come back to', () => {
+  const { drafts, values } = fixture();
+  const titled = (text: string) => serializeProject([], [], { ...DEFAULT_SETTINGS, introTitle: { enabled: true, text } }, null);
+  const title = () => drafts.readDraft()?.project.settings.introTitle?.text;
+  drafts.writeDraft(titled('первый день'), null);
+  drafts.putAside(); drafts.writeDraft(titled('второй день'), null);
+  assert.equal(title(), 'второй день', 'the newest is offered first');
+  assert.equal(drafts.readDraft()?.aside, undefined);
+  drafts.removeDraft();
+  assert.equal(title(), 'первый день', 'the one before it was not written over');
+  assert.equal(drafts.readDraft()?.aside, true);
+  drafts.removeDraft();
+  assert.equal(drafts.readDraft(), null);
+  assert.equal(values.size, 0, 'nothing is left behind');
+});
+
+test('a montage put aside and then opened again or thrown away does not come back, and only a few are kept', () => {
+  const { drafts, values } = fixture();
+  const titled = (text: string) => serializeProject([], [], { ...DEFAULT_SETTINGS, introTitle: { enabled: true, text } }, null);
+  drafts.putAside();
+  assert.equal(values.size, 0, 'nothing to put aside');
+  drafts.writeDraft(titled('старый'), null); drafts.putAside(); drafts.writeDraft(titled('новый'), null); drafts.dropAside();
+  assert.equal(drafts.readDraft()?.project.settings.introTitle?.text, 'новый');
+  drafts.removeDraft(); assert.equal(drafts.readDraft(), null);
+  for (let day = 0; day < 9; day++) { drafts.putAside(); drafts.writeDraft(titled('день ' + day), null); }
+  assert.equal(JSON.parse(values.get(EARLIER_DRAFTS_KEY)!).length, 5);
+  values.set(EARLIER_DRAFTS_KEY, '{broken'); drafts.removeDraft();
+  assert.equal(drafts.readDraft(), null, 'a broken list never stands in the way');
 });

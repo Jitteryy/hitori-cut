@@ -184,7 +184,7 @@ In **Kuaishou**, download the best available original, then use **Открыть
 
 Editing decisions and the selected library sound ID autosave locally after edits and on page hide. After reload, choose **Восстановить**, then reconnect the original videos. A unique name/size/duration match also supports files whose modification timestamp changed. Ambiguous matches are never guessed. Saved library audio can reconnect automatically.
 
-Drafts contain settings, marks and cut decisions, **not video bytes**. They are browser/origin-local, not a server backup. Old or corrupt drafts are not silently overwritten; discard is explicit. Manual project JSON downloads remain available.
+Drafts contain settings, marks and cut decisions, **not video bytes**. They are browser/origin-local, not a server backup. Old or corrupt drafts are not silently overwritten; discard is explicit. New work is kept even while the last montage waits for an answer: that one is put aside (up to five) and offered again later. Manual project JSON downloads remain available.
 
 ## Portable backups of your sound library
 

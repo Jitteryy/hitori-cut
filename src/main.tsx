@@ -13,7 +13,7 @@ import type {SavedSound} from './sound-library';
 import {createEditHistory,joinSources,reorderSources} from './edit-history';
 import {previewPosition,stepFrame} from './preview-position';
 import {useMonitorTools} from './MonitorTools';
-import {readDraft,writeDraft,removeDraft} from './draft';
+import {dropAside,putAside,readDraft,writeDraft,removeDraft} from './draft';
 import type {EditorDraft} from './draft';
 import {applyPreset,strongOpening,inspectMontage} from './montage-tools';
 import {coversPieces,findSavedSound,findSavedSource,projectSources,reconcileProjectSources} from './relink';
@@ -143,7 +143,7 @@ function App(){
   const [editHistory]=useState(()=>createEditHistory({segments:[],settings:{...DEFAULT_SETTINGS}}));
   const [,setHistoryRevision]=useState(0);
   const historyReset=useRef(false),historyReplaying=useRef(false),historySources=useRef(''),press=useRef(0);
-  const [draftOffer,setDraftOffer]=useState<EditorDraft|null>(null),[draftRead,setDraftRead]=useState(false);
+  const [draftOffer,setDraftOffer]=useState<EditorDraft|null>(null),[draftRead,setDraftRead]=useState(false),draftAside=useRef(false);
   const baseline=useRef('');
   const [draftStatus,setDraftStatus]=useState(''),[draftProblem,setDraftProblem]=useState('');
   const abortRef=useRef<AbortController|null>(null);
@@ -302,23 +302,27 @@ function App(){
           const entries=await listLocalProjects().catch(()=>[]);
           if(entries.some(item=>item.id===link.id&&item.revision===link.revision))return;
         }
-        if(alive)setDraftOffer(draft);
+        if(alive){draftAside.current=!!draft?.aside;setDraftOffer(draft);}
       }catch(error){if(alive)setDraftProblem(messageOf(error));}
       finally{if(alive)setDraftRead(true);}
     }
     void inspect();return()=>{alive=false;};
   },[]);
   useEffect(()=>{
-    if(!draftRead||draftOffer||busy||(!sources.length&&!pending))return;
+    if(!draftRead||busy||(!sources.length&&!pending))return;
+    let stored=false;
     const save=()=>{try{
+      // Nobody has answered about the last montage yet: it waits aside, and the new work is kept from the first minute.
+      if(draftOffer&&!draftAside.current){putAside();draftAside.current=true;}
       const text=projectText();
       const linked=activeProject?{id:activeProject.id,revision:activeProject.revision,position:positionRef.current,
         unchanged:baseline.current===JSON.stringify(parseProject(text))}:undefined;
-      writeDraft(text,selectedSoundId,linked);
+      writeDraft(text,selectedSoundId,linked);stored=true;
       setDraftStatus(linked?.unchanged?'Проект сохранён с файлами':linked?'Правки в черновике · проект не обновлён':'Черновик сохранён на устройстве');setDraftProblem('');
     }catch(error){setDraftProblem(messageOf(error));}};
-    const timer=setTimeout(save,700);window.addEventListener('pagehide',save);
-    return()=>{clearTimeout(timer);window.removeEventListener('pagehide',save);};
+    // An old tab in which nothing has changed must not write over what a newer one has kept. Only the place in a saved project is stored on leaving.
+    const leave=()=>{if(!stored||activeProject)save();},timer=setTimeout(save,700);window.addEventListener('pagehide',leave);
+    return()=>{clearTimeout(timer);window.removeEventListener('pagehide',leave);};
   },[draftRead,draftOffer,busy,sources,timeline,settings,music?.name,selectedSoundId,pending,full,activeProject]);
   useEffect(()=>{
     const key=(event:KeyboardEvent)=>{
@@ -752,7 +756,7 @@ function App(){
       setSelectedId(project.segments[previewPosition(project.segments,position,project.settings.fps)?.index??0].sourceId);
       setMusic(track);setSelectedSoundId(voice?.id??null);setProjectLayers(saved.layers);
       baseline.current=JSON.stringify(original.project);
-      if(draft||draftOffer&&draftOffer.soundId===(saved.music?.id??null)&&JSON.stringify(draftOffer.project)===baseline.current)setDraftOffer(null);
+      if(draft||draftOffer&&draftOffer.soundId===(saved.music?.id??null)&&JSON.stringify(draftOffer.project)===baseline.current)answerDraft();
       restoredMusicName.current=track?null:project.musicName;setActiveProject(saved.info);setError('');
       setNotice(draft?`Правки к проекту восстановлены.${project.musicName&&!track?` Звука «${project.musicName}» в библиотеке нет, добавь его заново.`:''}`:'Проект открыт.');
       temp.length=0;window.scrollTo({top:0,behavior:'instant'});return true;
@@ -821,6 +825,8 @@ function App(){
     setNotice(`Проект прочитан. ${legacy?'Старую нарезку не применяем: записи будут целиком. ':''}${complete?'Видео уже подключены.':'Добавь исходные записи с теми же именами.'}${project.musicName?' Выбери звук в библиотеке или добавь файл: '+project.musicName:''}`);
     return complete;
   }
+  /** The last montage is on the desk again or thrown away: a copy that was put aside for the new work goes too. */
+  function answerDraft(){if(draftAside.current){try{dropAside();}catch{/* It is offered once more, nothing is lost. */}}draftAside.current=false;setDraftOffer(null);}
   async function restoreDraft(){
     if(!draftOffer||busy)return;
     if(sources.length&&!window.confirm('Заменить текущий монтаж сохранённым черновиком? Несохранённые изменения будут потеряны.'))return;
@@ -831,14 +837,14 @@ function App(){
     stopPreview();setError('');setJob('upload');setProgress({progress:0,message:'Восстанавливаю черновик…'});
     const saved=draftOffer,controller=new AbortController();abortRef.current=controller;
     try{
-      const complete=connectProject(saved.project);setDraftOffer(null);
+      const complete=connectProject(saved.project);answerDraft();
       const sounds=await listSounds();if(controller.signal.aborted)return;
       const sound=findSavedSound(sounds,saved.soundId,saved.project.musicName);
       if(sound){const file=await loadSound(sound.id);if(!controller.signal.aborted)attachSound(file,sound,true);}
       setDraftStatus(complete?'Черновик восстановлен':'Черновик восстановлен — подключи исходные видео');
     }catch(error){setError('Не всё удалось восстановить: '+messageOf(error));}finally{setJob(null);abortRef.current=null;}
   }
-  function discardDraft(){if(busy||!window.confirm('Удалить сохранённый черновик? Исходные файлы и готовые видео останутся на месте.'))return;try{removeDraft();setDraftOffer(null);setDraftProblem('');setDraftStatus('Старый черновик удалён');}catch(error){setDraftProblem(messageOf(error));}}
+  function discardDraft(){if(busy||!window.confirm('Удалить сохранённый черновик? Исходные файлы и готовые видео останутся на месте.'))return;try{if(draftOffer&&draftAside.current)answerDraft();else{removeDraft();const next=readDraft();draftAside.current=!!next?.aside;setDraftOffer(next);}setDraftProblem('');setDraftStatus('Старый черновик удалён');}catch(error){setDraftProblem(messageOf(error));}}
   async function loadProject(file:File|undefined){
     if(!file||busy)return;stopPreview();setError('');setJob('upload');setProgress({progress:0,message:'Открываю проект…'});
     const controller=new AbortController();abortRef.current=controller;
@@ -846,6 +852,7 @@ function App(){
       if(file.size>1024*1024)throw new Error('Проект больше 1 МБ. Выбери JSON, сохранённый в HITORI CUT.');
       const project=parseProject(await file.text());if(controller.signal.aborted)throw new DOMException('Отменено','AbortError');
       if(sources.length&&!window.confirm('Открыть другой проект вместо текущего? Сохрани текущий проект в JSON, если хочешь вернуться к нему.'))return;
+      if(draftOffer&&!draftAside.current)putAside();draftAside.current=false;
       connectProject(project);setDraftOffer(null);
     }catch(error){if(controller.signal.aborted)setNotice('Открытие проекта отменено.');else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;if(projectInput.current)projectInput.current.value='';}
   }
@@ -864,7 +871,7 @@ function App(){
     </EditorNotes>
     {job&&job!=='subtitles'&&<TaskProgressPanel kind={job} progress={progress} onCancel={cancel}/>}
   </>;
-  const frame=Math.min(Math.ceil(outputTotal*settings.fps),1+Math.floor(previewClock*settings.fps+1e-7)),saved=!draftProblem&&!draftOffer;
+  const frame=Math.min(Math.ceil(outputTotal*settings.fps),1+Math.floor(previewClock*settings.fps+1e-7)),saved=!draftProblem;
   const cutDock=full&&<div id="player-cut-dock" className="player-cut-dock" tabIndex={-1}><FullVideoTimeline activeEditor={tab==='edit'} onClipEdit={editClip} fps={settings.fps} sources={sources} previewPosition={previewClock} segments={timeline} onSeek={seekTimeline} onCut={removeRange} onKeep={keepRange} onPreviewRange={previewRange} playingRange={transport.playing&&transport.endAt!==null} onCutMusic={removeMusicRange} onTrimMusicTail={()=>removeMusicRange(total,musicDuration,{preview:false})} onDetachMusic={music?detachSound:undefined} onRestoreMusic={!music&&detached?restoreDetached:undefined} musicFile={music?.file} musicRanges={musicEdit.ranges} musicDuration={musicDuration} musicName={music?.name} words={subtitleWords} layers={settings.soundLayers?.map(l=>({...l,length:layerLengths[l.soundId]}))} total={total} checks={checks} busy={busy} blockedReason={pending?'Подключи исходник или выбери открытое видео.':undefined} canUndo={editHistory.canUndo()} canRedo={editHistory.canRedo()} onUndo={()=>travelHistory('undo')} onRedo={()=>travelHistory('redo')}/></div>;
   return <>
     <a className="skip" href="#workspace">К содержимому</a>
@@ -899,7 +906,7 @@ function App(){
       <div id="edit-panel" role="tabpanel" aria-labelledby="tab-edit" hidden={tab!=='edit'}
         onDragOver={event=>{if(!busy&&event.dataTransfer.types.includes('Files'))setDragging(true);}} onDragLeave={event=>{if(!(event.relatedTarget instanceof Node&&event.currentTarget.contains(event.relatedTarget)))setDragging(false);}} onDrop={()=>setDragging(false)}>
       {tab==='edit'&&!starting&&<>
-        <InBar side="left"><h1 className="bar-title" title={activeProject?.name}>{activeProject?.name??'Новый монтаж'}</h1><p className="bar-note" role="status" data-warn={!saved||undefined}><Glyph name={saved?'check':'warning-circle'} size={15}/><span>{draftProblem?'Черновик не сохраняется':draftOffer?'Автосохранение ждёт ответа про прошлый монтаж':(draftStatus||'Автосохранение включено').replace(' · ',', ')}</span></p></InBar>
+        <InBar side="left"><h1 className="bar-title" title={activeProject?.name}>{activeProject?.name??'Новый монтаж'}</h1><p className="bar-note" role="status" data-warn={!saved||undefined}><Glyph name={saved?'check':'warning-circle'} size={15}/><span>{draftProblem?'Черновик не сохраняется':(draftStatus||'Автосохранение включено').replace(' · ',', ')}</span></p></InBar>
         <InBar side="right">
           {result&&seenResult===result&&<button type="button" className="btn plain result-again" onClick={()=>{stopPreview();/* after the effect that puts it away */setTimeout(()=>setSeenResult(null));}}><Glyph name="check-circle-fill"/><span>MP4 готов</span></button>}
           <button type="button" className="btn plain desk-key" disabled={busy} title="Открыть проект" aria-label="Открыть проект" onClick={()=>showProjects('open')}><Glyph name="folder-open"/><span>Открыть</span></button>

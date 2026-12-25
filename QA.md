@@ -2,10 +2,16 @@
 
 ## Automated checks
 
-- 766 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
+- 783 TypeScript unit tests, including import URL/MP4 validation, absolute client timeouts, audio PCM/remux checks, plus the original editor coverage:
 - Original coverage includes analysis, planner, project validation, FFmpeg command construction, audio probing, output dimensions/SAR, clip boundaries and the thirty-second ceiling.
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
+
+## Narrations take turns, reels in a row (v2.1.0)
+
+**Sixteen narrations in one file.** The words of fifteen new recordings were recognised with the site's own model, compared with the written texts and snapped to the sound. The file with all sixteen and the tune (14.9 MB) was opened in Chrome through the same button a person uses: every narration came with its words, no model was downloaded.
+
+**A series.** Three reels in a row were made from the public feed in Chrome with a chosen folder: other clips and another narration each time, a file and its text for each. The memory of the page was watched through the whole run and did not grow from reel to reel. An endless series was only simulated in tests, not left running for hours.
 
 ## New look, a clearer reel, a whole match (v2.0.0)
 

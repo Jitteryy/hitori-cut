@@ -88,8 +88,9 @@ test('black bars move everything in the game, and heights are counted from its o
   // The status of a cheat right under the compass and the number of enemies: 24 % of the recording, but only 18 % of the game.
   const status = barred([{ left: .34, right: .66, top: 15.6, bottom: 19.8, frame: true }, line]); near(status.cut, .24); assert.equal(status.left, false);
   near(barred([{ ...line, pieces: [3] }]).cut, .24);
-  // Without the bars it is out of reach, and our own title was laid over it.
-  assert.ok(barred([line], false).cut < .2);
+  // The count on GitHub measures no bars. It finds them by itself, or clips with bars would wait behind all others as if they had a foreign name.
+  near(barred([line], false).cut, .24); assert.deepEqual(barred([], false), CLEAN);
+  assert.deepEqual(barred([{ left: .7, right: .95, top: 9.2, bottom: 21, frame: true }], false), CLEAN, 'the map right under the bar');
   // The compass stands lower than in a recording without bars; neither it nor the edge of a bar is a name.
   assert.deepEqual(barred([]), CLEAN);
   // The game's own buttons and what stands too low stay where they are.

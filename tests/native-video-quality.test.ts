@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   nativeEncodeVideo, nativeFrameCount, nativeFrameLead, nativeFrameTiming, nativeVideoBitrate,
-  validateNativeGeometry, NativeVideoParts, NATIVE_OUTPUT_LIMIT, nativeDrawRect, drawNativeFrame,NATIVE_RENDER_INPUT_LIMIT, sourceLengthIssue, wholePart,
+  validateNativeGeometry, NativeVideoParts, NATIVE_OUTPUT_LIMIT, nativeDrawRect, drawNativeFrame,NATIVE_RENDER_INPUT_LIMIT, sourceLengthIssue, wholePart, narrowRange,
 } from '../src/native-video-quality.ts';
 
 const options = { width: 1728, height: 1080, duration: 105, fps: 60 as const };
@@ -190,4 +190,14 @@ test('a clock in whole milliseconds loses no frame and shows none twice, whereve
   for (const fps of [30, 60, 120]) for (const start of [0, 1.0042, 1.0125]) assert.deepEqual(shownAt(exact(fps), start, 60, 120), shownAt(exact(fps), start, 60, 120, false));
   assert.ok(Math.abs(nativeFrameLead(0, 5, 3.004, 60)) <= 1 / 60);
   assert.ok(Math.abs(nativeFrameLead(.3, .3 + 1 / 60, 0, 60) - 1 / 120) < 1e-9);
+});
+
+test('a picture put into the usual range of brightness keeps every step between black and white', () => {
+  const state = { globalAlpha: 1, fillStyle: '' }, seen: { alpha: number; grey: number; area: number[] }[] = [];
+  const context = { ...state, save() {}, restore() { Object.assign(context, state); }, fillRect(...area: number[]) { seen.push({ alpha: context.globalAlpha, grey: Number(/\d+/.exec(context.fillStyle)![0]), area }); } };
+  narrowRange(context as unknown as CanvasRenderingContext2D, 720, 1280);
+  assert.equal(seen.length, 1); assert.deepEqual(seen[0].area, [0, 0, 720, 1280]);
+  assert.deepEqual([context.globalAlpha, context.fillStyle], [1, '']);
+  const made = (value: number) => Math.round(value * (1 - seen[0].alpha) + seen[0].grey * seen[0].alpha);
+  for (const value of [0, 20, 128, 255]) assert.equal(made(value), Math.round(16 + value * 219 / 255));
 });

@@ -24,7 +24,7 @@ test('automatic upload/recording selection never replaces a library or external 
   assert.equal(canAutoSelectSound({selectedId:'chosen',currentName:'Chosen'}),false);
 });
 test('small audio metadata never rounds a nonempty file to zero megabytes',()=>{
-  assert.equal(soundSizeLabel(44),'1 КБ');
+  assert.equal(soundSizeLabel(44),'1 КБ');assert.equal(soundSizeLabel(0),'0 КБ','an empty library takes nothing');
   assert.equal(soundSizeLabel(192044),'188 КБ');
   assert.equal(soundSizeLabel(1024*1024),'1 МБ');
   assert.equal(soundSizeLabel(1.5*1024*1024),'1,5 МБ');

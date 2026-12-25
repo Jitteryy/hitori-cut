@@ -76,10 +76,16 @@ export function createNames(windows = 1) {
   const pale = held.map(sum => new Uint8Array(sum.length)), green: Group[][][] = [];
   /** Black in every look, by window. */
   const dark = held.map(sum => new Uint8Array(sum.length).fill(1));
+  const blackness = (y: number) => dark.reduce((sum, points) => points.subarray(y * width, (y + 1) * width).reduce((n, v) => n + v, sum), 0) / dark.length / width;
+  /** Bars that nobody measured before: rows without a light point from the edge on. A picture that is black almost everywhere has none. */
+  const barsOf = (): Bars => {
+    const [top, bottom] = [(n: number) => n, (n: number) => height - 1 - n].map(row => { let n = 0; while (n < height / 2 && blackness(row(n)) > .99) n++; return n && (n + 1) / height; });
+    return top + bottom < .8 ? { top, bottom } : { top: 0, bottom: 0 };
+  };
   /** Words in the bar above the game end it for the eye. Around them it stays black, about as far down as the bar below is high. */
   const barTop = ({ top, bottom }: Bars): number => {
     let end = 0;
-    if (top) for (let y = Math.round(top * height); y < (bottom + .01) * height; y++) if (dark.reduce((sum, points) => points.subarray(y * width, (y + 1) * width).reduce((n, v) => n + v, sum), 0) > dark.length * width * .4) end = y + 1;
+    if (top) for (let y = Math.round(top * height); y < (bottom + .01) * height; y++) if (blackness(y) > .4) end = y + 1;
     return end > (top + .01) * height ? (end + 1) / height : top;
   };
   let steady: Uint8Array[] | null = null, looks = 0, pieces = 0;
@@ -106,8 +112,8 @@ export function createNames(windows = 1) {
       for (let y = 0, i = 0, at = 0; y < height; y++) for (let x = 0; x < width; x++, i++, at += 4) if (still[i] && !(x < width - 1 && step(at, at + 4) || y < height - 1 && step(at, at + row))) still[i] = 0;
       for (let i = 0, at = 0; i < misses.length; i++, at += 4) { const other = Math.max(data[at], data[at + 2]); if (data[at + 1] - other <= GREEN) misses[i]++; if (other > BLACK || data[at + 1] > BLACK) black[i] = 0; }
     },
-    /** `bars` are the black ones above and below the game: they are only known when everything was looked at. */
-    finish(bars: Bars = { top: 0, bottom: 0 }): Names {
+    /** `bars` are the black ones above and below the game: they are only known when everything was looked at. Whoever saw the whole width measured them better than the windows can. */
+    finish(bars: Bars = barsOf()): Names {
       close();
       if (!pieces) return CLEAN;
       const top = barTop(bars), game = 1 - top - bars.bottom, reach = wide ? Math.min(REACH, (DEEPEST - AIR - top) / game) : REACH, inside = (list: Group[]) => list.map(g => ({ ...g, top: (g.top - top) / game, bottom: (g.bottom - top) / game, width: g.width / game, height: g.height / game, points: g.points / game ** 2 })), row = (y: number) => top + y * game;

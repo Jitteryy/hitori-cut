@@ -26,6 +26,7 @@ import { arrange, GATHER, lineUp, WIDE, type Choosable } from './picks';
 import { chapterList, description, srt, tagsOf, textFile } from './texts';
 import { lengthOf, place } from './timeline';
 import type { Promised } from './verify';
+import { withTricks } from './tricks';
 import { filmOf, layOutWhole, outlineWhole } from './whole';
 
 export type Stage = 'search' | 'download' | 'scan' | 'shots' | 'story' | 'voice' | 'render' | 'check';
@@ -435,7 +436,7 @@ export function createFilmRunner(deps: Deps) {
     await quick(signal);
     const { outline, options } = plan, shapedProject = shaped(layOutWhole(outline, material, spoken, options), choice.quality, material), shown = new Set(shapedProject.shots.map(s => s.sourceId));
     const seen = material.flatMap(m => { const names = plan.names.get(m.id); return names && shown.has(m.id) ? [[m.id, names] as const] : []; }), trims = Object.fromEntries(seen.flatMap(([id, { cut }]) => cut ? [[id, cut]] : [])), marks = Object.fromEntries(seen.flatMap(([id, { stays }]) => stays?.length ? [[id, stays]] : []));
-    const project: YouTubeProject = { ...shapedProject, effects: 'normal', ...(Object.keys(trims).length ? { trims } : {}), ...(Object.keys(marks).length ? { marks } : {}) };
+    const project = withTricks({ ...shapedProject, effects: 'normal', ...(Object.keys(trims).length ? { trims } : {}), ...(Object.keys(marks).length ? { marks } : {}) });
     const used = material.filter(m => shown.has(m.id)), recordings = new Map(used.map(m => [m.id, m.file])), clean = choice.recorded ? null : await findShots(project, used, signal, step);
     step('render', 'Собираю видео', 0);
     const made = await deps.render(project, { recordings, ...(clean ? { fire: clean.fire } : {}), speech: spoken.filter(s => project.narration.some(l => l.id === s.id)), ...(tune ? { music: tune.file } : {}) }, { signal, onProgress: (progress, note) => step('render', note, Math.min(1, Math.max(0, progress))) });

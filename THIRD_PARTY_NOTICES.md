@@ -60,7 +60,7 @@ GigaAM v3 Russian CTC, INT8 ONNX export by `istupakov` (MIT): exact sources, has
 
 ## Russian narrator
 
-**Built with Fish Audio.** `public/narrator/*.ogg` are the narrator's phrases, spoken beforehand by a synthetic voice with Fish Audio Drama 3 on our own runners. The model is not part of the site. What its licence, the Fish Audio Community License 1.0 (Copyright © 39 AI, INC. All Rights Reserved.), says about such speech is in `public/licenses/narrator-NOTICE.txt`, the full text in `public/licenses/fish-audio-community-license-1.0.txt`. This project is not affiliated with or endorsed by Fish Audio.
+**Built with Fish Audio.** `public/narrator/*.ogg` are the narrator's phrases, spoken beforehand by a synthetic voice with Fish Audio Drama 3 on our own runners. They are not under the MIT license of the source. The model is not part of the site. What its licence, the Fish Audio Community License 1.0 (Copyright © 39 AI, INC. All Rights Reserved.), says about such speech is in `public/licenses/narrator-NOTICE.txt`, the full text in `public/licenses/fish-audio-community-license-1.0.txt`. This project is not affiliated with or endorsed by Fish Audio.
 
 The ready narrations of the short reel («Голос сайта») are put together from the same recorded phrases, under the same conditions.
 

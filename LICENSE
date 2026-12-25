@@ -21,3 +21,5 @@ THE SOFTWARE.
 This license covers the original application source only. Third-party
 components keep their own licenses; see THIRD_PARTY_NOTICES.md and
 public/licenses/. In particular, the distributed FFmpeg core is GPL-2.0-or-later.
+The recorded narrator (public/narrator/*.ogg) is not under this license either:
+its conditions are in public/licenses/narrator-NOTICE.txt.

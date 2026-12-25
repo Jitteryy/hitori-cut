@@ -219,6 +219,6 @@ test('a problem says what to do', () => {
   const fails = (list: Material[], text: RegExp) => assert.throws(() => outlineStory(list, OPTIONS), (e: unknown) => e instanceof StoryProblem && text.test(e.message));
   fails([], /Добавь/); fails([recording('x', 60, [])], /подтверждённого/); fails([recording('x', 60, [{ at: 30, confidence: .74 }])], /подтверждённого/);
   fails([recording('x', 25, [12])], new RegExp(`хотя бы ${LIMITS.minimum}`));
-  fails(Array.from({ length: 9 }, (_, i) => recording(`r${i}`, 60, [30])), /до 8/); fails([recording('x', 2500, [30])], /40 минут/);
+  fails(Array.from({ length: 17 }, (_, i) => recording(`r${i}`, 60, [30])), /до 16/); fails([recording('x', 2500, [30])], /40 минут/);
   const outline = outlineStory([match()], OPTIONS); assert.throws(() => layOut(outline, four(), [], OPTIONS), StoryProblem);
 });

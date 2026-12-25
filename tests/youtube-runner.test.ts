@@ -12,13 +12,14 @@ import type { Clip } from '../src/metro-feed';
 import { announce, occupied } from '../src/one-job';
 import { sourceKey } from '../src/project';
 import type { Line, Material, RenderFiles, Spoken, YouTubeProject } from '../src/youtube/contracts';
-import { addAside, readAside, readChoice, readPast, writeChoice, writePast, type Choice } from '../src/youtube/keep';
-import { ARCHIVE_LIMIT, createFilmRunner, lineUp, lookedAt, MAX_DOWNLOADS, sameMatch, shaped, trimOf, type Deps, type Stage } from '../src/youtube/runner';
+import { addAside, COPIES, readAside, readChoice, readPast, readStock, withFilm, withVoice, writeChoice, writePast, writeStock, type Choice } from '../src/youtube/keep';
+import { ARCHIVE_LIMIT, createFilmRunner, filesOf, lookedAt, MAX_DOWNLOADS, sameMatch, shaped, trimOf, type Deps, type Stage } from '../src/youtube/runner';
 import { estimate } from '../src/youtube/phrases';
+import { GATHER } from '../src/youtube/picks';
 import { lengthOf } from '../src/youtube/timeline';
 import { filmFault } from '../src/youtube/verify';
 
-const CHOICE: Choice = { minutes: 3, narrator: true, music: null, quality: 'best' };
+const CHOICE: Choice = { narrator: true, music: null, quality: 'best' };
 const event = (id: string, at: number, i: number): FightEvent => ({ id: `${id}-${i}`, sourceId: id, kind: 'elimination', start: at - 1, action: at - .1, result: at, end: at + 1.5, calm: 3, confidence: 1, evidence: ['reward', 'shots'], own: true, area: null });
 const scan = (id: string, duration: number, fights: number[], extra: Partial<Scan> = {}): Scan => ({ duration, width: 1600, height: 720, fps: 60, sound: null, clutter: 0, words: { times: [], top: 0, bottom: 0 }, shots: [{ start: 0, end: duration }], cuts: [], jumps: [], light: Array.from({ length: Math.ceil(duration * 2) }, (_, i) => 90 + (i * (id.charCodeAt(1) % 7 + 2)) % 23), events: fights.map((at, i) => event(id, at, i)), ...extra });
 /** Fights at different distances, so no two recordings look like copies of each other. */
@@ -37,12 +38,13 @@ function world(found: Record<string, Scan | ScanProblem>, change: Partial<Deps> 
   let memory: Memory = readMemory(disk), clock = 1_798_000_000_000, urls = 0;
   const deps: Deps = {
     kit: () => EMPTY_KIT, memory: () => memory, note: c => { memory = c(memory); writeMemory(memory, disk); },
-    library: async () => Object.keys(found).map((id, i) => clip(id, { clarity: .99 - i * .01 })), feedback: () => ({ approved: [], rejected: [] }),
+    library: async () => Object.keys(found).map((id, i) => clip(id, { clarity: .99 - i * .01 })), feedback: () => ({ approved: [], rejected: [] }), stock: () => readStock(disk), writeStock: stock => writeStock(stock, disk),
+    stills: async () => [], pause: async () => { log.push('pause'); },
     download: async c => { log.push(`download ${c.id.slice(-1)}`); return file(c.id); },
     scan: async f => { const name = f.name.replace('.mp4', ''), is = found[name]; log.push(`scan ${name.slice(-1)}`); if (is instanceof Error) throw is; return is; },
     watch: async jobs => { log.push(`watch ${jobs.reduce((n, j) => n + j.pieces.length, 0)}`); return jobs.map(j => j.pieces.map(p => firing(p.start, p.end))); },
     speak: async lines => { log.push(`speak ${lines.length}`); return lines.map((l): Spoken => ({ id: l.id, rate: 1000, pcm: new Float32Array(Math.round(estimate(l.spoken) * 1000)) })); },
-    song: async () => file('song'),
+    tune: async wish => ({ id: wish, file: file('song'), credit: 'Песня, автор' }),
     render: async (project, files, { onProgress }) => { log.push(`render ${files.recordings.size}`); projects.push(project); onProgress(.5, 'Собираю видео: 1:00 из 2:00'); return { file: new Blob(['mp4']), seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }; },
     verify: async () => { log.push('verify'); }, archive: async () => ({ id: `video-${++urls}` }),
     readPast: () => readPast(disk), writePast: films => writePast(films, disk), aside: () => readAside(disk), putAside: id => addAside(id, disk),
@@ -50,7 +52,7 @@ function world(found: Record<string, Scan | ScanProblem>, change: Partial<Deps> 
   };
   const runner = createFilmRunner(deps);
   runner.subscribe(() => { const { job } = runner.get(); if (job && stages[stages.length - 1] !== job.stage) stages.push(job.stage); });
-  return { runner, log, stages, projects, revoked, disk, memory: () => memory };
+  return { runner, log, stages, projects, revoked, disk, memory: () => memory, used: () => [...readStock(disk).clips.keys()] };
 }
 
 test('several matches of the person become one checked video with all its texts', async () => {
@@ -58,98 +60,100 @@ test('several matches of the person become one checked video with all its texts'
   assert.equal(await w.runner.files([file('one'), file('two')], CHOICE), true);
   const { film, job, problem, past } = w.runner.get();
   assert.equal(job, null); assert.equal(problem, null); assert.ok(film);
-  assert.deepEqual(w.stages, ['scan', 'story', 'voice', 'shots', 'render', 'check']); assert.deepEqual(w.log.map(l => l.replace(/\d+$/, '')), ['scan e', 'scan o', 'speak ', 'watch ', 'render ', 'verify']);
-  assert.match(film.title, /киллов/); assert.match(film.name, /^YouTube \d\d\.\d\d\.\d{4} .+\.mp4$/); assert.equal(film.saved, true);
-  assert.match(film.subtitles, /^1\n00:00:0\d,\d{3} --> /); assert.match(film.description, /Метро Рояль/); assert.match(film.chapters, /^00:00 /);
+  assert.deepEqual(w.stages, ['scan', 'shots', 'scan', 'shots', 'story', 'voice', 'render', 'check'], 'the shots are read before the text is written, and only once'); assert.deepEqual(w.log.map(l => l.replace(/\d+$/, '')).filter((l, i, all) => l !== all[i - 1]), ['scan e', 'watch ', 'scan o', 'watch ', 'speak ', 'render ', 'verify']);
+  assert.ok(film.title.length <= 80); assert.deepEqual(readStock(w.disk).titles, [film.title]); assert.match(film.tags, /метро рояль/); assert.match(film.name, /^YouTube \d\d\.\d\d\.\d{4} .+\.mp4$/); assert.equal(film.saved, true);
+  assert.match(film.subtitles, /^1\n00:00:0\d,\d{3} --> /); assert.match(film.description, /Метро Рояль/); assert.match(film.description, /https:\/\/t\.me\/hsoftt/);
   assert.deepEqual([film.width, film.height, film.fps], [1920, 1080, 60]); assert.ok(film.outline.lines.length > 8);
   // Below a video on YouTube there is a description, not a profile.
   assert.equal(w.projects[0].outro?.link, 'Ссылка в описании'); assert.ok(w.projects[0].outro!.heading);
   assert.deepEqual([past.length, past[0].video, past[0].title], [1, 'video-1', film.title]); assert.deepEqual(readPast(w.disk), past);
-  assert.deepEqual(w.memory().used, [], 'own recordings are not clips of the feed');
+  assert.deepEqual([w.memory().used, w.used()], [[], []], 'own recordings are not clips of the feed');
 });
 
 test('one long recording becomes a film of the whole match, and the next one uses other words', async () => {
   const long = (id: string) => scan(id, 960, [100, 210, 400, 560, 750], { width: 1280, height: 576, fps: 30 }), still = [{ start: 20, end: 52 }], asked: string[] = [], lengths: Record<string, number> = { one: 960, two: 960, short: 300 };
-  const w = world({ one: long('one'), two: long('two'), short: match('short', 1, 300) }, { seconds: async f => lengths[f.name.replace('.mp4', '')], stills: async f => { asked.push(f.name); return still; }, watch: async jobs => { w.log.push('watch'); return jobs.map(j => j.pieces.map(p => { const at = [100, 210, 400, 560, 750].filter(k => k - 1 >= p.start && k < p.end); return { from: 'counter', weapon: null, bursts: at.length ? [{ period: 0, shots: at.flatMap(k => [k - .6, k - .4, k - .2, k]).map(time => ({ time, even: time, left: 20, confidence: 1 })) }] : [] }; })); } });
-  const jobs: boolean[] = []; w.runner.subscribe(() => { const { job } = w.runner.get(); if (job) jobs.push(!!job.whole); });
-  assert.equal(await w.runner.files([file('one')], CHOICE), true);
+  const w = world({ one: long('one'), two: { ...long('two'), light: Array.from({ length: 1920 }, (_, i) => 60 + (i * 13) % 50), events: [120, 230, 380, 590, 800].map((k, i) => event('two', k, i)) }, short: match('short', 1, 300) }, { seconds: async f => lengths[f.name.replace('.mp4', '')], stills: async f => { asked.push(f.name); return still; }, watch: async jobs => { w.log.push('watch'); return jobs.map(j => j.pieces.map(p => { const at = [100, 210, 400, 560, 750].filter(k => k - 1 >= p.start && k < p.end); return { from: 'counter', weapon: null, bursts: at.length ? [{ period: 0, shots: at.flatMap(k => [k - .6, k - .4, k - .2, k]).map(time => ({ time, even: time, left: 20, confidence: 1 })) }] : [] }; })); } });
+   assert.equal(await w.runner.files([file('one')], CHOICE), true);
   const { film, past } = w.runner.get(), project = w.projects[0]; assert.ok(film);
-  assert.deepEqual(w.stages, ['scan', 'shots', 'story', 'voice', 'render', 'check'], 'the shots are read before the text is written, and only once'); assert.equal(w.log.filter(l => l === 'watch').length, 1); assert.ok(jobs[jobs.length - 1]);
-  assert.equal(project.whole, true); assert.ok(film.seconds >= 600 && film.seconds < 780, `${film.seconds}`); assert.deepEqual([film.ready.choice.kind, film.notes, film.outline.facts.eliminations], ['whole', [], 5]);
+  assert.deepEqual(w.stages, ['scan', 'shots', 'story', 'voice', 'render', 'check'], 'the shots are read before the text is written, and only once'); assert.equal(w.log.filter(l => l === 'watch').length, 1);
+  assert.equal(project.whole, true); assert.ok(film.seconds >= 600 && film.seconds < 780, `${film.seconds}`); assert.deepEqual([film.notes, film.outline.facts.eliminations, film.outline.facts.recordings], [[], 5, 1]);
   assert.ok(project.shots.every((s, i) => !i || s.from >= project.shots[i - 1].to - 1e-6)); assert.ok(!project.shots.some(s => s.from < 50 && s.to > 22), 'no loading picture');
-  assert.match(film.outline.lines[0].shown, /^Всем привет! Сегодня унижаю/); assert.match(film.tags!, /метро рояль/); assert.deepEqual([past[0].tags, past[0].said!.length], [film.tags, project.narration.length]); assert.ok(film.shots!.count >= 15, `${film.shots!.count} shots`);
+  assert.match(film.outline.lines[0].id, /^hello-/); assert.match(film.tags, /метро рояль/); assert.deepEqual([past[0].tags, past[0].said!.length], [film.tags, project.narration.length]); assert.ok(film.shots!.count >= 15, `${film.shots!.count} shots`);
   // Words are changed: nothing is looked for again. The sound of the recording comes in short pieces.
   assert.equal(await w.runner.again(film.outline.lines, { music: null, recorded: true }), true); assert.equal(asked.length, 1); assert.equal(w.log.filter(l => l === 'watch').length, 1); assert.ok(w.projects[1].shots.length > project.shots.length); assert.ok(Math.abs(lengthOf(w.projects[1]) - film.seconds) < .5);
-  // Another match right after it, and one of several recordings.
-  assert.equal(await w.runner.files([file('short'), file('two')], { ...CHOICE, kind: 'whole' }), true); const second = w.runner.get().film!, first = new Set(past[0].said);
-  assert.deepEqual(second.notes, ['Целая катка собирается из одной записи, взял самую длинную: «two.mp4».']); assert.ok(second.outline.lines.filter(l => first.has(l.id)).length < 9);
-  // A short one says so, and a clear choice for the fights counts more than the length.
-  assert.equal(await w.runner.files([file('short')], { ...CHOICE, kind: 'whole' }), true); assert.match(w.runner.get().film!.notes.join(), /Запись короткая, поэтому видео вышло на 4:\d\d, а не на 10 минут/);
-  assert.equal(await w.runner.files([file('one')], { ...CHOICE, kind: 'fights' }), true); assert.equal(w.runner.get().film!.project.whole, undefined); assert.equal(w.runner.get().film!.tags, undefined); assert.ok(w.runner.get().film!.seconds < 200);
-  // The feed has no whole matches.
-  assert.equal(await w.runner.feed({ ...CHOICE, kind: 'whole' }), true); assert.equal(w.runner.get().film!.project.whole, undefined);
+  // Another match right after it has other words, and both of them make one film.
+  assert.equal(await w.runner.files([file('two')], CHOICE), true); const second = w.runner.get().film!, first = new Set(past[0].said);
+  assert.notEqual(second.title, film.title); assert.ok(second.outline.lines.filter(l => first.has(l.id)).length < second.outline.lines.length * .45, `${second.outline.lines.filter(l => first.has(l.id)).length} of ${second.outline.lines.length}`);
+  assert.equal(await w.runner.files([file('short')], CHOICE), true); assert.match(w.runner.get().film!.notes.join(), /Запись короткая, поэтому видео вышло на [45]:\d\d, а не на 10 минут/);
+  assert.equal(await w.runner.files([file('one'), file('short')], CHOICE), true); assert.equal(new Set(w.runner.get().film!.project.shots.map(s => s.sourceId)).size, 2); assert.ok(w.runner.get().film!.seconds > 900);
 });
 
-test('from the feed it takes as many clips as the length needs, and marks exactly those as used', async () => {
-  const ids = Array.from({ length: 9 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])));
-  assert.equal(await w.runner.feed(CHOICE), true);
-  const film = w.runner.get().film!, used = w.memory().used, shown = new Set(film.project.shots.map(s => s.sourceId)).size;
-  assert.ok(film.seconds > 170 && film.seconds < 215, `${film.seconds} s`); assert.ok(used.length > 1 && used.length < 7); assert.equal(used.length, shown);
-  assert.deepEqual([...new Set(w.stages)], ['search', 'download', 'scan', 'story', 'voice', 'shots', 'render', 'check']);
+test('from the feed it takes as many clips as ten minutes need, nearly whole, and the next film takes the others', async () => {
+  const ids = Array.from({ length: 24 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])));
+  assert.equal(await w.runner.make(CHOICE), true);
+  const film = w.runner.get().film!, used = w.used(), shown = new Set(film.project.shots.map(s => s.sourceId)).size;
+  assert.ok(film.seconds >= 600 && film.seconds < 760, `${film.seconds} s`); assert.ok(used.length >= 7 && used.length <= 9, `${used.length}`); assert.equal(used.length, shown);
+  assert.deepEqual([...new Set(w.stages)], ['search', 'download', 'scan', 'shots', 'story', 'voice', 'render', 'check']); assert.deepEqual(film.notes, []);
   assert.ok(used.every(id => film.description.includes(id)), 'the source is named');
-  // The next press goes on with the others, and the short reel leaves these alone.
-  await w.runner.feed(CHOICE);
-  assert.ok(w.memory().used.length > used.length); assert.equal(new Set(w.memory().used).size, w.memory().used.length); assert.ok(used.every(id => avoidedClips(w.memory()).has(id)));
+  // Every clip is there from its beginning to its end and in its own order.
+  for (const id of new Set(film.project.shots.map(s => s.sourceId))) { const own = film.project.shots.filter(s => s.sourceId === id); assert.ok(own.every((s, i) => !i || s.from >= own[i - 1].to - 1e-6)); assert.ok(own.reduce((n, s) => n + s.to - s.from, 0) > 85, 'nearly whole'); }
+  const next = film.project.narration.filter(l => l.id.startsWith('next-')); assert.equal(next.length, shown - 1); assert.match(film.project.narration[0].id, /^helloMany-/); assert.match(film.project.narration.at(-1)!.id, /^end-/);
+  // The next press goes on with the others, and the reels for TikTok do not hear of any of it.
+  await w.runner.make(CHOICE); const more = w.used();
+  assert.equal(new Set(more).size, used.length * 2); assert.notEqual(w.runner.get().film!.title, film.title); assert.deepEqual([w.memory().used, avoidedClips(w.memory()).size], [[], 0]);
+});
+
+test('a whole match of the feed that was in no film yet comes first, and only then the clips', async () => {
+  const whole = ID(77), kills = [100, 210, 400, 560, 750], ids = Array.from({ length: 10 }, (_, i) => ID(i + 1)), asked: string[] = [];
+  const w = world({ [whole]: scan(whole, 960, kills), ...Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])) }, { library: async () => ids.map(id => clip(id)), matches: async () => [clip('narrow', { duration: 900, ratio: .6 }), clip(whole, { duration: 960 })], download: async c => { asked.push(c.id); return file(c.id); } });
+  assert.equal(await w.runner.make(CHOICE), true); assert.deepEqual(asked, [whole]); const { film } = w.runner.get(); assert.deepEqual([film!.outline.facts.recordings, w.used()], [1, [whole]]); assert.ok(film!.seconds >= 600);
+  assert.equal(await w.runner.make(CHOICE), true); assert.ok(!asked.slice(1).includes(whole)); assert.ok(w.runner.get().film!.outline.facts.recordings > 5);
+  // Without an answer about the matches the clips are enough.
+  const silent = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])), { matches: async () => { throw new Error('404'); } }); assert.equal(await silent.runner.make(CHOICE), true);
 });
 
 test('clips that are broken, calm, upright, copies or advertise somebody else are passed over', async () => {
-  const [codec, torn, calm, upright, foreign, side, copy, a, b, c] = Array.from({ length: 10 }, (_, i) => ID(i + 1)), names: Record<string, Names> = { [foreign]: { cut: .1, left: true }, [side]: { cut: .1, left: true, beside: true }, [a]: { cut: .15, left: false } };
+  const [codec, torn, calm, upright, foreign, side, copy, a, b, c] = Array.from({ length: 10 }, (_, i) => ID(i + 1)), names: Record<string, Names> = { [foreign]: { cut: .1, left: true }, [side]: { cut: .1, left: true, beside: true }, [a]: { cut: .15, left: false }, [copy]: { cut: .15, left: false } };
   const w = world({ [codec]: new ScanProblem('codec', 'hevc'), [torn]: new ScanProblem('damaged'), [calm]: scan(calm, 80, []), [upright]: { ...match(upright, 5), width: 720, height: 1280 }, [foreign]: match(foreign, 4), [side]: match(side, 6), [a]: match(a, 1), [copy]: { ...match(a, 1) }, [b]: match(b, 2), [c]: match(c, 3) },
     { inspect: async (f, pieces) => { assert.ok(pieces.length && pieces.length <= 6); return names[f.name.replace('.mp4', '')] ?? { cut: 0, left: false }; } });
-  assert.equal(await w.runner.feed(CHOICE), true);
+  assert.equal(await w.runner.make(CHOICE), true);
   const film = w.runner.get().film!;
-  assert.deepEqual([...w.memory().used].sort(), [a, b, c].sort());
-  assert.deepEqual(w.memory().unsuitable.map(u => [u.id, u.why]), [[codec, 'codec'], [torn, 'file'], [foreign, 'poor']]);
+  assert.deepEqual(w.used().map(id => id === copy ? a : id).sort(), [a, b, c].sort(), 'one of the two copies'); assert.match(film.notes.join(), /Чистых роликов хватило только на 4:\d\d, поэтому видео короче 10 минут/);
+  assert.deepEqual(Object.fromEntries(w.memory().unsuitable.map(u => [u.id, u.why])), { [codec]: 'codec', [torn]: 'file', [foreign]: 'poor' });
   // The short video shows the middle only, so it hears nothing of a name at the side. A second film does not download any of them again.
-  assert.deepEqual([...readAside(w.disk)], [calm, upright, foreign, side]); const before = w.log.length; await w.runner.feed(CHOICE, true); assert.ok(!w.log.slice(before).some(l => [calm, upright, foreign, side, codec].some(id => l === `download ${id.slice(-1)}`)));
+  assert.deepEqual([...readAside(w.disk)].sort(), [calm, upright, foreign, side].sort()); const before = w.log.length; await w.runner.make(CHOICE); assert.ok(!w.log.slice(before).some(l => [calm, upright, foreign, side, codec].some(id => l === `download ${id.slice(-1)}`)));
   // A name at the top goes in the picture as well.
   assert.deepEqual(Object.values(film.project.trims ?? {}), [.15]);
 });
 
-test('the counted kills decide the order, and what is known to be unclear is not even downloaded', () => {
-  const facts = (id: string, n: number, extra: Partial<Facts> = {}): Facts => ({ ...scan(id, 90, Array.from({ length: n }, (_, i) => 8 + i * 7)), score: 5, names: { cut: 0, left: false }, ...extra });
-  const known = new Map([['few', facts('few', 2)], ['many', facts('many', 9)], ['old', facts('old', 11)], ['soft', facts('soft', 9, { width: 960, height: 430 })], ['foreign', facts('foreign', 9, { names: { cut: .19, left: true } })], ['none', facts('none', 0)], ['square', facts('square', 8, { width: 960 })]]);
-  const { queue, aside } = lineUp([...known.keys(), 'new'].map(id => clip(id)), known, new Set(['old']));
-  assert.deepEqual([queue.map(c => c.id), aside], [['many', 'square', 'few', 'new', 'old'], 2]);
-});
-
 test('no more is downloaded than needed, and dead sources end the search soon', async () => {
   const ids = Array.from({ length: 30 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map(id => [id, scan(id, 80, [])])));
-  assert.equal(await w.runner.feed(CHOICE), false); assert.equal(w.runner.get().problem!.kind, 'empty'); assert.equal(w.log.filter(l => l.startsWith('download')).length, MAX_DOWNLOADS);
+  assert.equal(await w.runner.make(CHOICE), false); assert.equal(w.runner.get().problem!.kind, 'empty'); assert.equal(w.log.filter(l => l.startsWith('download')).length, MAX_DOWNLOADS); assert.ok(GATHER > 600);
   const refused = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i)])), { download: async () => { throw new Error('403'); } });
-  assert.equal(await refused.runner.feed(CHOICE), false); assert.deepEqual([refused.runner.get().problem!.kind, refused.runner.get().problem!.offers], ['download', ['retry']]); assert.equal(refused.memory().unsuitable.length, 4); assert.ok(refused.memory().unsuitable.every(u => u.why === 'busy'));
+  assert.equal(await refused.runner.make(CHOICE), false); assert.deepEqual([refused.runner.get().problem!.kind, refused.runner.get().problem!.offers], ['download', ['retry']]); assert.equal(refused.memory().unsuitable.length, 4); assert.ok(refused.memory().unsuitable.every(u => u.why === 'busy'));
   const offline = world({}, { library: async () => { throw new TypeError('network'); } });
-  await offline.runner.feed(CHOICE); assert.equal(offline.runner.get().problem!.kind, 'offline');
+  await offline.runner.make(CHOICE); assert.equal(offline.runner.get().problem!.kind, 'offline');
 });
 
-test('when the new clips run out, the used ones are only taken with a yes', async () => {
-  const [a, b, c] = [ID(1), ID(2), ID(3)], w = world({ [a]: match(a, 1), [b]: match(b, 2), [c]: match(c, 3) });
-  w.runner.get(); await w.runner.feed(CHOICE); assert.equal(w.memory().used.length, 3);
-  assert.equal(await w.runner.feed(CHOICE), false);
-  assert.deepEqual([w.runner.get().problem!.kind, w.runner.get().problem!.offers], ['empty', ['used']]); assert.ok(w.runner.get().film, 'the last good video stays');
-  assert.equal(await w.runner.feed(CHOICE, true), true); assert.equal(w.memory().used.length, 3);
+test('when the new clips run out, the ones used longest ago come back, and it is said', async () => {
+  const ids = Array.from({ length: 10 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])));
+  await w.runner.make(CHOICE); const first = w.runner.get().film!, used = w.used(), order = first.ready.material.map(m => m.id); assert.deepEqual(first.notes, []);
+  assert.equal(await w.runner.make(CHOICE), true); const second = w.runner.get().film!;
+  assert.match(second.notes.join(), /^Новых роликов не хватило: \d из \d уже были в прошлых видео\.$/); assert.ok(ids.filter(id => !used.includes(id)).every(id => second.ready.material.some(m => m.clip!.id === id)), 'the new ones are all in it');
+  await w.runner.make(CHOICE); const third = w.runner.get().film!; assert.match(third.notes.join(), /Новых роликов в ленте сейчас нет/); assert.notDeepEqual(third.ready.material.map(m => m.id), order);
+  assert.equal(new Set(readStock(w.disk).titles).size, 3);
 });
 
 test('a broken recording among good ones is left out and named, a shorter video says why', async () => {
   const w = world({ good: match('good', 1), torn: new ScanProblem('damaged'), calm: scan('calm', 60, []) }, { seconds: async f => f.name === 'long.mp4' ? 3000 : 90 });
-  assert.equal(await w.runner.files([file('good'), file('torn'), file('long'), file('calm'), file('good')], { ...CHOICE, minutes: 5 }), true);
+  assert.equal(await w.runner.files([file('good'), file('torn'), file('long'), file('calm'), file('good')], CHOICE), true);
   const { notes } = w.runner.get().film!;
-  assert.equal(notes.length, 4); assert.match(notes[0], /«torn\.mp4».*повреждён/); assert.match(notes[1], /«long\.mp4» длиннее 40 минут/); assert.match(notes[2], /«calm\.mp4» не нашлось/); assert.match(notes[3], /^Вышло \d:\d\d вместо 5 минут/);
+  assert.equal(notes.length, 3, notes.join(' ')); assert.match(notes[0], /«torn\.mp4».*повреждён/); assert.match(notes[1], /«long\.mp4» длиннее 40 минут/); assert.match(notes[2], /Записи короткие, поэтому видео вышло на 2:\d\d, а не на 10 минут/);
   assert.equal(w.log.filter(l => l.startsWith('scan')).length, 3, 'a file given twice is looked through once, a long one not at all');
   const bad = world({ torn: new ScanProblem('damaged'), old: new ScanProblem('codec', 'hevc') });
   assert.equal(await bad.runner.files([file('torn'), file('old')], CHOICE), false); assert.match(bad.runner.get().problem!.text, /«torn\.mp4»/); assert.equal(bad.runner.get().film, null);
-  const many = world(Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`m${i}`, match(`m${i}`, i)])));
-  await many.runner.files(Array.from({ length: 10 }, (_, i) => file(`m${i}`)), CHOICE); assert.match(many.runner.get().film!.notes[0], /первые 8/);
+  const many = world(Object.fromEntries(Array.from({ length: 18 }, (_, i) => [`m${i}`, match(`m${i}`, i)])));
+  await many.runner.files(Array.from({ length: 18 }, (_, i) => file(`m${i}`)), CHOICE); assert.match(many.runner.get().film!.notes[0], /первые 16/);
 });
 
 test('the same match saved twice is shown once and counted once', async () => {
@@ -163,13 +167,6 @@ test('the same match saved twice is shown once and counted once', async () => {
   // With a single fight in each the length and the brightness of the picture decide.
   const few = (fights: number[], light: (i: number) => number, duration = 60) => scan('few', duration, fights, { light: Array.from({ length: duration * 2 }, (_, i) => light(i)) }), wave = (i: number) => 90 + (i * 7) % 31;
   assert.equal(sameMatch(few([20], wave), few([20.1], i => wave(i) + 4)), true); assert.equal(sameMatch(few([20], wave), few([20], i => 90 + (i * 11) % 29)), false); assert.equal(sameMatch(few([20], wave), few([20], wave, 70)), false);
-});
-
-test('the narrator speaks about the highlight in own recordings only when the person has said so', async () => {
-  for (const sight of [undefined, true] as const) {
-    const w = world({ one: match('one', 1), two: match('two', 2) }); await w.runner.files([file('one'), file('two')], { ...CHOICE, ...(sight ? { sight } : {}) });
-    const film = w.runner.get().film!; assert.equal(film.outline.lines.some(l => /Sight/.test(l.id)), !!sight); assert.equal(/сквозь стены/.test(film.description), !!sight);
-  }
 });
 
 test('results are dated by the closer look, and what the first look saw still tells the recordings apart', async () => {
@@ -189,10 +186,10 @@ test('a sign of the game is not cut away in own recordings, and words that stay 
   assert.deepEqual([trims, marks], [{ [two]: .163 }, { [two]: stays }]);
 });
 
-test('recordings without fights end with advice and without a voice', async () => {
-  const w = world({ calm: scan('calm', 200, []) });
+test('a recording that shows nothing ends with advice and without a voice', async () => {
+  const w = world({ calm: scan('calm', 30, []) });
   assert.equal(await w.runner.files([file('calm')], CHOICE), false);
-  assert.equal(w.runner.get().problem!.kind, 'fights'); assert.match(w.runner.get().problem!.text, /Нужна запись боя/); assert.deepEqual(w.log, ['scan m']);
+  assert.equal(w.runner.get().problem!.kind, 'fights'); assert.match(w.runner.get().problem!.text, /45 секунд/); assert.ok(!w.log.some(l => l.startsWith('speak')));
 });
 
 test('without a voice it offers to go on without a narrator and keeps what is done', async () => {
@@ -201,7 +198,7 @@ test('without a voice it offers to go on without a narrator and keeps what is do
   const { problem } = w.runner.get(); assert.equal(problem!.kind, 'voice'); assert.deepEqual(problem!.offers, ['retry', 'silent']); assert.match(problem!.text, /HTTP 404/);
   assert.equal(await w.runner.silent(), true);
   const film = w.runner.get().film!;
-  assert.equal(w.log.filter(l => l.startsWith('scan')).length, 2, 'nothing is looked through again'); assert.deepEqual([film.project.narration, film.subtitles, film.outline.lines], [[], '', []]); assert.ok(film.project.cards.some(c => c.kind === 'accent')); assert.doesNotMatch(film.description, /синтезирован/);
+  assert.equal(w.log.filter(l => l.startsWith('scan')).length, 2, 'nothing is looked through again'); assert.deepEqual([film.project.narration, film.subtitles, film.outline.lines], [[], '', []]); assert.doesNotMatch(film.description, /синтезирован/);
 });
 
 test('a second try goes on where the first one broke', async () => {
@@ -230,32 +227,32 @@ test('the shots of a stretch are looked for once, and a changed video reads only
     render: async (project, files) => { given.push(files); return { file: new Blob(['mp4']), seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }; },
   });
   await w.runner.files([file('one'), file('two')], CHOICE);
-  const first = w.runner.get().film!; assert.equal(asked.length, 1); assert.deepEqual(asked[0].map(j => j.name), ['one.mp4', 'two.mp4']); assert.equal(first.shots!.by, 'counter'); assert.ok(first.shots!.count > 60, `${first.shots!.count}`);
+  const first = w.runner.get().film!; assert.deepEqual(asked.map(a => a.map(j => j.name)), [['one.mp4'], ['two.mp4']]); assert.equal(first.shots!.by, 'counter'); assert.ok(first.shots!.count > 60, `${first.shots!.count}`);
   for (const s of first.project.shots) if (s.hold === undefined && s.sound > 0) assert.ok(given[0].fire!.seen.get(s.sourceId)!.some(p => p.start <= s.from && p.end > s.from));
   // Only the words are other ones: the same pictures, nothing to read.
-  await w.runner.again(first.outline.lines.map(l => ({ ...l }))); assert.equal(asked.length, 1); assert.deepEqual(w.runner.get().film!.shots, first.shots);
+  await w.runner.again(first.outline.lines.map(l => ({ ...l }))); assert.equal(asked.length, 2); assert.deepEqual(w.runner.get().film!.shots, first.shots);
   // A few longer phrases want more of the pictures.
   await w.runner.again(first.outline.lines.map((l, i) => l.spoken && i % 6 === 3 ? { ...l, spoken: `${l.spoken} ${l.spoken}`, shown: `${l.shown} ${l.shown}` } : l));
-  const read = (list: typeof asked) => list.flat().flatMap(j => j.pieces).reduce((n, p) => n + p.end - p.start, 0); assert.ok(read(asked.slice(1)) < read(asked.slice(0, 1)) / 2, `${read(asked.slice(1))} after ${read(asked.slice(0, 1))}`);
+  const read = (list: typeof asked) => list.flat().flatMap(j => j.pieces).reduce((n, p) => n + p.end - p.start, 0); assert.ok(read(asked.slice(2)) < read(asked.slice(0, 2)) / 2, `${read(asked.slice(2))} after ${read(asked.slice(0, 2))}`);
   // What was read twice at a border counts once.
   for (const parts of given.at(-1)!.fire!.seen.values()) parts.forEach((p, i) => assert.ok(!i || p.start >= parts[i - 1].end - 1e-9));
 });
 
 test('another tune or game sound can be put into the finished video, and nothing is looked for or spoken again', async () => {
-  const songs: (string | undefined)[] = [], shots: boolean[] = [], w = world({ one: match('one', 1), two: match('two', 2) }, { song: async id => file(id), render: async (p, files) => { songs.push(files.music?.name); shots.push(!!files.fire); return { file: new Blob(['mp4']), seconds: lengthOf(p), width: p.width, height: p.height, fps: p.fps }; } });
+  const songs: (string | undefined)[] = [], shots: boolean[] = [], w = world({ one: match('one', 1), two: match('two', 2) }, { tune: async id => ({ id, file: file(id) }), render: async (p, files) => { songs.push(files.music?.name); shots.push(!!files.fire); return { file: new Blob(['mp4']), seconds: lengthOf(p), width: p.width, height: p.height, fps: p.fps }; } });
   await w.runner.files([file('one'), file('two')], { ...CHOICE, music: 'old' }); const first = w.runner.get().film!, { lines } = first.outline, before = w.log.length;
-  await w.runner.again(lines, { ...CHOICE, minutes: 8, narrator: false, music: 'new' }); const film = w.runner.get().film!;
-  assert.deepEqual([film.ready.choice.music, film.ready.choice.minutes, film.ready.choice.narrator], ['new', 3, true]); assert.deepEqual(film.project, first.project, 'the picture and the words stay'); assert.deepEqual(film.shots, first.shots);
+  await w.runner.again(lines, { ...CHOICE, narrator: false, music: 'new' }); const film = w.runner.get().film!;
+  assert.deepEqual([film.ready.choice.music, film.ready.choice.narrator], ['new', true]); assert.deepEqual(film.project, first.project, 'the picture and the words stay'); assert.deepEqual(film.shots, first.shots);
   await w.runner.again(lines, { music: null, recorded: true }); assert.equal(w.runner.get().film!.project.music, null); assert.equal(w.runner.get().film!.shots, null);
   await w.runner.again(lines, { music: 'old' }); assert.deepEqual(w.runner.get().film!.project, first.project); assert.deepEqual(w.runner.get().film!.shots, first.shots);
   // Without a word about the sound it stays as it is.
   await w.runner.again(lines); assert.deepEqual(songs, ['old.mp4', 'new.mp4', undefined, 'old.mp4', 'old.mp4']); assert.deepEqual(shots, [true, true, false, true, true]); assert.deepEqual(w.log.slice(before).filter(l => l !== 'verify'), []);
 });
 
-test('with the sound of the recordings nobody looks for shots', async () => {
+test('with the sound of the recordings no clean shots are laid over it, only the words know about them', async () => {
   let fire: unknown = 1; const w = world({ one: match('one', 1), two: match('two', 2) }, { render: async (p, files) => { fire = files.fire; return { file: new Blob(['mp4']), seconds: lengthOf(p), width: p.width, height: p.height, fps: p.fps }; } });
   assert.equal(await w.runner.files([file('one'), file('two')], { ...CHOICE, recorded: true }), true);
-  assert.ok(!w.log.some(l => l.startsWith('watch'))); assert.ok(!w.stages.includes('shots')); assert.equal(fire, undefined); assert.equal(w.runner.get().film!.shots, null); assert.ok(!w.runner.get().film!.notes.some(n => /ыстрел/.test(n)));
+  assert.equal(w.log.filter(l => l.startsWith('watch')).length, 2); assert.equal(fire, undefined); assert.equal(w.runner.get().film!.shots, null); assert.ok(!w.runner.get().film!.notes.some(n => /ыстрел/.test(n)));
 });
 
 test('it is said which recording stays without shots, and one that could not be read is tried again', async () => {
@@ -263,7 +260,7 @@ test('it is said which recording stays without shots, and one that could not be 
     watch: async jobs => { reads.push(jobs.map(j => j.file.name)); return jobs.map(j => broken && j.file.name === 'two.mp4' ? null : j.pieces.map(p => firing(p.start, p.end))); },
     render: async (p, files) => { sounds.push(!!files.fire!.loud); return { file: new Blob(['mp4']), seconds: lengthOf(p), width: p.width, height: p.height, fps: p.fps }; } });
   await w.runner.files([file('one'), file('two')], CHOICE); assert.ok(w.runner.get().film!.notes.includes('В записи «two.mp4» выстрелы не нашлись, её бои идут без стрельбы.'));
-  broken = false; await w.runner.again(w.runner.get().film!.outline.lines); assert.deepEqual(reads, [['one.mp4', 'two.mp4'], ['two.mp4']]); assert.ok(!w.runner.get().film!.notes.some(n => /ыстрел/.test(n)));
+  broken = false; await w.runner.again(w.runner.get().film!.outline.lines); assert.deepEqual(reads, [['one.mp4'], ['two.mp4'], ['two.mp4'], ['two.mp4']]); assert.ok(!w.runner.get().film!.notes.some(n => /ыстрел/.test(n)));
   const blind = world({ one: match('one', 1), two: match('two', 2) }, { watch: async jobs => jobs.map(j => j.pieces.map(() => ({ from: null, bursts: [], weapon: null }))), render: async (p, files) => { sounds.push(!!files.fire!.loud); return { file: new Blob(['mp4']), seconds: lengthOf(p), width: p.width, height: p.height, fps: p.fps }; } });
   await blind.runner.files([file('one'), file('two')], CHOICE); assert.deepEqual(blind.runner.get().film!.shots, { count: 0, by: 'none' }); assert.match(blind.runner.get().film!.notes.join(), /Выстрелы не нашлись.*«Как в записи»/); assert.deepEqual(sounds, [false, false, true], 'the loudness is only asked when nothing was seen');
 });
@@ -271,11 +268,11 @@ test('it is said which recording stays without shots, and one that could not be 
 test('stopping works in every stage, and a late answer changes nothing', async () => {
   const a = ID(1), hang = { search: { library: never }, download: { download: (_c: Clip, s: AbortSignal) => never(s) }, scan: { scan: (_f: File, _i: string, s: AbortSignal) => never(s) }, voice: { speak: (_l: readonly Line[], s: AbortSignal) => never(s) }, shots: { watch: (_j: unknown, s: AbortSignal) => never(s) }, render: { render: (_p: YouTubeProject, _f: unknown, { signal }: { signal: AbortSignal }) => never(signal) }, check: { verify: (_b: Blob, _w: unknown, s: AbortSignal) => never(s) } } as unknown as Record<Stage, Partial<Deps>>;
   for (const [stage, change] of Object.entries(hang)) {
-    const w = world({ [a]: match(a, 1), [ID(2)]: match(ID(2), 2), [ID(3)]: match(ID(3), 3) }, change), work = w.runner.feed(CHOICE);
+    const w = world({ [a]: match(a, 1), [ID(2)]: match(ID(2), 2), [ID(3)]: match(ID(3), 3) }, change), work = w.runner.make(CHOICE);
     for (let i = 0; i < 400 && w.runner.get().job?.stage !== stage; i++) await new Promise(r => setTimeout(r, 2));
     await new Promise(r => setTimeout(r, 5));
     assert.equal(w.runner.get().job?.stage, stage); w.runner.cancel();
-    assert.equal(await work, false, stage); assert.deepEqual([w.runner.get().job, w.runner.get().problem, w.runner.get().notice, w.runner.get().film], [null, null, 'Остановлено.', null], stage); assert.deepEqual(w.memory().used, []);
+    assert.equal(await work, false, stage); assert.deepEqual([w.runner.get().job, w.runner.get().problem, w.runner.get().notice, w.runner.get().film], [null, null, 'Остановлено.', null], stage); assert.deepEqual(w.used(), []);
   }
   // In the short pause where the words are written.
   const w = world({ [a]: match(a, 1), [ID(2)]: match(ID(2), 2) }); w.runner.subscribe(() => { if (w.runner.get().job?.stage === 'story') w.runner.cancel(); });
@@ -297,7 +294,7 @@ test('a video that does not fit into «Мои видео» can still be download
 });
 
 test('a missing song and a weak browser are told before the long work', async () => {
-  const song = 'sound-' + 'b'.repeat(64), w = world({ one: match('one', 1) }, { song: async () => { throw new Error('gone'); } });
+  const song = 'sound-' + 'b'.repeat(64), w = world({ one: match('one', 1) }, { tune: async () => { throw new Error('gone'); } });
   await w.runner.files([file('one')], { ...CHOICE, music: song }); assert.equal(w.runner.get().problem!.kind, 'music'); assert.deepEqual(w.log, []);
   const old = world({ one: match('one', 1) }, { trouble: async () => 'Этот браузер не умеет записывать звук.' });
   await old.runner.files([file('one')], CHOICE); assert.equal(old.runner.get().problem!.kind, 'codec'); assert.ok(!old.log.some(l => /speak|render/.test(l)));
@@ -319,7 +316,7 @@ test('one device makes one video at a time, whoever began', async () => {
   const w = world({ one: match('one', 1) }, { occupied: () => 'Сейчас собирается автомонтаж для ТикТока.' });
   assert.equal(await w.runner.files([file('one')], CHOICE), false); assert.deepEqual([w.runner.get().problem!.kind, w.log], ['busy', []]);
   const busy = world({ one: match('one', 1) }, { scan: (_f, _i, signal) => never(signal) }), first = busy.runner.files([file('one')], CHOICE);
-  assert.equal(await busy.runner.feed(CHOICE), false); busy.runner.cancel(); assert.equal(await first, false);
+  assert.equal(await busy.runner.make(CHOICE), false); busy.runner.cancel(); assert.equal(await first, false);
 });
 
 test('the finished file has to keep what the plan promised', () => {
@@ -329,22 +326,73 @@ test('the finished file has to keep what the plan promised', () => {
 });
 
 test('frames follow the recordings, and the look for names is spread over the fights', () => {
-  const material = [{ id: 'a', scan: { fps: 60 } }, { id: 'b', scan: { fps: 30 } }] as unknown as Material[], shot = (sourceId: string, to: number) => ({ sourceId, from: 0, to }), project = (a: number, b: number) => ({ shots: [shot('a', a), shot('b', b)] }) as unknown as YouTubeProject;
+  const material = [{ id: 'a', scan: { fps: 60 } }, { id: 'b', scan: { fps: 30 } }] as unknown as Material[], shot = (sourceId: string, to: number) => ({ sourceId, from: 0, to, speed: 1 }), project = (a: number, b: number) => ({ fps: 30, shots: [shot('a', a), shot('b', b)] }) as unknown as YouTubeProject;
   assert.equal(shaped(project(10, 5), 'best', material).fps, 60); assert.equal(shaped(project(5, 10), 'best', material).fps, 30); assert.deepEqual([shaped(project(10, 0), 'light', material).height, shaped(project(10, 0), 'light', material).fps], [720, 30]);
   const pieces = lookedAt(scan('a', 300, Array.from({ length: 20 }, (_, i) => 10 + i * 14))); assert.equal(pieces.length, 6); assert.deepEqual([pieces[0].end, pieces[5].end], [10, 276]); assert.ok(pieces.every(p => p.end - p.start === 3.5));
   assert.deepEqual(lookedAt(scan('a', 60, [])), []); assert.equal(lookedAt(scan('a', 60, [20], { shots: [{ start: 19.5, end: 60 }] })).length, 0, 'the recording was cut right before');
 });
 
 test('the last choice and the last videos survive a restart, damaged notes do not break anything', () => {
-  const data = new Map<string, string>(), disk = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); } }, song = 'sound-' + 'c'.repeat(64);
-  assert.deepEqual(readChoice(song, disk), { minutes: 5, narrator: true, music: song, quality: 'best' });
-  writeChoice({ minutes: 8, narrator: false, music: null, quality: 'light' }, disk); assert.deepEqual(readChoice(song, disk), { minutes: 8, narrator: false, music: null, quality: 'light' });
-  writeChoice({ minutes: 8, narrator: true, music: null, quality: 'best', sight: true }, disk); assert.equal(readChoice(null, disk).sight, true); writeChoice({ minutes: 8, narrator: true, music: null, quality: 'best', sight: undefined }, disk); assert.ok(!('sight' in readChoice(null, disk)));
-  // A choice from before there were clean shots gets them, only a clear wish keeps the sound of the recordings.
-  assert.ok(!('recorded' in readChoice(null, disk))); writeChoice({ minutes: 8, narrator: true, music: null, quality: 'best', recorded: true }, disk); assert.equal(readChoice(null, disk).recorded, true); data.set('hitori-cut:youtube-choice:v1', '{"minutes":3,"narrator":true,"music":null,"quality":"best","recorded":"yes"}'); assert.deepEqual(readChoice(null, disk), CHOICE);
-  for (const key of ['hitori-cut:youtube-choice:v1', 'hitori-cut:youtube-films:v1']) data.set(key, '{"minutes":77,"music":"../x"');
-  assert.deepEqual(readChoice(null, disk), { minutes: 5, narrator: true, music: null, quality: 'best' }); assert.deepEqual(readPast(disk), []);
-  const film = (n: number) => ({ id: `f${n}`, at: n, title: 't', name: 'n.mp4', seconds: 60, description: 'd', chapters: '', subtitles: '' }); writePast(Array.from({ length: 12 }, (_, i) => film(i + 1)), disk); assert.deepEqual(readPast(disk).map(f => f.at), [5, 6, 7, 8, 9, 10, 11, 12]);
+  const data = new Map<string, string>(), disk = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); } }, song = 'sound-' + 'c'.repeat(64), key = 'hitori-cut:youtube-choice:v2';
+  assert.deepEqual(readChoice(disk), { narrator: true, music: 'auto', quality: 'best' });
+  for (const music of [null, song, 'site-ural', 'auto']) { writeChoice({ ...CHOICE, music, quality: 'light' }, disk); assert.deepEqual(readChoice(disk), { narrator: true, music, quality: 'light' }); }
+  // Only a clear wish keeps the sound of the recordings.
+  writeChoice({ ...CHOICE, recorded: true }, disk); assert.deepEqual(readChoice(disk), { ...CHOICE, recorded: true }); data.set(key, '{"music":"../x","quality":"huge","recorded":"yes"}'); assert.deepEqual(readChoice(disk), { narrator: true, music: 'auto', quality: 'best' });
+  for (const k of [key, 'hitori-cut:youtube-films:v1', 'hitori-cut:youtube-stock:v1']) data.set(k, '{"clips":77,"music":"../x"'); assert.deepEqual([readChoice(disk).music, readPast(disk), readStock(disk).films, readStock(disk).clips.size], ['auto', [], 0, 0]);
+  const film = (n: number) => ({ id: `f${n}`, at: n, title: 't', name: 'n.mp4', seconds: 60, description: 'd', chapters: '', subtitles: '', folder: `Готовое/${n}` }); writePast(Array.from({ length: 16 }, (_, i) => film(i + 1)), disk); assert.deepEqual(readPast(disk).map(f => f.at), Array.from({ length: 12 }, (_, i) => i + 5)); assert.equal(readPast(disk)[0].folder, 'Готовое/5');
   addAside('a', disk); addAside('b', disk); addAside('a', disk); assert.deepEqual([...readAside(disk)], ['b', 'a']); data.set('hitori-cut:youtube-aside:v1', '{"a":1}'); assert.equal(readAside(disk).size, 0);
   writePast([film(1)], { getItem: () => null, setItem: () => { throw new Error('quota'); } });
+});
+
+test('what films were made of is remembered with the time, the titles and the length of every spoken line', () => {
+  const data = new Map<string, string>(), disk = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); } };
+  let stock = withFilm(withFilm(readStock(disk), { clips: ['a', 'b'], title: 'Первое', at: 10 }), { clips: ['c', 'a'], title: 'Второе', at: 20 }); stock = withVoice(stock, Array.from({ length: 10 }, (_, i) => ({ id: `kill-${i}`, seconds: 2.2, guess: 2 })));
+  writeStock(stock, disk); const read = readStock(disk);
+  assert.deepEqual([[...read.clips], read.titles, read.films], [[['b', 10], ['c', 20], ['a', 20]], ['Первое', 'Второе'], 2]); assert.deepEqual([read.voice.pace, read.voice.seconds!.get('kill-3'), read.voice.seconds!.size], [1.1, 2.2, 10]);
+  assert.equal(withVoice(read, []), read); assert.equal(withVoice(read, [{ id: 'x', seconds: 9, guess: 1 }]).voice.pace, 1.1, 'one line says nothing about the voice');
+});
+
+/** Clips for many films. */
+const plenty = (n = 40) => Object.fromEntries(Array.from({ length: n }, (_, i) => [ID(i + 1), match(ID(i + 1), i + 1)]));
+
+test('several films are made one after another, each of other clips, and the page can say which one it is', async () => {
+  const w = world(plenty()), seen: string[] = [], made: string[] = []; w.runner.subscribe(() => { const { chain, film } = w.runner.get(); if (chain) { const now = `${chain.number}/${chain.of}`; if (seen.at(-1) !== now) seen.push(now); } if (film && made.at(-1) !== film.title) made.push(film.title); });
+  const work = w.runner.make(CHOICE, 3); assert.equal(await w.runner.make(CHOICE), false, 'never two at a time'); assert.equal(await w.runner.files([file('x')], CHOICE), false); assert.equal(await work, true);
+  assert.deepEqual(seen, ['1/3', '2/3', '3/3']); assert.equal(new Set(made).size, 3); assert.deepEqual([w.runner.get().chain, w.runner.get().job, w.runner.get().notice, w.runner.get().past.length], [null, null, 'Готово: 3 видео.', 3]);
+  assert.equal(new Set(w.used()).size, w.used().length); assert.ok(w.used().length >= 21); assert.equal(readStock(w.disk).films, 3);
+});
+
+test('a film that fails is tried again and then replaced, three in a row end the chain with the reason', async () => {
+  let fails = 2; const w = world(plenty(), { render: async project => { if (fails-- > 0) throw new Error('Видеокарта отвалилась.'); return { file: new Blob(['mp4']), seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }; } });
+  assert.equal(await w.runner.make(CHOICE, 2), true); assert.equal(w.runner.get().past.length, 2); assert.equal(w.runner.get().problem, null); assert.equal(w.log.filter(l => l === 'pause').length, 2);
+  const broken = world(plenty(), { render: async () => { throw new Error('Видеокарта отвалилась.'); } });
+  assert.equal(await broken.runner.make(CHOICE, 0), false); assert.deepEqual([broken.runner.get().chain, broken.runner.get().job], [null, null]); assert.match(broken.runner.get().problem!.text, /^Три раза подряд не вышло, поэтому остановил\. Видеокарта отвалилась\.$/);
+});
+
+test('an endless chain is stopped by one press, and what is finished stays', async () => {
+  const w = world(plenty()); let films = 0; w.runner.subscribe(() => { const { chain } = w.runner.get(); if (chain && chain.made === 2 && w.runner.get().job?.stage === 'scan') w.runner.cancel(); films = Math.max(films, chain?.made ?? 0); });
+  assert.equal(await w.runner.make(CHOICE, 0), true); assert.equal(films, 2); assert.deepEqual([w.runner.get().chain, w.runner.get().job, w.runner.get().notice, w.runner.get().past.length], [null, null, 'Остановлено. Готово: 2 видео.', 2]);
+});
+
+test('every film gets a folder with four files, and only the newest copies stay in the browser', async () => {
+  const saved: { inside: string; names: string[] }[] = [], dropped: string[] = [], covers: string[] = [];
+  const w = world(plenty(60), { cover: async ({ title, recordings, seed }) => { assert.ok(recordings.size); covers.push(`${title} ${seed}`); return new Blob(['jpeg']); }, save: async (files, inside) => { saved.push({ inside, names: files.map(f => f.name) }); return `Готовое/${inside}`; }, drop: async id => { dropped.push(id); } });
+  assert.equal(await w.runner.make(CHOICE, 5), true); const { film, past } = w.runner.get();
+  assert.equal(saved.length, 5); assert.equal(new Set(saved.map(s => s.inside)).size, 5); for (const { inside, names } of saved) assert.deepEqual(names, [`${inside}.mp4`, 'Обложка.jpg', 'Название, описание, теги.txt', 'Субтитры.srt']);
+  assert.deepEqual([dropped.length, past.filter(p => p.video).length, past.every(p => p.folder)], [5 - COPIES, COPIES, true]); assert.equal(film!.folder, `Готовое/${saved[4].inside}`); assert.ok(film!.cover);
+  // Another cover is drawn from another seed, the file of the old one is let go.
+  const old = film!.cover!.url; assert.equal(await w.runner.recover(), true); assert.notEqual(w.runner.get().film!.cover!.url, old); assert.ok(w.revoked.includes(old)); assert.equal(new Set(covers).size, 6);
+});
+
+test('a cover that fails and a folder that is gone do not cost the film', async () => {
+  const w = world(plenty(), { cover: async () => { throw new Error('Нет видеокарты.'); }, save: async () => { throw new Error('Папка исчезла.'); } });
+  assert.equal(await w.runner.make(CHOICE), true); const film = w.runner.get().film!; assert.deepEqual([film.cover, film.coverProblem, film.folderProblem, film.saved], [undefined, 'Нет видеокарты.', 'Папка исчезла.', true]);
+  assert.equal(await w.runner.recover(), false); assert.deepEqual([w.runner.get().film!.drawing, w.runner.get().film!.coverProblem], [false, 'Нет видеокарты.']);
+  // Without a copy anywhere the next film would wipe out this one.
+  const full = world(plenty(), { archive: async () => { throw new Error('Архив заполнен.'); } }); assert.equal(await full.runner.make(CHOICE, 3), true); assert.deepEqual([full.runner.get().problem!.kind, full.runner.get().past.length], ['room', 1]); assert.match(full.runner.get().problem!.text, /Архив заполнен/); assert.ok(full.runner.get().film);
+});
+
+test('the files of a film carry its title, and the text opens in any editor', async () => {
+  const files = filesOf({ title: 'Я тут БОГ | Метро Рояль', file: new Blob(['mp4']), description: 'Описание', tags: 'метро', subtitles: '' }); assert.deepEqual(files.map(f => f.name), ['Я тут БОГ.mp4', 'Название, описание, теги.txt']);
+  const text = Buffer.from(await files[1].blob.arrayBuffer()).toString('utf8'); assert.ok(text.startsWith('\ufeff')); assert.match(text, /Я тут БОГ \| Метро Рояль/); assert.match(text, /Описание/); assert.match(text, /метро/);
 });

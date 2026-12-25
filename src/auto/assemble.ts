@@ -29,6 +29,21 @@ export const markKills = (edit: AutoEdit): AutoEdit => ({ ...edit, segments: edi
   return kills.length ? { ...piece, kills } : piece;
 }) });
 
+/** Longer than this between two kills a number that stands still looks broken, when enemies go down meanwhile. */
+const STALE = 6;
+/** A knock is no kill and is never counted as one. Where most of what is seen are knocks, no number is better than one that stops. */
+export function keepsCounting(edit: AutoEdit, length: number): boolean {
+  const kills: number[] = [], knocks: number[] = [];
+  let passed = 0;
+  for (const [i, { start, duration }] of edit.segments.entries()) {
+    for (const e of edit.scenes[i].events) if (e.kind !== 'action' && e.result >= start && e.result < start + duration) (confirmed(e) ? kills : knocks).push(passed + e.result - start);
+    passed += duration;
+  }
+  if (!kills.length || kills.length < .6 * (kills.length + knocks.length)) return false;
+  kills.sort((a, b) => a - b);
+  return kills.every((at, i) => { const next = kills[i + 1] ?? length; return next - at <= STALE || !knocks.some(k => k > at && k < next); });
+}
+
 /** Every piece keeps the light that was measured for it. */
 export const lit = (edit: AutoEdit, light: Names['light']): AutoEdit => light?.length ? { ...edit, segments: edit.segments.map(piece => { const found = light.find(l => l.sourceId === piece.sourceId && Math.abs(l.start - piece.start) < 1e-3); return found ? { ...piece, grade: found.grade } : piece; }) } : edit;
 

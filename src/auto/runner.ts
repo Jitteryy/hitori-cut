@@ -2,7 +2,7 @@ import type { EditSettings, ExportRequest, ExportResult, OutputFps, VideoSource 
 import type { Feedback } from '../discovery';
 import type { Clip } from '../metro-feed';
 import { serializeProject, sourceKey } from '../project';
-import { exportRequest, lit, markKills, outputFps, reelSeconds, reelSettings, soundPlan, withTracks, type Voice } from './assemble';
+import { exportRequest, keepsCounting, lit, markKills, outputFps, reelSeconds, reelSettings, soundPlan, withTracks, type Voice } from './assemble';
 import { accentInvitation, steadyWords } from './captions';
 import { chooseHeading, inviteSeconds } from './invite';
 import { KitProblem, kitVolumes, type Kit, type KitFiles, type VoiceKit } from './kit';
@@ -285,8 +285,8 @@ export function createRunner(deps: Deps) {
     if (!known) step('scan', 'Проверяю, нет ли чужих надписей');
     // Nobody follows a call into a channel under the name of another one.
     const names = known ?? await look(used, planned, signal);
-    // A number is only counted aloud when no other kill is in doubt.
-    const counter = kit.counter && rules.counter && seen.exact;
+    // A number is only counted aloud when no other kill is in doubt and it does not stand still.
+    const counter = kit.counter && rules.counter && seen.exact && keepsCounting(planned, length);
     const { phrase, title } = chooseTitle(kit.phrases, seen, state.memory.reels.map(r => r.phrase), state.memory.reels.length);
     const { on, headings, ...texts } = kit.invite, invite = on ? chooseHeading(headings, state.memory.reels.flatMap(r => r.invite ?? [])) : undefined;
     const outro = invite === undefined ? undefined : { seconds: inviteSeconds(opened.voice.words, length), heading: invite, ...texts };

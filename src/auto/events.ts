@@ -83,6 +83,13 @@ function covered({ text, notice }: PlateReading, last: PlateReading, { ends, who
 
 /** The game writes the reward at once and its own line a little later: at most this long the old line stands under the new reward. */
 const SLIDE = .38;
+/** The line comes at most this long after the reward it belongs to. */
+const LATE = .45;
+/** The game pays for loot as well: this reward could be read for longer than that, right up to now, and nothing stood under it. After a hole nobody knows, somebody's flash hides both. */
+function forLoot(samples: readonly Sample[], i: number, e: Episode): boolean {
+  const now = samples[i].time, before = samples.slice(e.from, i).filter(s => now - s.time < LATE + .06);
+  return e.lineAt < 0 && now - samples[e.from].time > LATE && before.filter(s => !s.plates.reward).length <= before.length * .1;
+}
 /** Groups readings into separate notices. A notice that stays on screen is counted once; a new name is a new event. */
 export function noticeEpisodes(samples: readonly Sample[]): Episode[] {
   const list: Episode[] = [];
@@ -104,6 +111,10 @@ export function noticeEpisodes(samples: readonly Sample[]): Episode[] {
       // The first look at the line that belongs to the reward. If nothing could be read for longer than a line needs to change, another one was missed.
       if (now - samples[open.over].time > SLIDE) { open.blind = true; open = begin(i); }
       open.old = null;
+    } else if (notice && forLoot(samples, i, open)) {
+      // Another reward has taken its place by now, or a squad mate wrote this line. A red counter that comes with it is seen by the readings before.
+      const { counters }: Episode = open;
+      open = begin(i); open.counters.push(...counters.slice(-3));
     } else if (!changed && turned(samples, i, open)) open = begin(i); // The knocked enemy was finished: only the sign is another one.
     else {
       const next = samples.slice(i + 1, i + 4).find(s => s.plates.text)?.plates.text;

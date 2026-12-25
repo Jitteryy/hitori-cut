@@ -122,6 +122,14 @@ test('the reward tells whose kill it is when the number in the squad was another
   const other=(reward:boolean)=>readPlates(draw({reward,killer:4,victim:6,badge:BLUE,sign:'dead'}));
   assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[8,10,kill(3)],[13,15,other(true)],[18,20,other(false)]]))),[['elimination',3,true],['elimination',8,true],['elimination',13,true],['elimination',18,false]]);
 });
+test('a reward for loot that still stands there does not date the kill that comes under it',()=>{
+  const loot=readPlates(draw({reward:true}));
+  for(const long of [.6,1.5,2.9])assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[10-long,10,loot],[10,12.5,kill(3)],[16,18,kill(4)]]))).filter(([kind])=>kind!=='unclear'),[['elimination',3,true],['elimination',10,true],['elimination',16,true]],`loot ${long} s before`);
+  // The game writes its line a moment after the reward, and that moment belongs to the kill.
+  assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[9.7,10,loot],[10,12.5,kill(3)]]))),[['elimination',3,true],['elimination',9.7,true]]);
+  // Somebody's white flash hid the reward as well: the line may have been there all the time.
+  assert.deepEqual(brief(observe(timeline(24,[[3,5,kill(2)],[9.1,9.5,loot],[9.7,10,loot],[10,12.5,kill(3)]]))),[['elimination',3,true],['elimination',9.1,true]]);
+});
 test('letters in another row are not the line of the game',()=>{
   const stray=(lower:number)=>readPlates(draw({killer:7,victim:9,badge:NONE,lower})),events=(lower:number)=>brief(observe(timeline(20,[[3,5,kill(2)],[8,9.5,stray(lower)],[13,15,kill(3)]])));
   assert.ok(stray(34).notice);assert.equal(stray(34).badge,null);
@@ -208,6 +216,7 @@ test('a blurred transition and black frames stay outside of every shot',()=>{
   const dark=look(i=>({view:1,map:1,light:i<9?.02:1}),150);
   assert.equal(dark.cuts[0].kind,'dark');assert.ok(dark.shots[0].start>=.28);
 });
+
 
 test('words that stay over a moving picture are noticed, a moving picture alone is not',()=>{
   const covered=(ratio:number,letters:(x:number,y:number)=>boolean)=>{

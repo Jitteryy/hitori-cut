@@ -127,10 +127,10 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
  * reads on to the end all the same: a part that no helper gets still comes with it. When it breaks itself, the helpers
  * finish the file. If parts are not supported, the first connection simply goes on alone.
  */
-export async function readInParts(url:string,response:Response,total:number,signal:AbortSignal,grown:(bytes:number)=>void,{part=1024**2,helpers=5,glance=1500,/** Bytes a second. */slow=1024**2,/** Seconds. */patience=8,/** Ms before a failed part is asked for again, twice as long every time. */rest=500}={}):Promise<Uint8Array<ArrayBuffer>>{
+export async function readInParts(url:string,response:Response,total:number,signal:AbortSignal,grown:(bytes:number)=>void,{part=1024**2,helpers=5,glance=1500,/** Bytes a second. */slow=1024**2,/** Seconds. */patience=8,/** Ms before a failed part is asked for again, twice as long every time. */rest=500,/** Ms without a byte after which a helper counts as broken. */silence=8000}={}):Promise<Uint8Array<ArrayBuffer>>{
   const data=new Uint8Array(total),FREE=0,TAKEN=1,READY=2,parts=new Uint8Array(Math.ceil(total/part)),filled=new Uint32Array(parts.length);
   const over=new AbortController(),running=AbortSignal.any([signal,over.signal]),reader=response.body!.getReader();
-  let have=0,came=0,seen=0,busy=0,alone=true,first=true,able=true,finish=()=>{},fail=(_reason:unknown)=>{};
+  let have=0,came=0,seen=0,busy=0,alone=true,first=true,finish=()=>{},fail=(_reason:unknown)=>{};
   const complete=new Promise<void>((resolve,reject)=>{finish=resolve;fail=reject;});
   // A part may come twice, from a helper and from the first connection, but it counts once.
   const write=(at:number,bytes:Uint8Array)=>{
@@ -141,15 +141,19 @@ export async function readInParts(url:string,response:Response,total:number,sign
   const ready=(i:number)=>{parts[i]=READY;if(parts.every(state=>state===READY))finish();};
   const settle=()=>{if(!first&&!busy)fail(new Error('Kuaishou не отдал файл целиком. Попробуй ещё раз.'));};
   async function help(){
-    for(let faults=0;faults<5&&able&&!running.aborted;){
-      const i=parts.lastIndexOf(FREE),from=i*part,to=Math.min(total,from+part);let at=from;
+    for(let faults=0;faults<5&&!running.aborted;){
+      const i=parts.lastIndexOf(FREE),from=i*part,to=Math.min(total,from+part),still=new AbortController();let at=from,timer:ReturnType<typeof setTimeout>|undefined;
       if(i<0)return;
       parts[i]=TAKEN;
+      // Without this a helper that hangs would hold its part until the slow first connection comes there.
+      const silent=new Promise<never>((_,reject)=>still.signal.addEventListener('abort',()=>reject(still.signal.reason),{once:true}));silent.catch(()=>{});
+      const next=<T,>(answer:Promise<T>)=>{clearTimeout(timer);timer=setTimeout(()=>still.abort(new Error('Часть молчит.')),silence);return Promise.race([answer,silent]);};
       try{
-        const piece=await fetch(url,{headers:{Range:`bytes=${from}-${to-1}`},signal:running,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
-        if(piece.status!==206||!piece.body){void piece.body?.cancel().catch(()=>{});able=piece.status>=500||piece.status===429;throw new Error('Без частей.');}
+        const piece=await next(fetch(url,{headers:{Range:`bytes=${from}-${to-1}`},signal:AbortSignal.any([running,still.signal]),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'}));
+        // Without parts, or without this file, there is nothing to ask for again.
+        if(piece.status!==206||!piece.body){void piece.body?.cancel().catch(()=>{});if(piece.status<500&&piece.status!==429)faults=5;throw new Error('Без частей.');}
         const stream=piece.body.getReader();
-        for(let step=await stream.read();!step.done;step=await stream.read()){
+        for(let step=await next(stream.read());!step.done;step=await next(stream.read())){
           // The first connection was quicker.
           if(parts[i]===READY){void stream.cancel().catch(()=>{});break;}
           if(at+step.value.length>to)throw new Error('Лишние данные.');
@@ -159,11 +163,12 @@ export async function readInParts(url:string,response:Response,total:number,sign
         ready(i);faults=0;
       }catch{
         if(parts[i]===TAKEN)parts[i]=FREE;
-        if(able&&++faults<5)await delay(rest*2**(faults-1),running).catch(()=>{});
-      }
+        still.abort(new Error('Часть не дошла.'));
+        if(++faults<5)await delay(rest*2**(faults-1),running).catch(()=>{});
+      }finally{clearTimeout(timer);}
     }
   }
-  const hire=()=>{while(able&&busy<helpers&&!running.aborted&&parts.includes(FREE)){busy++;void help().finally(()=>{busy--;settle();});}};
+  const hire=()=>{while(busy<helpers&&!running.aborted&&parts.includes(FREE)){busy++;void help().finally(()=>{busy--;settle();});}};
   const watch=setInterval(()=>{
     const speed=(came-seen)/glance*1000;seen=came;
     if(alone&&speed<slow&&(total-have)/Math.max(1,speed)>patience){alone=false;hire();}

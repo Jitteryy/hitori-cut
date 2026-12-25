@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type DragEvent,type ReactNode} from 'react';
+import {Ability,useLack} from './Ability';
 import ArchiveFrame from './ArchiveFrame';
 import {Icon} from './AutoIcon';
 import {AddTune,useLibrary} from './AutoSound';
@@ -22,7 +23,7 @@ import {readChoice,writeChoice,type Choice,type PastFilm} from './youtube/keep';
 import {filmRunner as runner} from './youtube/live';
 import {isSiteTune,SITE_TUNES} from './youtube/music-library';
 import {plural} from './youtube/numbers';
-import {cleanOldFilms} from './youtube/render';
+import {cleanOldFilms,filmTrouble} from './youtube/render';
 import {filesOf,type Film,type Offer,type Stage} from './youtube/runner';
 import {place} from './youtube/timeline';
 import './ui/desk.css';
@@ -68,6 +69,7 @@ type Old={record:PastFilm;url:string;file?:Blob;cover?:{blob:Blob;url:string}};
 function YouTubePanel({blocked}:{blocked:boolean}){
   const {job,chain,film,problem,notice,past}=useFilm();
   const [page,setPage]=useState<'video'|'texts'|'words'|'order'>('order'),[video,setVideo]=useState<HTMLVideoElement|null>(null),[choice,setChoice]=useState(()=>readChoice()),[series,setSeries]=useState<Series>(()=>readSeries(SERIES)),[trouble,setTrouble]=useState(''),[over,setOver]=useState(false),[old,setOld]=useState<Old|null>(null),[asked,setAsked]=useState(0);
+  const lack=useLack(()=>filmTrouble(choice.quality==='light'?{width:1280,height:720,fps:30}:{width:1920,height:1080,fps:30}),choice.quality);
   const picker=useRef<HTMLInputElement>(null),working=!!job||!!chain,busy=working||blocked;
   useEffect(()=>{void cleanOldFilms();},[]);
   useEffect(()=>()=>{if(old){if(old.url)URL.revokeObjectURL(old.url);if(old.cover)URL.revokeObjectURL(old.cover.url);}},[old]);
@@ -108,8 +110,8 @@ function YouTubePanel({blocked}:{blocked:boolean}){
   const shown=old??film,recent=[...past].reverse(),said=trouble||(working?'':problem?.text??notice);
   const pages={...shown&&{video:'Готово',texts:'Тексты'},...film&&!old&&film.ready.choice.narrator&&{words:'Диктор'},order:'Настройки'},at=page in pages?page:'order';
   const seconds=old?old.record.seconds:film?film.seconds:WHOLE.film,bundle=():Ready[]=>old?old.file?filesOf({...old.record,file:old.file,covers:old.cover?[old.cover.blob]:[]}):[]:film?filesOf({...film,covers:film.cover?[film.cover.blob,...film.spare]:[]}):[];
-  const go=<button type="button" className="btn solid tall auto-go" disabled={busy} title="Сам возьму катки, озвучу, соберу и нарисую обложку" onClick={()=>void start(async()=>{await endurance.start({kind:'film',of:series,choice});return true;})}><Icon name="star"/>{series===1?shown?'Сделать ещё видео':'Сделать видео':series?`Сделать ${series} видео`:'Делать без остановки'}</button>;
-  const own=<button type="button" className="btn" disabled={busy} title={`До ${LIMITS.recordings} файлов, можно целые катки`} onClick={()=>void choose()}><Icon name="file"/>Из своих записей</button>;
+  const go=<button type="button" className="btn solid tall auto-go" disabled={busy||!!lack} title="Сам возьму катки, озвучу, соберу и нарисую обложку" onClick={()=>void start(async()=>{await endurance.start({kind:'film',of:series,choice});return true;})}><Icon name="star"/>{series===1?shown?'Сделать ещё видео':'Сделать видео':series?`Сделать ${series} видео`:'Делать без остановки'}</button>;
+  const own=<button type="button" className="btn" disabled={busy||!!lack} title={`До ${LIMITS.recordings} файлов, можно целые катки`} onClick={()=>void choose()}><Icon name="file"/>Из своих записей</button>;
   const rows=<><SeriesChoice value={series} disabled={busy} onChange={n=>{setSeries(n);writeSeries(SERIES,n);}}/><FolderChoice key={asked} disabled={busy}/></>;
   const watching=!!old&&working;
   return <section className="desk film" aria-labelledby="film-title" data-over={over||undefined}
@@ -119,14 +121,14 @@ function YouTubePanel({blocked}:{blocked:boolean}){
     {shown?.url&&(!working||watching)&&<InBar side="right">{(old?old.record.folder:film?.folder)?<p className="bar-note"><Glyph name="check" size={15}/><span>Всё лежит в папке «{old?old.record.folder:film!.folder}»</span></p>:film&&!old&&film.saved&&<p className="bar-note"><Glyph name="check" size={15}/><span>Собрано за {elapsedLabel(film.took*1000)}, копия в «Моих видео»</span></p>}
       <button type="button" className={`btn film-all${(old?old.record.folder:film?.folder)?'':' solid'}`} title="Видео, обложка, тексты и субтитры" onClick={()=>void downloadAll(bundle())}><Icon name="down"/>Скачать всё</button></InBar>}
     <aside className="bin" aria-label="Готовые видео">
-      {shown&&!working&&<div className="bin-make auto-actions one">{go}{own}<div className="bin-more">{rows}</div></div>}
+      {shown&&!working&&<div className="bin-make auto-actions one">{lack&&<Ability lack={lack}/>}{go}{own}<div className="bin-more">{rows}</div></div>}
       <div className="bin-title"><h2>Готовые видео</h2>{recent.length>0&&<span>{recent.length}</span>}</div>
       {recent.length?<ul className="bin-list" data-wide>{recent.map(p=><li key={p.id}><button type="button" aria-current={shown&&(!working||watching)?p.id===(old?old.record.id:film?.id):undefined} onClick={()=>{if(p.id===film?.id&&!working){setOld(null);setPage('video');}else void open(p);}}><Thumb film={p}/><span><strong title={p.title}>{p.title.split(' | ')[0]}</strong><small>{clock(p.seconds)}, {new Date(p.at).toLocaleString('ru-RU',{day:'numeric',month:'short'})}{p.video?'':p.folder?', в папке':', только тексты'}</small></span></button></li>)}</ul>:<p className="bin-none">Здесь появятся видео, которые соберёт сайт.</p>}
     </aside>
     <div className="stage" id="film-stage">
       {working&&!watching?<Working narrator={job?.mode==='again'&&film?film.ready.choice.narrator:choice.narrator}/>:shown?.url?<Monitor id={old?old.record.id:film!.id} url={shown.url} label="Готовое видео" marks={old?[]:film!.project.chapters.map(c=>c.at)} marksName="раздел" poster={(old?old.cover:film!.cover)?.url} onVideo={setVideo}/>:
         old?<div className="start"><h2>{old.record.folder?'Видео лежит в папке':'Этого видео тут уже нет'}</h2><p>{old.record.folder?`Папка «${old.record.folder}». Обложка и тексты к нему ещё и справа.`:'В «Моих видео» копии больше нет, а обложка и тексты остались справа.'}</p></div>:
-        <div className="start"><h2>Видео для YouTube</h2><p>Сам возьму катки с читами, нагло озвучу и соберу видео от 10 минут, с обложкой и описанием. Займёт примерно полчаса.</p><div className="start-keys auto-actions">{go}{own}</div><div className="start-more">{rows}</div></div>}
+        <div className="start"><h2>Видео для YouTube</h2><p>Сам возьму катки с читами, нагло озвучу и соберу видео от 10 минут, с обложкой и описанием. Займёт примерно полчаса.</p><Ability lack={lack}/><div className="start-keys auto-actions">{go}{own}</div><div className="start-more">{rows}</div></div>}
       {watching&&<button type="button" className="btn film-back" onClick={()=>setOld(null)}><Icon name="next"/>{chain?.of?`Собираю ${chain.number} из ${chain.of}`:'Собираю следующее'}{job?.progress!=null&&<b>{Math.round(job.progress*100)}%</b>}</button>}
       {!!said&&<div className="stage-note" role={trouble||problem?'alert':'status'}><p className={trouble||problem?'auto-problem':'auto-note'}>{said}</p><div>
         {!trouble&&!working&&problem?.offers.map(o=><button type="button" className="btn" key={o} disabled={busy} onClick={()=>void start(o==='retry'?runner.retry:runner.silent)}><Icon name={offers[o].icon}/>{offers[o].text}</button>)}

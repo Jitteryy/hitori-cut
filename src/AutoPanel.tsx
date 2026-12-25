@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type DragEvent,type ReactNode} from 'react';
+import {Ability,useLack} from './Ability';
 import ArchiveFrame from './ArchiveFrame';
 import {runner} from './auto/live';
 import {MAX_LOOK,MIN_LOOK,openKit,readKit,useVoice,voiceCandidates,voiceTurns,writeKit,type Kit,type VoiceKit} from './auto/kit';
@@ -8,6 +9,7 @@ import {describeRules} from './auto/ratings';
 import type {Chosen,Job,Reel,SeriesRun,Stage} from './auto/runner';
 import {BUILT_IN_PHRASES,parsePhrases,plural} from './auto/titles';
 import {confirmed} from './auto/plan';
+import {canScan} from './auto/scan';
 import {lostNote} from './auto/tunes';
 import {Icon} from './AutoIcon';
 import {ReelSound,SoundSettings,TunePrompt,useSoundWork,useVoiceFile} from './AutoSound';
@@ -41,6 +43,8 @@ const messageOf=(error:unknown)=>error instanceof Error?error.message:String(err
 const stages:Record<Stage,string>={search:'Ищу ролик',download:'Скачиваю',scan:'Ищу бои',sound:'Делаю звук',render:'Собираю',save:'Проверяю и сохраняю'};
 const order=Object.keys(stages) as Stage[];
 const complaints:Record<Complaint,string>={kills:'Слабые киллы',gaps:'Есть паузы',quality:'Плохая картинка',effects:'Много эффектов'};
+/** Without these nothing begins, and it is said before the press. */
+const reelLack=()=>canScan()?null:'Здесь ролик не собрать: этот браузер не умеет разбирать видео. Открой сайт в свежем Chrome или Edge на компьютере.';
 const amount=(n:number,digits=1)=>n.toLocaleString('ru-RU',{maximumFractionDigits:digits});
 const SERIES_KEY='hitori-cut:auto-series';
 /** Which reel of a series is in the making. */
@@ -54,7 +58,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
   const [past,setPast]=useState<{record:ReelRecord;url:string}|null>(null),[video,setVideo]=useState<HTMLVideoElement|null>(null),[page,setPage]=useState<'reel'|'sound'|'settings'>('reel');
   const [count,setCount]=useState(()=>readSeries(SERIES_KEY)),adding=useSoundWork((next,note='')=>{setKit(next);setTrouble(note);setLost('');});
   const turns=useMemo(()=>voiceTurns(kit.voices,memory.reels),[kit.voices,memory.reels]);
-  const picker=useRef<HTMLInputElement>(null),voice=turns[0],ready=!!voice&&!lost;
+  const lack=useLack(reelLack),picker=useRef<HTMLInputElement>(null),voice=turns[0],ready=!!voice&&!lost;
   // The settings may outlive the sound, for example after the browser was cleaned.
   useEffect(()=>{let live=true;if(voice)openKit(kit,loadSound,turns).then(({tune,lost})=>{if(live){setLost('');setLostTunes(lost?{text:lostNote(lost,tune?.name),silent:!tune}:null);}},error=>{if(live)setLost(messageOf(error));});return()=>{live=false;};},[kit.voices.map(v=>v.soundId).join(),kit.music.on,kit.tunes.map(t=>t.soundId).join()]);
   useEffect(()=>()=>{if(past)URL.revokeObjectURL(past.url);},[past]);
@@ -93,13 +97,13 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
   }
   const narration=useVoiceFile(voice?.soundId),shown=past?{url:past.url,name:past.record.name}:reel;
   if(!ready)return <section className="desk" data-plain aria-labelledby="auto-title" onDragOver={e=>e.preventDefault()} onDrop={drop}>
-    <div className="stage"><Setup kit={kit} lost={lost} blocked={blocked} dropped={adding} onReady={(next,note='')=>{setKit(next);setLost('');setTrouble(note);if(waiting){onWaited();void(waiting.chosen?runner.edit(waiting.chosen):endurance.start({kind:'reel',of:count}));}}}/></div>
+    <div className="stage"><Setup kit={kit} lost={lost} lack={lack} blocked={blocked} dropped={adding} onReady={(next,note='')=>{setKit(next);setLost('');setTrouble(note);if(waiting){onWaited();void(waiting.chosen?runner.edit(waiting.chosen):endurance.start({kind:'reel',of:count}));}}}/></div>
     <Timeline label="Дорожки будущего ролика" seconds={18} rows={planned(null,kit)}/>
   </section>;
   const recent=[...memory.reels].reverse().filter(r=>r.video||r.folder),sounding=job?.mode==='sound',said=trouble||(work?'':problem?.text??notice),going=series?.running?series:null;
   const label=count?count>1?`Собрать ${count} ${plural(count,'ролик','ролика','роликов')}`:shown?'Собрать новый ролик':'Собрать ролик':'Собирать без остановки';
-  const keys=<><button type="button" className="btn solid tall auto-go" disabled={busy} onClick={()=>void make()}><Icon name="star"/>{label}</button>
-    <button type="button" className="btn" disabled={busy} title="Смонтировать свою запись, работает и без интернета" onClick={()=>picker.current?.click()}><Icon name="file"/>Свой файл</button><button type="button" className="btn" disabled={busy} title="Выбрать бой в ленте самому" onClick={onFeed}><Glyph name="cards"/>Из ленты</button></>;
+  const keys=<><button type="button" className="btn solid tall auto-go" disabled={busy||!!lack} onClick={()=>void make()}><Icon name="star"/>{label}</button>
+    <button type="button" className="btn" disabled={busy||!!lack} title="Смонтировать свою запись, работает и без интернета" onClick={()=>picker.current?.click()}><Icon name="file"/>Свой файл</button><button type="button" className="btn" disabled={busy} title="Выбрать бой в ленте самому" onClick={onFeed}><Glyph name="cards"/>Из ленты</button></>;
   const howMany=<SeriesChoice value={count} disabled={busy} onChange={n=>{setCount(n);writeSeries(SERIES_KEY,n);}}/>;
   return <section className="desk" aria-labelledby="auto-title" data-over={over||undefined}
     onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();if(!busy)setOver(true);}}} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node&&e.currentTarget.contains(e.relatedTarget)))setOver(false);}} onDrop={drop}>
@@ -114,7 +118,7 @@ export default function AutoPanel({blocked,waiting,onWaited,onEdit,onFeed}:Props
     </aside>
     <div className="stage" id="auto-stage">
       {work&&!past?<Working/>:shown?<Monitor id={past?past.record.id:reel!.id} url={shown.url} label="Готовый ролик" marks={past?[]:reel!.parts.plan.kills} onVideo={setVideo}>{work&&<StillWorking onBack={()=>setPast(null)}/>}</Monitor>:
-        <div className="start"><h2>{count===1?'Новый ролик':'Новые ролики'}</h2><p>Найду в ленте свежий бой с читами, оставлю одни киллы и положу сверху твою озвучку, выстрелы, музыку и субтитры.</p><div className="start-keys auto-actions">{keys}</div><div className="start-more">{howMany}<FolderChoice/></div></div>}
+        <div className="start"><h2>{count===1?'Новый ролик':'Новые ролики'}</h2><p>Найду в ленте свежий бой с читами, оставлю одни киллы и положу сверху твою озвучку, выстрелы, музыку и субтитры.</p><Ability lack={lack}/><div className="start-keys auto-actions">{keys}</div><div className="start-more">{howMany}<FolderChoice/></div></div>}
       {!!said&&(!work||trouble)&&<div className="stage-note" role={trouble||problem?'alert':'status'}><p className={trouble||problem?'auto-problem':'auto-note'}>{said}</p><div>
         {!trouble&&problem?.offer&&<button type="button" className="btn solid" disabled={busy} onClick={()=>start(problem.offer==='again'?runner.again:runner.draft)}>{problem.offer==='again'?'Собрать из прошлых роликов':'Собрать черновик по звуку'}</button>}
         {!trouble&&problem?.rest&&<button type="button" className="btn" disabled={busy} onClick={()=>start(()=>runner.auto(true))}>Взять новый как есть</button>}
@@ -227,13 +231,14 @@ function Past({record,post,onBack}:{record:ReelRecord;post:string;onBack?:()=>vo
 }
 
 /** The first visit: one file, and the big button works. */
-function Setup({kit,lost,blocked,dropped,onReady}:{kit:Kit;lost:string;blocked:boolean;dropped:ReturnType<typeof useSoundWork>;onReady:(kit:Kit,note?:string)=>void}){
+function Setup({kit,lost,lack,blocked,dropped,onReady}:{kit:Kit;lost:string;lack:string|null;blocked:boolean;dropped:ReturnType<typeof useSoundWork>;onReady:(kit:Kit,note?:string)=>void}){
   const own=useSoundWork(onReady),work=dropped.status||dropped.problem&&!own.status?dropped:own,[sounds,setSounds]=useState<SavedSound[]>([]);
   useEffect(()=>{let live=true;void voiceCandidates().then(list=>{if(live)setSounds(list);}).catch(()=>{});return()=>{live=false;};},[]);
   const saved=(sound:SavedSound)=>void own.run(async(signal,report)=>({kit:await useVoice(sound,await loadSound(sound.id),[],signal,report)}));
   return <div className="start auto-setup">
     <h2 id="auto-title">{lost?'Озвучки пропали из браузера':'Выбери один файл с озвучками'}</h2>
     <p>{lost||'Это один раз. Дальше только кнопка: бои, выстрелы, музыку и субтитры сайт подберёт сам, а озвучки пойдут по очереди.'}</p>
+    <Ability lack={lack}/>
     <PickVoices work={{...work,run:own.run}} main disabled={blocked}>
       {!work.status&&sounds.length>0&&<div className="chips auto-setup-saved"><small>Уже лежат в этом браузере:</small>{sounds.slice(0,3).map(s=><button type="button" className="chip" key={s.id} disabled={blocked} onClick={()=>saved(s)}>{s.name}, {Math.round(s.duration)} с</button>)}</div>}
       {!work.status&&<small>Подойдёт файл «Озвучки и музыка для сайта» или обычный MP3. Можно просто перетащить сюда. Всё остаётся в этом браузере.{kit.voices.length===0&&' Если слов к озвучке нет, сайт распознает их сам и один раз загрузит модель речи, 225\u00a0МБ.'}</small>}

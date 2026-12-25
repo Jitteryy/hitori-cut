@@ -285,7 +285,7 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
     fight.hits.forEach((hit, k) => {
       const at = filmTime(film, hit.at), next = fight.hits[k + 1];
       // A shooting that goes on and on, or a long way to the next kill of one fight.
-      if (at - free > LONG) fill(Math.min(at - HUSH, finale), at - free < 5.5 ? ['duel', 'quiet'] : k % 2 ? undefined : ['duel']);
+      if (at - free > LONG) fill(Math.min(at - HUSH, finale), k % 2 && at - free >= 5.5 || !fight.hits.slice(k).some(h => h.kill) ? undefined : ['duel']);
       if (at < free + .05) return;
       const space = Math.min(next ? filmTime(film, next.at) - at - .3 : Infinity, finale - at), themes: Theme[] = !hit.kill ? ['knock'] : hit.run > 1 ? ['more', 'multi'] : hit.run ? ['multi'] : hit.number && countOf(hit.number) && random() < .55 ? [countOf(hit.number)!] : ['kill'];
       const said = put(teller.say(themes, { room: space }) ?? (hit.kill ? teller.say(['kill'], { room: space }) : null), 'call', 8, { on: hit.at });

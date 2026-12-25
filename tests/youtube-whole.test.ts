@@ -161,6 +161,12 @@ test('a fight that only knocks somebody down is not told as a kill', () => {
   for (const seed of MANY) { const { said } = make(material, seed), words = between(material, said, knock - 12, knock + 9); called += Number(words.includes('knock')); wrong.push(...words.filter(w => ['before', 'quiet'].includes(w))); }
   assert.deepEqual(wrong, []); assert.ok(called > 30, `${called} of 40 are called`);
 });
+test('the words for a fight that is over wait for its kill', () => {
+  // He shoots for five seconds before anybody falls.
+  const material = match(987, KILLS, {}, { fired: KILLS.flatMap(k => Array.from({ length: 11 }, (_, i) => k - 5 + i / 2)) }), wrong: string[] = [];
+  for (const seed of MANY) { const { said } = make(material, seed); for (const k of KILLS) wrong.push(...between(material, said, k - 5, k).filter(w => w === 'quiet')); }
+  assert.deepEqual(wrong, []);
+});
 const clips = (n: number, seed = 1): Material[] => Array.from({ length: n }, (_, i) => {
   const duration = 58 + (i * 37 + seed * 13) % 90, kills = Array.from({ length: 2 + (i + seed) % 5 }, (_, k) => 9 + (i * 3) % 6 + k * 11.3).filter(k => k < duration - 4), id = `clip${i}`;
   return { ...match(duration, [], { loot: [], events: kills.map((k, j) => ({ ...event(k), id: `${id}-${j}`, sourceId: id })) }), id, name: `${id}.mp4`, still: i % 4 === 2 ? [{ start: duration - 9, end: duration - 5 }] : [], fired: kills.flatMap(k => burst(k - .5)) };

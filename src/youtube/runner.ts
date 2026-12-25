@@ -194,6 +194,11 @@ export function createFilmRunner(deps: Deps) {
   let state: FilmState = { job: null, chain: null, film: null, problem: null, notice: '', past: deps.readPast() };
   let current: AbortController | null = null, serial = 0, saving = false, last: (() => Promise<boolean>) | null = null, ready: Ready | null = null, chained: AbortController | null = null;
   const listeners = new Set<() => void>();
+  /** Films that were seen in the list on the disk. One that is no longer there was taken out by another tab. */
+  let listed = new Set(state.past.map(p => p.id));
+  /** Another tab may have finished a film since this page was opened, so the list is read anew before it is changed. */
+  const films = (): PastFilm[] => { const there = deps.readPast(), ids = new Set(there.map(p => p.id)); return [...there, ...state.past.filter(p => !ids.has(p.id) && !listed.has(p.id))].sort((a, b) => a.at - b.at); };
+  const list = (past: PastFilm[]): void => { set({ past }); deps.writePast(past); listed = new Set([...listed, ...deps.readPast().map(p => p.id)]); };
   /** What one session already has: a second try goes on from where the first one broke. */
   const scans = new Map<string, Scan>(), dated = new Map<string, Scan>(), files = new Map<string, File>(), looked = new Map<string, Names>(), stills = new Map<string, Range[]>(), watched = new Map<string, Watched[]>(), voices = new Map<string, Spoken>();
   /** Clips of films that broke. One of them may be the reason, so they stand behind all others while the page is open. */
@@ -526,8 +531,8 @@ export function createFilmRunner(deps: Deps) {
       ...(clean ? shotNotes(clean.found.by, used.filter(m => clean.silent.includes(m.id)).map(m => m.name)) : []),
       ...(used.some(m => plan.names.get(m.id)?.left) ? ['В записи осталась чужая надпись или наклейка: она стоит там, где её не срезать.'] : [])];
     const past: PastFilm = { id, at: now, title, name, seconds: made.seconds, ...(video ? { video } : {}), ...(linked ? { linked } : {}), ...(folder ? { folder } : {}), ...(options.outro ? { invite: options.outro.heading } : {}), ...texts, said: project.narration.map(l => l.id) };
-    set({ past: recent([...state.past.filter(p => p.id !== former?.id), past]) });
-    deps.writePast(state.past); files.clear(); for (const { clip } of used) if (clip) unlucky.delete(clip.id);
+    list(recent([...films().filter(p => p.id !== former?.id), past]));
+    files.clear(); for (const { clip } of used) if (clip) unlucky.delete(clip.id);
     return { id, url: deps.url(file), file, name, title, seconds: made.seconds, width: made.width, height: made.height, fps: made.fps, project, ready: plan, outline, unspoken: choice.narrator ? outline.lines.filter(l => !placed.has(l.id)).map(l => l.id) : [], ...texts, ...(cover ? { cover: { blob: cover, url: deps.url(cover) } } : {}), ...(coverProblem ? { coverProblem } : {}), spare, covers: 1,
       shots: clean && { count: clean.found.shots.length, by: clean.found.by }, notes, saved: !!video, saveProblem, folder, folderProblem, took: (deps.now() - startedAt) / 1000 };
   }
@@ -539,9 +544,9 @@ export function createFilmRunner(deps: Deps) {
   /** An endless chain must not fill the disk. What lies in the person's folder keeps only its newest copies here, and none once the page can open the folder itself. */
   async function thin(all: boolean): Promise<void> {
     if (!deps.drop) return;
-    const old = state.past.filter(p => p.video && p.folder && !p.linked).slice(0, all ? undefined : -(COPIES - 1)), gone = new Set<string>();
+    const now = films(), old = now.filter(p => p.video && p.folder && !p.linked).slice(0, all ? undefined : -(COPIES - 1)), gone = new Set<string>();
     for (const { video } of old) try { await deps.drop(video!); gone.add(video!); } catch { /* It is only another copy. */ }
-    if (gone.size) { set({ past: state.past.map(({ video, ...p }) => video && !gone.has(video) ? { ...p, video } : p) }); deps.writePast(state.past); }
+    if (gone.size) list(now.map(({ video, ...p }) => video && !gone.has(video) ? { ...p, video } : p));
   }
 
   /** Half an hour of work must not end on a full disk, so it is asked before every film. */

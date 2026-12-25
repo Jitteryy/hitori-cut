@@ -465,6 +465,14 @@ test('the share of the work begins anew after a match of the feed that was no us
   w.runner.subscribe(() => { const { job } = w.runner.get(); if (job?.progress != null && job.note.startsWith('Ролик')) shares.push(job.progress); });
   assert.equal(await w.runner.make(CHOICE), true); assert.ok(shares[0] < .1, `${shares[0]}`); assert.ok(shares.every((s, i) => !i || s >= shares[i - 1])); assert.ok(shares.at(-1)! > .8);
 });
+test('a film that another tab has made since stays in the list', async () => {
+  const film = (id: string, at: number) => ({ id, at, title: id, name: `${id}.mp4`, seconds: 700, description: 'текст', chapters: '', subtitles: '' }), w = world({ one: match('one', 1), two: match('two', 2) }); writePast([film('before', 5)], w.disk);
+  const here = createFilmRunner({ ...w.deps }); writePast([film('before', 5), film('elsewhere', 9)], w.disk);
+  await here.files([file('one'), file('two')], CHOICE); const mine = here.get().film!.id; assert.deepEqual(readPast(w.disk).map(p => p.id), ['before', 'elsewhere', mine]); assert.deepEqual(here.get().past.map(p => p.id), ['before', 'elsewhere', mine]);
+  // What another tab has taken out of the list does not come back, and without a storage the list still grows.
+  writePast(readPast(w.disk).filter(p => p.id !== 'before'), w.disk); await here.again(here.get().film!.outline.lines); assert.deepEqual(readPast(w.disk).map(p => p.id), ['elsewhere', here.get().film!.id]);
+  const mute = createFilmRunner({ ...w.deps, readPast: () => [], writePast: () => {} }); await mute.files([file('one'), file('two')], CHOICE); await mute.files([file('one'), file('two')], CHOICE); assert.equal(mute.get().past.length, 2);
+});
 test('a night without a connection does not end a chain, a connection that never comes back does', async () => {
   let lost = 5; const pauses: number[] = [], clips = plenty(), library = async () => { if (lost-- > 0) throw new TypeError('network'); return Object.keys(clips).map(id => clip(id)); };
   const w = world(clips, { library, pause: async ms => { pauses.push(ms); } });

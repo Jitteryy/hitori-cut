@@ -32,7 +32,7 @@
 .stage:has(>.start)>.stage-note{position:relative;left:auto;bottom:auto;transform:none;justify-self:center;margin-bottom:var(--s5);animation-name:rise}
 @keyframes lift{from{opacity:0;transform:translate(-50%,8px)}}
 
-.start{align-self:center;justify-self:center;display:grid;justify-items:center;gap:var(--s3);width:min(520px,calc(100% - 40px));padding:var(--s5) 0;text-align:center}
+.stage:has(>.start){overflow:hidden auto}.start{align-self:safe center;justify-self:center;display:grid;justify-items:center;gap:var(--s3);width:min(520px,calc(100% - 40px));padding:var(--s5) 0;text-align:center}
 .start>h2{font-size:var(--f6);font-weight:700;letter-spacing:-.025em}.start>p{max-width:42ch;color:var(--text-2);font-size:15px;line-height:1.5;text-wrap:pretty}
 .start .btn.tall{min-height:52px;font-size:16px}.start-keys .btn{flex:1 1 0}
 .start-keys{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--s2);margin-top:var(--s2)}.start-keys .solid{flex-basis:100%;max-width:300px}.start>small{color:var(--text-3)}
@@ -115,7 +115,13 @@
 
 @media(max-width:1180px){.desk{grid-template-columns:200px minmax(0,1fr) 300px}.level{display:none}}
 @media(max-width:1000px) and (min-width:861px){.desk{grid-template-columns:minmax(0,1fr) 300px}.bin{display:none}}
-@media(max-height:760px) and (min-width:861px){.lane,.timeline-names span{height:28px}.timeline-names [data-kind=video],.lane[data-kind=video]{height:46px}.timeline-names [data-kind=voice],.lane[data-kind=voice]{height:34px}.block b{line-height:28px}.lane[data-kind=voice] .block b{line-height:34px}}
+@media(max-height:760px) and (min-width:861px){.lane,.timeline-names span{height:28px}.timeline-names [data-kind=video],.lane[data-kind=video]{height:46px}.timeline-names [data-kind=voice],.lane[data-kind=voice]{height:34px}.block b{line-height:28px}.lane[data-kind=voice] .block b{line-height:34px}
+  /* The window of a small laptop: the start fits without scrolling, and under the buttons there is room for the finished videos. */
+  .stage>.start{gap:var(--s2);width:min(560px,calc(100% - 40px));padding:var(--s3) 0}.stage>.start>h2{font-size:var(--f5)}.stage>.start>p{max-width:60ch;font-size:var(--f3)}.stage>.start .btn.tall{min-height:46px}
+  .desk .start-more{grid-template-columns:1fr 1fr;align-items:start;width:min(480px,100%);margin-top:var(--s2);padding-top:var(--s3)}
+  .desk .bin-more{gap:var(--s2);padding-top:0}.bin-more .save-folder>:is(span,p:not([role=alert])){display:none}.bin-more .save-folder>p:has(button){display:block}
+  .bin-list[data-wide] button{grid-template-columns:84px minmax(0,1fr);gap:10px;padding:6px}.bin-list[data-wide] strong{font-size:var(--f2)}
+}
 @media(max-width:860px){
   .desk,.desk[data-plain]{display:flex;flex-direction:column;height:auto;min-height:0}
   .stage{order:0;min-height:min(66dvh,520px)}.monitor{grid-template-rows:auto 52px}.monitor-view{padding:10px 10px 0}.monitor-view video{height:auto;max-height:62dvh}.level{display:none}

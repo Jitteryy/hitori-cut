@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { DEFAULT_OUTRO } from '../src/outro';
 import type { Material, Shot, YouTubeProject } from '../src/youtube/contracts';
 import { dice, estimate, kills, unmarked } from '../src/youtube/phrases';
-import { chapterList, description, srt, textFile } from '../src/youtube/texts';
+import { chapterList, description, fightNames, firstComment, matchNames, srt, tagsOf, textFile } from '../src/youtube/texts';
+import { burstOf, filmTitle, stories, type Shown } from '../src/youtube/titles';
+import { coverWords } from '../src/youtube/cover-words';
 
 test('numbers are spoken as words and shown as figures', () => {
   assert.deepEqual([kills(2), kills(21), kills(22)].map(([spoken, shown]) => [unmarked(spoken), shown]), [['два килла', '2 килла'], ['двадцать один килл', '21 килл'], ['двадцать два килла', '22 килла']]);
@@ -34,7 +36,55 @@ test('chapters follow the rules of YouTube or are left out', () => {
 test('the description is honest: real numbers, the synthetic voice, links but no names of strangers', () => {
   const material = [{ id: 'a', name: 'a.mp4', scan: { events: [], duration: 900 }, clip: { url: 'https://www.kuaishou.com/short-video/abc', author: 'Чужой канал' } }, { id: 'b', name: 'b.mp4', scan: { events: [] }, clip: { url: 'https://www.kuaishou.com/short-video/unused' } }] as unknown as Material[];
   const text = description(project({ whole: true, chapters: [{ at: 0, title: 'Начало катки' }, { at: 5, title: 'Первый килл' }], narration: [{ id: 'a', spoken: 'а', shown: 'а', style: 'calm', at: 0, seconds: 1 }] }), material);
-  assert.match(text, /Целая катка по порядку, 2 килла/); assert.match(text, /Киллы по времени:\n00:00 Начало катки\n00:05 Первый килл/); assert.match(text, /синтезирован/); assert.match(text, /kuaishou\.com\/short-video\/abc/); assert.match(text, /https:\/\/t\.me\/hsoftt/); assert.doesNotMatch(text, /Чужой канал|unused|Музыка/);
+  assert.match(text, /целая катка по порядку, 2 килла/); assert.match(text, /Киллы по времени:\n00:00 Начало катки\n00:05 Первый килл/); assert.match(text, /синтезирован/); assert.match(text, /kuaishou\.com\/short-video\/abc/); assert.match(text, /https:\/\/t\.me\/hsoftt/); assert.doesNotMatch(text, /Чужой канал|unused|Музыка/);
   const plain = description(project({ outro: null, shots: [shot(120, { sourceId: 'x' })] }), material); assert.doesNotMatch(plain, /синтезирован|t\.me|kuaishou|\d килл/); assert.doesNotMatch(text + plain, /без бан|не банят|безопасн|гарант/i);
   const file = textFile({ title: 'Т', description: text, tags: 'метро' }); assert.ok(file.startsWith('НАЗВАНИЕ\r\nТ\r\n\r\nОПИСАНИЕ\r\n')); assert.match(file, /ТЕГИ\r\nметро/); assert.doesNotMatch(textFile({ title: 'Т', description: 'о' }), /ТЕГИ/);
+});
+
+const FULL: Shown = { kills: 43, seconds: 640, recordings: 6, sight: true, best: 11, burst: { kills: 3, seconds: 6 } }, PROMISE = /без бан|не бан|безопасн|гарант|бесплатн|навсегда|[<>]/i;
+test('titles: many stories, short, strong at the beginning, and only about what is known', () => {
+  const every = [...stories(FULL), ...stories({ ...FULL, recordings: 1, whole: true, solo: true })].flat(), all = [...new Set(every)]; assert.ok(all.length >= 100, `${all.length} stories`);
+  for (const story of all) { assert.ok(story.length <= 58, story); assert.match(story, /[А-ЯЁ]{2,}/, story); assert.ok(story.search(/[А-ЯЁ]{2,}/) < 45, story); assert.ok(story.replace(/PUBG/g, '').match(/(?:[А-ЯЁ]{2,}[ ,.?]*)+/g)!.every(loud => loud.trim().split(' ').length <= 3), story); assert.doesNotMatch(story, PROMISE); }
+  assert.ok(stories({ kills: 0, seconds: 100, recordings: 1 }).flat().every(s => !/\d|стен|виж|вид(?:но|ел)|целая|всю катку|соло|один против|подряд/i.test(s)));
+  assert.ok(stories(FULL).flat().every(s => !/цел(?:ая|ую)|всю катку|вся катка|соло|один против|сквад/i.test(s)), 'nobody said so');
+});
+test('titles of an endless series: none twice, no beginning twice in a row, the words of the search in every one', () => {
+  const taken: string[] = [], start = (t: string) => t.split(/[\s,.:?]/)[0].toLowerCase();
+  for (let film = 1; film <= 250; film++) {
+    const kills = 30 + film % 35, title = filmTitle({ ...FULL, kills, recordings: 5 + film % 8 }, film * 7919 + 13, taken);
+    assert.ok(title.length <= 80, title); assert.ok(!taken.includes(title), title); assert.match(title, /метро|metro/i); assert.match(title, /чит/i, title); assert.doesNotMatch(title, /[<>]/); assert.equal(title.split(' | ').length, 2);
+    if (taken.length) assert.notEqual(start(title), start(taken[taken.length - 1]), title);
+    const n = /(\d+)\s*килл\S*(?! в одной| и пошёл)/i.exec(title); if (n) assert.ok([kills, 11, 3].includes(Number(n[1])), title); taken.push(title);
+  }
+});
+test('a row of eliminations never goes over two matches', () => {
+  assert.equal(burstOf([[1, 5], [6, 9]]), undefined); assert.equal(burstOf([[10, 20, 30]]), undefined); assert.equal(burstOf([]), undefined);
+  assert.deepEqual(burstOf([[100, 102.2, 105.5], [1]]), { kills: 3, seconds: 6 }); assert.deepEqual(burstOf([[1, 1.2, 1.4]]), { kills: 3, seconds: 2 });
+});
+test('the cover does not repeat its title: beside a story a number, beside a number a boast', () => {
+  const facts = { kills: 43, minutes: 11, sight: true, burst: { kills: 3, seconds: 6 } };
+  for (let seed = 0; seed < 40; seed++) {
+    const words = (title: string) => coverWords({ ...facts, title }, seed).slice(0, 3).map(w => `${w.top} ${w.bottom}`);
+    const counted = words('Обещал не наглеть. И вот 43 КИЛЛА | Метро Рояль с читами'); assert.ok(counted.every(t => !/43|КИЛЛ/.test(t)), counted.join()); assert.doesNotMatch(counted[0], /\d/);
+    const seen = words('Крысы, выходите. Я вас ВИЖУ | Метро Рояль с читами'); assert.ok(seen.every(t => !/ВИЖУ/.test(t)), seen.join()); assert.match(seen[0], /\d/);
+  }
+});
+test('below the video: the link in the first line, other words every time, everything within the limits', () => {
+  const material = Array.from({ length: 16 }, (_, i) => ({ id: `m${i}`, scan: { events: [], duration: 90 }, clip: { url: `https://www.kuaishou.com/short-video/${i}` } })) as unknown as Material[], film = project({ shots: material.map(m => shot(40, { sourceId: m.id, kills: [5, 9] })), title: 'Т', chapters: material.map((_, i) => ({ at: i * 40, title: `Г${i}` })) });
+  const texts = Array.from({ length: 60 }, (_, turn) => description(film, material, 'Песня <автор>', turn)), comments = texts.map((_, turn) => firstComment(film, material, turn));
+  for (const [i, text] of texts.entries()) { const [first, second] = text.split('\n'); assert.match(first, /https:\/\/t\.me\/hsoftt$/); assert.ok(first.length <= 80 && second.length <= 120, second); assert.match(second, /Метро Рояль/); assert.match(second, /16 каток, 32 килла за 11 минут/); assert.ok(text.length <= 5000); assert.doesNotMatch(text, PROMISE); if (i) assert.notEqual(first, texts[i - 1].split('\n')[0]); }
+  assert.equal(new Set(texts).size, 60);
+  for (const [i, text] of comments.entries()) { assert.match(text, /^.+ https:\/\/t\.me\/hsoftt\n\n.+👇$/); assert.doesNotMatch(text, PROMISE); assert.ok(!texts[i].includes(text.split('\n\n')[1].replace(' Пиши ниже 👇', '')), 'another question than below the video'); if (i) assert.notEqual(text, comments[i - 1]); }
+  assert.doesNotMatch(firstComment(project({ outro: null }), material), /t\.me|undefined/);
+  for (const cards of [[], [{ kind: 'chapter' as const, at: 1, seconds: 1, text: 'Катка 2' }]]) { const tags = tagsOf({ cards }, material).split(', '); assert.equal(new Set(tags).size, tags.length); assert.ok(tags.reduce((n, t) => n + t.length + (t.includes(' ') ? 3 : 1), 0) <= 500); }
+  assert.match(textFile({ title: 'Т', description: 'о', comment: 'Привет' }), /ПЕРВЫЙ КОММЕНТАРИЙ \(закрепи его\)\r\nПривет/);
+});
+test('chapters say what happens there, every number in them is true, and no name comes twice', () => {
+  const clocks = [[4, 20], [5, 7, 9.5, 40], [1], [], [3, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300], [9, 30, 60, 90, 120], [8, 50], [8, 50], [2, 40]];
+  for (let seed = 0; seed < 60; seed++) {
+    const names = matchNames(clocks, seed); assert.equal(new Set(names).size, clocks.length, names.join()); assert.match(names[4], /11 киллов/); assert.match(names[1], /за 5 секунд/); assert.ok(names.every(n => n.length <= 45));
+    names.forEach((name, i) => { const n = /(\d+) килл/.exec(name); if (n) assert.equal(Number(n[1]), clocks[i].length, name); });
+  }
+  assert.deepEqual(fightNames([10, 40, 42.5, 80, 84, 86, 200]), [{ at: 10, title: 'Первый килл' }, { at: 40, title: 'Двойной за 3 секунды, всего 3' }, { at: 80, title: 'Тройной за 6 секунд, всего 6' }, { at: 200, title: 'Последний килл, всего 7' }]);
+  assert.deepEqual(fightNames([]), []);
 });

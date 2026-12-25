@@ -6,11 +6,9 @@ Nothing is downloaded in full. The rule of the short clips holds here as well an
 needs the cheat all the way, a wide picture and the game itself instead of menus and loading pictures.
 """
 from concurrent.futures import ThreadPoolExecutor
-import http.client
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import time
 
@@ -85,9 +83,9 @@ def sheet(path, times, frames, looks, columns=8):
 def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=weigh, alive=m.still_public):
     """One round. Returns the new list of matches and changes `state`: what was judged is not asked for again."""
     started = time.monotonic()
-    items = {item['id']: item for item in matches.get('items', [])}
+    items = {item['id']: item for item in matches.get('items', []) if item['id'] not in m.REFUSED}
     checked, retries = dict.fromkeys(state.get('checked', [])), state.get('wholeRetries', {})
-    todo = [card for card in state.get('whole', []) if card['id'] not in items and card['id'][2:] not in checked]
+    todo = [card for card in state.get('whole', []) if card['id'] not in items and card['id'] not in m.REFUSED and card['id'][2:] not in checked]
 
     def work(card):
         if time.monotonic() - started >= seconds:
@@ -99,7 +97,7 @@ def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=we
                 if sheets:
                     sheet(Path(sheets) / f"{card['id']}.jpg", *seen)
             return 'done', evidence
-        except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError):
+        except m.BROKEN:
             return 'failed', None
     left, looked, found = [], 0, 0
     with ThreadPoolExecutor(WORKERS) as workers:

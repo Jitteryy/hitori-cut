@@ -3,6 +3,7 @@ import type { Loudness } from './gunfire';
 import { CLEAN, type Names, type NamesMessage } from './names';
 import type { Words } from './screen';
 import type { Range } from './shots';
+import type { Seen } from './sight';
 
 /** What one recording contains. Plain data: it can be cached and sent between threads. */
 export type Scan = {
@@ -21,6 +22,8 @@ export type Scan = {
   /** Average brightness of every half second, 0..255. */
   light: number[];
   events: FightEvent[];
+  /** Where the marks of the cheat stand, SIGHTS times a second. */
+  marks?: Seen[];
   /** When a window with things to take covers the middle. Only the long video looks at it: it needs calm footage. */
   loot?: Range[];
 };

@@ -493,6 +493,17 @@ class ParserTests(unittest.TestCase):
             with self.assertRaises(s.ImportFailure):
                 s.parse_page(page)
 
+    def test_a_script_too_large_to_read_never_gives_a_foreign_video(self):
+        main = {'photo': {'photoId': 'primary', 'mainMvUrls': [{'url': 'https://v1.kwaicdn.com/main.mp4'}], 'note': 'x' * 400}}
+        page = '<script>window.__STATE__=' + json.dumps(main) + '</script><i>"https://v1.kwaicdn.com/foreign.mp4"</i>'
+        self.assertEqual([item['url'] for item in s.parse_page(page)[1]], ['https://v1.kwaicdn.com/main.mp4'])
+        code = '<script>' + 'run();' * 100 + '</script><i>"https://v1.kwaicdn.com/only.mp4"</i>'
+        with patch.object(s, 'JSON_PARSE_BUDGET', 200):
+            with self.assertRaises(s.ImportFailure):
+                s.parse_page(page)
+            # A large script without videos hides nothing.
+            self.assertEqual([item['url'] for item in s.parse_page(code)[1]], ['https://v1.kwaicdn.com/only.mp4'])
+
     def test_video_resource_primary_ambiguity_and_empty_codec_fail_closed(self):
         def photo(identity):
             return {'photoId': identity, 'videoResource': {'hevc': {'representation': [

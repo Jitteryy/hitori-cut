@@ -755,8 +755,10 @@ def parse_page(source):
     decoder = json.JSONDecoder()
     roots = list(parser.metadata)
     json_budget = JSON_PARSE_BUDGET
+    unread = False
     for script in parser.scripts:
         if len(script.encode('utf-8')) > json_budget:
+            unread = unread or '.mp4' in script
             continue
         # JSON scripts and assignments such as window.__APOLLO_STATE__ = {...}.
         # raw_decode is only attempted at top-level container starts, not every nested brace.
@@ -776,6 +778,9 @@ def parse_page(source):
             except (ValueError, RecursionError):
                 position = start + 1
     roots, primary_scope, blocked_branches, json_budget = primary_media_scopes(roots, json_budget)
+    # The requested video may be in the part that was left unread. Any other one of the page would be foreign.
+    if unread and not primary_scope:
+        raise ImportFailure('Слишком сложная страница видео.')
     candidates = {}
     visited = 0
     stack = [(root, {}) for root in roots]

@@ -42,7 +42,7 @@ export type Problem = { kind: 'busy' | 'offline' | 'empty' | 'fights' | 'downloa
 /** The tune of one film. `credit` stands in the description. */
 export type Tune = { id: string; file: File; credit?: string; /** Other tunes for the matches after the first one. Their authors stand in `credit` too. */ more?: readonly File[] };
 /** Recordings that are looked through, and everything that was decided about them. Enough to begin again without the long first part. */
-type Ready = { mode: Mode; choice: Choice; options: StoryOptions; seed: number; tune: Tune | null; material: Material[]; names: Map<string, Names>; notes: string[]; outline?: Outline };
+type Ready = { mode: Mode; choice: Choice; options: StoryOptions; seed: number; tune: Tune | null; material: Material[]; names: Map<string, Names>; notes: string[]; outline?: Outline; };
 export type Cover = { blob: Blob; url: string };
 export type Film = {
   id: string; url: string; file: Blob; name: string; title: string; seconds: number; width: number; height: number; fps: number;
@@ -199,6 +199,8 @@ export function createFilmRunner(deps: Deps) {
   const unlucky = new Set<string>();
   /** Clips that did not come down, with the time. */
   const missed = new Map<string, number>();
+  /** The finished file, as long as it lies in the browser's own disk space only. */
+  let own: Blob | null = null;
   const keep = <T,>(map: Map<string, T>, key: string, value: T, most = 48) => { map.set(key, value); if (map.size > most) map.delete(map.keys().next().value!); return value; };
   const set = (patch: Partial<FilmState>) => { state = { ...state, ...patch }; for (const tell of listeners) tell(); };
   const stopped = () => state.film ? 'Остановлено. Прошлое видео на месте.' : 'Остановлено.';
@@ -475,13 +477,16 @@ export function createFilmRunner(deps: Deps) {
     const used = material.filter(m => shown.has(m.id)), recordings = new Map(used.map(m => [m.id, m.file])), clean = choice.recorded ? null : await findShots(project, used, signal, step);
     step('render', 'Собираю видео', 0);
     const made = await deps.render(project, { recordings, ...(clean ? { fire: clean.fire } : {}), speech: spoken.filter(s => project.narration.some(l => l.id === s.id)), ...(tune ? { music: tune.file, more: tune.more } : {}) }, { signal, onProgress: (progress, note) => step('render', note, Math.min(1, Math.max(0, progress))) });
-    // The browser keeps one finished video on the disk. From here on it is the new one.
-    if (state.film) { deps.revoke(state.film.url); if (state.film.cover) deps.revoke(state.film.cover.url); set({ film: null }); }
-    signal.throwIfAborted();
-    step('check', 'Проверяю готовый файл');
     const late = limit(CHECKING), either = AbortSignal.any([signal, late.signal]);
-    await orStopped(either, deps.verify(made.file, { seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }, either)).finally(late.end).catch(error => { throw late.signal.aborted && !signal.aborted ? new Error('Готовый файл не проверился: видеокодек перестал отвечать. Закрой лишние вкладки и попробуй ещё раз.') : error; });
-    signal.throwIfAborted();
+    try {
+      signal.throwIfAborted();
+      step('check', 'Проверяю готовый файл');
+      await orStopped(either, deps.verify(made.file, { seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }, either)).finally(late.end).catch(error => { throw late.signal.aborted && !signal.aborted ? new Error('Готовый файл не проверился: видеокодек перестал отвечать. Закрой лишние вкладки и попробуй ещё раз.') : error; });
+      signal.throwIfAborted();
+    } catch (error) { late.end(); deps.letGo?.(made.file); throw error; }
+    // The browser keeps one finished video on the disk. From here on it is the new one: the one before stays until its successor has passed the check.
+    if (state.film) { const { url, cover } = state.film; deps.revoke(url); if (cover) deps.revoke(cover.url); set({ film: null }); }
+    if (own) deps.letGo?.(own); own = null;
     const now = deps.now(), name = reelName(outline.title, now, 'YouTube'), id = `film-${now.toString(36)}-${serial}`;
     // From here on the video is finished: a late stop must not throw it away.
     saving = true;
@@ -503,7 +508,7 @@ export function createFilmRunner(deps: Deps) {
       else try { video = (await deps.archive(made.file, name, made.seconds)).id; } catch (error) { saveProblem = messageOf(error); }
       if (video && deps.copy) file = await deps.copy(video).catch(() => made.file);
     }
-    if (file !== made.file) deps.letGo?.(made.file);
+    if (file !== made.file) deps.letGo?.(made.file); else own = file;
     if (cover) await deps.keepCover?.(id, cover).catch(() => {});
     if (mode !== 'again') deps.writeStock(withFilm(deps.stock(), { clips: used.flatMap(m => m.clip?.id ?? []), title, at: now }));
     const notes = [...plan.notes, ...(mode === 'feed' ? [] : material.filter(m => !shown.has(m.id)).map(m => `В записи «${m.name}» нечего показать, в видео её нет.`)), ...(mode === 'files' && made.seconds < WHOLE.film ? [`${material.length > 1 ? 'Записи короткие' : 'Запись короткая'}, поэтому видео вышло на ${clock(made.seconds)}, а не на 10 минут.`] : []),

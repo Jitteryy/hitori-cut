@@ -243,6 +243,12 @@ test('a second try goes on where the first one broke', async () => {
   assert.deepEqual(w.log.slice(before).map(l => l.split(' ')[0]), ['render']); assert.ok(w.runner.get().film);
 });
 
+test('the finished video stays until the changed one has passed its check, and a second try keeps its cover and its place in the list', async () => {
+  let bad = false; const gone: Blob[] = [], cover = new Blob(['chosen']), w = world({ one: match('one', 1), two: match('two', 2) }, { cover: async () => [new Blob(['drawn']), cover], letGo: f => { gone.push(f); }, verify: async () => { if (bad) throw new Error('Готовый файл не прошёл проверку: в нём нет звука.'); } });
+  await w.runner.files([file('one'), file('two')], CHOICE); await w.runner.recover(); const first = w.runner.get().film!; assert.equal(first.cover!.blob, cover);
+  bad = true; w.revoked.length = 0; assert.equal(await w.runner.again(first.outline.lines), false); assert.equal(w.runner.get().film, first); assert.deepEqual(w.revoked, []); assert.ok(gone.length === 1 && gone[0] !== first.file, 'only the file that failed goes');
+  bad = false; assert.equal(await w.runner.retry(), true); const { film, past } = w.runner.get(); assert.equal(film!.cover!.blob, cover); assert.deepEqual(past.map(p => p.id), [film!.id]); assert.deepEqual(w.revoked.sort(), [first.url, first.cover!.url].sort()); assert.equal(gone[1], first.file);
+});
 test('changed words are spoken anew, the others are not, and the old file is let go', async () => {
   const said: Line[][] = [], w = world({ one: match('one', 1), two: match('two', 2) }, { speak: async lines => { said.push([...lines]); return lines.filter(l => l.spoken).map(l => ({ id: l.id, rate: 1000, pcm: new Float32Array(Math.round(estimate(l.spoken) * 1000)) })); } });
   await w.runner.files([file('one'), file('two')], CHOICE);

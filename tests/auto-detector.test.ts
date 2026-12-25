@@ -343,6 +343,14 @@ test('two names of one length are two kills when the line went away between them
   assert.deepEqual(near(twin),[['elimination',5,true],['elimination',6.3,true]]);
   assert.deepEqual(near(kill(2)),[['elimination',5,true]],'the same line comes back'); assert.deepEqual(near(twin,6.1),[['elimination',5,true]],'a flash is shorter');
 });
+test('two quick kills of one length are parted in a recording with few frames as well',()=>{
+  const one=kill(2),other=kill(5),twin=Array.from({length:one.text!.length},(_,from)=>({...other,name:one.name,text:one.text!.map((v,i)=>i<from?v:other.text![i])})).find(p=>sameText(p.text,one.text)>.86)!,gone=readPlates(draw({reward:true}));
+  for(const fps of [15,20,23.976,25,30]){
+    const lines=(hole:number)=>Array.from({length:Math.round(20*fps)},(_,i)=>{const time=i/fps;return {time,plates:time<5?EMPTY_READING:time<6?one:time<6+hole?gone:time<9.6?twin:EMPTY_READING};});
+    assert.equal(refine(looked([first(5,9.6)]),lines(.27),{width:W,height:H}).events.length,2,`${fps} frames`);
+    assert.equal(refine(looked([first(5,9.6)]),lines(.1),{width:W,height:H}).events.length,1,`a flash at ${fps} frames`);
+  }
+});
 test('a line whose end is covered at first is the same kill when it stands there whole',()=>{
   // The weapon behind the line hides the sign and the victim, a few readings show all but the sign, and one odd reading comes before the clear ones.
   const line=kill(2),gone=readPlates(draw({reward:true})),half=kill(2,{cover:[-30,170]}),pale={...line,sign:null,victim:null},odd=kill(9,{bare:true,sign:'none'});

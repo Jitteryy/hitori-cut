@@ -137,6 +137,19 @@ test('a reel that is saved again lies in the folder once, whatever is pressed me
   // The slider while the old sound is still on its way: one file, with the new sound.
   const c=await start(),[,changed]=await Promise.all([c.w.runner.keep(),c.w.runner.resound({volumes:{shots:.5}})]);
   assert.deepEqual([changed,[...c.disk.values()],c.w.runner.get().reel!.folder,c.w.runner.get().reel!.saved],[true,['- 0.5 1'],'Готовое',true]);
+  // And pressed in the last moment of the change.
+  const d=await start(),change=d.w.runner.resound({volumes:{shots:.5}});while(d.w.runner.get().job?.note!=='Обновляю копию в «Моих видео»')await turn();
+  await Promise.all([change,d.w.runner.keep()]);assert.deepEqual([[...d.disk.values()],d.copies],[['- 0.5 1'],['- 0.5 1']]);
+});
+test('a file in the folder that takes the new sound too slowly holds nothing, and no second one is put beside it',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const disk=new Map<string,string>();let release=()=>{},writes=0;const gate=new Promise<void>(done=>{release=done;});
+  const slow=(name:string)=>({name,createWritable:async()=>{writes++;let next='';return {write:async(blob:Blob)=>{next=await blob.text();},close:async()=>{await gate;disk.set(name,next);},abort:async()=>{}};}}) as unknown as FileSystemFileHandle;
+  const w=world(fights(3),{deliver:async(b,name)=>{disk.set(name,await b.text());return {path:'Готовое',video:slow(name)};},link:async()=>({id:'link'}),archive:async(_b,_n,_d,instead)=>({id:instead??'copy'}),swap:async(_v,mix)=>new Blob([await mix.text()])});
+  assert.equal(await w.runner.series(1),1);const change=w.runner.resound({volumes:{shots:.5}});while(!writes)await turn();
+  for(let i=0;i<5;i++)await turn();t.mock.timers.tick(120_000);for(let i=0;i<20;i++)await turn();
+  const {job,reel}=w.runner.get();assert.deepEqual([job,reel?.sound.volumes.shots,reel?.saved,reel?.folder,reel?.folderProblem,disk.size],[null,.5,true,'Готовое','Папка не отвечает.',1]);assert.equal(await change,true);
+  release();for(let i=0;i<5;i++)await turn();assert.deepEqual([w.runner.get().reel!.folderProblem,[...disk.values()]],[undefined,['- 0.5 1']]);
 });
 test('an unsaved reel of a stopped series is not called safe',async()=>{
   let release=()=>{},saving=false;const gate=new Promise<void>(done=>{release=done;}),w=world(fights(3),{deliver:async()=>null,archive:async()=>{saving=true;await gate;throw new Error('Архив заполнен.');}}),work=w.runner.series(5);

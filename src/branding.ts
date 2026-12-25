@@ -12,21 +12,27 @@ export function logoOpacity(value:unknown):number{
   return value;
 }
 
-/** The same output-relative rectangle is used by CSS, Canvas and FFmpeg. */
-export function brandGeometry(width:number,height:number){
+/** The usual height of the mark in an upright video, as a share of the frame. */
+export const LOGO_Y=.8;
+export function parseLogoY(value:unknown):number{
+  if(typeof value!=='number'||!(value>=.1&&value<=.95))throw new Error('В проекте недопустимая высота логотипа.');
+  return value;
+}
+/** The same output-relative rectangle is used by CSS, Canvas and FFmpeg. `y` is the middle of the mark and only counts in an upright video. */
+export function brandGeometry(width:number,height:number,y=LOGO_Y){
   if(![width,height].every(value=>Number.isFinite(value)&&value>=2&&value<=16384))throw new Error('Некорректный размер кадра для логотипа.');
   const portrait=height>width;
   const w=Math.max(1,Math.min(Math.round(width*(portrait?.165:.20)),Math.max(1,Math.floor(height*.2*BRAND_LOGO_WIDTH/BRAND_LOGO_HEIGHT))));
   const h=Math.max(1,Math.round(w*BRAND_LOGO_HEIGHT/BRAND_LOGO_WIDTH));
-  // Portrait reference: a compact mark inset from the right, centered at 80% frame height.
-  if(portrait)return {x:width-w-Math.round(width*.15),y:Math.round(height*.8-h/2),width:w,height:h};
+  // Portrait reference: a compact mark inset from the right, centered at 80% frame height unless something else stands there.
+  if(portrait)return {x:width-w-Math.round(width*.15),y:Math.round(height*y-h/2),width:w,height:h};
   const right=Math.round(Math.min(width,height)*.035),bottom=Math.round(height*.045);
   return {x:width-w-right,y:height-h-bottom,width:w,height:h};
 }
 
-export function drawBrandLogo(context:OffscreenCanvasRenderingContext2D|CanvasRenderingContext2D,image:CanvasImageSource,width:number,height:number,opacity:number){
+export function drawBrandLogo(context:OffscreenCanvasRenderingContext2D|CanvasRenderingContext2D,image:CanvasImageSource,width:number,height:number,opacity:number,y?:number){
   const alpha=logoOpacity(opacity);if(!alpha)return;
-  const box=brandGeometry(width,height);
+  const box=brandGeometry(width,height,y);
   context.save();
   try{context.globalAlpha=alpha;context.globalCompositeOperation='source-over';context.filter='none';context.drawImage(image,box.x,box.y,box.width,box.height);}
   finally{context.restore();}

@@ -2,6 +2,7 @@ import type {CaptionStyle, SubtitleWord, VoiceSubtitles} from './subtitles';
 import type {IntroTitle} from './intro-title';
 import type {KillCounter} from './kill-counter';
 import type {Outro} from './outro';
+import type {Grade} from './grade';
 export type FitMode = 'blur' | 'crop' | 'contain';
 export type OutputFormat = 'vertical' | 'landscape';
 export type Candidate = { time: number; score: number; reason: 'audio' | 'motion' | 'manual' | 'fallback' };
@@ -23,7 +24,9 @@ export type MusicSource = { file: File; url: string; name: string; duration: num
 export type Punch = { at: number; scale: number };
 export type Segment = { id: string; sourceId: string; start: number; duration: number; score: number; reason: Candidate['reason']; punch?: Punch;
   /** Source times of confirmed eliminations, counted aloud on the picture. */
-  kills?: number[] };
+  kills?: number[];
+  /** The light of the whole piece, corrected once. */
+  grade?: Grade };
 export type AudioRange = { start: number; duration: number };
 export type SoundLayer = { soundId: string; name: string; start: number; volume: number };
 export type ExportSoundLayer = Omit<SoundLayer, 'name'> & { file: File };
@@ -54,6 +57,8 @@ export type EditSettings = {
   outro?: Outro;
   /** Zero disables the supplied transparent hsoftt corner branding. */
   logoOpacity?: number;
+  /** Middle of that mark in an upright video as a share of the height. Absent keeps the usual place. */
+  logoY?: number;
   duration: number;
   format: OutputFormat;
   fit: FitMode;

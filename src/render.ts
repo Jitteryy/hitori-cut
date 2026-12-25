@@ -8,7 +8,9 @@ import { prepareOverlayLayer, prepareSubtitleLayer, type StillsLayer } from './s
 import { openOverlay, planOverlay, type OverlayPainter } from './overlay';
 import { parseKillCounter, parseKills } from './kill-counter';
 import { parseOutro } from './outro';
-import {brandGeometry,loadBrandBytes,logoOpacity} from './branding';
+import {brandGeometry,loadBrandBytes,logoOpacity,parseLogoY} from './branding';
+import {openClarity,type Clarity} from './clarity';
+import {gradeLut,parseGrade} from './grade';
 import {activeIntroText,INTRO_TITLE_FADE_SECONDS,INTRO_TITLE_SECONDS,introTitlePng,introTitleStrip,parseIntroTitle} from './intro-title';
 import {parseCaptionStyle} from './subtitles';
 import {MAX_CUT,parsePunch,pictureRatio,PUNCH_SECONDS} from './picture';
@@ -44,6 +46,7 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
   const { settings, sources, segments, music } = request;
   const dimensions = getOutputDimensions(settings);
   logoOpacity(settings.logoOpacity);
+  if(settings.logoY!==undefined)parseLogoY(settings.logoY);
   if(settings.introTitle!==undefined)parseIntroTitle(settings.introTitle);
   if(settings.captions!==undefined)parseCaptionStyle(settings.captions);
   if(settings.killCounter!==undefined)parseKillCounter(settings.killCounter);
@@ -116,6 +119,7 @@ export function validateExportRequest(request: ExportRequest): RenderPlan {
     if (!['audio', 'motion', 'manual', 'fallback'].includes(segment.reason)) throw new Error('Invalid cut reason.');
     if (segment.start + segment.duration > source.duration + EPSILON) throw new Error('A cut extends beyond its recording.');
     if (segment.punch !== undefined) parsePunch(segment.punch);
+    if (segment.grade !== undefined) parseGrade(segment.grade);
     if (segment.kills !== undefined) parseKills(segment.kills);
     elapsed += segment.duration;
     // Round cumulative boundaries, not each duration independently: many cuts
@@ -230,8 +234,10 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
   const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]aresample=48000,` +
     `aformat=sample_fmts=${full ? 'flt' : 's16'}:channel_layouts=stereo,asetpts=PTS-STARTPTS,apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Number(pcmEnd))}[a]`;
   let video=buildVideoFilter(settings,frames,options.contentFrames,options.sourceRatio===undefined?undefined:{sourceRatio:options.sourceRatio,from:segment.start,punch:segment.punch});
+  // Without the graphics card the light of the scene is still corrected.
+  if(segment.grade)video=video.replace(/format=yuv420p,setsar=1\[v\]$/,`format=yuv420p,${gradeLut(segment.grade)},setsar=1[v]`);
   if(opacity>0){
-    const {width,height}=getOutputDimensions(settings),box=brandGeometry(width,height);
+    const {width,height}=getOutputDimensions(settings),box=brandGeometry(width,height,settings.logoY);
     const index=hasAudio?1:2;
     video=video.replace(/\[v\]$/,'[basevideo]')+`;[${index}:v:0]format=rgba,scale=${box.width}:${box.height}:flags=lanczos,colorchannelmixer=aa=${number(opacity)}[brand];[basevideo][brand]overlay=${box.x}:${box.y}:shortest=1:format=auto,format=yuv420p,setsar=1[v]`;
   }
@@ -601,6 +607,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
     let rootCreated = false;
     let inputCreated = false;
     let overlay: OverlayPainter | undefined;
+    let clarity: Clarity | null | undefined;
     const remove = async (path: string) => { await ff.deleteFile(path); files.delete(path); };
     const releaseInput = async () => {
       checkJob(job);
@@ -704,13 +711,14 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           (completed + clip.duration * fraction) / plan.duration, message);
         let native: File | null = null;
         if (full && clip.source.file.size <= NATIVE_RENDER_INPUT_LIMIT) {
+          clarity ??= openClarity();
           // Null alone permits software fallback. Codec/data/timeout failures must
           // remain visible rather than silently restarting an expensive encode.
           native = await nativeEncodeVideo(clip.source.file, {
             width: plan.width, height: plan.height, duration: clip.segment.duration, fps: request.settings.fps,
-            framing: { fit: request.settings.fit, cropX: request.settings.cropX, shape: request.settings.pictureShape, cutTop: request.settings.cutTop, cutBottom: request.settings.cutBottom }, videoBitrate, punch: clip.segment.punch,
+            framing: { fit: request.settings.fit, cropX: request.settings.cropX, shape: request.settings.pictureShape, cutTop: request.settings.cutTop, cutBottom: request.settings.cutBottom }, videoBitrate, punch: clip.segment.punch, clarity, grade: clip.segment.grade,
             cut: nativeCut ? { start: clip.segment.start, sourceDuration: clip.source.duration, contentFrames: clip.contentFrames, outputFrames: clip.frames } : undefined,
-            logoOpacity:request.settings.logoOpacity, subtitles: request.subtitles, firstOutputFrame: outputFrame,
+            logoOpacity:request.settings.logoOpacity, logoY:request.settings.logoY, subtitles: request.subtitles, firstOutputFrame: outputFrame,
             introText, introY: request.settings.introTitle?.y, captions: request.settings.captions, overlay,
             signal: job.controller.signal, onProgress: fraction => onClipProgress(fraction * 0.9),
           });
@@ -797,7 +805,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       report(1, 'MP4 ready');
       return { blob, fileName: 'hitori-cut.mp4', width: plan.width, height: plan.height, duration: actualDuration };
     } finally {
-      overlay?.dispose();
+      overlay?.dispose();clarity?.dispose();
       // Terminated workers already lost their entire FS. Do not send cleanup
       // messages to them, and never leave a retained source mount on success.
       if (!job.cancelled && encoder === ff && ff.loaded) {

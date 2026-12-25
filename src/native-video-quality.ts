@@ -4,10 +4,12 @@ import { loadSubtitleFont } from './subtitle-font';
 import { frameSubtitle } from './subtitle-export';
 import {drawBrandLogo,loadBrandBytes,logoOpacity} from './branding';
 import {introTitleOpacity,introTitleStrip,paintIntroTitle} from './intro-title';
-import {MAX_CUT,pictureWindow,punchScale} from './picture';
+import {MAX_CUT,pictureWindow,punchScale,type Rect} from './picture';
 import {overlayKey,type OverlayPainter} from './overlay';
 import type {OutputFps,Punch} from './contracts';
 import {isOutputFps} from './edited-timing';
+import {ENLARGED,type Clarity} from './clarity';
+import {gradeFilter,type Grade} from './grade';
 
 export type NativeFraming = { fit: 'blur' | 'contain' | 'crop'; cropX: number;
   /** Width / height of the sharp picture over the blurred fill; the whole frame when absent. */
@@ -22,6 +24,8 @@ export type NativeVideoOptions = {
   cut?: { start: number; sourceDuration: number; contentFrames: number; outputFrames: number };
   videoBitrate?: number;
   logoOpacity?: number;
+  /** Middle of the logo as a share of the height. */
+  logoY?: number;
   subtitles?: readonly SubtitleWord[];
   captions?: CaptionStyle;
   introText?: string;
@@ -31,6 +35,10 @@ export type NativeVideoOptions = {
   overlay?: Pick<OverlayPainter, 'at' | 'draw'>;
   /** One small push into the picture, at a time of the source. */
   punch?: Punch;
+  /** Enlarges the picture on the graphics card. Without it the canvas does it, only softer. */
+  clarity?: Clarity | null;
+  /** The light of this piece. */
+  grade?: Grade;
   firstOutputFrame?: number;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
@@ -95,16 +103,21 @@ export function nativeDrawRect(width: number, height: number, sourceWidth: numbe
   return { x: (width - w) * (fit === 'crop' ? cropX : 0.5), y: (height - h) / 2, width: w, height: h };
 }
 
+const inside = (rect: Rect, width: number, height: number): Rect => { const x = Math.max(0, rect.x), y = Math.max(0, rect.y); return { x, y, width: Math.min(width, rect.x + rect.width) - x, height: Math.min(height, rect.y + rect.height) - y }; };
 /** sample.draw, unlike drawImage(VideoFrame), preserves rotation, mirroring and sample aspect ratio. */
 export function drawNativeFrame(sample: Pick<VideoSample, 'draw'>,
   context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
-  width: number, height: number, sourceWidth: number, sourceHeight: number, framing?: NativeFraming, zoom = 1): void {
+  width: number, height: number, sourceWidth: number, sourceHeight: number, framing?: NativeFraming, zoom = 1,
+  { clarity, grade }: Pick<NativeVideoOptions, 'clarity' | 'grade'> = {}): void {
   // Everything is laid out for what stays of the recording; the rest is drawn above and below that place and never seen.
   const cut = framing?.cutTop ?? 0, stays = 1 - cut - (framing?.cutBottom ?? 0), seen = sourceHeight * stays;
+  const light = gradeFilter(grade);
   const put = (x: number, y: number, w: number, h: number) => sample.draw(context, x, y - h * cut / stays, w, h / stays);
-  const draw = (fit: 'contain' | 'crop', cropX = 0.5, expansion = 0) => {
-    const rect = nativeDrawRect(width + expansion * 2, height + expansion * 2, sourceWidth, seen, fit, cropX);
-    put(rect.x - expansion, rect.y - expansion, rect.width, rect.height);
+  /** The sharp picture: `window` is the part of the output it may fill. */
+  const show = (x: number, y: number, w: number, h: number, window: Rect) => {
+    if (clarity && w > sourceWidth * ENLARGED && clarity.draw(sample, context, sourceWidth, sourceHeight, { x, y: y - h * cut / stays, width: w, height: h / stays }, window, grade)) return;
+    if (light) context.filter = light;
+    put(x, y, w, h);
   };
   context.save();
   try {
@@ -113,18 +126,21 @@ export function drawNativeFrame(sample: Pick<VideoSample, 'draw'>,
     context.fillRect(0, 0, width, height);
     if (!framing) { sample.draw(context, 0, 0, width, height); return; }
     if (framing.fit === 'blur') {
-      context.filter = 'blur(24px)';
-      draw('crop', 0.5, 48); // Extend the background beyond the canvas so blur cannot reveal black edges.
+      context.filter = light ? `blur(24px) ${light}` : 'blur(24px)';
+      const fill = nativeDrawRect(width + 96, height + 96, sourceWidth, seen, 'crop'); // Extend the background beyond the canvas so blur cannot reveal black edges.
+      put(fill.x - 48, fill.y - 48, fill.width, fill.height);
       context.filter = 'none';
     }
-    if (zoom === 1 && (framing.fit === 'crop' || stays === 1 && (framing.fit !== 'blur' || framing.shape === undefined))) draw(framing.fit === 'crop' ? 'crop' : 'contain', framing.cropX);
-    else {
+    if (zoom === 1 && (framing.fit === 'crop' || stays === 1 && (framing.fit !== 'blur' || framing.shape === undefined))) {
+      const rect = nativeDrawRect(width, height, sourceWidth, seen, framing.fit === 'crop' ? 'crop' : 'contain', framing.cropX);
+      show(rect.x, rect.y, rect.width, rect.height, inside(rect, width, height));
+    } else {
       // The window stays, the picture inside it moves closer.
       const window = pictureWindow(width, height, sourceWidth, seen, framing.fit, framing.shape);
       const rect = nativeDrawRect(window.width, window.height, sourceWidth, seen, 'crop', framing.cropX);
       context.beginPath(); context.rect(window.x, window.y, window.width, window.height); context.clip();
       const x = window.x + rect.x - (window.width / 2 - rect.x) * (zoom - 1), y = window.y + rect.y - (window.height / 2 - rect.y) * (zoom - 1);
-      put(x, y, rect.width * zoom, rect.height * zoom);
+      show(x, y, rect.width * zoom, rect.height * zoom, window);
     }
   } finally { context.restore(); }
 }
@@ -403,9 +419,9 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
       const titleAlpha=titleCanvas?introTitleOpacity(outputFrame/fps):0;
       const over=options.overlay?.at(outputFrame/fps),overKey=over?overlayKey(over):'';
       if (drawn !== current || !samePose(drawnSubtitle, caption) || drawnTitleAlpha!==titleAlpha || drawnZoom!==zoom || drawnOverlay!==overKey) {
-        drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing, zoom);
+        drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing, zoom, options);
         drawnZoom=zoom;
-        if(logo)drawBrandLogo(context,logo,options.width,options.height,opacity);
+        if(logo)drawBrandLogo(context,logo,options.width,options.height,opacity,options.logoY);
         if(titleCanvas&&titleAlpha>0){
           context.save();context.globalAlpha=titleAlpha;context.drawImage(titleCanvas,0,titleY);context.restore();
         }else if(titleCanvas){titleCanvas.width=titleCanvas.height=1;titleCanvas=undefined;}

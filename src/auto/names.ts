@@ -1,3 +1,4 @@
+import type { Grade } from '../grade';
 import type { Borders } from './borders';
 import type { Area } from './events';
 import type { Range } from './shots';
@@ -20,6 +21,8 @@ export type Names = {
   stays?: Area[];
   /** Black bars of the recording above and below the game, as shares of its height. Not part of a look at the whole width. */
   bars?: Bars;
+  /** The light of every piece that was looked at, by the time it starts at. */
+  light?: { sourceId?: string; start: number; grade: Grade }[];
 };
 export type Bars = Pick<Borders, 'top' | 'bottom'>;
 export const CLEAN: Names = { cut: 0, left: false };

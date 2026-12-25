@@ -5,7 +5,7 @@ import { DEFAULT_KILL_COUNTER, MAX_MARKS } from '../kill-counter';
 import type { Outro } from '../outro';
 import { DEFAULT_SETTINGS } from '../project';
 import { chooseLook, type FrameChoice } from './layout';
-import type { Bars } from './names';
+import type { Bars, Names } from './names';
 import { confirmed, type AutoEdit } from './plan';
 import type { Scan } from './scan';
 import { covered } from './screen';
@@ -28,6 +28,9 @@ export const markKills = (edit: AutoEdit): AutoEdit => ({ ...edit, segments: edi
   const kills = edit.scenes[i].events.filter(e => confirmed(e) && e.result >= piece.start && e.result < piece.start + piece.duration).map(e => Math.round(e.result * 1000) / 1000).slice(0, MAX_MARKS);
   return kills.length ? { ...piece, kills } : piece;
 }) });
+
+/** Every piece keeps the light that was measured for it. */
+export const lit = (edit: AutoEdit, light: Names['light']): AutoEdit => light?.length ? { ...edit, segments: edit.segments.map(piece => { const found = light.find(l => l.sourceId === piece.sourceId && Math.abs(l.start - piece.start) < 1e-3); return found ? { ...piece, grade: found.grade } : piece; }) } : edit;
 
 /** The settings of an ordinary project. The editor opens the same edit, so nothing here is special to this mode. */
 export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, voice: Voice, style: Style, title: string, fps: OutputFps): EditSettings {

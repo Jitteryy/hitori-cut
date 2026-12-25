@@ -29,6 +29,10 @@ The upstream Dockerfile/build scripts describe the FFmpeg, x264 and other linked
 - Unmodified corresponding source is included in the pinned npm source distribution: https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.5.tgz (`src/`), also available from https://github.com/Vanilagy/mediabunny . No changes are made to the dependency's source.
 - WebCodecs uses browser-provided codecs on the device. No external video-conversion API or subscription is used.
 
+## Enlargement of the picture
+
+`src/clarity.ts` contains a GLSL port of two passes, EASU and RCAS, of AMD FidelityFX Super Resolution 1.0 (https://github.com/GPUOpen-Effects/FidelityFX-FSR), Copyright (c) 2021 Advanced Micro Devices, Inc., MIT. The port is shortened and changed; the calming pass before it and the light correction are own work. Full notice: `public/licenses/fidelityfx-fsr1-MIT.txt`. This project is not affiliated with AMD.
+
 ## React, React DOM and Scheduler
 
 - Packages and exact versions are recorded in `package-lock.json`.

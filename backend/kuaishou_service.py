@@ -474,7 +474,7 @@ class Network:
                         'Accept-Encoding': 'identity', 'Accept': '*/*', 'Connection': 'close'})
                     response = conn.getresponse()
                     break
-                except (OSError, http.client.HTTPException):
+                except (OSError, http.client.HTTPException, UnicodeError):
                     if conn:
                         conn.close()
                     conn = None

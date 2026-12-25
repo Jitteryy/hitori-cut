@@ -289,6 +289,12 @@ class SafetyTests(unittest.TestCase):
                     client.close()
                     writer.join(timeout=2)
 
+    def test_an_address_with_foreign_letters_fails_alone(self):
+        network = s.Network()
+        self.addCleanup(network.close)
+        with patch.object(s, 'public_addresses', return_value=['93.184.216.34']), self.assertRaises(s.ImportFailure):
+            network.open('https://v1.kwaicdn.com/\u89c6\u9891.mp4', True, time.monotonic() + 5)
+
     def test_redirect_rechecks_dns_even_same_host(self):
         n = s.Network()
         try:

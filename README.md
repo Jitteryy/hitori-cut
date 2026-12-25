@@ -281,7 +281,7 @@ Do not open `index.html` with `file://`: browser workers need HTTP(S), including
 
 ### Browser offline cache
 
-Click **Сохранить офлайн** on the website. It caches the app, video encoder, audio models and runtime (roughly 130 MB in this build) in that browser. Revisit the same URL offline. The browser may evict storage or clear it with site data; the downloadable release is the stronger backup. Uploaded recordings and output files are not cached by the service worker.
+Click **Работать без интернета** in the **Ещё** menu of the website. It caches the app, video encoder, audio models and runtime (roughly 300 MB in this build) in that browser. Revisit the same URL offline. After an update of the site only changed files are loaded and the earlier copy goes, except for files that an open tab still needs; a download that broke off goes on where it stopped. The browser may evict storage or clear it with site data; the downloadable release is the stronger backup. Uploaded recordings and output files are not cached by the service worker.
 
 ## Develop and build
 

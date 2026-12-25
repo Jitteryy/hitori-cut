@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HEIGHT, LOOKS, setWords, WIDTH, type Context } from '../src/youtube/cover-art';
 import { cleanCut, type Cut, type Figure } from '../src/youtube/cover-hero';
+import { markOf } from '../src/youtube/cover-plain';
 import { blur, boxBlur, dice, distance, grade, guided, type Pixels } from '../src/youtube/cover-pixels';
 import type { Found } from '../src/youtube/cover-scenes';
 import { killsText, withinMinutes, WORTH } from '../src/youtube/cover-words';
@@ -179,3 +180,8 @@ test('three covers differ in words, look and layout, and are small enough', asyn
   await assert.rejects(makeCovers([], {}, 1, { make }), /ни одного кадра/); await assert.rejects(makeCovers([at(other)], {}, 1, { make, signal: AbortSignal.abort() })); await assert.rejects(makeCover(other, { top: 'А', bottom: 'Б' }, 'ice', 2, { make, encode: async () => new Blob([new Uint8Array(3e6)]) }), /2 МБ/);
 });
 test('the corner of the length is at least as large as YouTube needs', () => { assert.ok(CORNER.left <= WIDTH * .85 && CORNER.top <= HEIGHT * .88); });
+test('a simple cover is made without the mark when that does not load, but a stop is a stop', async () => {
+  const open = async () => 'mark' as unknown as ImageBitmap, on = new AbortController().signal, bytes = async () => new Uint8Array(8);
+  assert.equal(await markOf(on, bytes, open), 'mark'); assert.equal(await markOf(on, async () => { throw new TypeError('Failed to fetch'); }, open), null); assert.equal(await markOf(on, bytes, async () => { throw new Error('no picture'); }), null);
+  await assert.rejects(markOf(AbortSignal.abort(), async signal => { signal!.throwIfAborted(); return new Uint8Array(8); }, open), { name: 'AbortError' });
+});

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { areaOf, cameraAt, coverScale, FIGHT, gradeAt, keyAt, momentsOf, NEUTRAL, overlaysAt, PER_MINUTE, PLAIN, planEffects, retime, rhythm, slowParts, stampText, type Area, type Effect, type Facts, type Kind } from '../src/youtube/effects';
 import { createEffectPainter, gradeFilter, moveCamera, paintEffects, releaseEffects, type Context } from '../src/youtube/effects-paint';
 import { EFFECT_SOUNDS, effectCues, effectSound, UNDER_SPEECH } from '../src/youtube/effects-sound';
+import { FAR, factsOf, montageOf } from '../src/youtube/montage';
+import { place } from '../src/youtube/timeline';
+import type { Shot, YouTubeProject } from '../src/youtube/contracts';
 
 const ENERGIES = ['calm', 'normal', 'max'] as const, near = (a: number, b: number, by = 1e-9, why = '') => assert.ok(Math.abs(a - b) <= by, `${why} ${a} is not ${b}`);
 const of = <K extends Kind>(effects: readonly Effect[], kind: K) => effects.filter(e => e.kind === kind) as Extract<Effect, { kind: K }>[];
@@ -182,4 +185,16 @@ test('a streak is counted by the clock of the match: what a cut has brought toge
   assert.deepEqual(momentsOf({ seconds: 60, kills: [10, 16], real: [100, 104] }).map(m => m.length), [2, 2], 'slow motion does not end one');
   const words = planEffects({ seconds: 60, kills, real: [100, 140, 400, 440] }, { seed: 1, energy: 'max' }).flatMap(e => e.kind === 'stamp' ? [e.text] : []);
   assert.ok(words.length && words.every(w => w.startsWith('МИНУС')), words.join());
+});
+test('the layout of a video tells the plan what it needs, and nothing that is not there', () => {
+  let n = 0; const shot = (sourceId: string, from: number, to: number, kills: number[] = [], speed = 1): Shot => ({ id: `s${n++}`, sourceId, from, to, speed, kills });
+  const project = (shots: Shot[], more: Partial<YouTubeProject> = {}) => ({ width: 1280, height: 720, fps: 30, shots, narration: [], cards: [], outro: null, title: 'УНИЖАЮ', effects: 'normal', ...more }) as unknown as YouTubeProject;
+  // Two eliminations a second apart in the video, but of two recordings: no «ДВОЙНОЙ».
+  const two = project([shot('a', 10, 20, [19.5]), shot('b', 50, 60, [50.5])]), facts = factsOf(two, place(two)); assert.equal(facts.kills.length, 2); near(facts.kills[1] - facts.kills[0], 1, .05); assert.ok(facts.real![1] - facts.real![0] > 1000); assert.deepEqual(facts.cuts!.map(Math.round), [10]);
+  assert.ok(!montageOf(two, place(two)).some(e => e.kind === 'stamp' && e.text === 'ДВОЙНОЙ'));
+  const one = project([shot('a', 10, 20, [19.5]), shot('a', 20, 24, [20.5])]); assert.ok(montageOf(one, place(one)).some(e => e.kind === 'stamp' && e.text === 'ДВОЙНОЙ')); assert.deepEqual(factsOf(one, place(one)).cuts, [], 'the recording goes on');
+  // A breath that was taken out is no cut, a leap is one.
+  const cuts = (gap: number) => { const p = project([shot('a', 0, 10), shot('a', 10 + gap, 30 + gap)]); return factsOf(p, place(p)).cuts!.length; }; assert.equal(cuts(FAR - 1), 0); assert.equal(cuts(FAR + 1), 1);
+  const slow = project([shot('a', 0, 10, [9.9]), shot('a', 10, 10.5, [], .5), shot('a', 10.5, 20)], { outro: { seconds: 4 } as YouTubeProject['outro'] }), told = factsOf(slow, place(slow)); near(told.slow![0].from, 10, .05); near(told.slow![0].to, 11, .05); assert.equal(told.goal, undefined); assert.equal(told.fails, undefined); assert.equal(told.words!.at(-1)!.seconds, 4, 'under the invitation nothing else is read');
+  assert.deepEqual(montageOf({ ...one, effects: undefined }, place(one)), [], 'a video without the setting stays as it was');
 });

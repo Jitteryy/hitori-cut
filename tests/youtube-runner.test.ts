@@ -366,6 +366,7 @@ test('several films are made one after another, each of other clips, and the pag
 test('a film that fails is tried again and then replaced, three in a row end the chain with the reason', async () => {
   let fails = 2; const w = world(plenty(), { render: async project => { if (fails-- > 0) throw new Error('Видеокарта отвалилась.'); return { file: new Blob(['mp4']), seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }; } });
   assert.equal(await w.runner.make(CHOICE, 2), true); assert.equal(w.runner.get().past.length, 2); assert.equal(w.runner.get().problem, null); assert.equal(w.log.filter(l => l === 'pause').length, 2);
+  const empty = world({ [ID(1)]: match(ID(1), 1) }); assert.equal(await empty.runner.make(CHOICE, 0), false); assert.deepEqual([empty.runner.get().chain, empty.runner.get().problem!.kind, empty.log.includes('pause')], [null, 'empty', false], 'nothing would change with another try');
   const broken = world(plenty(), { render: async () => { throw new Error('Видеокарта отвалилась.'); } });
   assert.equal(await broken.runner.make(CHOICE, 0), false); assert.deepEqual([broken.runner.get().chain, broken.runner.get().job], [null, null]); assert.match(broken.runner.get().problem!.text, /^Три раза подряд не вышло, поэтому остановил\. Видеокарта отвалилась\.$/);
 });

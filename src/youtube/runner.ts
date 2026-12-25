@@ -510,7 +510,8 @@ export function createFilmRunner(deps: Deps) {
           continue;
         }
         const why = state.problem, away = why?.kind === 'offline' || why?.kind === 'download';
-        if (why && ['busy', 'codec', 'music'].includes(why.kind)) { end({}); return made > 0; }
+        // Another try would only meet the same.
+        if (why && ['busy', 'codec', 'music', 'empty'].includes(why.kind)) { end({}); return made > 0; }
         if (away ? lost >= AWAY.length : ++failed >= GIVE_UP) { end({ problem: { kind: why?.kind ?? 'render', text: `${away ? 'Почти час ничего не скачивается' : 'Три раза подряд не вышло'}, поэтому остановил.${made ? ` Готово: ${count()}.` : ''} ${why?.text ?? ''}`.trim(), offers: [] } }); return made > 0; }
         await (deps.pause ?? wait)(away ? AWAY[lost++] : 2_000, signal);
         if (signal.aborted) { end({ notice: made ? `Остановлено. Готово: ${count()}.` : 'Остановлено.', problem: null }); return made > 0; }

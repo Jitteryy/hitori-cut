@@ -135,8 +135,8 @@ function YouTubePanel({blocked}:{blocked:boolean}){
         {at==='order'&&<Order choice={choice} busy={busy} onSound={other&&!old&&!working?()=>again(changedLines(film!)):undefined} onChange={change}/>}
       </div>
     </aside>
-    <Timeline label={shown?'Дорожки видео':'Дорожки будущего видео'} video={shown?.url&&(!working||watching)?video:null} busy={working&&!watching} seconds={seconds} rows={film&&!old&&!working?tracks(film):[
-      {name:'Видео',glyph:'film-strip',kind:'video',empty:working||old?'':'Каждая катка целиком и по порядку',children:old?.url&&<VideoLane url={old.url} seconds={old.record.seconds} pieces={[]}/>},
+    <Timeline label={shown?'Дорожки видео':'Дорожки будущего видео'} video={shown?.url&&(!working||watching)?video:null} busy={working&&!watching} seconds={seconds} rows={film&&!old&&!working?tracks(film):old?.url?[{name:'Видео',glyph:'film-strip',kind:'video',children:<VideoLane url={old.url} seconds={old.record.seconds} pieces={[]}/>}]:[
+      {name:'Видео',glyph:'film-strip',kind:'video',empty:working||old?'':'Каждая катка целиком и по порядку'},
       {name:'Диктор',glyph:'microphone',kind:'voice',empty:working||old?'':'Говорит почти всё видео'},{name:'Музыка',glyph:'music-notes',kind:'music',empty:working||old?'':choice.music?'Тихо под словами, громче между ними':'Без музыки'}]}/>
   </section>;
 }
@@ -179,7 +179,7 @@ function Order({choice,busy,onSound,onChange}:{choice:Choice;busy:boolean;/** Th
       <label className="field"><span>Звук игры</span><select value={choice.recorded?'recorded':''} aria-describedby={choice.recorded?'film-recorded':undefined} onChange={e=>onChange({recorded:e.target.value==='recorded'||undefined})}><option value="">Только выстрелы</option><option value="recorded">Как в записи</option></select></label>
       {choice.recorded&&<p id="film-recorded">Вместе с игрой будет слышно всё, что есть в записи: чужую музыку и голоса тоже.</p>}
       <label className="field"><span>Качество</span><select value={choice.quality} onChange={e=>onChange({quality:e.target.value as Choice['quality']})}><option value="best">1080p, лучшее</option><option value="light">720p, быстрее</option></select></label>
-      {onSound&&<button type="button" className="btn film-sound" onClick={onSound}><Icon name="again"/>Пересобрать с этим звуком</button>}</section>
+      {onSound&&<button type="button" className="btn film-sound" onClick={onSound}><Icon name="again"/>Пересобрать готовое видео с этим звуком</button>}</section>
     {canSaveToFolder()&&<section><h3>Что ляжет в папку</h3><p>Каждому видео своя папка: MP4, обложка, тексты и субтитры. В «Моих видео» тогда остаются {COPIES} последних.</p></section>}
     <section><h3>Перед загрузкой</h3><p>Голос синтетический: YouTube спросит про ИИ, отметь это честно. А правила PUBG Mobile запрещают видео про читы, на основной канал лучше не выкладывать.</p></section>
   </fieldset>;
@@ -206,7 +206,7 @@ function Finished({film,old,busy}:{film?:Film;old?:Old;busy:boolean}){
   const cover=old?old.cover:film?.cover,title=old?old.record.title:film!.title,name=old?old.record.name:film!.name,url=old?old.url:film!.url,folder=old?old.record.folder:film?.folder,trimmed=Object.keys(film?.project.trims??{}).length>0;
   return <div className="auto-finished">
     <section className="film-cover" aria-label="Обложка">{cover?<img src={cover.url} alt={`Обложка: ${title}`} data-drawing={film?.drawing||undefined}/>:<p className="film-cover-none">{film?.coverProblem?`Обложка не вышла: ${film.coverProblem}`:'Обложки к этому видео нет.'}</p>}
-      <div className="pair">{cover&&<a className="btn" href={cover.url} download="Обложка.jpg"><Icon name="down"/>Скачать</a>}{film&&<button type="button" className="btn" disabled={busy||film.drawing} onClick={()=>void runner.recover()}><Icon name="again"/>{film.drawing?'Рисую…':'Другая обложка'}</button>}</div></section>
+      {(cover||film)&&<div className="pair">{cover&&<a className="btn" href={cover.url} download="Обложка.jpg"><Icon name="down"/>Скачать</a>}{film&&<button type="button" className="btn" disabled={busy||film.drawing} onClick={()=>void runner.recover()}><Icon name="again"/>{film.drawing?'Рисую…':'Другая обложка'}</button>}</div>}</section>
     <section><h2>{title}</h2>
       {film?<dl className="facts auto-facts"><Fact name="Длина">{clock(film.seconds)}</Fact><Fact name="Киллы">{film.outline.facts.eliminations}</Fact><Fact name="Каток">{film.outline.facts.recordings}</Fact><Fact name="Видео">{film.width}×{film.height}, {film.fps} к/с</Fact><Fact name="Файл">{sizeLabel(film.file.size)}</Fact>{trimmed&&<Fact name="Сверху">чужое название срезано</Fact>}</dl>:<dl className="facts auto-facts"><Fact name="Длина">{clock(old!.record.seconds)}</Fact></dl>}
       {url&&<a className="btn auto-download" href={url} download={name}><Icon name="down"/>Скачать только видео</a>}

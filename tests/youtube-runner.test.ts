@@ -472,6 +472,12 @@ test('a film that is changed again and again leaves one copy in «Мои вид�
   await moved.files([file('one'), file('two')], CHOICE); await moved.again(moved.get().film!.outline.lines); assert.deepEqual([ways.size, moved.get().past.length], [1, 2]);
   const full = world({ one: match('one', 1), two: match('two', 2) }, { archive: async () => { if (n < 0) throw new Error('Архив заполнен.'); return { id: 'only' }; }, drop: async () => assert.fail('the only copy') }); await full.runner.files([file('one'), file('two')], CHOICE); n = -1; assert.equal(await full.runner.again(full.runner.get().film!.outline.lines), true); assert.equal(full.runner.get().film!.saved, false);
 });
+test('a clip that broke a film stands behind the others even after «Понятно» and in a series', async () => {
+  const ids = Array.from({ length: 30 }, (_, i) => ID(i + 1)), bad = ids[0]; let time = 1_798_000_000_000;
+  for (const many of [1, 2] as const) { const w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])), { now: () => time += 700, render: async (project, files) => { if ([...files.recordings.values()].some(f => f.name.includes(bad))) throw new Error('Запись повреждена.'); return { file: new Blob(['mp4']), seconds: lengthOf(project), width: project.width, height: project.height, fps: project.fps }; } });
+    writeStock(withFilm(readStock(w.disk), { clips: ids.slice(5), title: 'Раньше', at: 10 }), w.disk);
+    assert.equal(await w.runner.make(CHOICE), false); w.runner.dismiss(); assert.equal(await w.runner.make(CHOICE, many), true); assert.equal(w.log.filter(l => l === 'pause').length, 0, 'no film breaks again'); }
+});
 test('a clip that breaks the video does not break every video after it', async () => {
   // Few new clips are left, and one of them cannot be put into a film: new ones come first, so it would be in every film.
   const ids = Array.from({ length: 30 }, (_, i) => ID(i + 1)), bad = ids[0], found = Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)]));

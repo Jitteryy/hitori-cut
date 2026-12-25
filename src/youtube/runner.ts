@@ -225,8 +225,11 @@ export function createFilmRunner(deps: Deps) {
       return true;
     } catch (error) {
       if (id !== serial) return false;
-      if (controller.signal.aborted) set({ job: null, notice: stopped() });
-      else set({ job: null, problem: error instanceof Stop ? error.problem : { kind: error instanceof RoomProblem ? 'room' : 'render', text: filmText(error), offers: ['retry'] } });
+      if (controller.signal.aborted) { set({ job: null, notice: stopped() }); return false; }
+      const problem: Problem = error instanceof Stop ? error.problem : { kind: error instanceof RoomProblem ? 'room' : 'render', text: filmText(error), offers: ['retry'] };
+      // It is noted now: the person may close the message before the next film.
+      if (problem.kind === 'render' || problem.kind === 'fights') for (const { clip } of ready?.material ?? []) if (clip) unlucky.add(clip.id);
+      set({ job: null, problem });
       return false;
     } finally { free?.(); dark?.(); if (id === serial) current = null; }
   }
@@ -520,7 +523,7 @@ export function createFilmRunner(deps: Deps) {
       ...(used.some(m => plan.names.get(m.id)?.left) ? ['В записи осталась чужая надпись или наклейка: она стоит там, где её не срезать.'] : [])];
     const past: PastFilm = { id, at: now, title, name, seconds: made.seconds, ...(video ? { video } : {}), ...(linked ? { linked } : {}), ...(folder ? { folder } : {}), ...(options.outro ? { invite: options.outro.heading } : {}), ...texts, said: project.narration.map(l => l.id) };
     set({ past: recent([...state.past.filter(p => p.id !== former?.id), past]) });
-    deps.writePast(state.past); files.clear();
+    deps.writePast(state.past); files.clear(); for (const { clip } of used) if (clip) unlucky.delete(clip.id);
     return { id, url: deps.url(file), file, name, title, seconds: made.seconds, width: made.width, height: made.height, fps: made.fps, project, ready: plan, outline, unspoken: choice.narrator ? outline.lines.filter(l => !placed.has(l.id)).map(l => l.id) : [], ...texts, ...(cover ? { cover: { blob: cover, url: deps.url(cover) } } : {}), ...(coverProblem ? { coverProblem } : {}), spare, covers: 1,
       shots: clean && { count: clean.found.shots.length, by: clean.found.by }, notes, saved: !!video, saveProblem, folder, folderProblem, took: (deps.now() - startedAt) / 1000 };
   }
@@ -549,7 +552,7 @@ export function createFilmRunner(deps: Deps) {
   function one(choice: Choice): Promise<boolean> {
     const work = () => run('feed', async (signal, step, startedAt) => { await space(choice, signal); return make(await able(choice, signal, (tune, s) => gather(choice, tune, s, step)), signal, step, startedAt); });
     // Their files go as well: every one has up to a hundred megabytes.
-    if (state.problem) for (const { clip } of ready?.material ?? []) if (clip) { unlucky.add(clip.id); files.delete(clip.id); }
+    for (const id of unlucky) files.delete(id);
     ready = null; last = work; voices.clear();
     return work();
   }

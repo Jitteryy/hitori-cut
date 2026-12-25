@@ -21,6 +21,9 @@ const read = (key: string, store?: Store): unknown => { try { return JSON.parse(
 /** Private browsing may refuse storage. The video itself must not fail because of that. */
 const write = (key: string, value: unknown, store?: Store) => { try { store?.setItem(key, JSON.stringify(value)); } catch { /* It is only not remembered. */ } };
 
+/** Only a number counts as a number. */
+const number = (v: unknown): number => typeof v === 'number' ? v : 0;
+
 export const readChoice = (store: Store | undefined = globalThis.localStorage): Choice => asChoice(read(CHOICE, store));
 export function asChoice(value: unknown): Choice {
   const raw = (value ?? {}) as Partial<Choice>;
@@ -30,8 +33,8 @@ export const writeChoice = ({ music, quality, recorded }: Choice, store: Store |
 
 export function readPast(store: Store | undefined = globalThis.localStorage): PastFilm[] {
   const raw = read(PAST, store);
-  return (Array.isArray(raw) ? raw.slice(-MOST) as Partial<PastFilm>[] : []).flatMap(f => f && text(f.id, 60) && Number(f.at) > 0 && Number(f.seconds) > 0 ? [{
-    id: text(f.id, 60), at: Number(f.at), title: text(f.title, 120), name: text(f.name, 255), seconds: Number(f.seconds), ...(text(f.video, 128) ? { video: text(f.video, 128) } : {}), ...(f.linked === true ? { linked: true as const } : {}), ...(text(f.folder, 400) ? { folder: text(f.folder, 400) } : {}), ...(text(f.invite, 60) ? { invite: text(f.invite, 60) } : {}),
+  return (Array.isArray(raw) ? raw.slice(-MOST) as Partial<PastFilm>[] : []).flatMap(f => f && text(f.id, 60) && number(f.at) > 0 && number(f.seconds) > 0 ? [{
+    id: text(f.id, 60), at: number(f.at), title: text(f.title, 120), name: text(f.name, 255), seconds: number(f.seconds), ...(text(f.video, 128) ? { video: text(f.video, 128) } : {}), ...(f.linked === true ? { linked: true as const } : {}), ...(text(f.folder, 400) ? { folder: text(f.folder, 400) } : {}), ...(text(f.invite, 60) ? { invite: text(f.invite, 60) } : {}),
     description: text(f.description, 5000), chapters: text(f.chapters, 3000), subtitles: text(f.subtitles, 60_000), ...(text(f.tags, 500) ? { tags: text(f.tags, 500) } : {}), ...(text(f.comment, 1000) ? { comment: text(f.comment, 1000) } : {}), ...(Array.isArray(f.said) ? { said: f.said.slice(0, 400).flatMap(id => text(id, 40) || []) } : {}),
   }] : []);
 }
@@ -39,8 +42,8 @@ export const recent = (films: readonly PastFilm[]): PastFilm[] => films.slice(-M
 export const writePast = (films: readonly PastFilm[], store: Store | undefined = globalThis.localStorage): void => write(PAST, recent(films), store);
 
 export function readStock(store: Store | undefined = globalThis.localStorage): Stock {
-  const raw = (read(STOCK, store) ?? {}) as { clips?: unknown; titles?: unknown; films?: unknown; pace?: unknown; seconds?: unknown }, rows = (value: unknown, most: number) => (Array.isArray(value) ? value.slice(-most) as unknown[] : []), pair = (row: unknown): [string, number][] => Array.isArray(row) && text(row[0], 64) && Number(row[1]) > 0 ? [[text(row[0], 64), Number(row[1])]] : [];
-  return { clips: new Map(rows(raw.clips, 1000).flatMap(pair)), titles: rows(raw.titles, 300).flatMap(t => text(t, 120) || []), films: Number.isSafeInteger(raw.films) && Number(raw.films) > 0 ? Number(raw.films) : 0, voice: { pace: Number(raw.pace) > .5 && Number(raw.pace) < 2 ? Number(raw.pace) : 1, seconds: new Map(rows(raw.seconds, 1000).flatMap(pair)) } };
+  const raw = (read(STOCK, store) ?? {}) as { clips?: unknown; titles?: unknown; films?: unknown; pace?: unknown; seconds?: unknown }, rows = (value: unknown, most: number) => (Array.isArray(value) ? value.slice(-most) as unknown[] : []), pair = (row: unknown): [string, number][] => Array.isArray(row) && text(row[0], 64) && number(row[1]) > 0 ? [[text(row[0], 64), number(row[1])]] : [];
+  return { clips: new Map(rows(raw.clips, 1000).flatMap(pair)), titles: rows(raw.titles, 300).flatMap(t => text(t, 120) || []), films: Number.isSafeInteger(raw.films) && Number(raw.films) > 0 ? Number(raw.films) : 0, voice: { pace: number(raw.pace) > .5 && number(raw.pace) < 2 ? number(raw.pace) : 1, seconds: new Map(rows(raw.seconds, 1000).flatMap(pair)) } };
 }
 export const writeStock = ({ clips, titles, films, voice }: Stock, store: Store | undefined = globalThis.localStorage): void => write(STOCK, { clips: [...clips].slice(-1000), titles: titles.slice(-300), films, pace: voice.pace, seconds: [...voice.seconds].slice(-1000) }, store);
 /** A film more: its clips are used, its title is taken. A clip that is used again counts as the latest. */

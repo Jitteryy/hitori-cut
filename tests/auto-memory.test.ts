@@ -8,6 +8,7 @@ import {describeRules,rulesFrom} from '../src/auto/ratings';
 import {sameFights} from '../src/auto/reposts';
 import {BUILT_IN_PHRASES} from '../src/auto/titles';
 import type {Feedback} from '../src/discovery';
+import {readPast,readStock} from '../src/youtube/keep';
 import type {Clip} from '../src/metro-feed';
 
 const store=(initial:Record<string,string>={})=>{const data=new Map(Object.entries(initial));return {data,getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}};};
@@ -175,4 +176,11 @@ test('previews are ranked before anything is downloaded, without copies, used an
   assert.equal(pick(Array.from({length:8},(_,i)=>clip('s'+i,{author:'one'}))).length,3,'one author does not fill the list');
   assert.equal(pick(Array.from({length:30},(_,i)=>clip('m'+i))).length,BATCH);
   assert.deepEqual(pick([clip('soft',{clarity:.7}),clip('sharp',{clarity:.96})],[],feedback,{...none,quality:3}),['sharp']);
+});
+
+test('only complete notes are read',()=>{
+  const odd={toString:1},store=(value:unknown)=>({getItem:()=>JSON.stringify(value),setItem:()=>{}}),film={id:'f1',at:5,title:'Фильм',name:'f.mp4',seconds:600,description:'',chapters:'',subtitles:''};
+  assert.deepEqual(readMemory(store({unsuitable:[{id:'a',at:1,why:odd},{id:'b',at:1,why:'codec'}]})).unsuitable.map(u=>u.id),['b']);
+  assert.deepEqual(readPast(store([{...film,at:odd},{...film,seconds:odd},film])).map(f=>f.at),[5]);
+  const stock=readStock(store({clips:[['a',odd],['b',3]],pace:odd}));assert.deepEqual([[...stock.clips],stock.voice.pace],[[['b',3]],1]);
 });

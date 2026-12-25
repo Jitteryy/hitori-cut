@@ -2,7 +2,7 @@ import { confirmed } from '../auto/plan';
 import { LIGHT_STEP, median, type Range } from '../auto/shots';
 import { MAX_OUTRO } from '../outro';
 import { countOf, createBragger, WAY, type Bragger, type Theme } from './bragger';
-import { LIMITS, StoryProblem, WHOLE, type Chapter, type Line, type Material, type Narration, type Outline, type Shot, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
+import { LIMITS, proven, StoryProblem, WHOLE, type Chapter, type Line, type Material, type Narration, type Outline, type Shot, type Spoken, type StoryOptions, type YouTubeProject } from './contracts';
 import { kills as killsInWords } from './phrases';
 import { filmTitle } from './texts';
 
@@ -285,11 +285,11 @@ export function outlineWhole(material: readonly Material[], options: StoryOption
   if (!material.length) throw new StoryProblem('Добавь запись матча.');
   const long = material.find(m => m.scan.duration > LIMITS.recordingSeconds + 1);
   if (long) throw new StoryProblem(`Запись «${long.name}» длиннее ${LIMITS.recordingSeconds / 60} минут. Обрежь её или раздели на части.`);
-  const film = filmOf(material), many = film.parts.length > 1;
+  const film = filmOf(material), known = proven(film.parts.map(p => p.material));
   if (film.seconds < LIMITS.minimum) throw new StoryProblem(`${material.length > 1 ? 'В записях' : `В записи «${material[0].name}»`} меньше ${LIMITS.minimum} секунд игры. Возьми запись целой катки.`);
-  const teller = createBragger(seed, options.whole.before, many, options.whole.voice), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
+  const teller = createBragger(seed, options.whole.before, !known.whole, options.whole.voice), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
   return {
-    title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length }, seed, options.whole.titles), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
+    title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length, ...known }, seed, options.whole.titles), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
     facts: { eliminations: film.kills.length, knocks: film.knocks, recordings: film.parts.length, seconds: film.seconds },
   };
 }

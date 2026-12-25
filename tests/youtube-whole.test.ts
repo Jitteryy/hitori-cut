@@ -8,7 +8,7 @@ import { LIMITS, proven, StoryProblem, WHOLE, type Line, type Material, type Spo
 import { readPast, writePast } from '../src/youtube/keep';
 import { estimate, unmarked } from '../src/youtube/phrases';
 import { same, stillRanges } from '../src/youtube/stills';
-import { chapterList, description, filmTitle, srt, tagsOf, TAGS } from '../src/youtube/texts';
+import { chapterList, description, filmTitle, srt, tagsOf } from '../src/youtube/texts';
 import { checkProject, killMoments, lengthOf, place, sourceTime } from '../src/youtube/timeline';
 import { filmOf, filmTime, layOutWhole as layOut, outlineWhole } from '../src/youtube/whole';
 
@@ -111,7 +111,7 @@ test('title, description, times and tags of a whole match', () => {
   const material = match(), { project } = make(material), text = description(project, [material]), times = project.chapters.slice(1).map(c => c.at);
   assert.match(text, /^Всем привет! Сегодня унижаю с читами в Метро Рояль\./); assert.match(text, /https:\/\/t\.me\/\w+/); assert.match(text, /Киллы по времени:\n0?0:00 Начало катки\n\d+:\d\d Первый килл/);
   assert.equal(times.length, KILLS.length); times.forEach((t, i) => assert.ok(Math.abs(t - filmTime(filmOf(material), KILLS[i])) < .01));
-  assert.match(chapterList(project), /Пятый килл/); assert.match(srt(project), /^1\n00:00:00,\d{3} --> .*\nВсем привет!/); assert.ok(TAGS.length <= 500);
+  assert.match(chapterList(project), /Пятый килл/); assert.match(srt(project), /^1\n00:00:00,\d{3} --> .*\nВсем привет!/); assert.match(tagsOf(project, [material]), /целая катка/); assert.ok(tagsOf(project, [material]).length <= 500);
   // Subtitles: at most two rows, and no last word that only flashes.
   for (const cue of srt(project).trim().split('\n\n')) { const [, time, ...rows] = cue.split('\n'), [from, to] = time.split(' --> ').map(s => s.split(':').reduce((n, v) => n * 60 + Number(v.replace(',', '.')), 0)); assert.ok(rows.length <= 2 && to - from > .7, cue); }
 });
@@ -186,12 +186,12 @@ test('he says hello once, announces every new recording, calls the kills and nev
 test('the texts of a film of several recordings name every one of them, and no stranger', () => {
   const list = clips(6).map((m, i) => ({ ...m, clip: { url: `https://www.kuaishou.com/short-video/x${i}`, author: 'Чужой канал', title: 'чужое' } }) as unknown as Material), { project } = make(list, 3), text = description(project, list, 'Урал, автор песни');
   assert.match(text.split('\n').slice(0, 4).join('\n'), /https:\/\/t\.me\/hsoftt/, 'seen without a click'); assert.match(text, /Катки по времени:\n0?0:00 /); assert.match(text, /Музыка: Урал, автор песни/); assert.match(text, /синтезирован/); assert.doesNotMatch(text, /Чужой канал|чужое/); for (let i = 0; i < 6; i++) assert.ok(text.includes(`short-video/x${i}`));
-  assert.ok(text.length <= 5000); assert.match(tagsOf(project), /катки подряд/); assert.equal(chapterList(project).split('\n').length, 6);
+  assert.ok(text.length <= 5000); assert.match(tagsOf(project, list), /катки подряд/); assert.equal(chapterList(project).split('\n').length, 6);
 });
 
 test('a short recording is no whole match, and only clips of the feed prove that he sees through walls', () => {
   const whole = /цел(?:ая|ую) катк|вся катка|всю катку|катку целиком|за одну катку/i, sight = /стен|виж|видно|видел|знал, где/i, one = (duration: number, clip: boolean): Material => ({ ...match(duration, [40, 90, 140, 190, 240]), still: [], ...(clip ? { clip: { url: 'https://www.kuaishou.com/short-video/x' } as Material['clip'] } : {}) });
-  const said = (material: Material) => { const titles: string[] = [], texts: string[] = [], hellos = new Set<string>(); for (let seed = 1; seed < 36; seed++) { const { outline, project } = make(material, seed); titles.push(outline.title); texts.push(description(project, [material])); hellos.add(outline.lines[0].id); assert.ok(proven([material]).whole || !outline.lines.some(l => l.id !== 'story-1' && /^(?:hello|sum|end|calm)/.test(l.id) && whole.test(l.shown)), 'nor does he say it'); } return { titles, texts, hellos }; };
+  const said = (material: Material) => { const titles: string[] = [], texts: string[] = [], hellos = new Set<string>(); for (let seed = 1; seed < 36; seed++) { const { outline, project } = make(material, seed); titles.push(outline.title); texts.push(description(project, [material])); assert.equal(/целая катка/.test(tagsOf(project, [material])), proven([material]).whole, 'nor do the tags'); hellos.add(outline.lines[0].id); assert.ok(proven([material]).whole || !outline.lines.some(l => l.id !== 'story-1' && /^(?:hello|sum|end|calm)/.test(l.id) && whole.test(l.shown)), 'nor does he say it'); } return { titles, texts, hellos }; };
   const own = said(one(300, false)), feed = said(one(300, true)), long = said(one(900, true));
   assert.ok(![...own.titles, ...feed.titles].some(t => whole.test(t))); assert.ok(own.texts.every(t => !/Целая катка/.test(t) && /Катка по порядку, 5 киллов/.test(t))); assert.ok(own.hellos.size >= 3);
   assert.ok(!own.titles.some(t => sight.test(t)), own.titles.find(t => sight.test(t))); assert.ok(feed.titles.some(t => sight.test(t)));

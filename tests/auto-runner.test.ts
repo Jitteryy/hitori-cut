@@ -386,6 +386,23 @@ test('a second browser makes another reel of the same recording, only of kills t
   const few=browser([4,10,16,22,28,34,40,46,52],{one:1});assert.equal(await few.runner.auto(),false);assert.equal(few.runner.get().problem?.kind,'fights');assert.ok(!few.log.includes('render'));
   assert.equal(await browser([4,10,16,22,28,34,40,46,52],{other:1}).runner.auto(),true,'another recording is not touched');
 });
+test('a second reel repeats no kill, whatever length the first had, whichever edit it was and whatever the feed counted beforehand',async()=>{
+  let seed=7;const random=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648,nothing=readMemory({getItem:()=>null,setItem:()=>{}});let made=0,none=0;
+  for(let n=0;n<10;n++){
+    let at=3;const many=10+n%5,times=Array.from({length:many},()=>Math.round((at+=3.2+random()*4.4)*100)/100),end=at+6,extra={duration:end,shots:[{start:0,end}]};
+    const own=scan([],{...extra,events:times.map(t=>({...event(t,random()<.75?'elimination':'knock'),visible:random()}))});
+    // The feed dates the same kills a little differently and knows some that the page does not see.
+    const counted={...own,score:9,events:[...own.events.map(e=>({...e,result:Math.round((e.result+random()*.16-.08)*100)/100,visible:random()})),event(times[2]+1.7)].sort((a,b)=>a.result-b.result)};
+    // Somebody's name stands in the picture at some moments, so the site takes another edit than the best one.
+    const names=n%2?Array.from({length:3},()=>random()*end):[],inspect:Deps['inspect']=async(_f,pieces)=>({cut:pieces.some(p=>names.some(t=>t>p.start&&t<p.end))?.19:0,left:false});
+    const reel=async(before:number)=>{const length=Math.round((15.3+random()*6.8)*10)/10,w=world({one:own},{readMemory:()=>({...nothing,...(before?{elsewhere:{one:before}}:{})}),inspect,known:async()=>new Map([['one',counted]]) as never,
+      kit:()=>withVoice({...EMPTY_KIT},{soundId,name:'voice',duration:length,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]}),verify:async()=>({duration:length+.4,width:1080,height:1920}),render:async(request:ExportRequest)=>({blob:new Blob(['mp4']),width:1080,height:1920,duration:request.segments.reduce((n,s)=>n+s.duration,0)}) as unknown as ExportResult});
+      return await w.runner.auto()?w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result)):undefined;};
+    const first=await reel(0),second=await reel(1);assert.ok(first,`recording ${n}`);
+    if(second){made++;assert.deepEqual(second.filter(t=>first.some(f=>Math.abs(f-t)<.45)),[],`recording ${n}`);}else none++;
+  }
+  assert.ok(made>=2&&none>=3,`${made} second reels, ${none} recordings without one`);
+});
 test('another reel of a used recording is made of the kills nobody has seen, also where the seen ones are better',async()=>{
   const events=Array.from({length:18},(_,i)=>({...event(4+i*6.1),visible:i%2?.15:.95})),w=world({one:scan([],{duration:120,shots:[{start:0,end:120}],events})}),at=()=>w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result));
   assert.equal(await w.runner.auto(),true);const first=at();assert.equal(await w.runner.again(),true);const second=at();

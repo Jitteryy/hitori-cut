@@ -138,8 +138,10 @@ type Seen = { source: Pick<VideoSource, 'id'>; scan: Omit<Facts, 'score'>; clip?
 const footageOf = ({ source, scan, clip }: Seen): Footage => ({ sourceId: source.id, duration: scan.duration, events: scan.events, shots: scan.shots, moments: clip?.moments, jumps: scan.jumps, light: scan.light, words: scan.words.times });
 /** The same recording without results that were shown already. They still stand there, so no piece may run into them. */
 const without = (seen: Seen, shown: readonly number[]): Seen => ({ ...seen, scan: { ...seen.scan, events: seen.scan.events.map(e => familiar([e], shown.map(at => ({ at }))) ? { ...e, own: false } : e) } });
-/** The usual lengths of a reel. How long the one was that another browser made is not known, so whatever any of them would show counts as shown. */
-const LENGTHS = [15.5, 17, 18.5, 20, 21.5];
+/** The usual lengths of a reel, in half seconds. How long the one was that another browser made is not known, so whatever any of them would show counts as shown. */
+const LENGTHS = Array.from({ length: 17 }, (_, i) => 14.5 + i / 2);
+/** So many edits are looked at for one without a foreign name, so any of them may be the one that was made. */
+const CLEANEST = 3;
 /** With fewer unseen kills than this a second reel of the same recording is not worth making. */
 const ENOUGH = 3;
 /** Of two clips with fights the clearer one wins a close race, and the one that loses less at the top. */
@@ -276,7 +278,7 @@ export function createRunner(deps: Deps) {
     const known = rests.get(seen.scan.events), fps = outputFps([seen.scan]), taste = rulesFrom({ kills: 0, gaps: 0, quality: 0, effects: 0 });
     let rest = seen;
     if (!known) for (let left = timesElsewhere(seen); left > 0; left--) {
-      const shown = LENGTHS.flatMap(length => planEdits([footageOf(rest)], length, fps, taste, 1).flatMap(results)).map(r => r.at);
+      const shown = LENGTHS.flatMap(length => planEdits([footageOf(rest)], length, fps, taste, CLEANEST).flatMap(results)).map(r => r.at);
       // Too little for a reel of its own: then it went into one together with another recording.
       rest = without(rest, shown.length ? shown : rest.scan.events.map(e => e.result));
     }
@@ -287,7 +289,8 @@ export function createRunner(deps: Deps) {
 
   /** Plans by the page's own look, and where that gives nothing by the numbers that promised an edit: a tenth of a second can decide whether the last kill still fits in. */
   function either<T>(found: Material, facts: Facts | undefined, plan: (m: Material) => T | undefined): { found: Material; result?: T } {
-    const result = plan(found), scan = result ? undefined : asCounted(found.scan, facts), twin = scan && { ...found, scan }, second = twin && plan(twin);
+    // What others have shown was worked out from the page's own look. Other numbers would let the same kills in again.
+    const result = plan(found), scan = result || timesElsewhere(found) ? undefined : asCounted(found.scan, facts), twin = scan && { ...found, scan }, second = twin && plan(twin);
     return second ? { found: twin, result: second } : { found, result };
   }
 
@@ -316,7 +319,7 @@ export function createRunner(deps: Deps) {
   /** The first edit where nobody else is advertised. What stands in every piece cannot be avoided, then the best one stays. */
   async function cleanest(material: readonly Material[], edits: AutoEdit[], signal: AbortSignal): Promise<{ edits: AutoEdit[]; names: Names }> {
     const names = await look(material, edits[0], signal);
-    if (!nameless(names) && !names.left) for (const edit of edits.slice(1, 3)) {
+    if (!nameless(names) && !names.left) for (const edit of edits.slice(1, CLEANEST)) {
       const other = await look(material, edit, signal);
       if (nameless(other)) return { edits: [edit, ...edits.filter(e => e !== edit)], names: other };
     }

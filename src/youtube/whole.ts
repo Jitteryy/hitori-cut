@@ -392,7 +392,7 @@ export function outlineWhole(material: readonly Material[], options: StoryOption
   const teller = createBragger(seed, options.whole.before, !known.whole, options.whole.voice, !known.sight), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
   const clocks = clocksOf(film), burst = burstOf(clocks);
   return {
-    title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length, ...known, best: Math.max(...clocks.map(c => c.length)), ...(burst ? { burst } : {}) }, seed, options.whole.titles), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
+    title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length, ...known, best: Math.max(...clocks.map(c => c.length)), ...(burst ? { burst } : {}) }, seed, options.whole.titles, options.whole.turn), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
     facts: { eliminations: film.kills.length, knocks: film.knocks, recordings: film.parts.length, seconds: film.seconds + aheadOf(film, options.whole.turn) },
   };
 }

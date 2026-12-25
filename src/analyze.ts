@@ -7,6 +7,7 @@ const VIDEO_AUDIO_LIMIT = 90;
 const MUSIC_AUDIO_LIMIT = 180;
 const METADATA_TIMEOUT = 12_000;
 const SEEK_TIMEOUT = 4_000;
+const PICTURE_TIMEOUT = 2_000;
 const DECODE_TIMEOUT = 20_000;
 /** Shown to the person as they are: after the name of the file, after another sentence, or alone. */
 const NO_ANSWER = 'Браузер не дождался этого файла. Закрой тяжёлые вкладки и попробуй ещё раз.';
@@ -62,9 +63,15 @@ async function metadata(file: File, kind: 'audio' | 'video', signal?: AbortSigna
   const media = document.createElement(kind);
   const url = URL.createObjectURL(file);
   try {
-    media.preload = 'metadata';
+    // Asked for the length alone, the browser reports the first picture as ready without having looked at it.
+    media.preload = kind === 'video' ? 'auto' : 'metadata';
     await waitMedia(media, 'loadedmetadata', METADATA_TIMEOUT, signal, () => { media.src = url; media.load(); });
     if (!Number.isFinite(media.duration) || media.duration <= 0) throw new Error('В этом файле не записана длина видео. Пересохрани его в MP4 с H.264.');
+    // The head of a file that was never copied to the end promises a picture that is not there, and the editor stayed black.
+    // The browser says so at once, on the way to the first picture. A slow one is no reason to refuse a recording.
+    if (kind === 'video' && (media as HTMLVideoElement).videoWidth && media.readyState < 2) {
+      await waitMedia(media, 'loadeddata', PICTURE_TIMEOUT, signal).catch(error => { if (error.message !== NO_ANSWER) throw error; });
+    }
     return { duration: media.duration, width: kind === 'video' ? (media as HTMLVideoElement).videoWidth : 0, height: kind === 'video' ? (media as HTMLVideoElement).videoHeight : 0 };
   } finally { release(media, url); }
 }

@@ -167,6 +167,11 @@ test('the words for a fight that is over wait for its kill', () => {
   for (const seed of MANY) { const { said } = make(material, seed); for (const k of KILLS) wrong.push(...between(material, said, k - 5, k).filter(w => w === 'quiet')); }
   assert.deepEqual(wrong, []);
 });
+test('the third kill in a row is not called the second one', () => {
+  const rows = [100, 200, 300, 400, 500, 600, 700], kills = rows.flatMap(k => [k, k + 3.4, k + 6.8]), material = match(987, kills, { loot: [] }), film = filmOf(material); let third = 0;
+  for (const seed of MANY) { const { said } = make(material, seed); for (const k of rows) { const line = said.find(l => Math.abs(l.at - filmTime(film, k + 6.8)) < .06); if (line) { third++; assert.doesNotMatch(line.id, /^multi-/, line.shown); } } }
+  assert.ok(third > 200, `${third} of 280 are called`);
+});
 const clips = (n: number, seed = 1): Material[] => Array.from({ length: n }, (_, i) => {
   const duration = 58 + (i * 37 + seed * 13) % 90, kills = Array.from({ length: 2 + (i + seed) % 5 }, (_, k) => 9 + (i * 3) % 6 + k * 11.3).filter(k => k < duration - 4), id = `clip${i}`;
   return { ...match(duration, [], { loot: [], events: kills.map((k, j) => ({ ...event(k), id: `${id}-${j}`, sourceId: id })) }), id, name: `${id}.mp4`, still: i % 4 === 2 ? [{ start: duration - 9, end: duration - 5 }] : [], fired: kills.flatMap(k => burst(k - .5)) };

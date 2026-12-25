@@ -33,7 +33,7 @@ export const markKills = (edit: AutoEdit): AutoEdit => ({ ...edit, segments: edi
 
 /** Longer than this between two kills a number that stands still looks broken, when enemies go down meanwhile. */
 const STALE = 6;
-/** A knock is no kill and is never counted as one. Three kills and more than there are knocks are worth counting, also when the number rests for a while. Where most of what is seen are knocks, no number is better than one that stops. */
+/** A knock is no kill and is never counted as one. Where most of what is seen are knocks, no number is better than one that stops. */
 export function keepsCounting(edit: AutoEdit, length: number): boolean {
   const kills: number[] = [], knocks: number[] = [];
   let passed = 0;
@@ -41,7 +41,6 @@ export function keepsCounting(edit: AutoEdit, length: number): boolean {
     for (const e of edit.scenes[i].events) if (e.kind !== 'action' && e.result >= start && e.result < start + duration) (confirmed(e) ? kills : knocks).push(passed + e.result - start);
     passed += duration;
   }
-  if (kills.length >= 3 && kills.length > knocks.length) return true;
   if (!kills.length || kills.length < .6 * (kills.length + knocks.length)) return false;
   kills.sort((a, b) => a - b);
   return kills.every((at, i) => { const next = kills[i + 1] ?? length; return next - at <= STALE || !knocks.some(k => k > at && k < next); });

@@ -1,4 +1,3 @@
-import type { Veil } from './burned';
 import type { Outro } from '../outro';
 import type { Clip } from '../metro-feed';
 import type { Area } from '../auto/events';
@@ -71,8 +70,8 @@ export type YouTubeProject = {
   trims?: Record<string, number>;
   /** Where somebody's words stay in the picture of a recording, by its id, as shares of it. Accents keep away from them. */
   marks?: Record<string, Area[]>;
-  /** Small lines of another cheat in a corner of a recording, as shares of it: they are blurred all the time. Somebody's subtitles are, while they are there. */
-  covers?: Record<string, Veil[]>;
+  /** Small lines of another cheat in a corner of a recording, as shares of it: they are blurred all the time. */
+  covers?: Record<string, Area[]>;
   narration: Narration[];
   cards: Card[]; cues: Cue[]; chapters: Chapter[];
   /** Gain of the music alone and under speech, null without music. The track repeats when it is shorter than the video. */
@@ -102,7 +101,7 @@ export type Outline = {
 };
 export type StoryOptions = { narrator: boolean; look: number; logoOpacity: number; counter: boolean; outro: Outro | null; music: boolean;
   /** `recorded`: the game is heard as it was recorded. `before`: lines of the films made earlier, the latest last. `titles`: the titles they had. `voice`: how long lines really take, known from the films before. */
-  whole: { recorded: boolean; before: readonly string[]; titles?: readonly string[]; voice?: Pace; /** The number of the video: two in a row begin with different scenes. */ turn?: number } };
+  whole: { recorded: boolean; before: readonly string[]; titles?: readonly string[]; voice?: Pace } };
 
 export type Progress = (progress: number, note: string) => void;
 export type RenderFiles = {

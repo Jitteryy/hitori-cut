@@ -9,6 +9,15 @@ A small network that looks at single frames and answers: is a cheat overlay draw
 
 A clip is accepted when at least two frames show an overlay, the clearest third of all frames is strong on average, the frames look like a Metro Royale fight, and the clear frames do not come from the report review (`Judge.cheats`, `Judge.verdict`). The report review paints every player by itself, so it looks like a cheat although nobody is using one.
 
+## Clips for a person
+
+The network was never shown modified files of the game, which paint players and things in flat colours without a line or a box around them. It turns such clips down. So `paint` in `scripts/metro_index.py` measures how much of a picture is pure red, green, blue or violet, and a clip with two such pictures, or with an overlay a little under the bar, is written into `near` of `state.json`. It is not in the feed. A person looks at it and decides:
+
+- a good one goes into `accepted.json` as `{id: {title, author, duration, preview}}`, the way the search names it, and the next round puts it into the library;
+- a foreign advert goes into `src/metro-refused.json` with the reason.
+
+The workflow with `again` asks for modified files once more and looks a second time at known clips whose captions have the words of cheats. `RULE` tells which of them were seen by the present rule.
+
 ## Training
 
 - Architecture: the first 13 blocks of torchvision's MobileNetV3-Large (stride 16) with a heat map of 28 × 50 cells. The overlay score of a frame is the mean of the five strongest cells, so a small skeleton far away counts as much as a large one.

@@ -7,10 +7,6 @@
 - TypeScript type check and Vite production build pass.
 - `npm audit`: zero reported vulnerabilities for the locked dependency tree at verification time.
 
-## Films that differ, and a third round of repairs (v2.4.0)
-
-All tests, the types and the build ran on GitHub machines on the joined state; each repair has its own test. Six films of ten to twelve minutes were made shortly before the release from the same line of work, each with an opening scene, a kind of cover and a title of its own; their pictures were looked at, their sound was only measured. Not tried by hand: a phone, a full disk and two real tabs on one draft.
-
 ## A second round of repairs (v2.3.2)
 
 All tests, the types and the build ran on GitHub machines on the joined state. Each repair has its own test. Not tried by hand: a phone, a browser that saves nothing, and a real lost connection in the middle of a film. No new film was made with this version before the release.

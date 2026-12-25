@@ -104,7 +104,7 @@ test('a video of the folder takes no room here and is read from there', async t 
   const film = await linkVideo(handle('film'), 'Фильм.mp4', 3 * 1024 ** 3, 700);
   assert.equal(film.linked, true); assert.equal(await (await loadVideo(film.id)).text(), 'film');
   const big = clip('big'); Object.defineProperty(big, 'size', { value: 1024 ** 3 });
-  for (let i = 0; i < 4; i++) await saveVideo(big, 'copy', 20);
+  const copies = []; for (let i = 0; i < 4; i++) copies.push(await saveVideo(big, 'copy', 20));
   assert.equal((await listVideos()).length, 5, 'its size does not count');
   permission = 'prompt'; await assert.rejects(loadVideo(film.id), /Разреши/); await assert.rejects(openVideo(film.id, async () => false), /Разреши/);
   assert.equal(await (await openVideo(film.id, async () => { permission = 'granted'; return true; })).text(), 'film');
@@ -112,5 +112,6 @@ test('a video of the folder takes no room here and is read from there', async t 
   for (let i = 0; i < MAX_LINKED; i++) await linkVideo(handle(String(i)), `${i}.mp4`, 5, 18);
   const links = (await listVideos()).filter(v => v.linked); assert.equal(links.length, MAX_LINKED); assert.ok(!links.some(v => v.id === film.id), 'the oldest gave way');
   // Another sound: now there is a copy of its own.
+  await deleteVideo(copies[0].id);
   const again = await saveVideo(clip('louder'), 'x', 18, links[0].id); assert.equal(again.linked, undefined); assert.equal(await (await loadVideo(again.id)).text(), 'louder');
 });

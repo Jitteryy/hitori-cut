@@ -1,0 +1,52 @@
+# The public sites as a new visitor sees them, in Chrome on Windows. Never of main: branches live-*.
+name: live
+on:
+  push:
+    branches: ['live-*']
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: windows-latest
+    timeout-minutes: 175
+    strategy:
+      fail-fast: false
+      matrix:
+        site: ['https://jitteryy.github.io/hitori-cut/', 'https://hitori-cut.pages.dev/hitori-cut/']
+        what: [visit, feed, editor, offline, reel, film]
+    defaults:
+      run:
+        shell: bash
+    env:
+      SITE: ${{ matrix.site }}
+      WHAT: ${{ matrix.what }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rm -f package.json package-lock.json && npm init -y > /dev/null && npm install --no-audit --no-fund playwright-core@1.66.1 && mkdir -p live-out/a
+      - if: matrix.what != 'visit'
+        run: choco install ffmpeg -y --no-progress > choco.txt 2>&1 || { tail -20 choco.txt; exit 1; }
+      - name: Look
+        run: |
+          case $WHAT in
+            reel|film) MODE=$WHAT QUALITY=720 node .github/trial/film.mjs live-out/a 1 1;;
+            *) node .github/trial/live.mjs live-out/a "$SITE" "$WHAT";;
+          esac
+      - name: Contact sheets
+        if: always() && (matrix.what == 'reel' || matrix.what == 'film')
+        run: bash .github/trial/look.sh live-out/a
+      - name: Encrypt
+        if: always()
+        env:
+          TRIAL_KEY: ${{ secrets.TRIAL_KEY }}
+        run: |
+          test -n "$TRIAL_KEY"; case $SITE in *github*) n=gh-$WHAT;; *) n=cf-$WHAT;; esac; echo "n=$n" >> "$GITHUB_ENV"
+          cd live-out/a; tar -cf - . | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:TRIAL_KEY -out "../$n.enc"; ls -la ..
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ env.n }}
+          path: live-out/${{ env.n }}.enc
+          retention-days: 1
+          compression-level: 0

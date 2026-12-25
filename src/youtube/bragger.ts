@@ -524,8 +524,8 @@ const roots = (text: string): string[] => unmarked(text).toLowerCase().match(/[Ð
 const known = new Map(Object.values(SAYINGS).flat().map(s => [s.id, { seconds: estimate(s.text), roots: roots(s.text) }]));
 
 const texts = new Map(Object.values(SAYINGS).flat().map(s => [s.id, s.text]));
-/** Real seconds of lines that were spoken before, and how the voice compares with the guesses about all others. */
-export type Pace = { pace?: number; seconds?: ReadonlyMap<string, number> };
+/** Real seconds of lines that were spoken before, and how the voice compares with the guesses about all others. `says` leaves out lines this voice cannot say; `total` is the number in them. */
+export type Pace = { pace?: number; seconds?: ReadonlyMap<string, number>; says?(id: string, total: number): boolean };
 
 /** So much time left behind a line is a hole: too long for a pause, too short for another line. */
 const HOLE = { from: 2.6, to: 5 };
@@ -545,7 +545,7 @@ export function createBragger(seed: number, before: readonly string[] = [], many
     say(themes: readonly Theme[], { room = Infinity, total = 0, close = false, short = false }: { room?: number; total?: number; /** The free time ends soon: no hole behind this line. */ close?: boolean; /** The shortest one, there is no time at all. */ short?: boolean } = {}): Line | null {
       const words = kills(total), fill = (text: string, side: 0 | 1) => text.replace(/\{(k)ills\}/gi, (_, k: string) => k === 'k' ? words[side] : words[side].replace(/^(\+?)(.)/, (_, plus: string, c: string) => plus + c.toUpperCase()));
       const counts = (s: Saying) => s.text.includes('{'), long = (s: Saying) => counts(s) ? estimate(fill(s.text, 0)) * (voice.pace ?? 1) : saying(s);
-      const open = themes.flatMap(t => SAYINGS[t]).filter(s => !used.has(s.id) && (!counts(s) || total > 1) && long(s) <= room && !(many && ALONE.test(unmarked(s.text))));
+      const open = themes.flatMap(t => SAYINGS[t]).filter(s => !used.has(s.id) && (!counts(s) || total > 1) && long(s) <= room && !(many && ALONE.test(unmarked(s.text))) && (voice.says?.(s.id, counts(s) ? total : 0) ?? true));
       if (!open.length) return null;
       // Words that were heard a moment ago make a line less welcome, a line of an earlier film stands behind all new ones.
       const worn = (s: Saying) => known.get(s.id)!.roots.reduce((sum, r) => { const last = heard.get(r); return sum + (last === undefined ? 0 : 1 / (count - last + 1)); }, 0);

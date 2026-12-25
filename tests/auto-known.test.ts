@@ -71,9 +71,9 @@ test('a damaged or strange clip stays unknown, and no answer is not an error',as
   for(const value of [null,5,'x',{},{version:2,clips},{version:1,clips:7}])assert.equal(parseFacts(value).size,0);
   const before=globalThis.fetch,signal=new AbortController().signal;
   try{
-    globalThis.fetch=async()=>{throw new TypeError('offline');};assert.equal((await fetchFacts(signal)).size,0);
-    globalThis.fetch=async()=>new Response('no',{status:404});assert.equal((await fetchFacts(signal)).size,0);
-    globalThis.fetch=async()=>new Response('{"version":1');assert.equal((await fetchFacts(signal)).size,0);
+    globalThis.fetch=async()=>{throw new TypeError('offline');};assert.equal((await fetchFacts(signal,[])).size,0);
+    globalThis.fetch=async()=>new Response('no',{status:404});assert.equal((await fetchFacts(signal,[])).size,0);
+    globalThis.fetch=async()=>new Response('{"version":1');assert.equal((await fetchFacts(signal,[])).size,0);
     globalThis.fetch=async()=>Response.json({version:1,clips});assert.equal((await fetchFacts(signal)).size,1);
   }finally{globalThis.fetch=before;}
 });

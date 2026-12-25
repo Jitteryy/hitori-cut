@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from itertools import cycle
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,8 +15,8 @@ import metro_queries as q
 import test_kuaishou_frames as files
 
 NOW = 1_800_000_000
-# The real number would only make the tests slower.
-m.QUERIES = 1200
+# The real number would only make the tests slower, and the real list of accepted clips would join every round.
+m.QUERIES, m.ACCEPTED = 1200, {}
 
 
 def card(i=1, **fields):
@@ -335,20 +336,65 @@ class SearchTests(unittest.TestCase):
         self.assertEqual((library['items'], list(state['near']), len(state['checked'])), ([], [card(1)['id']], 1))
         library, state = run([], library, state, now=NOW + 60)
         self.assertEqual((library['items'], len(state['near'])), ([], 1))
-        with patch.object(m, 'ACCEPTED', frozenset([card(1)['id']])):
+        with patch.object(m, 'ACCEPTED', {card(1)['id']: {}}):
             library, state = run([], library, state, now=NOW + 120)
         self.assertEqual(([(item['id'], item['n'], item['p']) for item in library['items']], state['near']), ([(card(1)['id'], NOW + 120, 'https://cdn.kwimgs.com/upic/1.mp4')], {}))
         with patch.object(m, 'REFUSED', frozenset([card(1)['id']])):
             self.assertEqual(run([], library, state | {'near': {card(1)['id']: library['items'][0]}}, now=NOW + 180)[1]['near'], {})
 
+    @staticmethod
+    def coloured(*colours):
+        """A loader of clips in which nothing is drawn, with one patch of colour in every picture."""
+        def load(c, *more):
+            times, frames, ratio = clip(0)
+            for frame, colour in zip(frames, cycle(colours)):
+                frame[200:300, 300:420] = colour
+            return times, frames, ratio
+        return load
+
+    def test_painted_players_are_written_down_for_a_person(self):
+        red, blue, green = (255, 45, 75), (50, 40, 255), (40, 255, 40)
+        for colour in red, blue, green:
+            library, state = run([card(1)], load=self.coloured(colour))
+            self.assertEqual((library['items'], list(state['near'])), ([], [card(1)['id']]), colour)
+        # The sky, the fog, the loot and a red thing that is gone at once belong to the game.
+        for name, colours in dict(sky=[(30, 120, 235)], fog=[(40, 190, 170)], loot=[(255, 210, 40)], gone=[red] + [(0, 0, 0)] * 11).items():
+            self.assertEqual(run([card(1)], load=self.coloured(*colours))[1]['near'], {}, name)
+
+    def test_an_accepted_clip_gets_in_although_it_was_turned_down_long_ago(self):
+        key, opened = card(1)['id'], []
+        with patch.object(m, 'ACCEPTED', {key: {name: value for name, value in card(1).items() if name != 'id'}}):
+            library, state = run([], {}, {'checked': [key[2:]]}, load=self.coloured((50, 40, 255)))
+            self.assertEqual(([(item['id'], item['t'], item['n']) for item in library['items']], state['near'], library['rounds'][-1][3]), ([(key, card(1)['title'], NOW)], {}, 1))
+            library, _ = run([], library, state, load=lambda c, *more: opened.append(c) or clip(0), now=NOW + 60)
+        self.assertEqual((len(library['items']), opened), (1, []))
+
     def test_known_clips_with_the_words_of_cheats_get_one_second_look(self):
-        cards, seen = [card(1, title='#地铁逃生 透视'), card(2, title='#地铁逃生 日常')], []
-        state = {'checked': [c['id'][2:] for c in cards]}
-        for again, expected in (False, 0), (True, 1), (True, 1):
-            library, state = m.build({}, state, FakeJudge(), NOW, 60, random.Random(3), lambda query: [], lambda: cards,
-                                     lambda c, *more: seen.append(c['id']) or self.faint(c), lambda item: True, again=again)
-            self.assertEqual((set(seen), len(state['near']), library['items']), ({card(1)['id']} if expected else set(), expected, []))
-        self.assertEqual(len(seen), 2, 'one look and its denser second half')
+        cards, opened, judge = [card(1, title='#地铁逃生 上色'), card(2, title='#地铁逃生 日常'), card(3, title='#地铁逃生 透视')], [], FakeJudge()
+        state, plain, paint = {'checked': [c['id'][2:] for c in cards]}, self.coloured((0, 0, 0)), self.coloured((50, 40, 255))
+        for again in False, True, True:
+            with patch.object(judge, 'look', side_effect=judge.look) as look:
+                library, state = m.build({}, state, judge, NOW, 60, random.Random(3), lambda query: [], lambda: cards,
+                                         lambda c, *more: opened.append(c['id']) or (plain if c['id'] == card(3)['id'] else paint)(c), lambda item: True, again=again)
+            self.assertEqual((library['items'], list(state['near'])), ([], [card(1)['id']] if opened else []))
+        self.assertEqual((sorted(opened), look.call_count), ([card(1)['id'], card(3)['id']], 0))
+        # Another way to look at a clip makes the earlier second look worthless.
+        m.build({}, state | {'rule': m.RULE - 1}, judge, NOW, 60, random.Random(3), lambda query: [], lambda: cards,
+                lambda c, *more: opened.append(c['id']) or plain(c), lambda item: True, again=True)
+        self.assertEqual(len(opened), 4)
+
+    def test_a_known_clip_without_painted_players_is_not_judged_again(self):
+        judge = FakeJudge()
+        with patch.object(judge, 'look', side_effect=judge.look) as look:
+            m.build({}, {'checked': [card(1)['id'][2:]]}, judge, NOW, 60, random.Random(3), lambda query: [], lambda: [card(1)], lambda c, *more: clip(90), lambda item: True, again=True)
+        self.assertEqual(look.call_count, 0)
+
+    def test_the_second_look_asks_about_modified_files_that_rest_longest(self):
+        asked, known = [], {'地铁逃生上色': [1, NOW - 10, 0, 0, 0], '地铁逃生 他的文件': [1, NOW - 99, 0, 0, 0], '地铁逃生 主播': [1, 5, 0, 0, 0]}
+        m.build({}, {'queries': dict(known)}, FakeJudge(), NOW, 60, random.Random(3), lambda query: asked.append(query) or [], lambda: [card(1)], lambda c, *more: clip(0), lambda item: True, again=True)
+        self.assertEqual({query for query in asked if not q.FILES.search(query)}, {q.person(card(1)['author'])}, 'besides them only the people are asked for')
+        self.assertGreater(len(asked), 200)
+        self.assertEqual(q.files(known, 99999)[-2:], ['地铁逃生 他的文件', '地铁逃生上色'])
 
     def test_blocked_search_stops_early_and_the_importer_feed_still_works(self):
         asked = []

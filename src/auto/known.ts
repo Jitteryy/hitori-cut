@@ -2,6 +2,7 @@ import type { Evidence, FightEvent, FightKind } from './events';
 import type { Names } from './names';
 import type { Scan } from './scan';
 import type { Range } from './shots';
+import { patiently } from '../ask';
 
 /**
  * Kills counted beforehand. A job on GitHub looks through the clips of the feed with the very rules of this page and
@@ -76,9 +77,14 @@ export function parseFacts(value: unknown): Map<string, Facts> {
   return found;
 }
 /** Never an error: without these numbers the search works as before, only longer. */
-export async function fetchFacts(signal: AbortSignal): Promise<Map<string, Facts>> {
+export async function fetchFacts(signal: AbortSignal, pauses?: readonly number[]): Promise<Map<string, Facts>> {
+  // The films start only when all lists are here, so nobody waits long for this one.
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
   try {
-    const answer = await fetch(LIBRARY, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-cache', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
-    return answer.ok ? parseFacts(await answer.json()) : new Map();
+    return await patiently(async () => {
+      const answer = await fetch(LIBRARY, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-cache', signal: limit });
+      if (!answer.ok) throw new Error(String(answer.status));
+      return parseFacts(await answer.json());
+    }, limit, pauses);
   } catch { return new Map(); }
 }

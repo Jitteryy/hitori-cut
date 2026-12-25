@@ -1,5 +1,5 @@
 import type { VideoSample } from 'mediabunny';
-import { aboveLine, GAME_LINE, insideBorders, type Borders } from '../auto/borders';
+import { GAME_LINE, insideBorders, type Borders } from '../auto/borders';
 import type { Area } from '../auto/events';
 import { BRAND_LOGO_HEIGHT, BRAND_LOGO_WIDTH, drawBrandLogo, loadBrandBytes } from '../branding';
 import { titleAccent } from '../intro-title';
@@ -18,33 +18,35 @@ const ease = (v: number) => 1 - (1 - clamp(v)) ** 3;
 
 /* ---------- the picture ---------- */
 
-/** What of the recording is seen, in its own pixels, and where it stands in the frame. Around a smaller window lies a blurred copy. */
+/** What of the recording is seen, in its own pixels, and where it stands in the frame. Around a smaller window lies a frame of our own. */
 export type Framing = { view: Rect; window: Rect; filled: boolean };
-/** Without the game's lowest strip a picture is a little wider, so as much more of its sides goes. */
-const besideLine = (sides: number): number => 1 - (1 - sides) * (1 - GAME_LINE);
-/** Phones are wider than a video: this much of the width may go. The game keeps the crosshair, its notices and the weapons in the middle. */
-export const MAX_SIDES = besideLine(.18);
-/** A strip thinner than this looks like a mistake, so then the last bit is cut away as well (2.23 : 1, most phones). */
+/**
+ * A tablet is higher than a video, so rows go at the top and at the bottom. Read off six tablets of the feed, as shares of the game: the compass, the map and what
+ * other cheats write there end at .20, the lens of a scope begins at .26, the crosshair is at .50, the player's own notice ends at .82 and the weapon at .85 to .88.
+ * Below are the health, the grenades, the feet and, from .874 to .931 on eight of 17 tablets, the captions of the Chinese site. So the picture ends at LOW and hardly ever cuts
+ * through a line of them. At least so many rows always stay; a recording of 5 : 4 shows no more than that.
+ */
+export const KEPT_ROWS = .69;
+export const LOW = .872;
+/** Phones are wider than a video, without the game's lowest strip and a name at the top even more so. This much of the width may go: at the sides are the thumbs' buttons and the list of kills. */
+export const MAX_SIDES = 1 - (1 - .4) * (1 - GAME_LINE);
+/** A strip thinner than this looks like a mistake, so then the last bit is cut away as well. */
 const THIN = .02;
-/** Hardly anything may go at the top and the bottom: the compass and the health stand there. */
-const MAX_ROWS = .04;
-/** Without its top a phone recording is wider still. More of the sides goes then, and with them what else is written there; bars above and below would look worse. */
-export const NAMED_SIDES = besideLine(.36);
-/** The picture below a name that stands at the top. `edge` is counted from the top of the recording. */
-export const belowName = (picture: Rect, edge: number): Rect => { const y = Math.max(picture.y, edge); return { ...picture, y, height: picture.y + picture.height - y }; };
-/** `picture` is the recording without black borders and without the game's lowest strip, `sides` the share of its width that may go. */
-export function frameOf(width: number, height: number, picture: Rect, sides = MAX_SIDES): Framing {
-  const share = width / height / (picture.width / picture.height);
-  let across = 1, down = 1;
-  if (share < 1) across = share >= 1 - sides || (1 - share / (1 - sides)) / 2 < THIN ? share : 1 - sides;
-  else if (1 / share >= 1 - MAX_ROWS) down = 1 / share;
-  const view = { x: picture.x + picture.width * (1 - across) / 2, y: picture.y + picture.height * (1 - down) / 2, width: picture.width * across, height: picture.height * down };
-  const box = pictureWindow(width, height, view.width, view.height, 'contain'), filled = box.width < width - 1 || box.height < height - 1;
+/** A game on a tablet now and then leaves a few black columns at its side. They come and go, so no look finds them everywhere, but over the whole width nobody misses this share of it. */
+const RIM = .005;
+/** `game` is the recording without black borders. `edge` is where somebody's name at the top ends, counted from the top of the recording. */
+export function frameOf(width: number, height: number, game: Rect, edge = 0): Framing {
+  const shape = width / height, first = Math.max(game.y, edge), last = game.y + game.height * (1 - GAME_LINE), across = game.width * (1 - 2 * RIM), needed = across / shape;
+  // Whatever would leave only thin strips is cut a little more.
+  const least = (part: number, all: number) => all / part > 1 - 2 * THIN ? all : part;
+  const tall = Math.min(last - first, Math.max(needed, least(game.height * KEPT_ROWS, needed))), wide = Math.min(across, Math.max(tall * shape, least(game.width * (1 - MAX_SIDES), tall * shape)));
+  const view = { x: game.x + (game.width - wide) / 2, y: clamp(game.y + game.height * LOW - tall, first, last - tall), width: wide, height: tall };
+  const box = pictureWindow(width, height, wide, tall, 'contain'), filled = box.width < width - 1 || box.height < height - 1;
   return { view, window: filled ? { x: Math.round(box.x), y: Math.round(box.y), width: width - 2 * Math.round(box.x), height: height - 2 * Math.round(box.y) } : { x: 0, y: 0, width, height }, filled };
 }
 /** How a recording is cut for the frame: without its black borders, without the game's lowest strip, and below somebody's name; `trim` is the share of the height that this name takes. */
 export const framingOf = (frame: { width: number; height: number }, { width, height }: { width: number; height: number }, borders: Borders, trim = 0): Framing =>
-  frameOf(frame.width, frame.height, belowName(aboveLine(insideBorders(width, height, borders)), height * trim), trim ? NAMED_SIDES : undefined);
+  frameOf(frame.width, frame.height, insideBorders(width, height, borders), height * trim);
 
 export type Camera = { scale: number; x: number; y: number };
 /**
@@ -83,9 +85,26 @@ export function placeOf(part: Area, framing: Framing, camera: Camera): Rect | nu
 /** A covered line is seen through a tiny copy: this many pixels of a frame of 1080 lines become one. */
 const MIST = 14;
 
-/** Draws frames of recordings. Blurring happens on a tiny copy: the same look for a hundredth of the work. */
+/** Beside a picture that does not fill the frame: graphite with fine slanted lines, and a thin line in the colour of the channel along the picture. Nothing in it moves, so it is drawn once. */
+function surround(width: number, height: number, box: Rect): Context {
+  const ctx = sheet(width, height), u = height / 1080, upright = box.x > 0, long = upright ? height : width, away = upright ? box.x : box.y, thin = 3 * u;
+  ctx.fillStyle = '#131314'; ctx.fillRect(0, 0, width, height);
+  ctx.beginPath(); for (let at = -height; at < width; at += 13 * u) { ctx.moveTo(at, height); ctx.lineTo(at + height, 0); }
+  ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 2 * u; ctx.stroke();
+  // Both sides are the same, seen from the picture: a soft shadow and the line, which ends before the corners.
+  for (const side of [0, 1]) {
+    ctx.save(); if (side) { ctx.translate(width, height); ctx.rotate(Math.PI); } if (!upright) ctx.transform(0, 1, 1, 0, 0, 0);
+    const shadow = ctx.createLinearGradient(0, 0, away, 0), line = ctx.createLinearGradient(0, 0, 0, long);
+    shadow.addColorStop(Math.max(0, 1 - 90 * u / away), 'rgba(0,0,0,0)'); shadow.addColorStop(1, 'rgba(0,0,0,.6)'); ctx.fillStyle = shadow; ctx.fillRect(0, 0, away, long);
+    for (const [at, alpha] of [[.06, 0], [.2, .9], [.8, .9], [.94, 0]]) line.addColorStop(at, `rgba(95,227,255,${alpha})`);
+    ctx.fillStyle = line; ctx.fillRect(away - thin, 0, thin, long); ctx.restore();
+  }
+  return ctx;
+}
+
+/** Draws frames of recordings. */
 export function createCamera(width: number, height: number) {
-  let back: Context | undefined, mist: Context | undefined;
+  let back: Context | undefined, mist: Context | undefined, beside: Rect | undefined;
   /** No letter can be read, their colour is faint, and the edges melt into the picture. */
   const cover = (ctx: Context, sample: Pick<VideoSample, 'draw'>, part: Area, framing: Framing, camera: Camera) => {
     const to = placeOf(part, framing, camera), { window: box, view } = framing, step = MIST * height / 1080 * view.width / box.width;
@@ -101,14 +120,10 @@ export function createCamera(width: number, height: number) {
   return {
     /** `covers` are pixels of the recording that nobody should read. */
     draw(ctx: Context, sample: Pick<VideoSample, 'draw'>, framing: Framing, camera: Camera, covers: readonly Area[] = []): void {
-      const { window: box, filled, view } = framing, seen = lens(framing, camera);
+      const { window: box, filled } = framing, seen = lens(framing, camera);
       if (filled) {
-        back ??= sheet(width / 10, height / 10);
-        const { width: w, height: h } = back.canvas, scale = Math.max(w / view.width, h / view.height) * 1.12;
-        back.filter = 'blur(3px)'; back.imageSmoothingQuality = 'low';
-        sample.draw(back, view.x, view.y, view.width, view.height, (w - view.width * scale) / 2, (h - view.height * scale) / 2, view.width * scale, view.height * scale);
-        ctx.drawImage(back.canvas, 0, 0, width, height);
-        ctx.fillStyle = 'rgba(6,10,20,.42)'; ctx.fillRect(0, 0, width, height);
+        if (!back || beside !== box) { drop(back); back = surround(width, height, box); beside = box; }
+        ctx.drawImage(back.canvas, 0, 0);
       }
       sample.draw(ctx, seen.x, seen.y, seen.width, seen.height, box.x, box.y, box.width, box.height);
       for (const part of covers) cover(ctx, sample, part, framing, camera);

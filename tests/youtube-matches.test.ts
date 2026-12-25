@@ -26,6 +26,6 @@ test('no list yet means no matches, a broken answer is an error', async t => {
   });
   assert.deepEqual(await loadMatches(signal()), []);
   assert.deepEqual([asked[0].credentials, asked[0].referrerPolicy], ['omit', 'no-referrer']);
-  status = 503; await assert.rejects(loadMatches(signal()), /недоступен/);
+  status = 503; await assert.rejects(loadMatches(signal(), []), /недоступен/);
   status = 200; assert.equal((await loadMatches(signal())).length, 1);
 });

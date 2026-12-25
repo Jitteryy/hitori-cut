@@ -228,8 +228,10 @@ export function createRunner(deps: Deps) {
   /** The next narration in turn, or the very one that is asked for. */
   async function begin(voice?: VoiceKit) {
     // What a series set aside waits only as long as that series runs.
-    const kit = deps.kit(), opened = await deps.open(kit, voice ? [voice] : voiceTurns(kit.voices, state.memory.reels, whole ? unfit : undefined)), rules = rulesFrom(countRatings(state.memory), kit.effects, kit.look);
+    const kit = deps.kit(), turns = voice ? [voice] : voiceTurns(kit.voices, state.memory.reels, whole ? unfit : undefined), opened = await deps.open(kit, turns), rules = rulesFrom(countRatings(state.memory), kit.effects, kit.look);
     speaker = opened.voice.soundId;
+    // Those before it are gone from the browser: a series that waits for their turn would never end.
+    if (whole && !voice) for (const v of turns.slice(0, Math.max(0, turns.findIndex(v => v.soundId === speaker)))) unfit.add(v.soundId);
     return { kit, opened, rules };
   }
   type Setup = Awaited<ReturnType<typeof begin>>;
@@ -590,9 +592,16 @@ export function createRunner(deps: Deps) {
     set({ series: { total, made: [...made], running: true, reused: false }, problem: null, notice: '' });
     while (!mine.signal.aborted && (!total || made.length < total)) {
       // New clips come into the feed all the time, so every turn begins with them.
+      const aside = unfit.size;
       let done = await fresh(false, mine), first = state.problem;
       // Whoever wants one reel decides about used clips. Only several in a row go on with them by themselves.
-      if (total === 1 && first?.offer === 'again') { last = first; break; }
+      if (total === 1 && first?.offer === 'again' && !mine.signal.aborted) {
+        unfit.add(speaker);
+        // Fresh clips that were too short for this narration may do for a shorter one.
+        const { voices } = deps.kit(), spoke = voices.find(v => v.soundId === speaker), left = (v: VoiceKit) => avoidedClips(state.memory, deps.now(), reelSeconds(v.duration, 30)).size;
+        if (unfit.size > aside && spoke && speaking(voices).some(v => !unfit.has(v.soundId) && left(v) < left(spoke))) continue;
+        last = first; break;
+      }
       const over = total !== 1 && !done && (first?.kind === 'empty' || first?.kind === 'fights');
       if (over && !mine.signal.aborted) {
         done = await anew(false, mine);
@@ -620,12 +629,12 @@ export function createRunner(deps: Deps) {
       }
       unfit.add(speaker);
       // Where the clips are too short for one narration, a shorter one may still fit: each of them is tried before the series gives up.
-      const untried = (kind === 'fights' || kind === 'empty') && speaking(deps.kit().voices).some(v => !unfit.has(v.soundId));
+      const untried = (kind === 'fights' || kind === 'empty') && unfit.size > aside && speaking(deps.kit().voices).some(v => !unfit.has(v.soundId));
       if (++misses >= MAX_MISSES && !untried) { last = { ...first, offer: undefined, rest: undefined, text: `${made.length ? `Собрано: ${made.length}. ` : ''}${misses > MAX_MISSES ? `${misses} ${plural(misses, 'раз', 'раза', 'раз')}` : 'Три раза'} подряд не вышло, поэтому остановился. ${first.text}` }; break; }
     }
     if (whole !== mine) return made.length;
     whole = null;
-    set({ job: null, series: { ...state.series!, running: false }, problem: last, notice: [mine.signal.aborted ? made.length ? `Остановлено. Готово: ${made.length}, всё на месте.` : stopped() : '', written ? '' : UNWRITTEN].filter(Boolean).join(' ') });
+    set({ job: null, series: { ...state.series!, running: false }, problem: last, notice: [mine.signal.aborted ? made.length ? `Остановлено. Готово: ${made.length}${onlyCopy(state.reel) ? '' : ', всё на месте'}.` : stopped() : '', written ? '' : UNWRITTEN].filter(Boolean).join(' ') });
     return made.length;
   }
 

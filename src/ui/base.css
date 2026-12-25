@@ -41,7 +41,7 @@ input:not([type=range],[type=checkbox],[type=radio],[type=file],[type=color]):fo
 textarea{resize:vertical;line-height:1.5}
 select{appearance:none;padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 256 256' fill='%2385858d'%3E%3Cpath d='M213.66 101.66l-80 80a8 8 0 0 1-11.32 0l-80-80a8 8 0 0 1 11.32-11.32L128 164.69l74.34-74.35a8 8 0 0 1 11.32 11.32Z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;text-overflow:ellipsis;cursor:pointer}
 option,optgroup{background:var(--panel);color:var(--text)}
-input[type=range]{--v:0%;appearance:none;width:100%;height:20px;margin:0;background:none;cursor:pointer}
+input[type=range]{--v:0%;appearance:none;width:100%;height:20px;margin:0;background:none;cursor:pointer;touch-action:pan-y}
 input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--c,var(--text-2)) var(--v),var(--lift) var(--v))}
 input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--c,var(--text-2)) var(--v),var(--lift) var(--v))}
 input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:var(--text);transition:box-shadow var(--quick)}

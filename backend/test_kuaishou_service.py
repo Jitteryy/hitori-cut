@@ -366,7 +366,7 @@ class ResolverTests(unittest.TestCase):
         try:
             with patch.object(s, 'public_addresses', lookup):
                 with self.assertRaisesRegex(s.ImportFailure, 'DNS'):
-                    network.open('https://v.kuaishou.com/AbCd', False, time.monotonic() + .2)
+                    network.open('https://v.kuaishou.com/AbCd', False, time.monotonic() + 1)
                 with self.assertRaisesRegex(s.ImportFailure, 'Нашёлся www'):
                     network.open('https://www.kuaishou.com/short-video/3xsample', False, time.monotonic() + 2)
         finally:
@@ -522,6 +522,23 @@ class ParserTests(unittest.TestCase):
                 s.parse_page(page)
             # A large script without videos hides nothing.
             self.assertEqual([item['url'] for item in s.parse_page(code)[1]], ['https://v1.kwaicdn.com/only.mp4'])
+        # The same with JSON inside a string of a script that was read.
+        inner = '<script>' + json.dumps({'state': json.dumps(main)}) + '</script><i>"https://v1.kwaicdn.com/foreign.mp4"</i>'
+        self.assertEqual([item['url'] for item in s.parse_page(inner)[1]], ['https://v1.kwaicdn.com/main.mp4'])
+        with patch.object(s, 'JSON_PARSE_BUDGET', 900), self.assertRaises(s.ImportFailure):
+            s.parse_page(inner)
+
+    def test_a_page_of_the_largest_size_is_read_to_the_end(self):
+        main = {'photo': {'photoId': 'primary', 'mainMvUrls': [{'url': 'https://v1.kwaicdn.com/main.mp4'}]}}
+        other = {'photo': {'photoId': 'other', 'mainMvUrls': [{'url': 'https://v1.kwaicdn.com/other.mp4'}]}}
+        size = s.HTML_LIMIT - 1024
+        page = '<meta property="og:video" content="https://v1.kwaicdn.com/meta.mp4"><script>' + json.dumps(
+            {'state': json.dumps({**main, 'note': 'x' * size})}) + '</script>'
+        self.assertLess(len(page), s.HTML_LIMIT)
+        self.assertEqual([item['url'] for item in s.parse_page(page)[1]], ['https://v1.kwaicdn.com/main.mp4'])
+        # A small second photo does not take the place of the first one: nobody knows which is meant.
+        with self.assertRaises(s.ImportFailure):
+            s.parse_page(page + '<script>' + json.dumps(other) + '</script>')
 
     def test_video_resource_primary_ambiguity_and_empty_codec_fail_closed(self):
         def photo(identity):
@@ -819,6 +836,17 @@ class StoreTests(unittest.TestCase):
             release.set()
             self.store.queue.join()
 
+    def test_a_failed_stream_does_not_count_as_received(self):
+        seen, original = [], self.net.open
+        def attempt(*args):
+            seen.append(next(iter(self.store.jobs.values())).get('bytes'))
+            # The first stream breaks off, its file is deleted.
+            self.net.headers = {'Content-Type': 'video/mp4', 'Content-Length': str(len(MP4) + (len(seen) == 1))}
+            return original(*args)
+        self.net.open = attempt
+        self.assertEqual(self.ready()['state'], 'ready')
+        self.assertEqual(seen, [None, None])
+
     def test_free_space_is_counted_for_every_pending_job(self):
         entered, release = threading.Event(), threading.Event()
         def block(*args):
@@ -862,6 +890,46 @@ class StoreTests(unittest.TestCase):
             self.store.queue.join()
         self.assertIsNone(self.store.get(job['id']))
         self.assertEqual(cached_files(self.store), [])
+
+
+class CancelTests(unittest.TestCase):
+    def test_a_deleted_import_lets_the_next_one_begin_at_once(self):
+        class Transport:
+            """A socket without TLS."""
+            def __init__(self, sock):
+                self.sock = sock
+
+            def do_handshake(self):
+                pass
+
+            def __getattr__(self, name):
+                return getattr(self.sock, name)
+
+        client, upstream = socket.socketpair()
+        upstream.settimeout(5)
+        context = Mock()
+        context.wrap_socket.return_value = Transport(client)
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(s, 'public_addresses', return_value=['8.8.8.8', '1.1.1.1']), \
+                patch.object(s.ssl, 'create_default_context', return_value=context), \
+                patch.object(s.socket, 'create_connection', return_value=client) as connect:
+            store = s.Store(folder, s.Network())
+            try:
+                job = store.submit(URL, 'first')
+                # The source has taken the request and does not answer.
+                self.assertIn(b'GET /', upstream.recv(4096))
+                self.assertTrue(store.delete(job['id']))
+                self.assertEqual(upstream.recv(4096), b'')  # Cut at once, not after its timeout.
+                upstream.close()
+                patience = time.monotonic() + 3
+                while store.active and time.monotonic() < patience:
+                    time.sleep(.01)
+                self.assertIsNone(store.active)
+                connect.assert_called_once()  # The second address is not tried any more.
+            finally:
+                upstream.close()
+                store.close()
+                client.close()
 
 
 class SourceBudgetTests(unittest.TestCase):

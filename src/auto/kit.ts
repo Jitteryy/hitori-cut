@@ -1,4 +1,5 @@
 import { listSounds, loadSound, saveSound, type SavedSound } from '../sound-library';
+import { siteStore } from '../site-store';
 import { readSoundDuration } from '../sound-metadata';
 import { createRecognizedSubtitles, parseVoiceSubtitles, type SubtitleWord } from '../subtitles';
 import { readSubtitleDictionary } from '../subtitle-dictionary';
@@ -63,7 +64,7 @@ function parseTrack(value: unknown): Track {
   const t = value as Partial<Track> | null | undefined;
   return typeof t?.on === 'boolean' ? { on: t.on, volume: between(t.volume, 0, MAX_TRACK) ? t.volume : 1 } : AUTO;
 }
-export function readKit(store: KitStore | undefined = globalThis.localStorage): Kit {
+export function readKit(store: KitStore | undefined = siteStore()): Kit {
   let raw: Record<string, unknown> = {};
   try { const value = JSON.parse(store?.getItem(KEY) ?? '{}'); if (value && typeof value === 'object') raw = value; } catch { /* Damaged settings start over; the sounds stay in the library. */ }
   const phrases = Array.isArray(raw.phrases) ? raw.phrases.filter((p): p is string => typeof p === 'string' && !!p.trim()).map(shortPhrase).filter(Boolean).slice(0, MAX_PHRASES) : [];
@@ -79,7 +80,7 @@ export function readKit(store: KitStore | undefined = globalThis.localStorage): 
     counter: raw.counter !== false, invite: readInvite(raw.invite), post: typeof raw.post === 'string' && raw.post.trim() && raw.post !== FIRST_POST ? raw.post.slice(0, MAX_POST) : DEFAULT_POST,
   };
 }
-export function writeKit(kit: Kit, store: KitStore | undefined = globalThis.localStorage): void {
+export function writeKit(kit: Kit, store: KitStore | undefined = siteStore()): void {
   try { store?.setItem(KEY, JSON.stringify({ ...kit, turns: true })); }
   catch { throw new Error('Браузер не сохранил настройки автомонтажа. Проверь, что сайту разрешено хранить данные.'); }
 }

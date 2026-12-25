@@ -296,6 +296,19 @@ test('a cut undone while a recording was away can be redone when it is back', ()
   assert.equal(seen(history.redo()), 'a:0+9 b:0+12 c:0+8');
 });
 
+test('a recording that comes back to pieces with its names leaves every step to undo', () => {
+  const both = ['a', 'b'], halves = (id: string) => [piece(id, 0, 4, 'cut-1'), piece(id, 9, 3, 'cut-2')], history = createEditHistory(montage([], []));
+  history.reset(montage([piece('a', 0, 20), piece('b', 0, 12)], both), on(2));
+  history.push(montage([piece('a', 0, 20), ...halves('b')], both));
+  history.move(montage([piece('a', 0, 20)], ['a']), on(1));
+  history.push(montage(halves('a'), ['a']));history.push(montage([halves('a')[0]], ['a']));
+  history.returning('b', halves('b'));
+  history.move(montage([halves('a')[0], piece('b', 0, 4, 'cut-1-2'), piece('b', 9, 3, 'cut-2')], both), on(2));
+  const back = history.undo()!;
+  assert.equal(seen(back), 'a:0+4 a:9+3 b:0+4 b:9+3');assert.equal(validateEditedVideo(footage.slice(0, 2), back.segments), null);
+  assert.equal(seen(history.undo()), 'a:0+20 b:0+4 b:9+3');assert.equal(seen(history.undo()), 'a:0+20 b:0+12');
+});
+
 test('without a main sound neither its cuts nor its volume come back, and it finds both again', () => {
   const one = 'sound-' + '1'.repeat(64), cut = [{ start: 3, duration: 4 }], whole = [piece('a', 0, 20)], short = [piece('a', 0, 9)], history = createEditHistory(montage([], []));
   // A project opened before its sound keeps the cuts for it.

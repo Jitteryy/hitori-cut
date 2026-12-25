@@ -11,6 +11,7 @@ import SoundLibrary from './SoundLibrary';
 import EditorSoundMixer from './EditorSoundLayers';
 import type {SavedSound} from './sound-library';
 import {createEditHistory,joinSources,reorderSources} from './edit-history';
+import {keepSliders} from './slider-touch';
 import {previewPosition,stepFrame} from './preview-position';
 import {useMonitorTools} from './MonitorTools';
 import {dropAside,putAside,readDraft,writeDraft,removeDraft} from './draft';
@@ -296,6 +297,7 @@ function App(){
     if(historyReplaying.current){historyReplaying.current=false;return;}
     if(editHistory.push(snapshot,press.current))setHistoryRevision(value=>value+1);
   },[segments,settings,busy,sources,deskKey,editHistory]);
+  useEffect(()=>keepSliders(window),[]);
   // A new press begins a new undo step. A drag with pauses or a text typed slowly stays one.
   useEffect(()=>{const down=()=>{press.current++;};window.addEventListener('pointerdown',down,true);return()=>window.removeEventListener('pointerdown',down,true);},[]);
   useEffect(()=>{

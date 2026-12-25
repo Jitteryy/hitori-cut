@@ -276,7 +276,8 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
       fill(begin); free = begin + put(line, 'next', 7, { on: tape });
       return;
     }
-    const won = fight.hits.length > 0, limit = Math.min(nearEnd(film, fight), finale), room = Math.min(limit - free - LEAST, limit - filmTime(film, fight.from) + 2);
+    // Whoever is only knocked down is still there.
+    const won = fight.hits.some(h => h.kill), limit = Math.min(nearEnd(film, fight), finale), room = Math.min(limit - free - LEAST, limit - filmTime(film, fight.from) + 2);
     const near = room > 1 ? teller.say([won ? 'before' : 'tense'], { room }) : null;
     fill(near ? limit - long(near) : limit);
     if (near) { put(near, 'near', 3, { on: fight.first }); free = limit; }
@@ -292,7 +293,7 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
       before = hit.at;
     });
     // A shooting that hits nobody is no reason to be silent.
-    const over = filmTime(film, Math.max(before, fight.last)), next = steps[i + 1], wild = fight.last - before > LEAD, soon = next?.fight && next.fight.hits.length > 0 && next.at - fight.last < 150;
+    const over = filmTime(film, Math.max(before, fight.last)), next = steps[i + 1], wild = fight.last - before > LEAD, soon = next?.fight && next.fight.hits.some(h => h.kill) && next.at - fight.last < 150;
     if (!won && over - free > LONG) fill(Math.min(over, finale));
     free = Math.max(free, won ? 0 : over + .3);
     const more = Math.min(next ? next.fight ? nearEnd(film, next.fight) : filmTime(film, next.at) : total - 8, finale) - free;

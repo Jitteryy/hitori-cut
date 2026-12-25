@@ -152,6 +152,15 @@ test('pictures that stay the same are found, a growing bar does not count as a c
 });
 
 /** Clips like those of the feed: a minute or two, kills from the first seconds on, one in several with a loading picture. */
+/** What he says between two moments of the recording. */
+const between = (material: Material, said: readonly (Line & { at: number; seconds: number })[], from: number, to: number) => { const film = filmOf(material); return said.filter(l => l.at >= filmTime(film, from) - .1 && l.at < filmTime(film, to) - .1).map(l => l.id.replace(/-\d+$/, '')); };
+const MANY = Array.from({ length: 40 }, (_, i) => i + 1);
+
+test('a fight that only knocks somebody down is not told as a kill', () => {
+  const kills = [106.4, 409.9, 567, 751.8], knock = 292, material = match(987, kills, { events: [...kills.map(k => event(k)), event(knock, 'knock')].sort((a, b) => a.result - b.result) }, { fired: [...kills, knock].flatMap(k => burst(k - .5)).sort((a, b) => a - b) }), wrong: string[] = []; let called = 0;
+  for (const seed of MANY) { const { said } = make(material, seed), words = between(material, said, knock - 12, knock + 9); called += Number(words.includes('knock')); wrong.push(...words.filter(w => ['before', 'quiet'].includes(w))); }
+  assert.deepEqual(wrong, []); assert.ok(called > 30, `${called} of 40 are called`);
+});
 const clips = (n: number, seed = 1): Material[] => Array.from({ length: n }, (_, i) => {
   const duration = 58 + (i * 37 + seed * 13) % 90, kills = Array.from({ length: 2 + (i + seed) % 5 }, (_, k) => 9 + (i * 3) % 6 + k * 11.3).filter(k => k < duration - 4), id = `clip${i}`;
   return { ...match(duration, [], { loot: [], events: kills.map((k, j) => ({ ...event(k), id: `${id}-${j}`, sourceId: id })) }), id, name: `${id}.mp4`, still: i % 4 === 2 ? [{ start: duration - 9, end: duration - 5 }] : [], fired: kills.flatMap(k => burst(k - .5)) };

@@ -406,3 +406,11 @@ test('a chain whose decoder hangs lets go of the button after a stop', async t =
   assert.deepEqual([w.runner.get().job, w.runner.get().chain, w.runner.get().notice], [null, null, 'Остановлено.']);
   void w.runner.make(CHOICE, 1); assert.ok(w.runner.get().job, 'the next press works'); w.runner.cancel(); t.mock.timers.tick(8001);
 });
+
+test('a night without a connection does not end a chain, a connection that never comes back does', async () => {
+  let lost = 5; const pauses: number[] = [], clips = plenty(), library = async () => { if (lost-- > 0) throw new TypeError('network'); return Object.keys(clips).map(id => clip(id)); };
+  const w = world(clips, { library, pause: async ms => { pauses.push(ms); } });
+  assert.equal(await w.runner.make(CHOICE, 2), true); assert.equal(w.runner.get().past.length, 2); assert.equal(pauses.length, 5); assert.ok(pauses.every((ms, i) => !i || ms >= pauses[i - 1]) && pauses[4] >= 5 * 60_000, pauses.join());
+  const dead = world(clips, { library: async () => { throw new TypeError('network'); }, pause: async ms => { pauses.push(ms); } }); pauses.length = 0;
+  assert.equal(await dead.runner.make(CHOICE, 0), false); assert.deepEqual([dead.runner.get().chain, dead.runner.get().problem!.kind], [null, 'offline']); assert.match(dead.runner.get().problem!.text, /поэтому остановил\. Лента не отвечает/); assert.ok(pauses.reduce((a, b) => a + b, 0) >= 45 * 60_000);
+});

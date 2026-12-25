@@ -118,6 +118,8 @@ const MOST = 75 * 60;
 const HEAVY = 20 * 60;
 /** So many failures in a row end a chain. */
 const GIVE_UP = 3;
+/** A router that starts anew or a source that refuses for a while must not end a night of work: so long a chain waits before every new try, almost an hour in all. */
+const AWAY = [30, 60, 120, 300, 600, 600, 600, 600].map(seconds => seconds * 1000);
 /** A cover that takes longer is not worth waiting for. */
 const DRAWING = 210_000;
 
@@ -473,10 +475,10 @@ export function createFilmRunner(deps: Deps) {
     ready = null; last = work; voices.clear();
     return work();
   }
-  /** Films one after another. One that failed is tried once more and then replaced by another; three failures in a row end it with their reason. */
+  /** Films one after another. One that failed is tried once more and then replaced by another; three failures in a row end it with their reason. Without a connection it waits longer and longer first. */
   async function several(choice: Choice, of: Count): Promise<boolean> {
     const controller = chained = new AbortController(), { signal } = controller, dark = deps.awake?.();
-    let made = 0, failed = 0;
+    let made = 0, failed = 0, lost = 0;
     const end = (patch: Partial<FilmState>) => { if (chained === controller) { chained = null; set({ chain: null, ...patch }); } };
     const count = () => `${made} видео`;
     set({ chain: { of, number: 1, made }, problem: null, notice: '' });
@@ -485,16 +487,16 @@ export function createFilmRunner(deps: Deps) {
         const good = failed === 1 && state.problem?.offers.includes('retry') && last ? await last() : await one(choice);
         if (signal.aborted) { made += Number(good); end({ notice: made ? `Остановлено. Готово: ${count()}.` : 'Остановлено.', problem: null }); return made > 0; }
         if (good) {
-          made++; failed = 0; set({ chain: { of, number: made + (!of || made < of ? 1 : 0), made } });
+          made++; failed = lost = 0; set({ chain: { of, number: made + (!of || made < of ? 1 : 0), made } });
           const film = state.film!;
           // Without a copy anywhere the next film would wipe this one out.
           if (!film.saved && !film.folder && (!of || made < of)) { end({ problem: { kind: 'room', text: `Дальше не собираю: готовое видео не сохранилось (${film.folderProblem ?? film.saveProblem}). Скачай его, потом выбери папку для готовых видео или освободи место в «Моих видео».`, offers: [] } }); return true; }
           continue;
         }
-        const why = state.problem;
+        const why = state.problem, away = why?.kind === 'offline' || why?.kind === 'download';
         if (why && ['busy', 'codec', 'music'].includes(why.kind)) { end({}); return made > 0; }
-        if (++failed >= GIVE_UP) { end({ problem: { kind: why?.kind ?? 'render', text: `Три раза подряд не вышло, поэтому остановил.${made ? ` Готово: ${count()}.` : ''} ${why?.text ?? ''}`.trim(), offers: [] } }); return made > 0; }
-        await (deps.pause ?? wait)(why?.kind === 'offline' || why?.kind === 'download' ? 30_000 : 2_000, signal);
+        if (away ? lost >= AWAY.length : ++failed >= GIVE_UP) { end({ problem: { kind: why?.kind ?? 'render', text: `${away ? 'Почти час ничего не скачивается' : 'Три раза подряд не вышло'}, поэтому остановил.${made ? ` Готово: ${count()}.` : ''} ${why?.text ?? ''}`.trim(), offers: [] } }); return made > 0; }
+        await (deps.pause ?? wait)(away ? AWAY[lost++] : 2_000, signal);
         if (signal.aborted) { end({ notice: made ? `Остановлено. Готово: ${count()}.` : 'Остановлено.', problem: null }); return made > 0; }
       }
       end({ notice: `Готово: ${count()}.` });

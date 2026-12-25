@@ -1102,7 +1102,9 @@ class Store:
                 return
             except ImportFailure as exc:
                 failure = exc
-                self._unlink(job)
+                with self.lock:
+                    self._unlink(job)
+                    job.pop('bytes', None)  # The next stream needs the whole room again.
                 if job['_cancel'].is_set() or self.stopped.is_set():
                     raise
                 remaining(deadline)

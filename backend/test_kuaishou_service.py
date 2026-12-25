@@ -836,6 +836,17 @@ class StoreTests(unittest.TestCase):
             release.set()
             self.store.queue.join()
 
+    def test_a_failed_stream_does_not_count_as_received(self):
+        seen, original = [], self.net.open
+        def attempt(*args):
+            seen.append(next(iter(self.store.jobs.values())).get('bytes'))
+            # The first stream breaks off, its file is deleted.
+            self.net.headers = {'Content-Type': 'video/mp4', 'Content-Length': str(len(MP4) + (len(seen) == 1))}
+            return original(*args)
+        self.net.open = attempt
+        self.assertEqual(self.ready()['state'], 'ready')
+        self.assertEqual(seen, [None, None])
+
     def test_free_space_is_counted_for_every_pending_job(self):
         entered, release = threading.Event(), threading.Event()
         def block(*args):

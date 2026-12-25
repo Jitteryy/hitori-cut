@@ -41,11 +41,11 @@ test('later, refused, fresh and approved are exclusive; undo touches only the re
   assert.deepEqual([approved.approved,approved.later],[[a],[b.id]]);
   assert.equal(moveReview(approved,a,'skipped'),approved);
 });
-test('imports and watched clips are remembered once, newest last, without media',()=>withStorage(store=>{
-  rememberWatched(a.id);rememberWatched(b.id);rememberWatched(a.id);
-  assert.deepEqual(watchedIds(),[b.id,a.id]);
+test('imports are remembered once, watched clips in their order, newest last, without media',()=>withStorage(store=>{
+  rememberWatched(a.id);rememberWatched(b.id);rememberWatched(b.id);rememberWatched(a.id);
+  assert.deepEqual(watchedIds(),[a.id,b.id,a.id]);
   assert.deepEqual(loadFeedback().rejected,[]);
-  assert.deepEqual([...store.values()],[JSON.stringify([b.id,a.id])]);
+  assert.deepEqual([...store.values()],[JSON.stringify([a.id,b.id,a.id])]);
   recordImported(a.url+'?from=share',a.title);recordImported(a.url,'Новое название');recordImported('https://v.kuaishou.com/x','');
   assert.deepEqual(loadReferences(),[{id:a.id,title:'Новое название'}]);
 }));

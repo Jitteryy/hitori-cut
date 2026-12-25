@@ -1,0 +1,11 @@
+// Which finger movements page the feed on a phone.
+import {chromium} from 'playwright-core';
+const base=process.argv[2],b=await chromium.launch({channel:'chrome',headless:true,args:['--mute-audio']}),c=await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:3,locale:'ru-RU'}),page=await c.newPage();
+await page.goto(base+'#kuaishou');await page.waitForFunction(()=>document.querySelector('.feed-slide:not([inert]) video')?.readyState>=2,null,{timeout:60000});await page.waitForTimeout(2000);
+const cdp=await c.newCDPSession(page),state=()=>page.evaluate(()=>{const r=document.querySelector('.feed-reel'),s=document.querySelector('.feed-slide:not([inert])');return {place:s?.getAttribute('aria-label'),top:Math.round(r.scrollTop),high:r.clientHeight,of:r.scrollHeight,page:Math.round(scrollY),doc:document.documentElement.scrollHeight,snap:getComputedStyle(r).scrollSnapType+' '+r.style.scrollSnapType};});
+console.log(JSON.stringify(await state()),await page.evaluate(()=>{const e=document.elementFromPoint(195,420);return e?.tagName+'.'+e?.className;}));
+async function drag(name,from,to,steps,pause,hold=0){const touch=(type,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:195,y}]});const seen=[];await touch('touchStart',from);for(let i=1;i<=steps;i++){await touch('touchMove',from+(to-from)*i/steps);await page.waitForTimeout(pause);}if(hold)await page.waitForTimeout(hold);seen.push((await state()).top);await touch('touchEnd');for(let i=0;i<6;i++){await page.waitForTimeout(150);seen.push((await state()).top);}await page.waitForTimeout(600);console.log(name,JSON.stringify(seen),JSON.stringify(await state()));}
+async function synth(name,dist,speed){await cdp.send('Input.synthesizeScrollGesture',{x:195,y:420,yDistance:dist,speed,gestureSourceType:'touch',preventFling:false});await page.waitForTimeout(1200);console.log(name,JSON.stringify(await state()));}
+await drag('flick 240 fast',420,180,8,12);await drag('flick 120 fast',400,280,5,12);await drag('slow 400',520,120,20,16,300);await drag('slow 240 and hold',420,180,12,16,300);
+await synth('synth 200 at 1500',-200,1500);await synth('synth 200 at 3000',-200,3000);await synth('synth 400 at 800',-400,800);await synth('back 300 at 2000',300,2000);
+await b.close();

@@ -2,7 +2,7 @@ import {useEffect,useEffectEvent,useMemo,useRef,useState,type CSSProperties,type
 import {fetchFacts,type Facts} from './auto/known';
 import {confirmed} from './auto/plan';
 import {loadFeedback,moveReview,rememberWatched,saveFeedback,undoSkip,type Candidate,type Feedback} from './discovery';
-import {bestClips,clipsIn,fetchLibrary,planFeed,seenClips,since,type Clip,type Library,type Slot} from './metro-feed';
+import {bestClips,clipsIn,fetchLibrary,lastLibrary,openingOf,planFeed,seenClips,since,type Clip,type Library,type Slot} from './metro-feed';
 import {ClipBar,ClipPlayer,useReel} from './ClipReel';
 import {ClipStrip} from './ClipStrip';
 import {timecode} from './ui/Monitor';
@@ -40,7 +40,8 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
   const [tab,setTab]=useState<Tab>('feed'),[places,setPlaces]=useState<Record<Tab,number>>({feed:0,top:0,later:0,skipped:0});
   const [feed,setFeed]=useState<Slot[]>([]),[shortOnly,setShortOnly]=useState(false);
   const [sound,setSound]=useState(storedSound),[playing,setPlaying]=useState(true);
-  const [broken,setBroken]=useState<ReadonlySet<string>>(new Set()),[stalled,setStalled]=useState(false);
+  const [broken,setBroken]=useState<ReadonlySet<string>>(new Set()),[stalled,setStalled]=useState(false),[attempt,setAttempt]=useState(0);
+  const [ready,setReady]=useState<ReadonlySet<string>>(new Set());
   const [undo,setUndo]=useState<{clip:Clip;message:string}|null>(null),[notice,setNotice]=useState(''),[failure,setFailure]=useState('');
   const [transfer,setTransfer]=useState<{message:string;canStop:boolean;progress?:number}|null>(null);
   const [seen]=useState(seenClips),failures=useRef(0),busy=useRef(false),selected=useRef<HTMLButtonElement>(null);
@@ -66,6 +67,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
     if(!open)return;
     const request=new AbortController(),timer=setTimeout(()=>request.abort(),20000);
     let next=0,disposed=false;
+    if(!library)void lastLibrary(request.signal).then(result=>{if(!disposed)setLibrary(old=>old??result);}).catch(()=>{/* The fresh one is on its way. */});
     void fetchLibrary(request.signal).then(result=>{
       if(disposed)return;
       setOffline(false);setLibrary(old=>old&&old.updated>=result.updated?old:result);
@@ -142,12 +144,20 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
     }catch(error){setFailure(error instanceof Error?error.message:String(error));}
     finally{busy.current=false;setTransfer(null);}
   }
-  function lose(clip:Clip){
-    // One dead link is skipped silently. Several in a row mean that the connection is gone.
-    if(++failures.current>=4||navigator.onLine===false){setStalled(true);return;}
+  function lose(clip:Clip,silent:boolean){
+    // One dead link is skipped silently. Several in a row mean that the connection is gone, and two are enough when no server even answers.
+    if((failures.current+=silent?2:1)>=4||navigator.onLine===false){setStalled(true);return;}
     setBroken(old=>new Set(old).add(clip.id));
   }
-  function retry(){failures.current=0;setStalled(false);setBroken(new Set());setRound(n=>n+1);}
+  function retry(){failures.current=0;setStalled(false);setAttempt(n=>n+1);setRound(n=>n+1);}
+  const again=useEffectEvent(retry);
+  // The connection comes back without anybody pressing a button.
+  useEffect(()=>{
+    if(!open||!stalled)return;
+    const timer=setInterval(()=>{if(navigator.onLine)again();},15000),online=()=>again();
+    window.addEventListener('online',online);
+    return ()=>{clearInterval(timer);window.removeEventListener('online',online);};
+  },[open,stalled]);
   function toggleSound(){
     setSound(!sound);
     try{localStorage.setItem(SOUND,sound?'off':'on');}catch{/* Session only. */}
@@ -183,9 +193,11 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
 
   function slide(slot:Slot,i:number){
     const {clip}=slot,now=i===place;
+    // The one after the next is fetched only when the next has enough: on a slow connection they would take it from each other.
+    const load=i<place+2||ready.has(slots[place+1].key);
     return <section className="feed-slide" key={slot.key} inert={!now} aria-label={now?`Ролик ${place+1}`:undefined}>
-      <div className="feed-view">{open?<ClipPlayer clip={clip} current={now} sound={sound} playing={playing&&!transfer&&!stalled} onPlaying={setPlaying} onMuted={()=>setSound(false)} onVideo={follow}
-        onStart={()=>{failures.current=0;setStarted(true);}} onBroken={()=>lose(clip)}/>:<div className="feed-frame" style={{'--ratio':clip.ratio} as CSSProperties}/>}</div>
+      <div className="feed-view">{open?<ClipPlayer key={attempt} clip={clip} take={slot.take} kills={killsOf(facts.get(clip.id))} load={load} current={now} sound={sound} playing={playing&&!transfer&&!stalled} onPlaying={setPlaying} onMuted={()=>setSound(false)} onVideo={follow}
+        onStart={()=>{failures.current=0;setStarted(true);}} onReady={()=>setReady(old=>old.has(slot.key)?old:new Set(old).add(slot.key))} onBroken={silent=>lose(clip,silent)}/>:<div className="feed-frame" style={{'--ratio':clip.ratio} as CSSProperties}/>}</div>
       <p className="feed-about" dir="auto"><b>{sight(clip)}</b>{clip.author&&<strong>{clip.author}</strong>} {clip.title}</p>
     </section>;
   }
@@ -209,8 +221,8 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
       {current&&clip?<>
         <div className="feed-reel" ref={reel} key={tab}>
           <div aria-hidden="true" style={{height:`${first*100}%`}}/>
-          {slots.slice(first,place+2).map((slot,i)=>slide(slot,first+i))}
-          <div aria-hidden="true" style={{height:`${Math.max(0,slots.length-place-2)*100}%`}}/>
+          {slots.slice(first,place+3).map((slot,i)=>slide(slot,first+i))}
+          <div aria-hidden="true" style={{height:`${Math.max(0,slots.length-place-3)*100}%`}}/>
         </div>
         <ClipBar clip={clip} video={video} kills={kills} playing={playing&&!transfer&&!stalled} sound={sound} full={full} onPlaying={setPlaying} onSound={toggleSound} onFull={toggleFull}>
           <div className="feed-pager" role="group" aria-label="Листать ролики">
@@ -222,7 +234,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
           <p role="status">{transfer.message}</p><progress aria-label="Загрузка ролика" value={transfer.progress} max={1}/>
           {transfer.canStop&&<div><button type="button" className="btn" onClick={onStop}>Остановить</button></div>}
         </div>:stalled&&<div className="feed-note">
-          <p role="alert">Видео не открываются. Похоже, нет связи с Kuaishou.</p><div><button type="button" className="btn" onClick={retry}><Glyph name="arrow-clockwise"/>Попробовать снова</button></div>
+          <p role="alert">Видео не открываются. Похоже, нет связи с Kuaishou. Пробую снова каждые 15 секунд.</p><div><button type="button" className="btn" onClick={()=>{setBroken(new Set());retry();}}><Glyph name="arrow-clockwise"/>Попробовать сейчас</button></div>
         </div>}
       </>:loading?<><div className="feed-slide feed-loading"><div className="feed-view"><div className="feed-frame" style={{'--ratio':2.1} as CSSProperties}/></div><span className="sr-only" role="status">Открываю ленту</span></div><div className="feed-bar"/></>:<div className="start feed-empty">
         <h2 role="status">{empty[0]}</h2>{empty[1]&&<p>{empty[1]}</p>}
@@ -257,7 +269,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
             {known&&<Fact name="Видео">{known.width}×{known.height}, {Math.round(known.fps)} к/с</Fact>}
             {clip.likeness>=.8&&<Fact name="Стиль">как в твоих монтажах</Fact>}
             <Fact name="Найден">{since(clip.added)}</Fact>
-            {current.again&&<Fact name="Повтор">уже был в ленте</Fact>}
+            {current.again&&<Fact name="Повтор">{openingOf(clip,current.take,kills)===openingOf(clip)?'уже был в ленте':'с другого места'}</Fact>}
           </dl>
         </section>}
         {clip&&<section className="feed-author">
@@ -271,8 +283,8 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
           <button type="button" className="icon-button" disabled={locked} title="Убрать из списка" aria-label={`Убрать из списка: ${item.title}`} onClick={()=>persist({...feedback,approved:feedback.approved.filter(c=>c.id!==item.id)})}><Glyph name="x" size={16}/></button>
         </li>)}</ul></details>}
       </div>
-      <p className="feed-search" data-state={offline?'offline':undefined}>{found??(offline?'Нет связи с лентой.':'Загружаю найденные ролики.')}{current&&tab==='feed'&&!fresh&&<><br/>Новые закончились, показываю лучшие ещё раз.</>}</p>
+      <p className="feed-search" data-state={offline?'offline':undefined}>{found??(offline?'Нет связи с лентой.':'Загружаю найденные ролики.')}{current&&tab==='feed'&&!fresh&&<><br/>Новые закончились. Пока ищу, показываю старые с других мест.</>}</p>
     </aside>
-    {(slots.length>0||loading)&&<ClipStrip slots={slots} place={place} name={tab==='feed'?'Дальше':tabs[tab]} note={loading?'':tab==='feed'?fresh>1?`${fresh-1} новых`:'повторы лучших':`${place+1} из ${slots.length}`} numbered={tab==='top'} go={started} kills={clip=>killsOf(facts.get(clip.id))?.length} disabled={locked} onPick={move}/>}
+    {(slots.length>0||loading)&&<ClipStrip slots={slots} place={place} name={tab==='feed'?'Дальше':tabs[tab]} note={loading?'':tab==='feed'?fresh>1?`${fresh-1} новых`:'повторы':`${place+1} из ${slots.length}`} numbered={tab==='top'} go={started} kills={clip=>killsOf(facts.get(clip.id))?.length} disabled={locked} onPick={move}/>}
   </section>;
 }

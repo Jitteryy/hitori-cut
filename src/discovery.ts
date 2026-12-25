@@ -54,12 +54,15 @@ export function recordImported(url:string,title=''):void{
   if(!id&&!text)return;
   try{const refs=loadReferences().filter(r=>id?r.id!==id:r.title!==text);refs.push({id,title:text});localStorage.setItem(IMPORTS,JSON.stringify(refs.slice(-500)));}catch{/* Never interrupt a successful import. */}
 }
-// Watching changes only what comes first on the next visit, never the votes.
-const WATCHED='hitori-cut:feed-seen:v1';
+// Watching changes only what comes first on the next visit, never the votes. The last one watched stands last, and
+// a clip watched again stands there again: so the feed knows how often it was shown.
+const WATCHED='hitori-cut:feed-seen:v1',VIEWS=3000;
 export function watchedIds():string[]{
   const rows=read(WATCHED);
-  return Array.isArray(rows)?rows.slice(-1500).filter(id=>typeof id==='string'&&videoId.test(id)):[];
+  return Array.isArray(rows)?rows.slice(-VIEWS).filter(id=>typeof id==='string'&&videoId.test(id)):[];
 }
 export function rememberWatched(id:string){
-  try{localStorage.setItem(WATCHED,JSON.stringify([...watchedIds().filter(x=>x!==id),id].slice(-1500)));}catch{/* Session-only browsing. */}
+  const past=watchedIds();
+  if(past.at(-1)===id)return;
+  try{localStorage.setItem(WATCHED,JSON.stringify([...past,id].slice(-VIEWS)));}catch{/* Session-only browsing. */}
 }

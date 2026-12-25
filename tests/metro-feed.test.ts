@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {moveReview,recordImported,undoSkip,type Feedback} from '../src/discovery';
-import {appeal,bestClips,clipsIn,fetchLibrary,learnTaste,parseLibrary,planFeed,rankClips,since,type Clip,type Slot} from '../src/metro-feed';
-const empty=():Feedback=>({approved:[],rejected:[]}),nobody=new Set<string>();
+import {moveReview,recordImported,rememberWatched,undoSkip,type Feedback} from '../src/discovery';
+import {appeal,bestClips,clipsIn,fetchLibrary,learnTaste,openingOf,otherServer,parseLibrary,planFeed,rankClips,seenClips,since,type Clip,type Slot} from '../src/metro-feed';
+import refused from '../src/metro-refused.json';
+const empty=():Feedback=>({approved:[],rejected:[]}),nobody=new Map<string,number>();
 const id=(n:number)=>`3x${String(n).padStart(13,'0')}`;
 const RED=[1,0,0],GREEN=[0,1,0];
 function clip(n:number,fields:Partial<Clip>={}):Clip{
@@ -26,6 +27,11 @@ test('foreign links, broken entries and an old format never reach the feed',()=>
   const [odd]=parseLibrary(library([item(1,{m:[-1,99,'x',3],v:'<bad>',x:900,s:400,z:'big',t:5,a:{}})])).clips;
   assert.deepEqual([odd.moments,odd.style,odd.ratio,odd.clarity,odd.size,odd.title,odd.author],[[3],[],16/9,0,.5,'Metro Royale',undefined]);
   for(const value of [null,[],{},{...library([]),version:1},{...library([]),updated:0},{...library([]),items:{}}])assert.throws(()=>parseLibrary(value),/автопоиска/);
+});
+test('a clip taken out by hand stays out, even when an old list still has it',()=>{
+  const [first]=Object.keys(refused);
+  assert.match(first,/^3x[a-z0-9]{13}$/);
+  assert.deepEqual(ids(parseLibrary(library([item(1,{id:first}),item(2)])).clips),[id(2)]);
 });
 test('the library is requested without cookies or a referrer and an error is not an empty feed',async t=>{
   const seen:RequestInit[]=[];let status=200;
@@ -75,7 +81,7 @@ test('refusing a clip puts another one in its place and leaves watched clips whe
   assert.ok(ids(planFeed(feed.slice(0,4),clips,undone,nobody)).includes(refused.id));
 });
 test('unseen clips come first, then the best ones repeat openly and the feed never ends',()=>{
-  const clips=Array.from({length:9},(_,i)=>clip(i)),seen=new Set(clips.slice(0,7).map(c=>c.id));
+  const clips=Array.from({length:9},(_,i)=>clip(i)),seen=new Map(clips.slice(0,7).map(c=>[c.id,1]));
   let feed=planFeed([],clips,empty(),seen);
   assert.deepEqual(new Set(ids(feed.slice(0,2))),new Set([id(7),id(8)]));
   assert.ok(feed.slice(0,2).every(slot=>!slot.again));assert.ok(feed.slice(2).every(slot=>slot.again));
@@ -85,8 +91,35 @@ test('unseen clips come first, then the best ones repeat openly and the feed nev
     if(shown)assert.notEqual(feed[shown].clip.id,feed[shown-1].clip.id);
   }
   assert.equal(new Set(feed.map(slot=>slot.key)).size,feed.length);
-  assert.ok(planFeed([],[clip(1)],empty(),new Set([id(1)])).length>5);
+  assert.ok(planFeed([],[clip(1)],empty(),new Map([[id(1),1]])).length>5);
   assert.deepEqual(planFeed([],[],empty(),nobody),[]);
+});
+test('a repeat is always the clip shown longest ago and tells how often it was shown',()=>{
+  const clips=Array.from({length:25},(_,i)=>clip(i));let feed=planFeed([],clips,empty(),nobody);
+  for(let shown=0;shown<120;shown++)if(feed.length-shown<6)feed=planFeed(feed,clips,empty(),nobody);
+  const order=ids(feed);
+  for(let i=25;i<order.length;i++){assert.equal(order.lastIndexOf(order[i],i-1),i-25);assert.deepEqual([feed[i].again,feed[i].take],[true,Math.floor(i/25)]);}
+  // The next visit goes on where this one ended and does not begin with the same favourites.
+  const store=new Map<string,string>();
+  Object.defineProperty(globalThis,'localStorage',{value:{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v)},configurable:true});
+  try{
+    // Every clip is reported twice: after a second and when it is left.
+    for(const watched of order.slice(0,40)){rememberWatched(watched);rememberWatched(watched);}
+    const next=planFeed([],clips,empty(),seenClips());
+    assert.deepEqual(ids(next.slice(0,12)),order.slice(40,52));assert.deepEqual(next.slice(0,12).map(slot=>slot.take),feed.slice(40,52).map(slot=>slot.take));
+  }finally{Reflect.deleteProperty(globalThis,'localStorage');}
+});
+test('a repeat opens at another fight, a new clip where the cheat is first seen',()=>{
+  const long=clip(1,{duration:120,moments:[8,20,24,60,118]});
+  assert.deepEqual([0,1,2,3].map(take=>openingOf(long,take)),[6.5,18.5,58.5,6.5]);
+  assert.deepEqual([0,1,2,3,4].map(take=>openingOf(long,take,[9,33,50,117])),[6.5,30,47,114,6.5]);
+  assert.deepEqual([0,1,7].map(take=>openingOf(clip(2,{duration:12,moments:[1,5]}),take)),[0,0,0]);
+  assert.equal(openingOf(clip(3,{moments:[]}),4),0);
+});
+test('the second server has the same path and other addresses have none',()=>{
+  assert.equal(otherServer('https://txmov2.a.kwimgs.com/upic/1.mp4'),'https://tymov2.a.kwimgs.com/upic/1.mp4');
+  assert.equal(otherServer('https://tymov2.a.kwimgs.com/upic/1.mp4'),'https://txmov2.a.kwimgs.com/upic/1.mp4');
+  assert.equal(otherServer('https://v1.kwaicdn.com/upic/1.mp4'),'');
 });
 test('new finds appear right after the current clip without moving it',()=>{
   const old=[clip(1),clip(2)],feed=planFeed([],old,empty(),nobody);

@@ -27,7 +27,8 @@ from urllib.parse import parse_qs, quote, urljoin, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HTML_LIMIT = 6 * 1024 * 1024
-JSON_PARSE_BUDGET = 2 * 1024 * 1024
+# The scripts of the largest page, and the JSON inside their strings twice: for the main photo and for its streams.
+JSON_PARSE_BUDGET = 3 * HTML_LIMIT
 MEDIA_LIMIT = 250 * 1024 * 1024
 CACHE_LIMIT = 600 * 1024 * 1024
 TTL = 600
@@ -167,7 +168,30 @@ def public_addresses(host):
         raise ImportFailure('Не удалось безопасно определить публичный адрес сервера.') from None
 
 
+class Cancel(threading.Event):
+    """The stop of one import. It also cuts the connection that the import is waiting for."""
+    conn = None
+
+    def cut(self, conn):
+        self.conn = conn
+        if self.is_set():
+            conn._expire()
+
+    def set(self):
+        super().set()
+        if self.conn is not None:
+            self.conn._expire()
+
+
+class Deadline(float):
+    """A moment of time.monotonic(). For a cancelled import it has already come."""
+    cancel = None
+
+
 def remaining(deadline):
+    cancel = getattr(deadline, 'cancel', None)
+    if cancel is not None and cancel.is_set():
+        raise ImportFailure('Импорт отменён.')
     value = deadline - time.monotonic()
     if value <= 0:
         raise ImportFailure('Истёк срок сетевого запроса к источнику видео.')
@@ -466,6 +490,8 @@ class Network:
                 try:
                     conn = PinnedHTTPSConnection(parts.hostname, address, remaining(deadline))
                     conn.deadline = deadline
+                    if isinstance(getattr(deadline, 'cancel', None), Cancel):
+                        deadline.cancel.cut(conn)
                     target = parts.path or '/'
                     if parts.query:
                         target += '?' + parts.query
@@ -690,7 +716,7 @@ def primary_media_scopes(roots, json_budget):
     resolved = set()
     rendition_budget = [100000]
     scopes = []
-    blocked = False
+    blocked = unread = False
     visited = 0
     while stack:
         item, named_photo, cache = stack.pop()
@@ -745,6 +771,10 @@ def primary_media_scopes(roots, json_budget):
                     stack.append((json.loads(item), named_photo, cache))
                 except (ValueError, RecursionError):
                     pass
+            else:
+                unread = unread or '.mp4' in item
+    if unread and not scopes:
+        raise ImportFailure('Слишком сложная страница видео.')
     if len(scopes) > 1:
         identities = [identity for identity, _ in scopes]
         if any(identity is None for identity in identities) or len(set(identities)) != 1:
@@ -958,7 +988,7 @@ class Store:
             job = {'id': job_id, 'state': 'queued', 'progress': 0,
                    'message': 'Ожидание импорта', 'expiresAt': int((now + TTL) * 1000),
                    'watermark': 'unverified-source', '_url': url, '_expires': now + TTL,
-                   '_cancel': threading.Event()}
+                   '_cancel': Cancel()}
             self.jobs[job_id] = job
             self.admissions.append((now, digest))
             self.queue.put_nowait(job_id)
@@ -1050,10 +1080,12 @@ class Store:
             conn.close()
 
     def _process(self, job):
-        deadline = time.monotonic() + WALL_TIME
+        deadline = Deadline(time.monotonic() + WALL_TIME)
+        deadline.cancel = job['_cancel']
         self._update(job, state='resolving', progress=.02, message='Поиск публичного видео')
         title, streams = parse_page(self.network.page(job['_url'], deadline))
-        deadline = time.monotonic() + MEDIA_FETCH_TIME
+        deadline = Deadline(time.monotonic() + MEDIA_FETCH_TIME)
+        deadline.cancel = job['_cancel']
         self._update(job, state='downloading', progress=.1, message='Загрузка лучшего доступного потока', title=title)
         failure = None
         # A failed top rendition can fall back to another actual offered source; never mutate a URL.
@@ -1072,7 +1104,9 @@ class Store:
                 return
             except ImportFailure as exc:
                 failure = exc
-                self._unlink(job)
+                with self.lock:
+                    self._unlink(job)
+                    job.pop('bytes', None)  # The next stream needs the whole room again.
                 if job['_cancel'].is_set() or self.stopped.is_set():
                     raise
                 remaining(deadline)

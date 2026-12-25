@@ -101,8 +101,10 @@ const LEAN = .17;
 /** Sets two or three lines into a box: the last one is the loudest. The letters are narrowed before they are made smaller. */
 export function setWords(ctx: Context, lines: readonly string[], width: number, height: number, loud = 1.22): Block {
   ctx.save(); ctx.font = font(100); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'center';
-  const seen = ctx.measureText('Н').actualBoundingBoxAscent, cap = (seen > 40 && seen < 100 ? seen : 71) / 100, wide = lines.map(line => ctx.measureText(line).width / 100); ctx.restore();
-  const gap = .24, shares = lines.map((_, i) => i === lines.length - 1 ? loud : 1), sum = shares.reduce((a, b) => a + b, 0) + gap * (lines.length - 1);
+  const seen = ctx.measureText('Н').actualBoundingBoxAscent, cap = (seen > 40 && seen < 100 ? seen : 71) / 100, sizes = lines.map(line => ctx.measureText(line)), wide = sizes.map(s => s.width / 100); ctx.restore();
+  // How far a line reaches above its letters, for the dots of Ё and Й, and below them. A round letter is no reason to move anything.
+  const high = sizes.map(s => { const up = s.actualBoundingBoxAscent / 100 / cap - 1; return up > .1 ? Math.min(.5, up) : 0; }), low = sizes.map(s => clamp(s.actualBoundingBoxDescent / 100 / cap || 0, 0, .4));
+  const gap = .24, shares = lines.map((_, i) => i === lines.length - 1 ? loud : 1), above = lines.map((_, i) => !i ? high[0] * shares[0] : high[i] ? Math.max(gap, high[i] * shares[i] + low[i - 1] * shares[i - 1] + .1) : gap), sum = [...shares, ...above].reduce((a, b) => a + b, 0);
   const rows = lines.map((text, i): Row => {
     let tall = height * shares[i] / sum, size = tall / cap, room = width - tall * LEAN - size * .12, narrow = clamp(room / (wide[i] * size), .6, .9);
     if (wide[i] * size * narrow > room) { size = room / (wide[i] * narrow); tall = size * cap; }
@@ -110,8 +112,8 @@ export function setWords(ctx: Context, lines: readonly string[], width: number, 
   });
   // A short first line may not be louder than the last one.
   const last = rows[rows.length - 1].tall; for (const row of rows) if (row.tall > last * 1.04) { const k = last * 1.04 / row.tall; row.tall *= k; row.size *= k; row.width *= k; }
-  const space = gap * height / sum, all = rows.reduce((a, r) => a + r.tall, 0) + space * (rows.length - 1); let y = -all / 2;
-  for (const row of rows) { row.y = y + row.tall; y += row.tall + space; }
+  const spaces = above.map(a => a * height / sum), all = rows.reduce((a, r) => a + r.tall, 0) + spaces.reduce((a, b) => a + b, 0); let y = -all / 2;
+  rows.forEach((row, i) => { row.y = y += spaces[i] + row.tall; });
   return { rows, width: Math.max(...rows.map(r => r.width + r.tall * LEAN)), height: all, cap };
 }
 /** The words of the cover with the paint behind them. `ctx` is already moved to the middle of the block and turned. `spare` is an empty sheet of the size of the cover. */

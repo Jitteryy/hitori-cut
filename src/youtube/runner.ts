@@ -643,6 +643,7 @@ export function createFilmRunner(deps: Deps) {
         const old = state.film.cover;
         change({ cover: { blob: cover, url: deps.url(cover) }, spare, covers: film.covers + 1, drawing: false, coverProblem: undefined }); if (old) deps.revoke(old.url);
         await deps.keepCover?.(film.id, cover).catch(() => {});
+        list(films().map(p => p.id === film.id ? { ...p, covers: film.covers + 1 } : p));
         return true;
       } catch (error) { change({ drawing: false, coverProblem: messageOf(error) }); return false; }
     },

@@ -6,7 +6,7 @@ const notes = new Map<string, string>();
 const page: SiteStore = {
   getItem: key => notes.get(key) ?? null,
   setItem(key, value) { notes.set(key, value); throw new DOMException('This browser lets the site save nothing.', 'SecurityError'); },
-  removeItem: key => { notes.delete(key); },
+  removeItem(key) { notes.delete(key); },
 };
 /**
  * For default parameters: they are worked out before the `try` of their function, so `localStorage` itself must not stand there. A browser can forbid

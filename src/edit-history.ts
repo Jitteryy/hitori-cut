@@ -37,6 +37,12 @@ export function joinSources<T extends {id:string}>(before:readonly T[],next:read
   return [...segments.filter(clip=>next.some(source=>source.id===clip.sourceId)),...next.filter(source=>!known(source.id)).flatMap(come)];
 }
 
+/** A montage without one recording. When no piece of the others is left they show whole: an empty track can be neither edited nor saved. */
+export function withoutSource(segments:readonly Segment[],id:string,cut:boolean):{segments:Segment[];videoCuts:boolean}{
+  const left=segments.filter(clip=>clip.sourceId!==id);
+  return {segments:left,videoCuts:cut&&left.length>0};
+}
+
 /** Move a recording with all its retained fragments, never reconstruct removed footage. */
 export function reorderSources<T extends {id:string}>(sources:readonly T[],segments:readonly Segment[],index:number,delta:-1|1){
   const next=index+delta;

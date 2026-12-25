@@ -9,8 +9,8 @@ import { suggestAccents, tidyWords } from './captions';
 import { createLoudness } from './gunfire';
 import { BUILT_IN_PHRASES, isBuiltIn, MAX_PHRASES, shortPhrase } from './titles';
 import { DEFAULT_LOOK } from './plan';
-import { DEFAULT_INVITE, DEFAULT_POST, FIRST_POST, MAX_POST, readInvite, type Invite } from './invite';
-import { isPack, openVoicePack, sameWords } from './voice-pack';
+import { DEFAULT_INVITE, DEFAULT_POST, MAX_POST, OLD_POSTS, readInvite, type Invite } from './invite';
+import { apart, isPack, openVoicePack, sameWords } from './voice-pack';
 
 /** The words belong to one exact recording: the sound ID is a hash of the file. */
 export type VoiceKit = { soundId: string; name: string; duration: number; /** Average level of the speech, in decibels. */ level: number; words: SubtitleWord[]; /** It stays in the list and takes no turns. */ off?: true };
@@ -39,11 +39,6 @@ export const EMPTY_KIT: Kit = { voices: [], tunes: [], music: AUTO, shots: AUTO,
 const between = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 const soundId = (value: unknown): value is string => typeof value === 'string' && /^sound-[a-f0-9]{64}$/.test(value);
 const label = (value: unknown) => typeof value === 'string' ? value.trim().slice(0, 160) : '';
-/** An earlier version could move a very short word into the one before it, and then the whole narration was gone after a restart. */
-function apart(words: unknown): unknown {
-  let end = 0;
-  return Array.isArray(words) ? words.map(w => { const next = w && w.start < end && w.end > end ? { ...w, start: end } : w; end = next?.end ?? end; return next; }) : words;
-}
 /** A corrected word stays between its neighbours, also where they leave it hardly any room. */
 export function changedWord(words: readonly SubtitleWord[], at: number, patch: Partial<SubtitleWord>, duration: number): SubtitleWord[] {
   const low = words[at - 1]?.end ?? 0, high = words[at + 1]?.start ?? duration, least = Math.min(.04, high - low), next = { ...words[at], ...patch };
@@ -82,7 +77,7 @@ export function readKit(store: KitStore | undefined = siteStore()): Kit {
     frame: raw.frame === 'fill' || raw.frame === 'whole' ? raw.frame : 'auto',
     effects: raw.effects !== false, phrases: phrases.length && !isBuiltIn(phrases) ? phrases : [...BUILT_IN_PHRASES],
     look: between(raw.look, MIN_LOOK, MAX_LOOK) ? raw.look : EMPTY_KIT.look,
-    counter: raw.counter !== false, invite: readInvite(raw.invite), post: typeof raw.post === 'string' && raw.post.trim() && raw.post !== FIRST_POST ? raw.post.slice(0, MAX_POST) : DEFAULT_POST,
+    counter: raw.counter !== false, invite: readInvite(raw.invite), post: typeof raw.post === 'string' && raw.post.trim() && !OLD_POSTS.includes(raw.post) ? raw.post.slice(0, MAX_POST) : DEFAULT_POST,
   };
 }
 export function writeKit(kit: Kit, store: KitStore | undefined = siteStore()): void {

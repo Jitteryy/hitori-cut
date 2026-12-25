@@ -194,6 +194,13 @@ test('noise alone is refused, and a guess is made only when the person asks for 
   assert.equal(await mixed.runner.edit([{file:file('mine')}]),false);assert.equal(mixed.runner.get().problem?.offer,'sound');assert.match(mixed.runner.get().problem!.text,/Киллов здесь мало: 1 момент/);
   assert.equal(await noise.runner.edit([{file:file('quiet')}]),false);assert.equal(noise.runner.get().problem?.offer,undefined);assert.equal(await noise.runner.draft(),false,'nothing to build from');
 });
+const LOST='Не загрузилась часть сайта. Обнови страницу.',lost=async()=>{throw new ScanProblem('browser',undefined,LOST);};
+test('without the look for foreign names no reel is built, and nothing is held against the clip',async()=>{
+  const w=world({good:scan(RICH)},{inspect:lost}),told=()=>{const {problem,reel}=w.runner.get();assert.equal(reel,null);return [problem?.kind,problem?.text];};
+  assert.equal(await w.runner.auto(),false);assert.deepEqual(told(),['codec',LOST]);assert.deepEqual(w.memory().unsuitable,[]);
+  assert.equal(await w.runner.edit([{file:file('good')}]),false);assert.deepEqual(told(),['codec',LOST]);
+  assert.ok(!w.log.includes('render'),w.log.join());
+});
 test('with nothing new in the feed the used clips give another edit, but only on request',async()=>{
   const w=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50])});
   await w.runner.auto();await w.runner.auto();const before=w.memory().reels.map(r=>r.signature);
@@ -217,6 +224,14 @@ test('used clips whose files are gone do not stand in the way of the others',asy
   // Without a connection nothing is held against the clips.
   const offline=world(scans,{download:async()=>{throw new TypeError('network');}});offline.runner.markUsed(ids.map(i=>'https://www.kuaishou.com/short-video/'+i).join(' '));
   assert.equal(await offline.runner.again(),false);assert.deepEqual(offline.memory().unsuitable,[]);
+});
+test('a part of the site that did not load ends the search among used clips at the first of them',async()=>{
+  const scans=spread(7),marks=Object.keys(scans).map(i=>'https://www.kuaishou.com/short-video/'+i).join(' ');
+  for(const change of [{scan:lost},{inspect:lost}] as Partial<Deps>[]){
+    const w=world(scans,change);w.runner.markUsed(marks);
+    assert.equal(await w.runner.again(),false);assert.deepEqual([w.runner.get().problem?.kind,w.runner.get().problem?.text],['codec',LOST]);
+    assert.equal(w.log.filter(l=>l.startsWith('download')).length,1,w.log.join());assert.deepEqual(w.memory().unsuitable,[]);
+  }
 });
 test('of the used clips of one author every one gets its turn, not only the best three',async()=>{
   const scans=spread(6),ids=Object.keys(scans),w=world(scans,{library:async()=>ids.map((id,i)=>clip(id,{author:'один',clarity:1-i*.02}))});

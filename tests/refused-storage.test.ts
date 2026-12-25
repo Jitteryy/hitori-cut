@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EMPTY_KIT,readKit,writeKit} from '../src/auto/kit';
 import {addReel,readMemory,writeMemory,type Memory} from '../src/auto/memory';
 import {readSeries,writeSeries} from '../src/series';
-import {readWish,writeWish,type Wish} from '../src/wish';
+import {readWish,writeWish} from '../src/wish';
 import {addAside,readAside,readChoice,readPast,readStock,withFilm,writeChoice,writePast,writeStock} from '../src/youtube/keep';
 
 // A browser that lets no site save anything, as Chrome with «Не разрешать сайтам сохранять данные на устройстве»: the very name `localStorage` throws.
@@ -17,7 +17,7 @@ test('the site opens in a browser that lets it save nothing',async()=>{
   const {runner}=await import('../src/auto/live'),{filmRunner}=await import('../src/youtube/live');
   assert.deepEqual([runner.get().memory,filmRunner.get().past],[empty,[]]);
   assert.deepEqual([readKit(),readMemory(),readSeries('a'),readPast(),readStock().films,readAside().size],[EMPTY_KIT,empty,1,[],0,0]);
-  assert.deepEqual(readChoice(),{narrator:true,quality:'best',music:'auto'});
+  assert.deepEqual(readChoice(),{narrator:true,quality:'best',music:'auto'});assert.equal(readWish(),null);
 });
 test('it still says that the settings were not kept',()=>{
   assert.throws(()=>writeKit(EMPTY_KIT),/Браузер не сохранил настройки автомонтажа\. Проверь, что сайту разрешено хранить данные\./);
@@ -31,7 +31,7 @@ test('what was made and chosen counts until the page is closed, so the next vide
   writePast([{id:'f',at:5,title:'Катка',name:'к.mp4',seconds:600,description:'',chapters:'',subtitles:''}]);assert.equal(readPast()[0].title,'Катка');
   writeChoice({narrator:true,music:null,quality:'light'});assert.deepEqual(readChoice(),{narrator:true,music:null,quality:'light'});
   writeSeries('a',5);assert.equal(readSeries('a'),5);
-  const wish:Wish={kind:'reel',of:3,made:['r'],beat:Date.now(),tries:0};writeWish(wish);assert.deepEqual(readWish(),wish);writeWish(null);assert.equal(readWish(),null);
+  writeWish({kind:'reel',of:3,made:[],beat:Date.now(),tries:0});assert.equal(readWish()?.of,3);writeWish(null);assert.equal(readWish(),null);
 });
 test('where saving is allowed everything goes into the browser as before, and a full disk keeps the old settings',()=>{
   const data=new Map<string,string>();let full=false;

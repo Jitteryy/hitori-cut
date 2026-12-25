@@ -46,9 +46,9 @@ const abortError = () => new DOMException('Разбор остановлен.', 
 export const canScan = (): boolean => ![typeof VideoDecoder, typeof OffscreenCanvas, typeof Worker].includes('undefined');
 /** Seconds until a script that did not come is asked for again. */
 const AGAIN = [3, 10];
-/** Runs in its own thread, so the page stays quick; stopping kills the thread at once. A connection lost for a moment does not end a series of videos: the thread is begun again. */
-export async function scanVideo(file: File, id: string, signal: AbortSignal, onProgress: (progress: number) => void): Promise<Scan> {
-  for (let time = 0; ; time++) try { return await scanOnce(file, id, signal, onProgress); } catch (error) {
+/** A connection lost for a moment does not end a series of videos: a thread that did not come is begun again. */
+async function begun<T>(signal: AbortSignal, once: () => Promise<T>): Promise<T> {
+  for (let time = 0; ; time++) try { return await once(); } catch (error) {
     if (!(error instanceof ScanProblem) || error.message !== NOT_LOADED || time >= AGAIN.length) throw error;
     await new Promise<void>((resolve, reject) => {
       const stop = () => { clearTimeout(timer); reject(abortError()); }, timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, AGAIN[time] * 1000);
@@ -56,6 +56,8 @@ export async function scanVideo(file: File, id: string, signal: AbortSignal, onP
     });
   }
 }
+/** Runs in its own thread, so the page stays quick; stopping kills the thread at once. */
+export const scanVideo = (file: File, id: string, signal: AbortSignal, onProgress: (progress: number) => void): Promise<Scan> => begun(signal, () => scanOnce(file, id, signal, onProgress));
 function scanOnce(file: File, id: string, signal: AbortSignal, onProgress: (progress: number) => void): Promise<Scan> {
   if (signal.aborted) return Promise.reject(abortError());
   if (!canScan()) return Promise.reject(new ScanProblem('browser'));
@@ -81,19 +83,20 @@ function scanOnce(file: File, id: string, signal: AbortSignal, onProgress: (prog
   });
 }
 
-/** What somebody laid over these pieces: in the middle that a phone shows, or over the whole width. Never an error: a recording that cannot be looked at closely counts as clean. */
-export function inspectPieces(file: File, pieces: readonly Range[], signal: AbortSignal, wide = false): Promise<Names> {
+/** What somebody laid over these pieces: in the middle that a phone shows, or over the whole width. A recording that cannot be looked at closely counts as clean. Only a look that never began is an error: it knows nothing, and somebody's name would be shown. */
+export const inspectPieces = (file: File, pieces: readonly Range[], signal: AbortSignal, wide = false): Promise<Names> => begun(signal, () => inspectOnce(file, pieces, signal, wide));
+function inspectOnce(file: File, pieces: readonly Range[], signal: AbortSignal, wide: boolean): Promise<Names> {
   if (signal.aborted) return Promise.reject(abortError());
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./names.worker.ts', import.meta.url), { type: 'module' });
     const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
     const stop = () => finish(() => reject(abortError()));
-    const unknown = (why: string) => { console.warn('Проверка надписей:', why); finish(() => resolve(CLEAN)); };
+    let timer: ReturnType<typeof setTimeout>, heard = false;
+    const unknown = (why: string) => { console.warn('Проверка надписей:', why); finish(() => heard ? resolve(CLEAN) : reject(new ScanProblem('browser', undefined, NOT_LOADED))); };
     // Beside other work it takes longer. Only a thread that says nothing is given up, or somebody's name would stay in the video on a slow computer.
-    let timer: ReturnType<typeof setTimeout>;
-    const watch = () => { clearTimeout(timer); timer = setTimeout(() => unknown('нет ответа'), 30_000); };
+    const watch = () => { clearTimeout(timer); timer = setTimeout(() => unknown('нет ответа'), heard ? 30_000 : 45_000); };
     signal.addEventListener('abort', stop, { once: true });
-    worker.onmessage = ({ data: { names, problem } }: MessageEvent<NamesMessage>) => { if (names) finish(() => resolve(names)); else if (problem !== undefined) unknown(problem); else watch(); };
+    worker.onmessage = ({ data: { names, problem } }: MessageEvent<NamesMessage>) => { heard = true; if (names) finish(() => resolve(names)); else if (problem !== undefined) unknown(problem); else watch(); };
     worker.onerror = event => unknown(event.message);
     watch();
     worker.postMessage({ file, pieces, wide });

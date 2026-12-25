@@ -359,6 +359,10 @@ test('one broken connection of six does not ruin the file',async()=>{
     // All helpers have given up long ago, then the way is free again. The first connection alone would need more than four seconds.
     const free=Date.now()+300;serve((from,to)=>Date.now()<free?broken():good(from,to));
     assert.deepEqual(await read(first(total,2,8)),data);assert.ok(Date.now()-free<2000);
+    // One odd answer among good parts does not end them.
+    for(const odd of [1,3]){let n=0;serve((from,to)=>++n===odd?new Response(data,{status:200}):good(from,to));assert.deepEqual(await read(first(60,5,8)),data);}
+    // «Too many requests» is asked again once, not six times.
+    serve(()=>new Response(null,{status:429}));await assert.rejects(read(first(300,300,0)),/не отдал файл целиком/);assert.ok(asked<=6);
     // A server that knows no parts is asked for them only once, and its broken connection is the network.
     serve(()=>new Response(data,{status:200}));assert.deepEqual(await read(first(total,10,8)),data);assert.ok(asked<=3);
     serve(()=>new Response(data,{status:200}));await assert.rejects(read(first(300,300,0)),TypeError);
@@ -400,6 +404,19 @@ test('a long file may take more than five minutes as long as it keeps coming',as
     }}),{headers:{'Content-Length':String(bytes.length)}});
     assert.equal((await downloadClip(clip,new AbortController().signal,()=>{})).size,bytes.length);
   }finally{globalThis.fetch=original;}
+});
+test('the internet that goes away in the middle of a clip is not taken for a clip that stands still',async context=>{
+  const original=globalThis.fetch,settle=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
+  let calls=0,error:unknown;context.mock.timers.enable({apis:['setTimeout','setInterval']});
+  try{
+    globalThis.fetch=async()=>{
+      if(calls++)throw new TypeError('Failed to fetch');
+      return new Response(new ReadableStream({start(stream){stream.enqueue(new Uint8Array(8));},pull(stream){stream.error(new TypeError('network error'));}}),{headers:{'Content-Length':'24'}});
+    };
+    void downloadClip(clip,new AbortController().signal,()=>{}).catch(reason=>{error=reason;});
+    for(let ms=0;ms<16_000&&!error;ms+=250){await settle();context.mock.timers.tick(250);}
+    await settle();assert.ok(error instanceof TypeError,String(error));assert.ok(calls>5,'it was tried again');
+  }finally{globalThis.fetch=original;context.mock.timers.reset();}
 });
 test('a damaged or missing public copy is reported instead of being imported',async()=>{
   const original=globalThis.fetch,restore=fakeVideoElement(21);

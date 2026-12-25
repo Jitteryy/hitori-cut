@@ -1,3 +1,4 @@
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -67,7 +68,7 @@ class MatchTests(unittest.TestCase):
 
     def test_time_and_failures_leave_work_for_the_next_round(self):
         def broken(*_):
-            raise OSError()
+            struct.unpack('>I', b'')
         cards = [long_card(1), long_card(2)]
         self.assertEqual(go(cards, ALWAYS, seconds=-1)[1]['whole'], cards)
         _, state = go(cards, broken)

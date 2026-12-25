@@ -6,11 +6,9 @@ Nothing is downloaded in full. The rule of the short clips holds here as well an
 needs the cheat all the way, a wide picture and the game itself instead of menus and loading pictures.
 """
 from concurrent.futures import ThreadPoolExecutor
-import http.client
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import time
 
@@ -99,7 +97,7 @@ def build(matches, state, judge, now, seconds, sheets=None, read=load, weight=we
                 if sheets:
                     sheet(Path(sheets) / f"{card['id']}.jpg", *seen)
             return 'done', evidence
-        except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError):
+        except m.BROKEN:
             return 'failed', None
     left, looked, found = [], 0, 0
     with ThreadPoolExecutor(WORKERS) as workers:

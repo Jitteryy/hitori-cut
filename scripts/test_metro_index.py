@@ -1,5 +1,6 @@
 import json
 import random
+import struct
 import subprocess
 import sys
 import tempfile
@@ -118,6 +119,12 @@ class LibraryTests(unittest.TestCase):
             library, state = run([card(1)] if not attempt else [], library, state, broken)
             self.assertEqual(len(state['backlog']), attempt < 2)
         self.assertEqual((state['checked'], state['retries']), ([card(1)['id'][2:]], {}))
+
+    def test_one_file_with_a_broken_index_does_not_end_the_round(self):
+        def load(c, *more):
+            return clip(90) if c['id'] == card(1)['id'] else struct.unpack('>I', b'')
+        library, state = run([card(1), card(2)], load=load)
+        self.assertEqual(([item['id'] for item in library['items']], [c['id'] for c in state['backlog']]), ([card(1)['id']], [card(2)['id']]))
 
     def test_unfinished_work_moves_to_the_next_round(self):
         _, state = run([card(1), card(2)], seconds=0)

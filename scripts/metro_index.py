@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import random
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,8 @@ TOKEN = re.compile('3x[a-z0-9]{13}')
 # Clips a person took out for good, with the reason. The site leaves them out as well, whatever the published list says.
 REFUSED = frozenset(json.loads((ROOT / 'src/metro-refused.json').read_text(encoding='utf-8')))
 SHORTEST, LONGEST = 6, 480
+# Everything one broken or missing file can do. Any other error ends the round.
+BROKEN = ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError, struct.error
 # Recordings of this length may be a whole match. They need another look: see metro_matches.py.
 WHOLE = 480, 2400
 FRAMES, DETAIL = 12, 24
@@ -318,7 +321,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
             return 'late', None, False
         try:
             return 'done', *examine(card, judge, load)
-        except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError):
+        except BROKEN:
             return 'failed', None, False
     with ThreadPoolExecutor(WORKERS) as workers:
         for card, (outcome, evidence, cheat) in zip(todo, workers.map(work, todo)):

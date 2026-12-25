@@ -71,11 +71,18 @@ export function dirtOf({ data, width: w, height: h }: Pixels, avoid: readonly Pa
   }
   return { width, height, at, signs: found };
 }
-/** The least or the greatest value in a square. */
-function extreme(from: Float32Array, w: number, h: number, r: number, most: boolean): Float32Array {
-  const across = new Float32Array(from.length), out = new Float32Array(from.length), pick = most ? Math.max : Math.min;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = from[y * w + x]; for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) v = pick(v, from[y * w + k]); across[y * w + x] = v; }
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = across[y * w + x]; for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) v = pick(v, across[k * w + x]); out[y * w + x] = v; }
+/** The least or the greatest value in a square. The square slides: three comparisons for a value, however large the square is. */
+export function extreme(from: Float32Array, w: number, h: number, r: number, most: boolean): Float32Array { return slide(slide(from, w, h, r, most), h, w, r, most); }
+/** The same along the rows only; the rows come out as columns. The window is as long as a block, so it is always the end of one block and the beginning of the next. */
+function slide(from: Float32Array, w: number, h: number, r: number, most: boolean): Float32Array {
+  const long = w + 2 * r, block = 2 * r + 1, sign = most ? 1 : -1, out = new Float32Array(from.length), line = new Float32Array(long).fill(-Infinity), begun = new Float32Array(long), rest = new Float32Array(long);
+  for (let y = 0; y < h; y++) {
+    // The least value is the greatest one with the sign turned round.
+    for (let x = 0; x < w; x++) line[x + r] = sign * from[y * w + x];
+    for (let i = 0; i < long; i++) begun[i] = i % block ? Math.max(begun[i - 1], line[i]) : line[i];
+    for (let i = long - 1; i >= 0; i--) rest[i] = (i + 1) % block && i + 1 < long ? Math.max(rest[i + 1], line[i]) : line[i];
+    for (let x = 0; x < w; x++) out[x * h + y] = sign * Math.max(rest[x], begun[x + 2 * r]);
+  }
   return out;
 }
 

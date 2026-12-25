@@ -13,9 +13,9 @@ export type Look = Pick<EditSettings, 'fit' | 'cropX' | 'pictureShape' | 'cutTop
 const WIDTH = 1080, HEIGHT = 1920;
 /** Beyond this even a careful enlargement turns to mush; the blurred fill takes the rest of the screen. 720 lines without a name at the top and without the lowest strip still fill it. */
 const MAX_UPSCALE = 3.45;
-/** The words like the third quarter best. A little lower is still above the name and the description that the phone app writes, higher they come closer to the fight. To leave the rounds of the weapon readable they never go above HIGHEST: that is the middle of the fight. */
-const HIGHEST = .64;
-const WORDS = [.75, .745, .74, .735, .73, .725, .72, .765, .775, .785, .795, .805, .815, .82, .825, .83, .835, .84, .845, .71, .7, .69, .68, .67, .66, .65, .64, .63, .62, .61, .6, .59, .58, .57, .56, .87, .88, .89];
+/** The words like the third quarter best. Below four fifths the phone app writes the name and the description over the video, so before that they rather come a little closer to the fight. To leave the rounds of the weapon readable they never go above HIGHEST: there the enemies fall. */
+const HIGHEST = .6;
+const WORDS = [.75, .745, .74, .735, .73, .725, .72, .765, .775, .785, .71, .7, .69, .68, .67, .66, .65, .64, .63, .62, .61, .6, .795, .805, .815, .82, .825, .83, .835, .84, .845, .59, .58, .57, .56, .87, .88, .89];
 /** Around the crosshair nothing is written, in heights of the picture. */
 const AIM = .02;
 /** The mark gives way to the words and to the line that tells who fell. */
@@ -23,8 +23,10 @@ const MARKS = [LOGO_Y, .81, .82, .83, .84, .85, .855, .86, .865, .87, .875, .88,
 /** Two lines from here end above the names over the enemies and begin below the counter. */
 const TITLE = .19;
 
+/** What stands in the picture, and how much closer that is by then: a push moves it away from the middle. */
+export type Placed = Area & { zoom?: number };
 /** How the recording sits in 9:16, and where the words go so that they cover neither the result, nor somebody's subtitles, nor the logo. `counted` leaves the top to the kill counter, `cut` is the share of the height that goes away at the top. The game's own small line at the bottom and the stripes of health above it always go, and `bars` with them. `rounds` are the numbers next to the weapon. */
-export function chooseLook(recorded: readonly { width: number; height: number }[], areas: readonly Area[], choice: FrameChoice = 'auto', foreign: readonly { top: number; bottom: number }[] = [], counted = false, cut = 0, bars: Bars = { top: 0, bottom: 0 }, rounds: readonly Area[] = []): Look {
+export function chooseLook(recorded: readonly { width: number; height: number }[], areas: readonly Placed[], choice: FrameChoice = 'auto', foreign: readonly { top: number; bottom: number; zoom?: number }[] = [], counted = false, cut = 0, bars: Bars = { top: 0, bottom: 0 }, rounds: readonly Placed[] = []): Look {
   // What stays is laid out like a whole recording. The thin strip at the bottom does not decide about the shape, the frame only gets a little closer.
   const game = 1 - bars.top - bars.bottom, top = up(Math.max(cut, bars.top)), bottom = up(bars.bottom + game * STATUS_LINE), stays = 1 - top - bottom, row = (y: number) => (y - top) / stays;
   const sources = recorded.map(s => ({ width: s.width, height: s.height * (1 - top - bars.bottom) }));
@@ -40,8 +42,8 @@ export function chooseLook(recorded: readonly { width: number; height: number }[
   const fill = shape !== undefined && shape <= full * 1.03, fit = fill ? 'crop' : 'blur';
   const window = pictureWindow(WIDTH, HEIGHT, recorded[0].width, recorded[0].height * stays, fit, fill ? undefined : shape);
   // How wide the whole recording lies in the output; the sides of a line may be outside of it.
-  const across = Math.max(window.width, window.height * recorded[0].width / (recorded[0].height * stays)), column = (x: number) => .5 + (x - .5) * across / WIDTH;
-  const shown = (a: Area) => ({ left: column(a.left), right: column(a.right), top: (window.y + row(a.top) * window.height) / HEIGHT, bottom: (window.y + row(a.bottom) * window.height) / HEIGHT });
+  const across = Math.max(window.width, window.height * recorded[0].width / (recorded[0].height * stays)), column = (x: number, zoom: number) => .5 + (x - .5) * zoom * across / WIDTH, line = (y: number, zoom: number) => (window.y + Math.min(1, Math.max(0, .5 + (row(y) - .5) * zoom)) * window.height) / HEIGHT;
+  const shown = ({ left, right, top, bottom, zoom = 1 }: Placed) => ({ left: column(left, zoom), right: column(right, zoom), top: line(top, zoom), bottom: line(bottom, zoom) });
   // The middle of the game, where the crosshair and the one in it are. Without the lowest strip it lies a little below the middle of the picture.
   const aim = (window.y + row(bars.top + game / 2) * window.height) / HEIGHT;
   const spots = [...areas, ...foreign.map(f => ({ left: 0, right: 1, ...f }))].map(shown), numbers = rounds.map(shown);

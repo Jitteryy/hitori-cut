@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {changedKit,changedWord,EMPTY_KIT,KitProblem,openKit,parseWordsFile,readKit,sortSetupFiles,speechLevel,voiceName,voiceTurns,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from '../src/auto/kit';
-import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,failedClips,forgetRatings,joinMemory,lastUses,linkedClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
+import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,failedClips,forgetRatings,joinMemory,lastUses,linkedClips,namedClips,poorClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
 import {BATCH,shortlist} from '../src/auto/pick';
 import {DEFAULT_TASTE,findScenes} from '../src/auto/plan';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
@@ -40,6 +40,13 @@ test('clips refused for their fights by older rules get another chance, the othe
   const disk=store({'hitori-cut:auto-memory:v1':JSON.stringify({unsuitable:[{id:'mistaken',at:5,why:'fights'},{id:'unreadable',at:6,why:'codec'}]})}),memory=readMemory(disk);
   assert.deepEqual(memory.unsuitable,[{id:'unreadable',at:6,why:'codec'}]);
   const later=addUnsuitable(memory,{id:'calm',at:7,why:'fights'});writeMemory(later,disk);assert.deepEqual(readMemory(disk),later);
+});
+test('a clip with a foreign name is only for the person, until names are judged by other rules',()=>{
+  const disk=store(),memory=addUnsuitable(addUnsuitable(addUnsuitable(empty,{id:'sticker',at:5,why:'name'}),{id:'half',at:6,why:'name',length:20}),{id:'soft',at:7,why:'poor'});
+  writeMemory(memory,disk);assert.deepEqual(readMemory(disk),memory);
+  assert.deepEqual([[...avoidedClips(memory,8)],[...namedClips(memory,20)],[...namedClips(memory,12)],[...poorClips(memory)]],[[],['sticker','half'],['sticker'],['sticker','half','soft']]);
+  const older=JSON.parse(disk.getItem('hitori-cut:auto-memory:v1')!);disk.setItem('hitori-cut:auto-memory:v1',JSON.stringify({...older,refusals:older.refusals-1}));
+  assert.deepEqual(readMemory(disk).unsuitable.map(u=>u.id),['soft']);
 });
 test('used clips never come back, a failed download only waits',()=>{
   let memory=addReel(empty,reel('1'));
@@ -92,8 +99,10 @@ test('complaints move plain numbers, are explained in words and can be put back'
   assert.equal(countRatings(toggleComplaint(memory,'1','gaps')).gaps,0,'pressed again');
   assert.equal(rulesFrom({...none,kills:2}).knocks,false);
   // The person's own wish for the look before the shot, and pauses shorten it.
-  assert.equal(rulesFrom(none).look,DEFAULT_TASTE.look);assert.equal(rulesFrom(none,true,2).look,2);assert.equal(rulesFrom({...none,gaps:1},true,2).look,.9);assert.equal(rulesFrom({...none,gaps:1},true,.6).look,.6);
-  assert.equal(readKit({getItem:()=>JSON.stringify({look:1.8}),setItem(){}}).look,1.8);assert.equal(readKit({getItem:()=>JSON.stringify({look:9}),setItem(){}}).look,DEFAULT_TASTE.look);
+  assert.equal(rulesFrom(none).look,DEFAULT_TASTE.look);assert.equal(rulesFrom(none,true,2).look,2);assert.equal(rulesFrom({...none,gaps:1},true,2).look,.65);assert.equal(rulesFrom({...none,gaps:1},true,.6).look,.6);
+  const stored=(value:object)=>readKit({getItem:()=>JSON.stringify(value),setItem(){}}).look;assert.equal(stored({look:1.8}),1.8);assert.equal(stored({look:9}),DEFAULT_TASTE.look);
+  // Every kit of the versions before holds the usual look of that time. Whoever moves the slider there now keeps it.
+  let kept='';writeKit({...EMPTY_KIT,look:1.3},{getItem:()=>null,setItem:(_,value)=>{kept=value;}});assert.deepEqual([stored({look:1.3}),stored(JSON.parse(kept))],[DEFAULT_TASTE.look,1.3]);assert.ok(DEFAULT_TASTE.look<1);
   assert.equal(rulesFrom({...none,effects:1}).punch,false);assert.equal(rulesFrom({...none,effects:2}).accents,false);assert.equal(rulesFrom(none,false).punch,false);
   assert.deepEqual(countRatings(forgetRatings(memory)),none);
 });

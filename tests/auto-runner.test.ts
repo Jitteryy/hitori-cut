@@ -5,7 +5,8 @@ import {STATUS_LINE} from '../src/auto/borders';
 import type {FightEvent,FightKind} from '../src/auto/events';
 import {EMPTY_KIT,openKit,withVoice} from '../src/auto/kit';
 import {readMemory,writeMemory,type Memory} from '../src/auto/memory';
-import {createRunner,crisp,MAX_ORIGINALS,reelName,type Deps} from '../src/auto/runner';
+import {createRunner,crisp,MAX_ORIGINALS,observe,reelName,type Deps} from '../src/auto/runner';
+import type {AutoEdit} from '../src/auto/plan';
 import {ScanProblem,type Scan} from '../src/auto/scan';
 import type {Names} from '../src/auto/names';
 import type {SoundRequest} from '../src/auto/sound/contracts';
@@ -86,12 +87,48 @@ test('a name that cannot be cut away sends the search to the next clip, one that
   const inspect:Deps['inspect']=async(f,pieces)=>{const name=f.name.replace('.mp4','');asked.push([name,pieces.length,pieces.reduce((n,p)=>n+p.end-p.start,0)]);return answers[name]??{cut:0,left:false};};
   const w=world({sticker:scan(RICH),channel:scan([5,9,15,21,30,37,44,50])},{inspect});
   await w.runner.auto();const reel=w.runner.get().reel!;
-  assert.deepEqual(w.memory().reels[0].clips,['channel']);assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why]),[['sticker','poor']]);
+  assert.deepEqual(w.memory().reels[0].clips,['channel']);assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why]),[['sticker','name']]);
   assert.equal(reel.settings.cutTop,.124);assert.deepEqual(reel.names,answers.channel);
   // Exactly the pieces that are shown, and nothing twice.
   assert.deepEqual(asked.map(a=>a[0]),['sticker','channel']);assert.ok(asked.every(a=>Math.abs(a[2]-LENGTH)<.1)&&asked[1][1]===reel.edit.segments.length);
-  // With nothing else left it is still a video, and the page says what stayed in it.
-  await w.runner.auto();assert.deepEqual(w.memory().reels[1].clips,['sticker']);assert.equal(w.runner.get().reel!.names.left,true);
+  // With nothing else left there is no reel that leads to somebody else, and the clip is not downloaded once more. Only the person takes it all the same, and the page says what stayed in it.
+  asked.length=0;w.log.length=0;assert.equal(await w.runner.auto(),false);const {problem}=w.runner.get();
+  assert.deepEqual([problem?.kind,problem?.rest,problem?.offer,asked,w.log],['empty',true,'again',[],[]]);assert.match(problem!.text,/чужая реклама.*из прошлых роликов/);
+  assert.equal(await w.runner.auto(true),true);assert.deepEqual(w.memory().reels[1].clips,['sticker']);assert.equal(w.runner.get().reel!.names.left,true);
+});
+const NAMED:Deps['inspect']=async()=>({cut:0,left:true});
+test('a soft recording with a foreign name is passed over as well, one without it is still better than nothing',async()=>{
+  const soft={width:960,height:430,fps:25},w=world({named:scan(RICH,soft),plain:scan([5,9,15,21,30,37,44,50],soft)},{inspect:async f=>({cut:0,left:f.name.startsWith('named')})});
+  assert.equal(await w.runner.auto(),true);assert.deepEqual(w.memory().reels.map(r=>r.clips),[['plain']]);assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why]),[['named','name'],['plain','poor']]);
+});
+test('neither two short recordings together nor another edit of an old one bring a foreign name in by themselves',async()=>{
+  const short=world({a:scan([4,9,14],{duration:18,shots:[{start:0,end:18}]}),b:scan([3,8,12.5],{duration:16,shots:[{start:0,end:16}]})},{inspect:NAMED});
+  for(const downloads of [2,0]){
+    short.log.length=0;assert.equal(await short.runner.auto(),false);const {problem}=short.runner.get();
+    assert.deepEqual([problem?.kind,problem?.rest,problem?.offer,short.log.filter(l=>l.startsWith('download')).length,short.log.includes('render')],['empty',true,undefined,downloads,false]);assert.match(problem!.text,/чужая реклама.*свой файл/);
+  }
+  assert.equal(await short.runner.auto(true),true,'the button under these words brings them together');assert.deepEqual(short.memory().reels[0].clips.sort(),['a','b']);
+  let dirty=false;const w=world({one:scan(RICH)},{inspect:async()=>({cut:0,left:dirty})});
+  assert.equal(await w.runner.auto(),true);dirty=true;
+  assert.equal(await w.runner.again(),false);assert.equal(w.runner.get().problem?.kind,'same');assert.match(w.runner.get().problem!.text,/чужая реклама/);assert.deepEqual([w.memory().reels.length,w.memory().unsuitable],[1,[]],'other pieces of it may be clean');
+  dirty=false;assert.equal(await w.runner.again(),true);
+});
+test('after a try with earlier clips that gave nothing the new ones with a foreign name may still be taken',async()=>{
+  let dirty=false;const w=world({one:scan(RICH),sticker:scan([5,9,15,21,30,37,44,50])},{inspect:async f=>({cut:0,left:dirty||f.name.startsWith('sticker')})});
+  assert.equal(await w.runner.auto(),true);assert.equal(await w.runner.auto(),false);assert.equal(w.runner.get().problem?.offer,'again');dirty=true;
+  assert.equal(await w.runner.again(),false);assert.deepEqual([w.runner.get().problem?.kind,w.runner.get().problem?.rest],['same',true]);
+  assert.equal(await w.runner.auto(true),true);assert.deepEqual(w.memory().reels[1].clips,['sticker']);
+});
+test('what the person chose is made with a foreign name in it too, and so is another edit of it',async()=>{
+  const w=world({mine:scan(RICH.concat(52,57))},{inspect:NAMED});
+  assert.equal(await w.runner.edit([{file:file('mine')}]),true);assert.equal(await w.runner.edit([{clip:clip('mine')}]),true);assert.equal(await w.runner.remake(),true,w.runner.get().problem?.text);
+  assert.equal(w.runner.get().reel!.names.left,true);assert.deepEqual(w.memory().unsuitable,[]);
+});
+test('with more new clips than one press looks at the next ones come before earlier reels are offered',async()=>{
+  const many=Object.fromEntries(Array.from({length:MAX_ORIGINALS+3},(_,i)=>['clip'+i,scan(Array.from({length:8},(_,k)=>4+k*(5.2+i*.13)))])),w=world({old:scan(RICH.map(t=>t+.7)),...many},{inspect:async f=>({cut:0,left:f.name!=='old.mp4'&&f.name!==`clip${MAX_ORIGINALS+2}.mp4`})});
+  assert.equal(await w.runner.auto(),true);assert.deepEqual(w.memory().reels[0].clips,['old']);
+  assert.equal(await w.runner.auto(),false);assert.deepEqual([w.runner.get().problem?.offer,w.runner.get().problem?.rest],[undefined,true]);assert.match(w.runner.get().problem!.text,/Нажми ещё раз, и я проверю следующие/);
+  assert.equal(await w.runner.auto(),true);assert.deepEqual(w.memory().reels[1].clips,['clip'+(MAX_ORIGINALS+2)]);
 });
 test('of several edits the one without a deep name is taken, and other footage without the check still works',async()=>{
   const deep=(pieces:readonly {start:number;end:number}[])=>pieces.some(p=>p.start<10.1&&p.end>10.1);let looks=0;
@@ -165,6 +202,17 @@ test('two short recordings together may carry the voice',async()=>{
   assert.equal(await w.runner.auto(),true);
   assert.deepEqual(w.memory().reels[0].clips.sort(),['a','b']);
 });
+test('two short recordings become one reel only when both are clear and nobody else is advertised in it',async()=>{
+  const short=(times:number[],extra:Partial<Scan>={})=>scan(times,{duration:18,shots:[{start:0,end:18}],...extra}),soft={width:1028,height:576};
+  const poor=world({a:short([4,9,14]),b:short([3,8,12.5],soft)});
+  assert.equal(await poor.runner.auto(),false);assert.equal(poor.runner.get().problem!.kind,'fights');assert.ok(!poor.log.includes('render'));
+  const third=world({a:short([4,9,14]),b:short([3,8,12.5],soft),c:short([3.5,8.5,13.5])});
+  assert.equal(await third.runner.auto(),true);assert.deepEqual(third.memory().reels[0].clips.sort(),['a','c']);
+  const named=world({a:short([4,9,14]),b:short([3,8,12.5]),c:short([3.5,8.5,13.5])},{inspect:async f=>({cut:0,left:f.name==='b.mp4'})});
+  assert.equal(await named.runner.auto(),true);assert.deepEqual(named.memory().reels[0].clips.sort(),['a','c']);
+  const alone=world({a:short([4,9,14]),b:short([3,8,12.5])},{inspect:async f=>({cut:0,left:f.name==='b.mp4'})});
+  assert.equal(await alone.runner.auto(),false);
+});
 
 test('a chosen clip is never replaced by another one',async()=>{
   const w=world({mine:scan([]),other:scan(RICH)});
@@ -222,6 +270,17 @@ test('with nothing new in the feed the used clips give another edit, but only on
   assert.equal(w.runner.get().problem?.kind,'same');
   // Without earlier reels there is nothing to offer.
   const none=world({});await none.runner.auto();assert.equal(none.runner.get().problem?.offer,undefined);
+});
+test('used clips that are too short for the narration in turn are told with a shorter one',async()=>{
+  const voice=(id:string,duration:number)=>({soundId:'sound-'+id.repeat(64),name:id,duration,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]}),brief=voice('b',8),long=voice('c',30.2);
+  let kit=withVoice(EMPTY_KIT,brief),length=0;
+  const w=world({one:scan([4,12,20,28,36,44])},{kit:()=>kit,open:(k,turns)=>openKit(k,async()=>new File(['voice'],'voice.mp3'),turns),verify:async()=>({duration:length,width:1080,height:1920}),render:async(request:ExportRequest)=>{length=request.segments.reduce((n,s)=>n+s.duration,0);return {blob:new Blob(['mp4']),fileName:'x.mp4',width:1080,height:1920,duration:length} as ExportResult;}});
+  assert.equal(await w.runner.auto(),true,JSON.stringify(w.runner.get().problem));
+  // The new one has never spoken, so it is its turn. Six kills do not last for it.
+  kit=withVoice(kit,long);w.log.length=0;
+  assert.equal(await w.runner.again(),true,JSON.stringify(w.runner.get().problem));
+  assert.deepEqual(w.memory().reels.map(r=>r.voice),[brief.soundId,brief.soundId]);assert.notEqual(w.memory().reels[1].opening,w.memory().reels[0].opening);
+  assert.deepEqual(w.log.filter(l=>/^(download|scan)/.test(l)),['download one'],'the recording comes down once');
 });
 const spread=(n:number)=>Object.fromEntries(Array.from({length:n},(_,i)=>['3x'+String.fromCharCode(97+i).repeat(13),scan(Array.from({length:8},(_,k)=>Math.round((4+k*(5.3+i*.17)+((k*7+i*3)%5)*.37)*100)/100))]));
 test('used clips whose files are gone do not stand in the way of the others',async()=>{
@@ -376,8 +435,8 @@ test('browsers that know nothing of each other give their reels other titles and
   assert.ok(new Set(alone).size>=3,alone.join(' | '));
 });
 test('a second browser makes another reel of the same recording, only of kills the first has left, or none',async()=>{
-  const nothing=readMemory({getItem:()=>null,setItem:()=>{}}),many=Array.from({length:26},(_,i)=>4+i*5.3+(i*7%5)*.31),at=(w:ReturnType<typeof world>)=>w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result));
-  const browser=(times:number[],elsewhere:Record<string,number>,length=18.2)=>world({one:scan(times,{duration:160,shots:[{start:0,end:160}]})},{readMemory:()=>({...nothing,elsewhere}),
+  const nothing=readMemory({getItem:()=>null,setItem:()=>{}}),many=Array.from({length:44},(_,i)=>4+i*5.3+(i*7%5)*.31),at=(w:ReturnType<typeof world>)=>w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result));
+  const browser=(times:number[],elsewhere:Record<string,number>,length=18.2)=>world({one:scan(times,{duration:245,shots:[{start:0,end:245}]})},{readMemory:()=>({...nothing,elsewhere}),
     kit:()=>withVoice({...EMPTY_KIT},{soundId,name:'voice',duration:length,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]}),verify:async()=>({duration:length+.4,width:1080,height:1920}),render:async(request:ExportRequest)=>({blob:new Blob(['mp4']),width:1080,height:1920,duration:request.segments.reduce((n,s)=>n+s.duration,0)}) as unknown as ExportResult});
   // The narrations of the three have different lengths, and none knows how long the others were.
   const reels:number[][]=[];for(const [i,length] of [18.2,15.6,20.4].entries()){const w=browser(many,i?{one:i}:{},length);assert.equal(await w.runner.auto(),true,w.runner.get().problem?.text);reels.push(at(w));}
@@ -389,7 +448,7 @@ test('a second browser makes another reel of the same recording, only of kills t
 test('a second reel repeats no kill, whatever length the first had, whichever edit it was and whatever the feed counted beforehand',async()=>{
   let seed=7;const random=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648,nothing=readMemory({getItem:()=>null,setItem:()=>{}});let made=0,none=0;
   for(let n=0;n<10;n++){
-    let at=3;const many=10+n%5,times=Array.from({length:many},()=>Math.round((at+=3.2+random()*4.4)*100)/100),end=at+6,extra={duration:end,shots:[{start:0,end}]};
+    let at=3;const many=12+n%5*4,times=Array.from({length:many},()=>Math.round((at+=3.2+random()*4.4)*100)/100),end=at+6,extra={duration:end,shots:[{start:0,end}]};
     const own=scan([],{...extra,events:times.map(t=>({...event(t,random()<.75?'elimination':'knock'),visible:random()}))});
     // The feed dates the same kills a little differently and knows some that the page does not see.
     const counted={...own,score:9,events:[...own.events.map(e=>({...e,result:Math.round((e.result+random()*.16-.08)*100)/100,visible:random()})),event(times[2]+1.7)].sort((a,b)=>a.result-b.result)};
@@ -402,6 +461,13 @@ test('a second reel repeats no kill, whatever length the first had, whichever ed
     if(second){made++;assert.deepEqual(second.filter(t=>first.some(f=>Math.abs(f-t)<.45)),[],`recording ${n}`);}else none++;
   }
   assert.ok(made>=2&&none>=3,`${made} second reels, ${none} recordings without one`);
+});
+test('what an earlier version kept in one scene with a shown kill counts as shown too',async()=>{
+  // Every eight seconds a kill, and 2.7 seconds later a weaker one: until now the two were one scene, now each is one of its own.
+  const events=Array.from({length:10},(_,i)=>[{...event(5+i*8),visible:.95},{...event(7.7+i*8),visible:.8}]).flat(),recording=()=>({one:scan([],{duration:90,shots:[{start:0,end:90}],events})});
+  const w=world(recording(),{readMemory:()=>({...readMemory({getItem:()=>null,setItem:()=>{}}),elsewhere:{one:1}})});
+  assert.equal(await w.runner.auto(),false,JSON.stringify(w.runner.get().reel?.edit.scenes.map(s=>s.first)));assert.equal(w.runner.get().problem?.kind,'fights');
+  assert.equal(await world(recording()).runner.auto(),true,'nobody has seen anything of it');
 });
 test('another reel of a used recording is made of the kills nobody has seen, also where the seen ones are better',async()=>{
   const events=Array.from({length:18},(_,i)=>({...event(4+i*6.1),visible:i%2?.15:.95})),w=world({one:scan([],{duration:120,shots:[{start:0,end:120}],events})}),at=()=>w.runner.get().reel!.edit.scenes.flatMap(s=>s.events.map(e=>e.result));
@@ -417,6 +483,18 @@ test('a title with the number of kills always comes with the counter, however ma
     assert.ok(settings.killCounter,`${i}: ${title}`);assert.equal(killTimes(edit.segments).length,sure);assert.equal(Number(/\d+/.exec(title)![0]),sure);
   }
   assert.ok(named.length>=3,'the test proves something');
+});
+test('a title about two or three in a row needs them in the first scene, one about the last kill needs it before the card',()=>{
+  const told=(scenes:FightEvent[][],card=0)=>{
+    const segments=scenes.map(s=>({sourceId:'a',start:s[0].result-1,duration:s.at(-1)!.result-s[0].result+2})),length=segments.reduce((n,s)=>n+s.duration,0);
+    const {double,triple,ending}=observe({segments,scenes:scenes.map(events=>({events})),payoff:1} as unknown as AutoEdit,[],length,card);return {double,triple,ending};
+  };
+  const k=event,n=(t:number)=>event(t,'knock');
+  assert.deepEqual(told([[k(10)],[k(20),k(21.5),k(23)],[k(30)]]),{double:false,triple:false,ending:true},'whoever reads «Двое» sees one fall and waits ten seconds for the other');
+  assert.deepEqual(told([[k(20),k(21.5)],[k(10)]]),{double:true,triple:false,ending:true});assert.equal(told([[k(20),k(21.5),k(23)],[k(10)]]).triple,true);
+  assert.equal(told([[k(20),n(21),k(22)],[k(10)]]).double,true,'a knock between them takes nothing away');assert.equal(told([[k(20),k(21.5,'elimination',.7)],[k(10)]]).double,false);
+  // The card comes two and a half seconds before the end, the last piece lasts two.
+  assert.deepEqual([told([[k(10)],[k(20)],[n(30)]]).ending,told([[k(10)],[k(20)],[n(30)]],2.5).ending,told([[k(10)],[n(20)],[k(30)]],2.5).ending],[false,true,false]);
 });
 test('a kill in doubt is never counted aloud, and both parts can be switched off',async()=>{
   const events=RICH.map((t,i)=>event(t,'elimination',i%2?.74:.9)),doubt=world({mine:scan([],{events})});

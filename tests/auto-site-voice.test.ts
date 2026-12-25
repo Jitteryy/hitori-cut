@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BREATH, joinSayings, makeSiteVoices, SITE_VOICES } from '../src/auto/site-voice';
+import { BREATH, joinSayings, makeSiteVoices, narrationOf, SHORT, SITE_VOICES } from '../src/auto/site-voice';
 import { MAX_VOICE, MIN_VOICE } from '../src/auto/kit';
 import { parseVoiceSubtitles } from '../src/subtitles';
 import { SAYINGS } from '../src/youtube/bragger';
@@ -37,4 +37,18 @@ test('the words of the second saying stand where it sounds, and a lost saying ta
   assert.deepEqual(words.map(w => [w.text, +w.start.toFixed(2), +w.end.toFixed(2)]), [['Раз', 0, 1.02], ['два?', +(1.5 + BREATH).toFixed(2), +(1.9 + BREATH).toFixed(2)]]);
   const made = await makeSiteVoices(new AbortController().signal, () => {}, async wanted => { const all = await say(wanted); all.delete(SITE_VOICES[1].says[2]); return all; });
   assert.deepEqual(made.map(v => v.name), SITE_VOICES.filter((_, i) => i !== 1).map(v => v.name));
+});
+
+test('narrations without end: short, about the cheat from the first word, and no two alike', async () => {
+  const seconds = (id: string) => lines[id][4] / RATE, row = Array.from({ length: 240 }, (_, n) => narrationOf(n, seconds)), long = (says: readonly string[]) => says.reduce((sum, id) => sum + seconds(id) + BREATH, -BREATH);
+  for (const [n, says] of row.entries()) {
+    assert.ok(says.length >= 3 && new Set(says).size === says.length, `${n}`); assert.ok(long(says) >= SHORT.least && long(says) <= SHORT.most, `${n}: ${long(says)}`); assert.ok(long(says) < 16);
+    for (const id of says) { assert.equal(hashOf(texts.get(id)!), lines[id]?.[0], id); assert.doesNotMatch(texts.get(id)!, /опис|всем пока|к\+?атк[аи] зак|подпис|лайк/i, `${id}: a film ends so, not a reel`); }
+    // In the first four seconds it is clear what this is about.
+    assert.match(texts.get(says[0])!.replaceAll('+', ''), /чит|стен|врагов|вижу/i, says[0]);
+    // One machine makes three reels in a row, and the next machine goes on from there.
+    for (const other of row.slice(Math.max(0, n - 3), n)) assert.ok(!other.some(id => says.includes(id)), `${n}: ${says} after ${other}`);
+  }
+  assert.equal(new Set(row.map(String)).size, row.length); assert.equal(new Set(row.slice(0, 22).map(says => says[0])).size, 22, 'every opening once before one comes again');
+  const [made] = await makeSiteVoices(new AbortController().signal, () => {}, say, [{ name: 'Первая', says: row[0] }]); assert.equal(made.name, 'Первая'); assert.ok(Math.abs(made.seconds - long(row[0])) < .01); assert.equal(made.words[0].text, 'Стена');
 });

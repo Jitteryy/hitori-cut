@@ -66,7 +66,10 @@ export function reelSettings(edit: AutoEdit, scans: ReadonlyMap<string, Scan>, v
   // Somebody's subtitles that stay in the picture need their place too.
   const foreign = [...new Set(edit.segments.map(s => s.sourceId))].flatMap(id => { const { words, events } = scans.get(id)!; return covered(othersWords(words, events), edit.segments.filter(s => s.sourceId === id).map(s => ({ start: s.start, end: s.start + s.duration }))) > .1 ? [words] : []; });
   const counted = !!style.counter && edit.segments.some(s => s.kills?.length);
-  const { titleY, captions, ...look } = chooseLook(used, edit.scenes.flatMap(s => s.events).flatMap(e => e.area ? [e.area] : []), style.frame, foreign, counted, style.cut, style.bars, style.rounds);
+  // The line about a kill comes when the picture is already closer. Everything else is seen before that as well.
+  const zoom = Math.max(1, ...edit.segments.map(s => s.punch?.scale ?? 1)), both = <T extends object>(list: readonly T[]) => zoom > 1 ? list.flatMap(a => [a, { ...a, zoom }]) : list;
+  const lines = edit.scenes.flatMap((s, i) => s.events.flatMap(e => e.area ? [{ ...e.area, zoom: edit.segments[i].punch?.scale }] : []));
+  const { titleY, captions, ...look } = chooseLook(used, lines, style.frame, both(foreign), counted, style.cut, style.bars, both(style.rounds ?? []));
   return {
     ...DEFAULT_SETTINGS, keepFullVideo: true, videoCuts: true, format: 'vertical', resolution: 1080, fps,
     ...look, captions: { ...captions!, pairs: true }, logoOpacity: style.logoOpacity, introTitle: { enabled: !!title.trim(), text: titleLines(title), y: titleY, look: 'heavy' },

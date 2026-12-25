@@ -15,8 +15,8 @@ export type ReelRecord = {
   video?: string; /** Where the file lies by itself: the folder the person chose. */ folder?: string; name: string; duration: number; draft?: true;
   complaints: Complaint[];
 };
-/** 'file' is one bad download, 'busy' means that nothing could be downloaded at that time, 'poor' is a clip only for the lack of a clearer one. */
-export type Unsuitable = { id: string; at: number; why: 'fights' | 'codec' | 'file' | 'busy' | 'poor'; /** It had too few fights for a reel of so many seconds. A shorter one may still come out of it. */ length?: number };
+/** 'file' is one bad download, 'busy' means that nothing could be downloaded at that time, 'poor' is a clip only for the lack of a clearer one, 'name' one that leads the viewers to somebody else, which cannot be cut away. */
+export type Unsuitable = { id: string; at: number; why: 'fights' | 'codec' | 'file' | 'busy' | 'poor' | 'name'; /** It had too few fights for a reel of so many seconds. A shorter one may still come out of it. */ length?: number };
 export type Memory = {
   reels: ReelRecord[]; unsuitable: Unsuitable[];
   /** Clips of videos that were made elsewhere, for example in another browser. The person gave their links. */
@@ -28,8 +28,8 @@ export type Memory = {
 export type MemoryStore = Pick<Storage, 'getItem' | 'setItem'>;
 
 const KEY = 'hitori-cut:auto-memory:v1', MAX_REELS = 150, MAX_UNSUITABLE = 400, MAX_USED = 2000;
-const LASTS: Record<Unsuitable['why'], number> = { fights: Infinity, codec: Infinity, file: 86_400_000, busy: 600_000, poor: 0 };
-/** Raise it when clips are refused by other rules: whatever was refused for its fights before gets another chance. */
+const LASTS: Record<Unsuitable['why'], number> = { fights: Infinity, codec: Infinity, file: 86_400_000, busy: 600_000, poor: 0, name: 0 };
+/** Raise it when clips are refused by other rules: whatever was refused for its fights or a name before gets another chance. */
 const REFUSALS = 3;
 /** So much shorter a reel has to be before a refused clip is worth another download. */
 const SHORTER = .85;
@@ -50,7 +50,7 @@ export function readMemory(store: MemoryStore | undefined = siteStore()): Memory
       ...(Array.isArray(r.shown) ? { shown: (r.shown as unknown[]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)).slice(0, 60) } : {}),
       complaints: COMPLAINTS.filter(c => time(r.at) > time(raw.forgiven) && Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
     }] : []),
-    unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && typeof r.why === 'string' && Object.hasOwn(LASTS, r.why) && (r.why !== 'fights' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'], ...(time(r.length) ? { length: time(r.length) } : {}) }] : []),
+    unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && typeof r.why === 'string' && Object.hasOwn(LASTS, r.why) && (r.why !== 'fights' && r.why !== 'name' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'], ...(time(r.length) ? { length: time(r.length) } : {}) }] : []),
     used: (rows(raw.used, MAX_USED) as unknown[]).filter((id): id is string => typeof id === 'string' && /^3x[a-z0-9]{13}$/.test(id)),
     ...(Number.isSafeInteger(raw.turn) && raw.turn as number >= 0 ? { turn: raw.turn as number } : {}),
     ...(raw.elsewhere && typeof raw.elsewhere === 'object' ? { elsewhere: Object.fromEntries(Object.entries(raw.elsewhere).filter(([id, times]) => /^3x[a-z0-9]{13}$/.test(id) && Number.isSafeInteger(times) && times > 0).slice(-MAX_USED)) } : {}),
@@ -99,7 +99,9 @@ export function avoidedClips(memory: Memory, now = Date.now(), length = Infinity
 /** Clips that could not be read, downloaded or rendered a short time ago. */
 export const failedClips = (memory: Memory, now = Date.now()): Set<string> => new Set(memory.unsuitable.filter(u => (u.why === 'codec' || u.why === 'file' || u.why === 'busy') && now - u.at < LASTS[u.why]).map(u => u.id));
 /** Seen before and left for a clearer one: they come last. */
-export const poorClips = (memory: Memory): Set<string> => new Set(memory.unsuitable.filter(u => u.why === 'poor').map(u => u.id));
+export const poorClips = (memory: Memory): Set<string> => new Set(memory.unsuitable.filter(u => u.why === 'poor' || u.why === 'name').map(u => u.id));
+/** Somebody else is advertised in them: only the person takes such a clip. One that was too short for `length` seconds as well may be clean by itself in a clearly shorter reel. */
+export const namedClips = (memory: Memory, length = Infinity): Set<string> => new Set(memory.unsuitable.filter(u => u.why === 'name' && !(u.length && length < u.length * SHORTER)).map(u => u.id));
 /** The same fights are in a video made here, or in a clip from the list of links. `trace` tells what is known about a clip of the feed. */
 export function alreadyUsed(memory: Memory, mine: Trace, trace: (id: string) => Trace | undefined): boolean {
   return memory.reels.some(r => r.patterns.some((times, i) => sameFights({ light: r.clips.length === r.patterns.length ? trace(r.clips[i])?.light : undefined, times }, mine)))

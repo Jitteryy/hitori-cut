@@ -71,9 +71,9 @@ test('a damaged or strange clip stays unknown, and no answer is not an error',as
   for(const value of [null,5,'x',{},{version:2,clips},{version:1,clips:7}])assert.equal(parseFacts(value).size,0);
   const before=globalThis.fetch,signal=new AbortController().signal;
   try{
-    globalThis.fetch=async()=>{throw new TypeError('offline');};assert.equal((await fetchFacts(signal)).size,0);
-    globalThis.fetch=async()=>new Response('no',{status:404});assert.equal((await fetchFacts(signal)).size,0);
-    globalThis.fetch=async()=>new Response('{"version":1');assert.equal((await fetchFacts(signal)).size,0);
+    globalThis.fetch=async()=>{throw new TypeError('offline');};assert.equal((await fetchFacts(signal,[])).size,0);
+    globalThis.fetch=async()=>new Response('no',{status:404});assert.equal((await fetchFacts(signal,[])).size,0);
+    globalThis.fetch=async()=>new Response('{"version":1');assert.equal((await fetchFacts(signal,[])).size,0);
     globalThis.fetch=async()=>Response.json({version:1,clips});assert.equal((await fetchFacts(signal)).size,1);
   }finally{globalThis.fetch=before;}
 });
@@ -123,6 +123,9 @@ test('two short clips are found by their numbers and carry the voice together',a
   const real={calm:facts([]),a:facts([4,9,14],{duration:18,shots:[{start:0,end:18}]}),b:facts([3,8,12.5],{duration:16,shots:[{start:0,end:16}]})},w=world(real,real);
   assert.equal(await w.runner.auto(),true);
   assert.deepEqual(w.memory().reels[0].clips.sort(),['a','b']);assert.ok(!w.log.includes('calm'));
+  // A soft one would spoil the other, so it is not even downloaded.
+  const three={a:real.a,soft:facts([3.5,8.5,13.5],{duration:18,shots:[{start:0,end:18}],width:1028,height:576}),b:real.b},clear=world(three,three);
+  assert.equal(await clear.runner.auto(),true);assert.deepEqual(clear.memory().reels[0].clips.sort(),['a','b']);assert.ok(!clear.log.includes('soft'),clear.log.join());
 });
 test('another edit of a used clip is looked for in the numbers first',async()=>{
   const six=facts([4,8,12,16,20,24],{duration:26,shots:[{start:0,end:26}]}),real={one:six,two:facts(RICH)},w=world(real,real);

@@ -3,7 +3,7 @@ import type {AudioRange} from './contracts';
 /** Source seconds until mapped through the selected audio's retained ranges. */
 export type SubtitleWord = {start:number; end:number; text:string; recognizedText?:string; manual?:true; accent?:true};
 /** Optional caption look: the baseline as a share of the frame height, and a small settling motion instead of the swipe.
- * With `pairs` a short word shares the screen with the next one. */
+ * With `pairs` a short word shares the screen with the one it belongs to. */
 export type CaptionStyle = Readonly<{y:number; pairs?:true}>;
 export function parseCaptionStyle(value:unknown):CaptionStyle {
   const {y,pairs}=(value??{}) as Partial<CaptionStyle>;
@@ -152,17 +152,22 @@ export function mapSubtitleWords(words:readonly SubtitleWord[],ranges:readonly A
 
 const paired=new WeakMap<readonly SubtitleWord[],SubtitleWord[]>();
 const PAIR_LENGTH=14,PAIR_SECONDS=.18;
+/** «так же», «снял бы»: they always belong to the word before them. */
+const PARTICLE=/^(?:бы|б|же|ж|ли|ль)[?!]?$/i;
+/** «как я», «это мы»: said with a pause after them they were the end of a phrase, not the beginning of the next one. A pause up to here is a part of the word by now. */
+const LAST=/^(?:я|ты|мы|вы|он|их|им|ей|её|ее|да|то)[?!]?$/i,PAUSE=.28;
 /** «в», «с» or «не» alone flash by and say nothing, so they stay with the word they belong to. The stored words do not change. */
 export function pairWords(words:readonly SubtitleWord[]):SubtitleWord[] {
   const known=paired.get(words);if(known)return known;
-  const out:SubtitleWord[]=[];let short=false;
+  const out:SubtitleWord[]=[];let short=false,over=true;
   for(const word of words){
-    const last=out.at(-1);
-    if(last&&short&&word.start-last.end<.05&&last.text.length+1+word.text.length<=PAIR_LENGTH){
+    const last=out.at(-1),closes=PARTICLE.test(word.text)||LAST.test(word.text)&&word.end-word.start>=PAUSE;
+    if(last&&(short||closes&&!over)&&word.start-last.end<.05&&last.text.length+1+word.text.length<=PAIR_LENGTH){
       const {accent:_accent,...rest}=last,accent=last.accent||word.accent?{accent:true as const}:{};
       out[out.length-1]={...rest,end:word.end,text:`${last.text} ${word.text}`,...accent};
     }else out.push(word);
-    short=word.text.length<=2||word.text.length===3&&word.end-word.start<PAIR_SECONDS;
+    over=closes||/[?!]$/.test(word.text);
+    short=!over&&(word.text.length<=2||word.text.length===3&&word.end-word.start<PAIR_SECONDS);
   }
   paired.set(words,out);
   return out;

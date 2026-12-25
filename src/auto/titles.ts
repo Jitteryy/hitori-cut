@@ -4,10 +4,10 @@ export type Observed = {
   eliminations: number;
   /** No other elimination is in doubt, so the number can be said aloud: viewers count along. */
   exact: boolean;
-  /** Two or three confirmed ones that follow each other at once within one continuous scene. */
+  /** The first scene begins with two or three confirmed ones that follow each other at once: whoever reads it looks for them right there. */
   double: boolean; triple: boolean;
   knocks: number;
-  /** The first thing that happens is a confirmed elimination within a second and a half, and the last one closes the video. */
+  /** The first thing that happens is a confirmed elimination within a second and a half, and one is the last thing before the card at the end. */
   quick: boolean; ending: boolean;
   seconds: number;
   /** The mode is known: the clip came from the Metro feed or shows its reward line. */

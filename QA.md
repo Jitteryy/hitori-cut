@@ -43,7 +43,7 @@ All tests, the types and the build ran on GitHub machines on the joined state. T
 
 **Endurance.** The memory of the work, the countdown, the press for the folder, three broken attempts, a second tab, a sleeping computer, a full disk and half-written files are tested with a made-up browser and folder. A real computer was not switched off in the middle of a film, and no endless series ran for a night. A trial of this part in a real browser on GitHub ended before the page opened, so it shows nothing.
 
-**Corner blur.** Found by pure green letters that stand still in most pieces. Letters of another colour in a corner are not found.
+**Status lines of another cheat.** Found by pure green letters that stand still in most pieces. A long video passes such a clip of the feed over and blurs nothing there; a reel, which never shows the sides, may still take it. Letters of another colour in a corner are not found.
 
 **The desk** was looked at in Chrome at the size of a computer and of a phone: empty, working, finished, failed, a list of films, night and day; that was before the last changes of its start page. No real phone was used.
 
@@ -204,9 +204,9 @@ The finder's network looked at three pictures before each of the 315 results in 
 
 A look through all 53 recordings of the feed on 24 December 2026 showed somebody's Telegram channel in three of them and the name of another cheat or a sticker at the top of about twenty more. Version 1.21 looked for them over the whole recording. One of its five videos made on the public site still showed the name of another cheat for two seconds, because the game had pushed it lower for a while, and large foreign letters low in the picture.
 
-Now `src/auto/names.ts` looks only at the pieces that will be shown, nine times each, over the whole visible middle. In a fight the world never keeps still: in 180 pieces of 27 recordings only what was laid over the picture had the same edges in all nine looks. Close edges form one line. At the top such lines are cut away, a large number of enemies under a name goes with them. Lower down, dense large letters, a square sticker or a menu that is there in at least 60 % of the pieces makes the recording a last choice; weapons, buttons, the map and the circle of the aim do not count.
+Now `src/auto/names.ts` looks only at the pieces that will be shown, nine times each, over the whole visible middle. In a fight the world never keeps still: in 180 pieces of 27 recordings only what was laid over the picture had the same edges in all nine looks. Close edges form one line. At the top such lines are cut away, a large number of enemies under a name goes with them. Lower down, dense large letters, a square sticker or a menu that is there in at least 60 % of the pieces keeps the recording out of every reel that the page makes by itself; weapons, buttons, the map and the circle of the aim do not count.
 
-**On the 27 recordings that can carry the voice** every name seen by eye went away. 22 of them can be used, with 0 to 17.5 % cut at the top. Five are taken last: a face, large letters, a menu, a status line below 20 % and one name that would cost 19.5 %. The look at an edit takes about 1.3 s. The job on GitHub does the same, so the page knows beforehand which recordings to leave alone; on three recordings its answer was the same as that of the page's rule on separately taken frames.
+**On the 27 recordings that can carry the voice** every name seen by eye went away. 22 of them can be used, with 0 to 17.5 % cut at the top. Four are passed over: a face, large letters, a menu and a status line below 20 %. One name that would cost 19.5 % is cut away, and that recording is taken last. The look at an edit takes about 1.3 s. The job on GitHub does the same, so the page knows beforehand which recordings to leave alone; on three recordings its answer was the same as that of the page's rule on separately taken frames.
 
 Not found: thin words that change during the fight, and small labels.
 

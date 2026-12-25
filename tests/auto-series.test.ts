@@ -65,6 +65,20 @@ test('one reel per press goes on with a shorter narration when the long one fits
   assert.equal(new Set(w.reels().map(r=>r.clips[0])).size,4);
   assert.equal(await w.runner.series(1),0);assert.equal(w.runner.get().problem?.offer,'again','now all of them are used');
 });
+test('a series takes an earlier clean clip before a new one with a foreign name, and where only such are left it says so',async()=>{
+  const w=world(fights(3),{inspect:async f=>({cut:0,left:f.name!=='clip0.mp4'})});
+  assert.equal(await w.runner.series(3),3);assert.deepEqual(w.reels().map(r=>r.clips),[['clip0'],['clip0'],['clip0']]);assert.deepEqual(w.memory().unsuitable.map(u=>[u.id,u.why]),[['clip1','name'],['clip2','name']]);
+  for(const total of [0,1]){
+    const none=world(fights(3),{inspect:async()=>({cut:0,left:true})},kitOf('a'));
+    assert.equal(await none.runner.series(total),0);const {problem,series}=none.runner.get();
+    assert.deepEqual([problem?.kind,problem?.rest,problem?.offer,series?.running],['empty',true,undefined,false]);assert.match(problem!.text,/подряд не вышло.*чужая реклама/);
+    assert.equal(await none.runner.auto(true),true,'the button is still there');assert.equal(none.reels().length,1);
+  }
+  // Now the earlier one gives nothing clean either: the end does not promise another edit of it.
+  let dirty=false;const over=world(fights(3),{inspect:async f=>({cut:0,left:dirty||f.name!=='clip0.mp4'}),archive:async()=>{dirty=true;return {id:'video-1'};}},kitOf('a'));
+  assert.equal(await over.runner.series(0),1);const {problem}=over.runner.get();
+  assert.deepEqual([problem?.kind,problem?.rest,problem?.offer],['empty',true,undefined]);assert.match(problem!.text,/^Собрано: 1\. Три раза.*чужая реклама.*Из прошлых роликов другого монтажа уже не собрать, но можно смонтировать свой файл\.$/);assert.doesNotMatch(problem!.text,/А пока/);
+});
 test('a series ends by itself when the sound of a narration is gone and the feed is empty',async()=>{
   for(const letters of ['ab','abcde']){
     let calls=0;const w=world({},{library:async()=>{if(++calls>40){w.runner.cancel();throw new Error('it goes round and round');}return [];},open:(k,turns)=>openKit(k,async sound=>{if(sound!==id('b'))throw new Error('gone');return new File(['voice'],'voice.mp3');},turns)},kitOf(letters));
@@ -150,6 +164,21 @@ test('a file in the folder that takes the new sound too slowly holds nothing, an
   for(let i=0;i<5;i++)await turn();t.mock.timers.tick(120_000);for(let i=0;i<20;i++)await turn();
   const {job,reel}=w.runner.get();assert.deepEqual([job,reel?.sound.volumes.shots,reel?.saved,reel?.folder,reel?.folderProblem,disk.size],[null,.5,true,'Готовое','Папка не отвечает.',1]);assert.equal(await change,true);
   release();for(let i=0;i<5;i++)await turn();assert.deepEqual([w.runner.get().reel!.folderProblem,[...disk.values()]],[undefined,['- 0.5 1']]);
+});
+test('a folder that takes the reel only after its sound was changed gets the new sound',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  for(const [when,opens] of [['later',true],['later',false],['meanwhile',true]] as const){
+    const disk=new Map<string,string>();let release=()=>{},open=()=>{},asked=0,storing=false;const gate=new Promise<void>(done=>{release=done;}),store=new Promise<void>(done=>{open=done;});
+    const w=world(fights(3),{deliver:async(b,name)=>{if(!asked++)await gate;const free=disk.has(name)?'2 '+name:name;disk.set(free,await b.text());return opens?{path:'Готовое',video:onDisk(disk,free)}:'Готовое';},swap:async(_v,mix)=>new Blob([await mix.text()]),
+      archive:async(b,_n,_d,instead)=>{if(when==='meanwhile'&&/^- /.test(await b.text())){storing=true;await store;}return {id:instead??'copy'};}});
+    const work=w.runner.series(1);while(!asked)await turn();t.mock.timers.tick(120_000);assert.equal(await work,1);assert.equal(w.runner.get().reel!.folderProblem,'Папка не отвечает.');
+    const change=w.runner.resound({volumes:{shots:.5}});
+    if(when==='meanwhile'){while(!storing)await turn();release();for(let i=0;i<9;i++)await turn();open();}
+    assert.equal(await change,true);release();for(let i=0;i<9;i++)await turn();
+    const {folder,folderProblem,blob}=w.runner.get().reel!;assert.deepEqual([folder,folderProblem,await blob.text(),w.reels()[0].folder],['Готовое',undefined,'- 0.5 1','Готовое'],when);
+    // Where the browser cannot open the file again the new one lies beside it.
+    assert.deepEqual([...disk.values()],opens?['- 0.5 1']:['mp4','- 0.5 1'],when);
+  }
 });
 test('an unsaved reel of a stopped series is not called safe',async()=>{
   let release=()=>{},saving=false;const gate=new Promise<void>(done=>{release=done;}),w=world(fights(3),{deliver:async()=>null,archive:async()=>{saving=true;await gate;throw new Error('Архив заполнен.');}}),work=w.runner.series(5);

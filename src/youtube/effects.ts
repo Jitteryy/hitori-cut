@@ -146,6 +146,8 @@ export const stampText = ({ streak, total }: Pick<Moment, 'streak' | 'total'>): 
 
 /* ---------- where words may stand ---------- */
 
+/** The game holds the crosshair above the middle: measured in nine frames of four recordings, .42 on foot and .46 through a scope. A zoom around it leaves it where the eye already is. */
+const EYE = .44;
 /** What the viewer needs while a fight goes on, as shares of the frame: the crosshair, the notice of a kill, weapons and health. */
 export const FIGHT: Readonly<Record<'crosshair' | 'notice' | 'weapons', Area>> = {
   crosshair: { left: .4, right: .6, top: .36, bottom: .62 }, notice: { left: .3, right: .7, top: .62, bottom: .8 }, weapons: { left: .28, right: .72, top: .86, bottom: 1 },
@@ -182,9 +184,9 @@ const COMICS: Record<'loot' | 'soon' | 'way' | 'any', readonly string[]> = {
   soon: ['ИДУ НА ЗАПАХ ЛУТА', 'ЧУЮ ЖИРНЫЙ ЛУТ', 'СЕЙЧАС БУДЕТ БОГАТО'],
   way: ['КТО СЛЕДУЮЩИЙ?', 'ОХОТА ПРОДОЛЖАЕТСЯ', 'БОГ ВЫШЕЛ ПОГУЛЯТЬ', 'ТИХО. ВСЕ СПРЯТАЛИСЬ', 'Я ТУТ ХОЗЯИН', 'НУ И ГДЕ ВСЕ?'],
   // True at any time, also while somebody shoots and nobody falls.
-  any: ['ВСЁ ИДЁТ ПО ПЛАНУ', 'МНЕ ДАЖЕ НЕ СТРАШНО', 'Я НИКУДА НЕ ТОРОПЛЮСЬ', 'ТЕРПЕНИЕ. СЕЙЧАС БУДЕТ', 'ЭТО ДАЖЕ НЕ РАЗМИНКА'],
+  any: ['ВСЁ ИДЁТ ПО ПЛАНУ', 'МНЕ ДАЖЕ НЕ СТРАШНО', 'Я НИКУДА НЕ ТОРОПЛЮСЬ', 'ТЕРПЕНИЕ. СЕЙЧАС БУДЕТ', 'ЭТО ДАЖЕ НЕ РАЗМИНКА', 'ПУЛЬС КАК ВО СНЕ', 'ПРЯТАТЬСЯ ПОЗДНО'],
 };
-/** The left one stands beside the window of the loot, which the game opens on the right. */
+/** The left one stands beside the window of the loot, which the game opens on the right. Nobody knows of every window, so all cards stand there; the right one is for films with a goal line, which has the left side. */
 const COMIC_SPOTS = { left: { x: .185, y: .36 }, right: { x: .815, y: .42 } } as const, COMIC = { width: .29, height: .2, seconds: 2.6 } as const;
 /** The line of the film stands above the crosshair. Not before so many seconds, and so many between two of them. */
 const ROAD = { x: .5, y: .2, width: .5, height: .17, seconds: 4, first: 55, apart: 130 } as const;
@@ -345,12 +347,12 @@ export function planEffects(facts: Facts, { seed, energy }: Options): Effect[] {
   });
 
   /* Little comic cards where nobody is fought. */
-  const calm = [...facts.calm ?? []].sort((a, b) => a.from - b.from), deal = dice(seed + 77), hands = { loot: [] as string[], soon: [] as string[], way: [] as string[], any: [] as string[] };
-  /** The next card of a kind. It leaves the hand only when it is shown, so nothing comes twice before everything was seen. */
-  const next = (hand: keyof typeof hands) => { if (!hands[hand].length) hands[hand] = COMICS[hand].map(text => ({ text, order: deal() })).sort((a, b) => a.order - b.order).map(c => c.text); return hands[hand][0]; };
+  const calm = [...facts.calm ?? []].sort((a, b) => a.from - b.from), deal = dice(seed + 77), hands: Record<keyof typeof COMICS, string[]> = { loot: [], soon: [], way: [], any: [] };
+  /** Every text once in a film: the same joke again is worse than a quiet minute. It leaves the hand only when it is shown. */
+  for (const hand of Object.keys(hands) as (keyof typeof hands)[]) hands[hand] = COMICS[hand].map(text => ({ text, order: deal() })).sort((a, b) => a.order - b.order).map(c => c.text);
   const quietAt = (at: number, long: number) => !kills.some(k => k > at - 2.2 && k < at + long + .8) && !words.some(w => meets(spanOf(w), { from: at, to: at + long })) && at > 6;
-  const comic = (at: number, text: string, icon: Icon, spot: keyof typeof COMIC_SPOTS, more: { clock?: boolean; until?: number } = {}, long: number = COMIC.seconds) => quietAt(at, long) && add({ kind: 'comic', at, seconds: long, why: 'calm', power: .4, text, icon, ...more, ...COMIC_SPOTS[goal ? 'right' : spot], width: COMIC.width, height: COMIC.height, turn: (spot === 'left' ? -1 : 1) * (.03 + .02 * deal()) });
-  const card = (at: number, hand: keyof typeof hands) => { if (comic(at, next(hand), hand === 'way' ? 'eye' : hand === 'any' ? 'skull' : 'bag', hand === 'way' || hand === 'any' ? 'right' : 'left')) hands[hand].shift(); };
+  const comic = (at: number, text: string, icon: Icon, more: { clock?: boolean; until?: number } = {}, long: number = COMIC.seconds) => quietAt(at, long) && add({ kind: 'comic', at, seconds: long, why: 'calm', power: .4, text, icon, ...more, ...COMIC_SPOTS[goal ? 'right' : 'left'], width: COMIC.width, height: COMIC.height, turn: (goal ? 1 : -1) * (.03 + .02 * deal()) });
+  const card = (at: number, hand: keyof typeof hands) => { if (hands[hand].length && comic(at, hands[hand][0], hand === 'way' ? 'eye' : hand === 'any' ? 'skull' : 'bag')) hands[hand].shift(); };
   /** How much is behind us and how much is still to come. It wants a few of both. */
   const road = (at: number) => { const count = kills.filter(k => k <= at).length; return count > 2 && kills.length - count > 2 && at > ROAD.first && quietAt(at, ROAD.seconds) && add({ kind: 'road', at, seconds: ROAD.seconds, why: 'calm', power: .5, count, marks: kills.map(k => k / seconds), share: at / seconds, x: ROAD.x, y: ROAD.y, width: ROAD.width, height: ROAD.height }); };
   let clocks = -Infinity, counts = -Infinity;
@@ -358,16 +360,16 @@ export function planEffects(facts: Facts, { seed, energy }: Options): Effect[] {
     if (what === 'loot') { for (let at = from + .7; at < to - 1.5; at += 40) card(at, 'loot'); continue; }
     const chest = calm.find(c => c.what === 'loot' && c.from >= to - .5 && c.from - to < 4), victim = kills.find(k => k > to - 6);
     // The last seconds before a kill are counted down, but the hit itself keeps its surprise.
-    if (energy !== 'calm' && victim !== undefined && victim - to < 9 && to - from > 7 && to - counts > 100 && !facts.matches?.some(m => m.at > to - 7 && m.at < victim)) { const at = Math.max(from + 1, victim - 10); if (victim - at > 5 && comic(at, 'ЧЕЙ-ТО КОНЕЦ ЧЕРЕЗ', 'skull', 'right', { until: victim }, Math.min(5, victim - at - 2.2))) counts = at; }
+    if (energy !== 'calm' && victim !== undefined && victim - to < 9 && to - from > 7 && to - counts > 100 && !facts.matches?.some(m => m.at > to - 7 && m.at < victim)) { const at = Math.max(from + 1, victim - 10); if (victim - at > 5 && comic(at, 'ЧЕЙ-ТО КОНЕЦ ЧЕРЕЗ', 'skull', { until: victim }, Math.min(5, victim - at - 2.2))) counts = at; }
     if (chest && to - from > 5) card(Math.max(from + .6, to - 3.4), 'soon');
     for (let at = from + 2; at < to - 3; at += 21) {
       if (road(at)) continue;
-      if (at - clocks > 170 && at > 90 && comic(at, 'БЕЗ ЖАЛОСТИ', 'clock', 'right', { clock: true })) clocks = at; else card(at, 'way');
+      if (at - clocks > 170 && at > 90 && comic(at, 'БЕЗ ЖАЛОСТИ', 'clock', { clock: true })) clocks = at; else card(at, 'way');
     }
   }
 
   // No long stretch without anything, whatever the game does there.
-  if (facts.calm) { const busy = plan.filter(e => e.kind !== 'heat').map(spanOf).sort((a, b) => a.from - b.from); let free = 0; for (const { from, to } of [...busy, { from: seconds, to: seconds }]) { for (let at = free + 11; at < from - 8; at += 20) if (!road(at)) card(at, 'any'); free = Math.max(free, to); } }
+  if (facts.calm) { const busy = plan.filter(e => e.kind !== 'heat').map(spanOf).sort((a, b) => a.from - b.from); let free = 0; for (const { from, to } of [...busy, { from: seconds, to: seconds }]) { for (let at = free + 11; at < from - 8; at += 40) if (!road(at)) card(at, 'any'); free = Math.max(free, to); } }
 
   /* The picture leans in on a shouted phrase when nothing else happens. */
   let pushes = 0;
@@ -500,9 +502,9 @@ export function cameraAt(effects: readonly Effect[], time: number, aspect = 16 /
     if (e.kind === 'punch') { zoom(1 + e.scale * punchShare(age, e.seconds, e.soft), e.x, e.y); busy = true; }
     else if (e.kind === 'shake') { const s = shakeAt(e, age, e.seconds); dx += s.dx; dy += s.dy; turn += s.turn; zoom(1 + s.room * (e.amount * 2.1 + Math.abs(e.turn) * aspect * 1.05)); busy = true; }
     else if (e.kind === 'whip') { const w = whipAt(e, time); dx += w.dx; smear = Math.max(smear, w.smear); zoom(1 + 2 * (Math.abs(w.dx) + w.smear / 2)); busy = true; }
-    else if (e.kind === 'close') { const back = Math.min(.13, e.seconds * .35); zoom(1 + e.scale * out5((age + .012) / .07) * (.93 + .07 * age / e.seconds) * (1 - both3((age - e.seconds + back) / back))); busy = true; }
+    else if (e.kind === 'close') { const back = Math.min(.13, e.seconds * .35); zoom(1 + e.scale * out5((age + .012) / .07) * (.93 + .07 * age / e.seconds) * (1 - both3((age - e.seconds + back) / back)), .5, EYE); busy = true; }
     // A slow push to the crosshair until the picture stands.
-    else if (e.kind === 'replay') { zoom(1.02 + .2 * clamp(age / Math.max(.1, e.still)) ** 1.25); busy = true; }
+    else if (e.kind === 'replay') { zoom(1.02 + .2 * clamp(age / Math.max(.1, e.still)) ** 1.25, .5, EYE); busy = true; }
     else if (e.kind === 'grey') { const share = out3(age / .5) * (1 - both3((age - e.seconds + .4) / .4)), lean = .011 * share; turn -= lean; zoom(1 + .05 * share * (.7 + .3 * age / e.seconds) + lean * aspect * 1.02); busy = true; }
   }
   if (!busy) return NEUTRAL;

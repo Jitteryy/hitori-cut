@@ -7,14 +7,14 @@ const step = (values: readonly number[], n: number) => values[Math.min(n, values
 
 /** `look` is how long the person wants to see the enemy before the first shot. */
 export function rulesFrom(ratings: Ratings, effects = true, look = DEFAULT_LOOK): Rules {
-  const seen = Math.min(look, step([look, .9, .7, .5], ratings.gaps));
+  const seen = Math.min(look, step([look, .65, .5, .4], ratings.gaps));
   return {
     ...DEFAULT_TASTE,
     // A kill in doubt has .74, a confirmed one at least .8. Plain knocks go only with the second complaint.
     minConfidence: step([DEFAULT_TASTE.minConfidence, .78, .8], ratings.kills),
     knocks: ratings.kills < 2,
-    look: seen, maxLook: seen + (ratings.gaps ? .4 : .9), maxOpening: seen + 1.5,
-    maxLead: seen + step([3.5, 2.6, 2.1, 1.7], ratings.gaps),
+    look: seen, maxLook: seen + (ratings.gaps ? .4 : 1.4), maxOpening: seen + (ratings.gaps ? 1.5 : 2),
+    maxLead: seen + step([4, 2.6, 2.1, 1.7], ratings.gaps),
     punch: effects && ratings.effects < 1,
     accents: ratings.effects < 2,
     counter: ratings.effects < 2,
@@ -28,6 +28,6 @@ export function describeRules(ratings: Ratings, look = DEFAULT_LOOK): string[] {
   if (ratings.kills) lines.push(rules.knocks ? 'Слабые киллы: сомнительные моменты больше не беру.' : 'Слабые киллы: беру только подтверждённые киллы, без ноков.');
   if (ratings.gaps) lines.push(`Паузы: на врага до выстрела смотрю не дольше ${seconds(rules.look)} с, вся подводка к киллу не длиннее ${seconds(rules.maxLead)} с.`);
   if (ratings.quality) lines.push(`Картинка: из ленты беру только ролики, где чёткие не меньше ${Math.round(rules.minClarity * 100)}% кадров.`);
-  if (ratings.effects) lines.push(rules.accents ? 'Эффекты: без приближения на последнем килле.' : 'Эффекты: без приближения, цветных слов и счётчика киллов.');
+  if (ratings.effects) lines.push(rules.accents ? 'Эффекты: без приближения на киллах.' : 'Эффекты: без приближения, цветных слов и счётчика киллов.');
   return lines;
 }

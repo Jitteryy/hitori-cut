@@ -4,7 +4,7 @@ import type {EditSettings, MusicSource, Segment, TaskProgress, VideoSource} from
 import {analyzeMusic, analyzeVideo, getVideoMetadata} from './analyze';
 import {planMontage, validateSegments} from './planner';
 import {cancelEncoder, exportVideo,getOutputDimensions} from './render';
-import {clock, DEFAULT_SETTINGS, parseProject, serializeProject, sizeLabel, sourceKey} from './project';
+import {clock, DEFAULT_SETTINGS, followGameVolume, parseProject, serializeProject, sizeLabel, sourceKey} from './project';
 import type {Project} from './project';
 import KuaishouPanel from './KuaishouPanel';
 import SoundLibrary from './SoundLibrary';
@@ -436,12 +436,14 @@ function App(){
   function useSavedSound(file:File,sound:SavedSound){
     if(job!==null||importBusy)return;attachSound(file,sound);
   }
+  // A project whose sound is still to be connected has its own sound already: its saved volume stays.
+  const hasOwnSound=(layers=settings.soundLayers)=>!!music||!!restoredMusicName.current||!!layers?.length;
   function addSoundLayer(sound:SavedSound){
     if(busy)return;
     const layers=settings.soundLayers??[];
     if(sound.id===selectedSoundId||layers.some(layer=>layer.soundId===sound.id))return;
     if(layers.length>=3){setNotice('Уже наложено три звука. Убери один, чтобы добавить другой.');return;}
-    updateSettings({soundLayers:[...layers,{soundId:sound.id,name:sound.name,start:0,volume:.3}]});
+    updateSettings({soundLayers:[...layers,{soundId:sound.id,name:sound.name,start:0,volume:.3}],gameVolume:followGameVolume(settings.gameVolume,hasOwnSound(),true)});
     setNotice('');
   }
   function rememberSubtitles(track:VoiceSubtitles){
@@ -479,19 +481,20 @@ function App(){
     setDetached({track:music,id:selectedSoundId,mix:{voiceSubtitles:subtitleTrack,musicStart:settings.musicStart,musicRanges:settings.musicRanges,bpm:settings.bpm,musicVolume:settings.musicVolume}});
     sourceUrls.revoke(music.url);setMusic(null);setSelectedSoundId(null);restoredMusicName.current=null;
     const audio=audioRef.current;if(audio){audio.pause();audio.removeAttribute('src');audio.load();}
-    setSettings(s=>({...s,voiceSubtitles:undefined,bpm:null,musicStart:0,musicRanges:undefined}));setNotice('Звук убран из ролика. Файл остался в списке звуков.');
+    setSettings(s=>({...s,voiceSubtitles:undefined,bpm:null,musicStart:0,musicRanges:undefined,gameVolume:followGameVolume(s.gameVolume,true,!!s.soundLayers?.length)}));setNotice('Звук убран из ролика. Файл остался в списке звуков.');
   }
   function restoreDetached(){
     if(!detached||music||busy||pending)return;
-    stopPreview();invalidate();setMusic({...detached.track,url:sourceUrls.create(detached.track.file)});setSelectedSoundId(detached.id);setSettings(s=>({...s,...detached.mix}));setDetached(null);setNotice('Звук возвращён в ролик.');
+    stopPreview();invalidate();setMusic({...detached.track,url:sourceUrls.create(detached.track.file)});setSelectedSoundId(detached.id);setSettings(s=>({...s,...detached.mix,gameVolume:followGameVolume(s.gameVolume,!!s.soundLayers?.length,true)}));setDetached(null);setNotice('Звук возвращён в ролик.');
   }
   function attachSound(file:File,sound:SavedSound,restore?:boolean){
     const restoring=restore===true||restoredMusicName.current===sound.name||restoredMusicName.current===sound.fileName;
     if(restoring&&settingsRef.current.musicRanges){try{audioRanges(sound.duration,settingsRef.current.musicStart,settingsRef.current.musicRanges);}catch{setError('Этот звук не подходит к сохранённым вырезкам. Подключи исходный аудиофайл.');return;}}
+    const hadSound=restoring||hasOwnSound();
     stopPreview();setError('');
     setDetached(null);const url=sourceUrls.create(file);if(music)sourceUrls.revoke(music.url);
     setMusic({file,url,name:sound.name,duration:sound.duration,analysis:null});setSelectedSoundId(sound.id);
-    setSettings(current=>({...current,soundLayers:current.soundLayers?.filter(layer=>layer.soundId!==sound.id),voiceSubtitles:current.voiceSubtitles?.soundId===sound.id?current.voiceSubtitles:undefined,musicStart:restoring?Math.min(current.musicStart,Math.max(0,sound.duration-.1)):0,musicRanges:restoring?current.musicRanges:undefined,bpm:restoring?current.bpm:null}));
+    setSettings(current=>({...current,soundLayers:current.soundLayers?.filter(layer=>layer.soundId!==sound.id),voiceSubtitles:current.voiceSubtitles?.soundId===sound.id?current.voiceSubtitles:undefined,musicStart:restoring?Math.min(current.musicStart,Math.max(0,sound.duration-.1)):0,musicRanges:restoring?current.musicRanges:undefined,bpm:restoring?current.bpm:null,gameVolume:followGameVolume(current.gameVolume,hadSound,true)}));
     restoredMusicName.current=null;invalidate();setNotice(restoring?'Звук проекта подключён. Начало трека и BPM сохранены.':'');
   }
   async function autoPlan(reanalyze=false,exportAfter=false){
@@ -988,7 +991,7 @@ function App(){
                 {musicEdit.issue?<p className="warn-line">{musicEdit.issue}</p>:musicDuration<total&&<small>Кончится на {timecode(musicDuration)}, раньше видео.</small>}</>:
               <><p>Пока слышно только игру.</p><div className="pair"><button type="button" className="btn" disabled={busy} onClick={pickSound}>Выбрать звук</button>{detached&&<button type="button" className="btn" disabled={busy||!!pending} title={detached.track.name} onClick={restoreDetached}>Вернуть убранный</button>}</div></>}
             </section>
-            <EditorSoundMixer projectFiles={projectLayers} layers={settings.soundLayers} onChange={soundLayers=>updateSettings({soundLayers})} onLengths={setLayerLengths} disabled={busy} positionRef={positionRef} serial={transport.serial} playing={tab==='edit'&&previewing&&!pending&&!busy} duration={outputTotal} gameVolume={settings.gameVolume} onGameVolume={gameVolume=>updateSettings({gameVolume})} musicName={music?.name} musicVolume={settings.musicVolume} onMusicVolume={musicVolume=>updateSettings({musicVolume})}/>
+            <EditorSoundMixer projectFiles={projectLayers} layers={settings.soundLayers} onChange={soundLayers=>updateSettings({soundLayers,gameVolume:followGameVolume(settings.gameVolume,hasOwnSound(),hasOwnSound(soundLayers))})} onLengths={setLayerLengths} disabled={busy} positionRef={positionRef} serial={transport.serial} playing={tab==='edit'&&previewing&&!pending&&!busy} duration={outputTotal} gameVolume={settings.gameVolume} onGameVolume={gameVolume=>updateSettings({gameVolume})} musicName={music?.name} musicVolume={settings.musicVolume} onMusicVolume={musicVolume=>updateSettings({musicVolume})}/>
           </div>
           <div className="inspector-page" role="tabpanel" aria-labelledby="side-edit-text" hidden={side!=='edit-text'}>
             {music&&selectedSoundId?<SubtitleControls key={selectedSoundId} track={subtitleTrack} disabled={busy} progress={job==='subtitles'?progress.message:''} problem={subtitleProblem?.id===selectedSoundId?subtitleProblem.text:''} onToggle={()=>void toggleSubtitles()} onRegenerate={()=>void toggleSubtitles(true)} onCancel={cancel} onChange={updateSubtitleTrack}>

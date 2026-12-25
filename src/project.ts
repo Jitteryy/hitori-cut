@@ -9,7 +9,11 @@ import {parseKillCounter,parseKills} from './kill-counter';
 import {parseOutro} from './outro';
 import {MAX_CUT,parsePan,parsePunch} from './picture';
 import {parseGrade} from './grade';
-export const DEFAULT_SETTINGS: EditSettings = {keepFullVideo:true,logoOpacity:DEFAULT_LOGO_OPACITY,duration:25,format:'vertical',fit:'blur',cropX:.5,resolution:1080,fps:60,musicStart:0,musicVolume:.8,gameVolume:.2,bpm:null};
+/** Without a narration and music a video is as loud as it was recorded. Under them the game is quieter. */
+const gameVolumeFor=(ownSound:boolean)=>ownSound?.2:1;
+/** The first own sound came or the last one left. Only a volume that nobody has set follows. */
+export const followGameVolume=(volume:number,had:boolean,has:boolean)=>had!==has&&volume===gameVolumeFor(had)?gameVolumeFor(has):volume;
+export const DEFAULT_SETTINGS: EditSettings = {keepFullVideo:true,logoOpacity:DEFAULT_LOGO_OPACITY,duration:25,format:'vertical',fit:'blur',cropX:.5,resolution:1080,fps:60,musicStart:0,musicVolume:.8,gameVolume:gameVolumeFor(false),bpm:null};
 export type SavedSource = {id:string;name:string;size:number;lastModified:number;duration:number;candidates:Candidate[]};
 export type Project = {version:1;settings:EditSettings;sources:SavedSource[];segments:Segment[];musicName:string|null};
 const finite=(value:unknown,min:number,max:number):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;

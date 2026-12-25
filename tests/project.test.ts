@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_SETTINGS as FULL_DEFAULT_SETTINGS,parseProject,serializeProject,sourceKey,clock,sizeLabel} from '../src/project';
+import {DEFAULT_SETTINGS as FULL_DEFAULT_SETTINGS,followGameVolume,parseProject,serializeProject,sourceKey,clock,sizeLabel} from '../src/project';
 import {fullVideoSegments,validateFullVideo} from '../src/full-video';
 const DEFAULT_SETTINGS={...FULL_DEFAULT_SETTINGS,keepFullVideo:false};
 const file=new File(['demo'],'clip.mp4',{lastModified:123});
@@ -63,3 +63,13 @@ test('old effects flag is dropped while manual cuts, sound and logo setting are 
   assert.equal(restored.musicName,'music.mp3');
 });
 test('time and size labels bounded',()=>{assert.equal(clock(65.3),'01:05');assert.equal(clock(105.1,true),'01:45.1');assert.equal(clock(59.999,true),'00:59.9');assert.equal(clock(-5),'00:00');assert.equal(clock(NaN),'00:00');assert.equal(sizeLabel(1024**3),'1.0 ГБ');});
+test('the game is as loud as it was recorded until a narration or music comes, and nobody\'s own volume moves',()=>{
+  assert.equal(FULL_DEFAULT_SETTINGS.gameVolume,1);
+  const under=followGameVolume(FULL_DEFAULT_SETTINGS.gameVolume,false,true);
+  assert.equal(under,.2);assert.equal(followGameVolume(under,true,false),1);
+  // A second sound, or one of two that leaves, changes nothing. Nor does a volume set by hand.
+  for(const has of [true,false])assert.equal(followGameVolume(.2,has,has),.2);
+  for(const volume of [0,.5,.8])for(const had of [true,false])assert.equal(followGameVolume(volume,had,!had),volume);
+  // Projects saved before this keep the volume they were saved with, with a sound and without one.
+  for(const music of [null,'own.wav'])assert.equal(parseProject(serializeProject([source],fullVideoSegments([source]),{...FULL_DEFAULT_SETTINGS,gameVolume:.2},music)).settings.gameVolume,.2);
+});

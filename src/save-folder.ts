@@ -39,8 +39,8 @@ function browserStore(): FolderStore {
   };
 }
 
-/** Windows refuses these characters, and a name that ends with a dot or a space. */
-export const fileName = (name: string): string => name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '') || 'Видео';
+/** Windows refuses these characters, and a name that ends with a dot or a space. The browser also refuses signs without a width, like the one that joins emoji, and a dot in front. */
+export const fileName = (name: string): string => name.replace(/\p{Cf}+/gu, '').replace(/[\\/:*?"<>|~\p{Cc}\p{Cs}\p{Noncharacter_Code_Point}]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || 'Видео';
 /** `Ролик.mp4`, then `Ролик (2).mp4`. */
 export const numbered = (name: string, n: number): string => n < 2 ? name : /\.[^.]+$/.test(name) ? name.replace(/(\.[^.]+)$/, ` (${n})$1`) : `${name} (${n})`;
 

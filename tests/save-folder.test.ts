@@ -31,6 +31,12 @@ test('names fit Windows and never replace what lies there', async () => {
   assert.deepEqual([...d.files.keys()], ['Ролик.mp4', 'Ролик (2).mp4']);
   assert.equal(await d.files.get('Ролик.mp4')!.text(), 'a');
 });
+test('a name has nothing that the browser refuses', () => {
+  // A family is three faces held together by a sign without a width.
+  assert.equal(fileName('Семья \u{1F468}\u200d\u{1F469}\u200d\u{1F467} тащит.mp4'), 'Семья \u{1F468}\u{1F469}\u{1F467} тащит.mp4');
+  assert.equal(fileName('\ufeff.~Катка\u0085\u202e~ '), 'Катка');
+  assert.equal(fileName('\u200d'), 'Видео');
+});
 test('a film with its cover and texts gets a folder of its own', async () => {
   const d = disk('Готовые'), folder = createSaveFolder(holding(d.handle)), film = [{ name: 'Видео.mp4', blob: new Blob(['v']) }, { name: 'Обложка.jpg', blob: new Blob(['c']) }];
   assert.equal(await folder.save(film, 'Целая катка'), 'Готовые/Целая катка');

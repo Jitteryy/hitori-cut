@@ -57,13 +57,12 @@ export function parseVoiceSubtitles(value:unknown):VoiceSubtitles {
 }
 
 function withReplacements(track:VoiceSubtitles,replacements:readonly SubtitleReplacement[]):VoiceSubtitles {
-  const {replacements:previous=[],...base}=track;
-  const rules=new Map(replacements.map(({from,to})=>[wordKey(from),to])), ruled=new Set(previous.map(({from})=>wordKey(from)));
+  const {replacements:_previous,...base}=track;
+  const rules=new Map(replacements.map(({from,to})=>[wordKey(from),to]));
   return {...base,...(replacements.length?{replacements}:{}),words:track.words.map(word=>{
     if(word.manual)return word;
     const {start,end}=word, original=recognizedSubtitleText(word), accent=word.accent?{accent:word.accent}:{};
-    // A word that no rule of this track has corrected came so from an automatic montage and stays.
-    const key=wordKey(original), text=rules.get(key)??(ruled.has(key)?original:word.text);
+    const text=rules.get(wordKey(original))??original;
     return text===original?{start,end,text,...accent}:{start,end,text,recognizedText:original,...accent};
   })};
 }
@@ -107,16 +106,6 @@ export function removeSubtitleReplacement(track:VoiceSubtitles,from:string):Voic
   return withReplacements(track,(track.replacements??[]).filter(rule=>wordKey(rule.from)!==wordKey(from)));
 }
 
-/** The rules of a track, with those behind words that an automatic montage has corrected by the dictionary: it hands over the words alone. */
-function rulesOf({words,replacements=[]}:VoiceSubtitles):readonly SubtitleReplacement[] {
-  const ruled=new Set(replacements.map(({from})=>wordKey(from))), found=new Map<string,SubtitleReplacement|null>();
-  for(const word of words){
-    const from=recognizedSubtitleText(word), key=wordKey(from), other=found.get(key);
-    if(!word.manual&&word.text!==from&&!ruled.has(key))found.set(key,other===undefined||other?.to===word.text?other??{from,to:word.text}:null);
-  }
-  return [...replacements,...[...found.values()].filter(rule=>rule!==null)].slice(0,MAX_SUBTITLE_REPLACEMENTS);
-}
-
 /** Never infer a rule from an edit. Only carry rules and unambiguously aligned
  * individual edits over to another recognition of the same recording. */
 export function createRecognizedSubtitles(soundId:string,words:SubtitleWord[],previous?:VoiceSubtitles,saved:readonly SubtitleReplacement[]=[]):VoiceSubtitles {
@@ -132,7 +121,7 @@ export function createRecognizedSubtitles(soundId:string,words:SubtitleWord[],pr
     const edited=manualEdits.get(word.start);
     return edited?.end===word.end&&recognizedSubtitleText(edited)===word.text?edited:word;
   });
-  return withReplacements({...track,words:restored},rulesOf(previous));
+  return withReplacements({...track,words:restored},previous.replacements??[]);
 }
 
 /** Cuts in the picture never move captions; cuts in the voice clip and shift them. */

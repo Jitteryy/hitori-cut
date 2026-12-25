@@ -42,10 +42,6 @@ WIDTH, HEIGHT = 800, 448
 TOKEN = re.compile('3x[a-z0-9]{13}')
 # Clips a person took out for good, with the reason. The site leaves them out as well, whatever the published list says.
 REFUSED = frozenset(json.loads((ROOT / 'src/metro-refused.json').read_text(encoding='utf-8')))
-# Clips a person let in although the cheat does not show clearly enough for the network.
-ACCEPTED = frozenset(json.loads((ROOT / 'scripts/metro/accepted.json').read_text(encoding='utf-8')))
-# Every fifth good clip of the library lies between these two: such ones are written down for a person to look at.
-DOUBT = .45
 SHORTEST, LONGEST = 6, 480
 # What a broken or missing file usually does.
 BROKEN = ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError, struct.error
@@ -55,14 +51,10 @@ FRAMES, DETAIL = 12, 24
 # They mostly wait for a server on the other side of the world.
 WORKERS = 32
 # GitHub starts only a tenth of the scheduled runs, so one round uses its time: three searches at once answer 75 questions a minute.
-QUERIES = 3000
+QUERIES = 1200
 # So many questions are asked before the names in the answers are looked at, and so many new clips are enough for one round and the next.
 WAVE, ENOUGH = 200, 4000
-# The search takes this share of a round. One machine looks at two hundred clips a minute.
-SEARCHING = .6
-# What a clip says for its author: words of cheats in the caption, or only the name of the mode.
-CHEATER, PLAYER = 10, 1
-LIBRARY_LIMIT, CHECKED_LIMIT, BACKLOG_LIMIT, QUERY_LIMIT, LEAD_LIMIT, IDEA_LIMIT, WHOLE_LIMIT, PEOPLE_LIMIT, NEAR_LIMIT = 3000, 150000, 3000, 30000, 200, 4000, 600, 8000, 400
+LIBRARY_LIMIT, CHECKED_LIMIT, BACKLOG_LIMIT, QUERY_LIMIT, LEAD_LIMIT, IDEA_LIMIT, WHOLE_LIMIT, PEOPLE_LIMIT = 3000, 150000, 3000, 30000, 200, 4000, 600, 8000
 METRO = re.compile(r'地铁|地鐵|metro|метро', re.I)
 MOD = re.compile(r'改文件|战神|上色|染色|[红绿白黄紫粉蓝]体|绘制|透视|透視|方框|射线|骨骼|内核|直装|免越狱|追踪|外挂|开挂|自瞄|科技|辅助|\besp\b|hack|cheat|wallhack|подсветк|чит', re.I)
 ACTION = re.compile(r'实战|打架|打图|击杀|灭队|反杀|一穿四|乱杀|清图|1v[234]|gameplay|kills?|геймплей|килл', re.I)
@@ -95,12 +87,10 @@ def about(title, author=''):
 
 
 def poster(card):
-    """The question for further clips of the same person, and what this one says for them. Empty for somebody who plays something else."""
+    """The question for further clips of somebody who writes about cheats in this game, or None."""
     author, text = card.get('author', ''), unicodedata.normalize('NFKC', f"{card['title']} {card.get('author', '')}")
-    if not about(text) or REVIEW.search(text) or not metro_queries.usable(author):
-        return {}
-    worth = CHEATER * bool(MOD.search(text) and not TALK.search(text)) or PLAYER * bool(METRO.search(text))
-    return {metro_queries.person(author): worth} if worth else {}
+    if about(text) and MOD.search(text) and not TALK.search(text) and not REVIEW.search(text) and metro_queries.usable(author):
+        return metro_queries.person(author)
 
 
 # --- Search -------------------------------------------------------------------------------
@@ -154,24 +144,22 @@ def gather(queries, deadline, find=search, feed=None):
     return cards, answers
 
 
-def ask(questions, people, stats, deadline, find, feed, new, tagged=()):
-    """A whole round of questions, wave by wave. Whoever posts clips of this game is asked for by name in the next wave.
+def ask(questions, people, stats, deadline, find, feed, new):
+    """A whole round of questions, wave by wave. Whoever posts clips with the words of cheats is asked for by name in the next wave.
 
-    Half of a wave are names, a quarter are `tagged` questions, and the plan fills the rest. `people` maps the question for
-    a name to what speaks for it and grows on the way. `new` tells whether a clip is worth a look.
+    `people` maps such a question to the number of those clips and grows on the way. `new` tells whether a clip is worth a look.
     """
-    cards, answers, asked, rest, tagged = {}, {}, set(), iter(questions), iter(tagged)
+    cards, answers, asked, rest = {}, {}, set(), iter(questions)
     while True:
         room = min(WAVE, QUERIES - len(asked))
-        wave = [query for query in sorted(people, key=people.get, reverse=True) if query not in stats and query not in asked][:room // 2]
-        for source, most in (tagged, len(wave) + room // 4), (rest, room):
-            asked.update(wave)
-            wave += islice((query for query in source if query not in asked), most - len(wave))
+        names = [query for query in sorted(people, key=people.get, reverse=True) if query not in stats and query not in asked][:room * 3 // 4]
+        asked.update(names)
+        wave = names + list(islice((query for query in rest if query not in asked), room - len(names)))
         asked.update(wave)
         found, said = gather(wave, deadline, find, feed)
         answers.update(said)
-        for query, worth in sum(map(Counter, map(poster, found.values())), Counter()).items():
-            people[query] = max(worth, people.get(query, 0))
+        for query, count in Counter(filter(None, map(poster, found.values()))).items():
+            people[query] = max(count, people.get(query, 0))
         for key, card in found.items():
             cards.setdefault(key, card)
         if len(said) <= len(wave) / 2 or len(asked) >= QUERIES or time.monotonic() >= deadline or sum(map(new, cards.values())) >= ENOUGH:
@@ -275,11 +263,11 @@ class Judge:
         return [{'overlay': float(o), 'metro': float(s[0]), 'fight': float(s[1]), 'patrol': float(s[2]), 'style': v, 'area': float(a)}
                 for o, s, v, a in zip(overlay, scene, style, area)]
 
-    def cheats(self, looks, strong=None):
+    def cheats(self, looks):
         """Numbers of the frames that prove a drawn cheat. Empty when the proof is not enough."""
         rules = self.settings
         clear = [i for i, look in enumerate(looks) if look['overlay'] >= rules['overlay']]
-        if (len(looks) < 4 or len(clear) < 2 or strength(looks) < (strong or rules['strong'])
+        if (len(looks) < 4 or len(clear) < 2 or strength(looks) < rules['strong']
                 or np.mean([looks[i]['patrol'] for i in clear]) >= rules['patrol']):
             return []
         return clear
@@ -290,9 +278,9 @@ class Judge:
         style = style / (np.linalg.norm(style) + 1e-6) - self.centre
         return style / (np.linalg.norm(style) + 1e-6)
 
-    def verdict(self, times, looks, strong=None):
+    def verdict(self, times, looks):
         """None, or the evidence that makes this clip worth watching."""
-        clear = self.cheats(looks, strong)
+        clear = self.cheats(looks)
         if not clear:
             return None
         metro, fight = (float(np.mean(sorted((look[key] for look in looks), reverse=True)[:max(3, len(looks) // 2)]))
@@ -310,8 +298,8 @@ class Judge:
                 'v': base64.b64encode(np.clip(np.round(style * 127), -127, 127).astype(np.int8).tobytes()).decode()}
 
 
-def examine(card, judge, load=clip_frames, near=None):
-    """(evidence or None, whether a cheat is visible at all). The evidence that is not enough goes into `near`."""
+def examine(card, judge, load=clip_frames):
+    """(evidence or None, whether a cheat is visible at all)"""
     times, frames, ratio = load(card)
     if len(frames) < 4:
         raise ValueError('too few frames')
@@ -323,9 +311,6 @@ def examine(card, judge, load=clip_frames, near=None):
             both = sorted(zip([*times, *more_times], [*looks, *judge.look(more)]), key=lambda pair: pair[0])
             times, looks = [pair[0] for pair in both], [pair[1] for pair in both]
     evidence = judge.verdict(times, looks)
-    doubt = None if evidence or near is None else judge.verdict(times, looks, DOUBT)
-    if doubt:
-        near[card['id']] = {**doubt, 'x': round(ratio, 2)}
     return evidence and {**evidence, 'x': round(ratio, 2)}, bool(judge.cheats(looks))
 
 
@@ -353,7 +338,7 @@ def still_public(item):
         connection.close()
 
 
-def vanished(items, alive, now, others=()):
+def vanished(items, alive, now):
     """Ids of deleted clips. When many seem to be gone at once, the servers refuse this runner and nothing is believed.
 
     A server may refuse a single file for other reasons too. So the first refusal only leaves the mark `g`, and the
@@ -363,11 +348,6 @@ def vanished(items, alive, now, others=()):
         answers = [(item, public) for item, public in zip(items, workers.map(alive, items)) if public is not None]
     marked = {item['id'] for item in items if 'g' in item}
     refused = {item['id'] for item, public in answers if not public}
-    # A short list that is refused as a whole tells nothing by itself. Clips of another list show whether anything is served.
-    if others and refused and len(refused) == len(answers) <= 3:
-        with ThreadPoolExecutor(8) as workers:
-            if not any(workers.map(alive, others)):
-                return []
     for item, public in answers:
         if public:
             item.pop('g', None)
@@ -381,35 +361,25 @@ def vanished(items, alive, now, others=()):
     return refused & marked
 
 
-def build(library, state, judge, now, seconds, rng=random, find=search, feed=None, load=clip_frames, alive=still_public, again=False):
-    """One round: ask new questions, look at new clips, extend the library.
-
-    `again` asks the fixed wordings once more and looks a second time at clips whose captions have the words of cheats:
-    before the doubtful ones were written down, nobody learned of them.
-    """
+def build(library, state, judge, now, seconds, rng=random, find=search, feed=None, load=clip_frames, alive=still_public):
+    """One round: ask new questions, look at new clips, extend the library."""
     started = time.monotonic()
     items = {item['id']: item for item in library.get('items', []) if item['id'] not in REFUSED}
-    near = {key: item for key, item in state.get('near', {}).items() if key not in REFUSED}
-    for key in ACCEPTED & near.keys():
-        items[key] = {**near.pop(key), 'n': now}
-    checked, looked, doubts = dict.fromkeys(state.get('checked', [])), dict.fromkeys(state.get('looked', [])), {}
+    checked = dict.fromkeys(state.get('checked', []))
     stats = state.get('queries', {})
     # A cheat in another mode is not for the feed, but its author may have posted a Metro clip too.
     leads = {key: lead for key, lead in state.get('leads', {}).items() if about(lead['t'], lead['a'])}
-    questions = metro_queries.plan(stats, [*items.values(), *leads.values()], now, QUERIES, rng, state.get('ideas', ())) if not again else (
-        rng.sample(metro_queries.seeds(), min(QUERIES, len(metro_queries.seeds()))))
+    questions = metro_queries.plan(stats, [*items.values(), *leads.values()], now, QUERIES, rng, state.get('ideas', ()))
     people = dict(state.get('people', {}))
 
     def new(card):
-        key = card['id'][2:]
-        return card['id'] not in items and eligible(card) and (key not in checked or again and key not in looked and max(poster(card).values(), default=0) >= CHEATER)
-    cards, answers = ask(questions, people, stats, started + seconds * SEARCHING, find, feed, new,
-                         metro_queries.tagged(stats, items.values(), QUERIES // 3, rng))
+        return card['id'][2:] not in checked and card['id'] not in items and eligible(card)
+    cards, answers = ask(questions, people, stats, started + seconds * .4, find, feed, new)
     waiting = {card['id'] for card in state.get('backlog', [])}
     for card in state.get('backlog', []):
         cards.setdefault(card['id'], card)
     # Many a good clip has no words at all. Then the name counts.
-    todo = sorted(filter(new, cards.values()), key=lambda card: priority(card) + 2 * (people.get(metro_queries.person(card.get('author', '')), 0) >= CHEATER), reverse=True)
+    todo = sorted(filter(new, cards.values()), key=lambda card: priority(card) + 2 * (metro_queries.person(card.get('author', '')) in people), reverse=True)
     if not answers and not todo:
         raise RuntimeError('The search does not answer; keeping the previous library')
     # The site tells when the search was here last. Work left over from an earlier round is no search, and only moves
@@ -425,7 +395,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
         if time.monotonic() - started >= seconds:
             return 'late', None, False
         try:
-            return 'done', *examine(card, judge, load, doubts)
+            return 'done', *examine(card, judge, load)
         except BROKEN:
             return 'failed', None, False
         except Exception as error:
@@ -442,9 +412,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
                 left.append(card)
                 continue
             retries.pop(key, None)
-            checked[key[2:]] = looked[key[2:]] = None
-            if key in doubts:
-                near[key] = entry(card, doubts[key], now)
+            checked[key[2:]] = None
             if evidence:
                 items[key] = entry(card, evidence, now)
                 found.append(key)
@@ -481,9 +449,6 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
              'leads': dict(sorted(leads.items(), key=lambda pair: pair[1]['n'])[-LEAD_LIMIT:]),
              'ideas': sorted(rng.sample(ideas, len(ideas)), key=metro_queries.named, reverse=True)[:IDEA_LIMIT],
              'people': dict(sorted(((query, count) for query, count in people.items() if query not in stats), key=lambda pair: -pair[1])[:PEOPLE_LIMIT]),
-             'near': dict(sorted(near.items(), key=lambda pair: pair[1]['n'])[-NEAR_LIMIT:]),
-             # What was looked at since the doubtful ones are written down.
-             'looked': list(looked)[-CHECKED_LIMIT:],
              'retries': {key: count for key, count in retries.items() if key in known},
              # Counted by metro_matches.py, kept between the steps.
              'wholeRetries': state.get('wholeRetries', {}),
@@ -497,10 +462,10 @@ def main(folder):
     # The job ends after 70 minutes, and long recordings, the last clips and the setup need their share.
     seconds = min(50, float(os.environ.get('SCAN_MINUTES') or 40)) * 60
     before = len(library.get('items', []))
-    library, state = build(library, state, Judge(), int(time.time()), seconds, again=bool(os.environ.get('SECOND_LOOK')))
+    library, state = build(library, state, Judge(), int(time.time()), seconds)
     stamp, asked, looked, found = library['rounds'][-1]
     print(f'searches {asked}, clips checked {looked}, new hits {found}, library {before} -> {len(library["items"])}, '
-          f'waiting {len(state["backlog"])}, long recordings waiting {len(state["whole"])}, names waiting {len(state["people"])}, doubtful {len(state["near"])}, checked in total {library["checked"]}')
+          f'waiting {len(state["backlog"])}, long recordings waiting {len(state["whole"])}, names waiting {len(state["people"])}, checked in total {library["checked"]}')
     for path, value in ((library_file, library), (state_file, state)):
         path.write_text(json.dumps(value, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
 

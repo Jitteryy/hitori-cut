@@ -13,11 +13,12 @@ class Plain extends CustomVideoDecoder {
   decode(packet: EncodedPacket): void { decoded++; this.onSample(new VideoSample(new Uint8Array(WIDTH * HEIGHT * 4), { format: 'RGBX', codedWidth: WIDTH, codedHeight: HEIGHT, timestamp: packet.timestamp, duration: packet.duration })); }
 }
 registerDecoder(Plain);
-/** Ten pictures a second, `keys` are the seconds of the key frames. While the picture stands still, the encoder has little to write. */
-async function recording(seconds: number, keys: readonly number[], still: readonly Range[] = []): Promise<File> {
+/** Ten pictures a second, `keys` are the seconds of the key frames. While the picture stands still, the encoder has little to write, and a `lazy` recorder writes nothing but key frames. */
+async function recording(seconds: number, keys: readonly number[], still: readonly Range[] = [], lazy = false): Promise<File> {
   const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() }), video = new EncodedVideoPacketSource('vp9');
   output.addVideoTrack(video, { frameRate: 10 }); await output.start();
-  for (let i = 0; i < seconds * 10; i++) await video.add(new EncodedPacket(new Uint8Array(still.some(s => i / 10 > s.start && i / 10 < s.end) ? 20 : 400).fill(i + 1), keys.includes(i / 10) ? 'key' : 'delta', i / 10, .1), i ? undefined : { decoderConfig: { codec: 'vp09.00.10.08', codedWidth: WIDTH, codedHeight: HEIGHT } });
+  const kept = Array.from({ length: seconds * 10 }, (_, i) => i).filter(i => !lazy || keys.includes(i / 10) || !still.some(s => i / 10 > s.start && i / 10 < s.end));
+  for (const [n, i] of kept.entries()) await video.add(new EncodedPacket(new Uint8Array(still.some(s => i / 10 > s.start && i / 10 < s.end) ? 20 : 400).fill(i + 1), keys.includes(i / 10) ? 'key' : 'delta', i / 10, ((kept[n + 1] ?? seconds * 10) - i) / 10), i ? undefined : { decoderConfig: { codec: 'vp09.00.10.08', codedWidth: WIDTH, codedHeight: HEIGHT } });
   await output.finalize(); return new File([output.target.buffer!], 'one.mp4', { type: 'video/mp4' });
 }
 let worker: ((event: unknown) => Promise<void>) | undefined;
@@ -55,6 +56,8 @@ test('the key frame may come anywhere in a loading picture, or right behind anot
 });
 test('the only key frame may come right before the end of the loading picture', async () => {
   for (const loading of [[{ start: 50.1, end: 56.7 }], [{ start: 43, end: 48.9 }]]) near(await stills(await recording(64, [0, 8, 16, 24, 32, 40, 48, 56], loading), loading), loading);
+  // A phone may write no picture at all until something moves. The last one before that is a large one: the whole picture changed.
+  const lazy = [{ start: 50.1, end: 56.7 }]; near(await stills(await recording(64, [0, 8, 16, 24, 32, 40, 48, 56], lazy, true), lazy), lazy);
   // A short rest of the player at every key frame costs no more than before.
   const pauses = [0, 8, 16, 24, 32, 40, 48, 56], rests = pauses.map(start => ({ start, end: start + 1 })); assert.deepEqual(await stills(await recording(60, pauses, rests), rests), []); assert.ok(decoded < 300, `${decoded} pictures of 600`);
 });

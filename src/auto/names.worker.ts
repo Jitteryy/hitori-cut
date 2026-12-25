@@ -40,6 +40,6 @@ onmessage = async ({ data: { file, pieces, wide } }: MessageEvent<{ file: File; 
       }
     }
     const { top, bottom } = blackBorders(looks, WHOLE.width, WHOLE.height), found = names.finish({ top, bottom }), whole = (list?: Area[]) => list?.map(({ left, right, ...rest }) => { const n = Math.floor(left / 2), { x, width: wide } = places[n], at = (v: number) => (x + (v - n * 2) * wide) / width; return { left: at(left), right: at(right), ...rest }; }), stays = whole(found.stays), covers = whole(found.covers);
-    post({ names: covering({ ...found, ...(stays ? { stays } : {}), ...(covers ? { covers } : {}), ...(!wide && (top || bottom) ? { bars: { top, bottom } } : {}), ...(light.length ? { light } : {}) }) });
+    post({ names: covering({ ...found, ...(stays ? { stays } : {}), ...(covers ? { covers } : {}), ...(!wide && (top || bottom) ? { bars: found.bars ?? { top, bottom } } : {}), ...(light.length ? { light } : {}) }) });
   } catch (error) { post({ problem: error instanceof Error ? error.message : String(error) }); } finally { input.dispose(); }
 };

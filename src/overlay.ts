@@ -39,7 +39,7 @@ export function overlayStrip({ title, counter, outro }: Overlay, width: number, 
   const rows: [number, number][] = [], room = counterRoom(width, height);
   if (title) { const strip = introTitleStrip(height, title.y); rows.push([strip.y, strip.y + strip.height]); }
   if (counter) rows.push([counter.y * height - room, counter.y * height + room]);
-  if (outro) rows.push([0, outroPlace(width, height).low]);
+  if (outro) rows.push([0, outroPlace(width, height).bottom]);
   const y = Math.max(0, 2 * Math.floor(Math.min(...rows.map(r => r[0])) / 2));
   return { y, height: Math.min(height, 2 * Math.ceil(Math.max(...rows.map(r => r[1])) / 2)) - y };
 }

@@ -1,6 +1,6 @@
 import { cloneSoundLayers } from './project';
 import { cloneAudioRanges } from './audio-timeline';
-import { fullVideoSegments, MAX_VIDEO_PIECES, validateEditedVideo } from './full-video';
+import { fullVideoSegments, validateEditedVideo } from './full-video';
 import type { EditSettings, Segment } from './contracts';
 
 /** Editing decisions only: source Files, media bytes and object URLs never belong here. */
@@ -37,21 +37,10 @@ export function joinSources<T extends {id:string}>(before:readonly T[],next:read
   return [...segments.filter(clip=>next.some(source=>source.id===clip.sourceId)),...next.filter(source=>!known(source.id)).flatMap(come)];
 }
 
-/** A montage without one recording. When no piece of the others is left they show whole: an empty track can be neither edited nor saved.
- * `bare` are these others, which stood on the desk without a piece. */
-export function withoutSource(sources:readonly {id:string}[],segments:readonly Segment[],id:string,cut:boolean):{segments:Segment[];videoCuts:boolean;bare:string[]}{
-  const left=segments.filter(clip=>clip.sourceId!==id),videoCuts=cut&&left.length>0;
-  return {segments:left,videoCuts,bare:cut&&!videoCuts?sources.filter(source=>source.id!==id).map(source=>source.id):[]};
-}
-/** The track when a cut recording is back beside others that show whole by now. The bare ones stand without a piece again,
- * one that came since is new footage and belongs to the montage. */
-export function returnedTrack<T extends {id:string}>(next:readonly T[],back:{source:{id:string};kept:readonly Segment[];bare:readonly string[]},whole:(source:T)=>readonly Segment[]):Segment[]{
-  return next.flatMap(source=>source.id===back.source.id?back.kept:back.bare.includes(source.id)?[]:whole(source));
-}
-
-/** Why so many more pieces cannot come to the track. Over the limit a montage can be neither edited nor saved. */
-export function noRoom(there:number,more:number):string|null{
-  return there+more>MAX_VIDEO_PIECES?`На дорожке может быть до ${MAX_VIDEO_PIECES} фрагментов. Удали лишние и повтори.`:null;
+/** A montage without one recording. When no piece of the others is left they show whole: an empty track can be neither edited nor saved. */
+export function withoutSource(segments:readonly Segment[],id:string,cut:boolean):{segments:Segment[];videoCuts:boolean}{
+  const left=segments.filter(clip=>clip.sourceId!==id);
+  return {segments:left,videoCuts:cut&&left.length>0};
 }
 
 /** Move a recording with all its retained fragments, never reconstruct removed footage. */
@@ -103,8 +92,6 @@ function cloneSnapshot(snapshot: EditSnapshot): EditSnapshot {
   };
 }
 
-const sameFootage = (a: readonly Segment[], b: readonly Segment[]): boolean => a.length === b.length && a.every((clip, i) => Math.abs(clip.start - b[i].start) < 1e-6 && Math.abs(clip.duration - b[i].duration) < 1e-6);
-
 /** Path of the only number or text that differs, null when anything else or more than one does. A missing one counts: a cut of 0 is not saved. */
 function onlyField(a:unknown,b:unknown,path=''):string|null{
   if(!a||!b||typeof a!=='object'||typeof b!=='object')return [a,b].every(v=>v===undefined||typeof v==='number'||typeof v==='string')?path:null;
@@ -129,16 +116,6 @@ function lookOf(shown: EditSnapshot, recordings: EditDesk['recordings']): string
 /** The part of the settings that belongs to the main sound. */
 const mixOf = ({ musicStart, musicRanges, musicVolume, bpm, voiceSubtitles }: EditSettings) => ({ musicStart, musicRanges, musicVolume, bpm, voiceSubtitles });
 
-/** What was set for the narrations that have been the main sound of this montage: one that is chosen again sounds as it did. */
-export function createSoundMixes(limit = 8) {
-  const kept = new Map<string, ReturnType<typeof mixOf>>();
-  return {
-    keep(id: string | null, settings: EditSettings): void { if (!id) return; kept.delete(id); kept.set(id, mixOf(settings)); if (kept.size > limit) kept.delete(kept.keys().next().value!); },
-    of: (id: string) => kept.get(id),
-    clear(): void { kept.clear(); },
-  };
-}
-
 /** limit counts retained snapshots, including the current one. All boundaries copy. */
 export function createEditHistory(initial: EditSnapshot, limit = 40) {
   if (!Number.isSafeInteger(limit) || limit < 1) {
@@ -160,12 +137,9 @@ export function createEditHistory(initial: EditSnapshot, limit = 40) {
     const { recordings } = desk, before = made.sourceOrder ?? recordings.map(r => r.id), order = before.slice();
     // Behind everything that stands before it on the desk, also where the step had another order.
     recordings.forEach(({ id }, i) => { if (!order.includes(id)) order.splice(Math.max(-1, ...recordings.slice(0, i).map(r => order.indexOf(r.id))) + 1, 0, id); });
-    const whole = (id: string) => fullVideoSegments(recordings.filter(r => r.id === id)), known = before.every(id => recordings.some(r => r.id === id));
-    // The return of a cut recording is no step of its own: one without cuts gets its pieces beside the others whole.
-    const cuts = made.settings.videoCuts || known && order.some(id => !before.includes(id) && brought.has(id) && !sameFootage(brought.get(id)!, whole(id)));
-    if (cuts && order.length > before.length) {
-      const list = (ids: string[]) => ids.map(id => ({ id })), there = made.settings.videoCuts ? made.segments : before.flatMap(whole);
-      made = { ...made, segments: joinSources(list(before), list(order), there, ({ id }) => brought.get(id) ?? whole(id)), settings: { ...made.settings, videoCuts: true } };
+    if (made.settings.videoCuts && order.length > before.length) {
+      const list = (ids: string[]) => ids.map(id => ({ id }));
+      made = { ...made, segments: joinSources(list(before), list(order), made.segments, ({ id }) => brought.get(id) ?? fullVideoSegments(recordings.filter(r => r.id === id))) };
     }
     made = { ...made, sourceOrder: order };
     // A step made without a sound takes the first one that comes for its own.
@@ -216,21 +190,15 @@ export function createEditHistory(initial: EditSnapshot, limit = 40) {
       return true;
     },
     /** A recording came or left, or the main sound is another one. The earlier steps stay and take the new desk over;
-     * the change itself is no step, it has its own way back. The first recording begins a new montage.
-     * True when nothing was left of the one before it, neither a recording nor the main sound. */
-    move(snapshot: EditSnapshot, next: EditDesk): boolean {
-      if (!desk.recordings.length && next.recordings.some(r => !brought.has(r.id))) {
-        const cleared = next.sound === null && steps.some(({ made }) => made.sourceOrder?.length);
-        reset(snapshot, next);
-        return cleared;
-      }
+     * the change itself is no step, it has its own way back. The first recording begins a new montage. */
+    move(snapshot: EditSnapshot, next: EditDesk): void {
+      if (!desk.recordings.length && next.recordings.some(r => !brought.has(r.id))) { reset(snapshot, next); return; }
       if (next.sound === null ? typeof main === 'string' : next.sound !== main) { main = next.sound ?? ++silent; mix = mixOf(cloneSnapshot(snapshot).settings); }
       desk = next; open = null;
       // Undone steps stay to be redone: undo pressed to get the recording back has taken an edit away instead.
       steps = steps.map(refit); brought.clear();
       const live = stepOf(cloneSnapshot(snapshot)), now = steps[cursor];
       if (now.look === live.look) steps[cursor] = { ...now, shown: live.shown }; else insert(live);
-      return false;
     },
     /** Said before `move`: the removed recording comes back with the pieces it had. */
     returning(id: string, pieces: readonly Segment[]): void { brought.set(id, pieces.map(clip => ({ ...clip }))); },

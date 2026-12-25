@@ -111,8 +111,6 @@ async function getVideoMetadata(file:File,signal:AbortSignal){
   try{return await readVideoMetadata(file,signal);}
   catch{signal.throwIfAborted();throw new Error('Браузер не смог открыть видео этого ролика. Возьми другой ролик или открой сайт в свежем Chrome или Edge на компьютере.');}
 }
-/** Kuaishou answers the importer without a page both for a wrong link and when it lets no server in. A person can do something about either. */
-const plainRefusal=(text:string)=>text==='Ссылка не ведёт на публичную страницу видео.'?'Kuaishou не отдал этот ролик. Проверь ссылку. Если она верная, скачай ролик сам и открой его в редакторе.':text;
 export async function importFromKuaishou(url:string,signal:AbortSignal,onProgress:(job:ImportJob)=>void,options:{videoValidation?:'browser'|'caller'}={}):Promise<{file:File;job:ImportJob;metadata?:{duration:number;width:number;height:number}}>{
   if(signal.aborted)throw new DOMException('Отменено','AbortError');
   const controller=new AbortController();let expired=false;
@@ -135,7 +133,7 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
       else if(++lost>=25)throw new TypeError('No answer');
       else if(lost>1)reportServer({...job,message:'Нет связи с сервером импорта. Спрашиваю ещё раз…'});
     }
-    if(job.state==='error')throw new Error(plainRefusal(job.error||job.message||'Не удалось получить видео.'));
+    if(job.state==='error')throw new Error(job.error||job.message||'Не удалось получить видео.');
     phase='file';clearTimeout(timer);timer=setTimeout(timeout,480000);
     const blob=await downloadJobFile(job,requestSignal,onProgress);
     phase='verify';

@@ -14,8 +14,6 @@ import metro_queries as q
 import test_kuaishou_frames as files
 
 NOW = 1_800_000_000
-# The real number would only make the tests slower.
-m.QUERIES = 1200
 
 
 def card(i=1, **fields):
@@ -271,30 +269,16 @@ class SearchTests(unittest.TestCase):
             return [card(2, author='路人', title='#地铁逃生 日常'), card(3, author='夜猫', title='#地铁逃生 透视'), card(4, author='老师', title='辅助线绘制')] if len(asked) == 1 else []
         _, state = run([], find=find, load=lambda c, *more: clip(5))
         self.assertLess(asked.index('夜猫 地铁逃生'), m.WAVE + 5)
-        self.assertNotIn('老师 地铁逃生', asked)
-        self.assertEqual([m.poster(card(author=name, title=title)) for name, title in (('夜猫', '#地铁逃生 透视'), ('路人', '#地铁逃生 日常'), ('老师', '辅助线绘制'), ('卖家', '地铁逃生 绘制教程'))],
-                         [{'夜猫 地铁逃生': m.CHEATER}, {'路人 地铁逃生': m.PLAYER}, {}, {'卖家 地铁逃生': m.PLAYER}])
+        self.assertFalse({'路人 地铁逃生', '老师 地铁逃生'} & set(asked))
         self.assertEqual((len(asked), len(set(asked)), state['people']), (m.QUERIES, m.QUERIES, {}))
 
     def test_names_leave_room_for_other_questions_and_wait_for_the_next_round(self):
         people, asked = {q.person(f'夜猫{i}'): 1 + (i == 1500) for i in range(2000)}, []
         m.ask(q.plan({}, [], NOW, m.QUERIES, random.Random(3)), people, {}, float('inf'), lambda query: asked.append(query) or [], list, lambda c: True)
-        self.assertEqual((len(asked), len(set(asked) & set(people))), (m.QUERIES, m.QUERIES // 2))
+        self.assertEqual((len(asked), len(set(asked) & set(people))), (m.QUERIES, m.QUERIES * 3 // 4))
         self.assertIn('夜猫1500 地铁逃生', asked[:3], 'the busiest first')
         _, state = run([card(1, title='x')], state={'people': people, 'queries': {'夜猫7 地铁逃生': [1, NOW, 0, 0, 0]}}, seconds=0)
         self.assertEqual(len(state['people']), 1999)
-
-    def test_tags_of_good_clips_are_mixed_with_other_words(self):
-        good = [{'t': '#地铁逃生 #日常素材更新 直装'}, {'t': '#日常素材更新'}, {'t': '#今天一穿四了吗 #和平精英'}]
-        picks = q.tagged({'日常素材更新': [1, NOW, 5, 1, 1]}, good, 200, random.Random(1))
-        often, seldom = ([query for query in picks if query.startswith(tag)] for tag in ('日常素材更新', '今天一穿四了吗'))
-        self.assertEqual((len(picks), len(often) + len(seldom), len(set(picks))), (200, 200, 200), 'the names of the game are no tags')
-        self.assertGreater(len(often), 1.5 * len(seldom))
-        self.assertNotIn('日常素材更新', picks, 'asked already')
-        self.assertEqual(q.tagged({}, [{'t': '1'}], 200, random.Random(1)), [])
-        asked, plan = [], q.plan({}, [], NOW, m.QUERIES, random.Random(3))
-        m.ask(plan, {}, {}, float('inf'), lambda query: asked.append(query) or [], list, lambda c: True, picks)
-        self.assertEqual((len(asked), len(set(asked) & set(picks))), (m.QUERIES, 200))
 
     def test_the_search_ends_when_there_is_enough_to_look_at(self):
         asked = []
@@ -307,7 +291,7 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(len(asked), m.WAVE)
 
     def test_a_clip_without_words_goes_first_when_its_author_posts_cheats(self):
-        _, state = run([card(1, title='1', author='路人'), card(2, title='1', author='夜猫')], state={'people': {'路人 地铁逃生': m.PLAYER, '夜猫 地铁逃生': m.CHEATER}}, seconds=0)
+        _, state = run([card(1, title='1', author='路人'), card(2, title='1', author='夜猫')], state={'people': {'夜猫 地铁逃生': 1}}, seconds=0)
         self.assertEqual([c['id'] for c in state['backlog']], [card(2)['id'], card(1)['id']])
 
     def test_a_lesson_with_drawn_lines_leads_nowhere(self):
@@ -323,32 +307,6 @@ class SearchTests(unittest.TestCase):
                 self.assertEqual(state['queries']['вопрос'], expected)
         with patch.object(q, 'shelves', return_value=[]), patch.object(q, 'seeds', return_value=[]):
             self.assertEqual([q.plan(state['queries'], [], NOW + wait, 5, random.Random(1)) for wait in (q.COOLDOWN + 60, q.PAUSE + 60)], [[], ['вопрос']])
-
-    @staticmethod
-    def faint(c, *more):
-        times, frames, ratio = clip(0)
-        frames[:3, ..., 0] = 70
-        return times, frames, ratio
-
-    def test_a_doubtful_clip_is_written_down_and_only_a_person_lets_it_in(self):
-        library, state = run([card(1)], load=self.faint)
-        self.assertEqual((library['items'], list(state['near']), len(state['checked'])), ([], [card(1)['id']], 1))
-        library, state = run([], library, state, now=NOW + 60)
-        self.assertEqual((library['items'], len(state['near'])), ([], 1))
-        with patch.object(m, 'ACCEPTED', frozenset([card(1)['id']])):
-            library, state = run([], library, state, now=NOW + 120)
-        self.assertEqual(([(item['id'], item['n'], item['p']) for item in library['items']], state['near']), ([(card(1)['id'], NOW + 120, 'https://cdn.kwimgs.com/upic/1.mp4')], {}))
-        with patch.object(m, 'REFUSED', frozenset([card(1)['id']])):
-            self.assertEqual(run([], library, state | {'near': {card(1)['id']: library['items'][0]}}, now=NOW + 180)[1]['near'], {})
-
-    def test_known_clips_with_the_words_of_cheats_get_one_second_look(self):
-        cards, seen = [card(1, title='#地铁逃生 透视'), card(2, title='#地铁逃生 日常')], []
-        state = {'checked': [c['id'][2:] for c in cards]}
-        for again, expected in (False, 0), (True, 1), (True, 1):
-            library, state = m.build({}, state, FakeJudge(), NOW, 60, random.Random(3), lambda query: [], lambda: cards,
-                                     lambda c, *more: seen.append(c['id']) or self.faint(c), lambda item: True, again=again)
-            self.assertEqual((set(seen), len(state['near']), library['items']), ({card(1)['id']} if expected else set(), expected, []))
-        self.assertEqual(len(seen), 2, 'one look and its denser second half')
 
     def test_blocked_search_stops_early_and_the_importer_feed_still_works(self):
         asked = []

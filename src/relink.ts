@@ -9,14 +9,6 @@ export function findSavedSource(saved:readonly SavedSource[],file:Pick<File,'nam
   const exact=saved.find(item=>item.id===id&&compatible(item));if(exact)return exact;
   const matches=saved.filter(compatible);return matches.length===1?matches[0]:undefined;
 }
-/** What the project waits for when a file has only the name of its recording: that one had another size. */
-export function namesake<T extends Pick<SavedSource,'name'|'size'>>(saved:readonly T[],file:Pick<File,'name'|'size'>):T|null{
-  const named=saved.filter(item=>item.name===file.name);
-  return named.length&&!named.some(item=>item.size===file.size)?named[0]:null;
-}
-/** One recording, also when it has come down once more: such a copy differs only in its time. */
-export const sameRecording=(a:Pick<File,'name'|'size'>,b:Pick<File,'name'|'size'>):boolean=>a.name===b.name&&a.size===b.size;
-
 /** Browsers measure one file some hundredths of a second apart. The pieces were cut by the length in the project, so a recording takes that one back. */
 const APART=.15,sameLength=(saved:SavedSource,measured:number)=>Math.abs(saved.duration-measured)<=APART;
 

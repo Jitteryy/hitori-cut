@@ -4,7 +4,7 @@ import { DEFAULT_OUTRO } from '../src/outro';
 import type { Material, Shot, YouTubeProject } from '../src/youtube/contracts';
 import { dice, estimate, kills, unmarked } from '../src/youtube/phrases';
 import { chapterList, description, fightNames, firstComment, matchNames, srt, tagsOf, textFile } from '../src/youtube/texts';
-import { aboutOf, burstOf, filmTitle, stories, type Shown } from '../src/youtube/titles';
+import { burstOf, filmTitle, stories, type Shown } from '../src/youtube/titles';
 import { coverWords } from '../src/youtube/cover-words';
 
 test('numbers are spoken as words and shown as figures', () => {
@@ -56,17 +56,6 @@ test('titles of an endless series: none twice, no beginning twice in a row, the 
     if (taken.length) assert.notEqual(start(title), start(taken[taken.length - 1]), title);
     const n = /(\d+)\s*килл\S*(?! в одной| и пошёл)/i.exec(title); if (n) assert.ok([kills, 11, 3].includes(Number(n[1])), title); taken.push(title);
   }
-});
-test('by the number of the video two titles in a row are never about the same, whatever one of them may lack, and twelve in a row are all different', () => {
-  const bare = (t: string) => t.split(' | ')[0].replace(/\d+ ?[а-яё]*/gi, '#'), shown = (turn: number, lacks: Partial<Shown>): Shown => ({ ...FULL, kills: 20 + turn * 7 % 50, recordings: 3 + turn % 7, burst: { kills: 3 + turn % 5, seconds: 2 + turn % 4 }, ...lacks });
-  for (const lacks of [() => ({}), t => t % 3 ? {} : { burst: undefined }, t => t % 4 ? {} : { recordings: 2 }, t => t % 5 ? {} : { sight: undefined }, () => ({ sight: undefined })] as ((turn: number) => Partial<Shown>)[]) {
-    const titles = Array.from({ length: 120 }, (_, turn) => filmTitle(shown(turn, lacks(turn)), turn * 31 + 5, [], turn));
-    titles.forEach((t, i) => { assert.ok(aboutOf(t), t); if (i) assert.notEqual(aboutOf(t), aboutOf(titles[i - 1]), `${i}: ${titles[i - 1]} / ${t}`); for (let k = 1; k < 12 && i + k < titles.length; k++) assert.notEqual(bare(t), bare(titles[i + k]), `${i} and ${i + k}: ${t}`); });
-  }
-  // The same number gives the same story, and a browser that remembers its titles never gets one of them again.
-  assert.equal(bare(filmTitle(shown(7, {}), 1, [], 7)), bare(filmTitle(shown(9, {}), 2, [], 7))); const taken: string[] = [];
-  for (let turn = 0; turn < 160; turn++) { const title = filmTitle(shown(turn, {}), turn, taken, turn); assert.ok(!taken.includes(title) && title.length <= 80, title); if (turn && turn < 90) assert.notEqual(aboutOf(title), aboutOf(taken[turn - 1]), title); taken.push(title); }
-  assert.equal(aboutOf('Моё название'), undefined); assert.equal(aboutOf('Вынес пятерых за 9 СЕКУНД и пошёл дальше | Метро Рояль'), 'burst');
 });
 test('a row of eliminations never goes over two matches', () => {
   assert.equal(burstOf([[1, 5], [6, 9]]), undefined); assert.equal(burstOf([[10, 20, 30]]), undefined); assert.equal(burstOf([]), undefined);

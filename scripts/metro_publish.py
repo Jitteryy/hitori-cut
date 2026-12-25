@@ -37,7 +37,6 @@ def memory(_, ours, theirs):
         return [card for key, card in {card['id']: card for part in (theirs, ours) for card in part.get(name, [])}.items() if key[2:] not in checked]
     return {**theirs, **ours, 'checked': list(checked), 'queries': queries, 'leads': {**theirs.get('leads', {}), **ours.get('leads', {})},
             'ideas': [query for query in dict.fromkeys([*theirs.get('ideas', []), *ours.get('ideas', [])]) if query not in queries],
-            'near': {**theirs.get('near', {}), **ours.get('near', {})}, 'looked': list(dict.fromkeys([*theirs.get('looked', []), *ours.get('looked', [])])),
             'people': {query: count for query, count in {**theirs.get('people', {}), **ours.get('people', {})}.items() if query not in queries},
             'whole': cards('whole'), 'backlog': cards('backlog')}
 

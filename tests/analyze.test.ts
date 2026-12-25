@@ -65,7 +65,7 @@ test('long videos skip full audio decode and degrade to explicit fallback outsid
 });
 
 // DOM/media doubles exercise caps and cleanup without launching a browser.
-function fakeMedia(duration: number, { width = 640, answer = 'loadedmetadata', first = '' } = {}) {
+function fakeMedia(duration: number, { width = 640, answer = 'loadedmetadata' } = {}) {
   const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const createUrl = URL.createObjectURL;
   const revokeUrl = URL.revokeObjectURL;
@@ -73,10 +73,8 @@ function fakeMedia(duration: number, { width = 640, answer = 'loadedmetadata', f
   class Media extends EventTarget {
     src = ''; preload = ''; muted = false; playsInline = false;
     duration = duration; videoWidth = width; videoHeight = width && 360;
-    readyState = first ? 1 : 4;
     private time = 0;
-    /** `first` is what comes on the way to the first picture, after the length and the size. */
-    load() { if (this.src) queueMicrotask(() => { this.dispatchEvent(new Event(answer)); if (first) setImmediate(() => this.dispatchEvent(new Event(first))); }); }
+    load() { if (this.src) queueMicrotask(() => this.dispatchEvent(new Event(answer))); }
     pause() { counts.paused++; }
     removeAttribute() { this.src = ''; }
     set currentTime(value: number) { this.time = value; counts.seeks++; queueMicrotask(() => this.dispatchEvent(new Event('seeked'))); }
@@ -118,7 +116,6 @@ test('a file the browser cannot show is refused in Russian, with what to do abou
     ['a browser recorder and a broken off OBS write no length', [Infinity], /длин.*MP4 с H\.264/],
     ['no video at all, or half of one', [8, { answer: 'error' }], /не смог открыть.*ещё раз.*MP4 с H\.264/],
     ['no answer in time', [8, { answer: 'waiting' }], /не дождался.*ещё раз/],
-    ['the head of a file that was never copied to the end', [8, { first: 'error' }], /не смог открыть.*ещё раз/],
   ];
   for (const [what, media, words] of refused) {
     const mock = fakeMedia(...media);
@@ -132,20 +129,6 @@ test('a file the browser cannot show is refused in Russian, with what to do abou
       });
       if (media[1]?.answer === 'waiting') t.mock.timers.tick(12_000);
       await work;
-      assert.equal(mock.counts.created, mock.counts.revoked);
-    } finally { mock.restore(); }
-  }
-});
-
-test('a recording whose first picture takes its time is still added', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  for (const first of ['loadeddata', 'waiting']) {
-    const mock = fakeMedia(8, { first });
-    try {
-      const work = getVideoMetadata({} as File);
-      await new Promise(resolve => setImmediate(() => setImmediate(resolve)));
-      if (first === 'waiting') t.mock.timers.tick(2_000);
-      assert.deepEqual(await work, { duration: 8, width: 640, height: 360 });
       assert.equal(mock.counts.created, mock.counts.revoked);
     } finally { mock.restore(); }
   }

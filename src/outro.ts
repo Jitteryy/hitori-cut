@@ -22,12 +22,6 @@ export function parseOutro(value: unknown): Outro {
   return { seconds: raw.seconds, ...texts };
 }
 
-/** A line as it may be typed or pasted. With a tab in it the montage could not be saved any more. */
-export const plainLine = (text: string): string => text.replace(/[\x00-\x1f\x7f]+/g, ' ');
-/** What was written last. The words of the person outlive the switch: off and on again does not begin with the example. */
-let written = DEFAULT_OUTRO;
-export function switchOutro(on: boolean, now?: Outro): Outro | undefined { if (now) written = now; return on ? { ...written } : undefined; }
-
 type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const span = (t: number, from: number, length: number) => clamp((t - from) / length);
@@ -84,13 +78,11 @@ const TEXT = (weight: number) => (size: number) => `${weight} ${size}px Manrope,
 const slim = (width: number, height: number): boolean => height > width * 1.4;
 /** The strip in units of 1/1080 of the width: the middle of the question, the card, the middle of the note, the end of the shade. The last text ends at 0.292 of the height, the names over the enemies begin there. */
 const STRIP = { heading: 298, card: 342, tall: 172, note: 541, shade: 640 } as const;
-/** How far below the top of the block the pointing hand sets out, down to the edge of its palm; its shadow goes on for some points. */
-const HAND = { strip: 433, card: 749, shadow: 22 } as const;
-/** The unit of all sizes, the top of the block, the end of the shade behind it, and `low`, below which nothing is drawn. In an upright picture the shade ends above the crosshair. */
-export function outroPlace(width: number, height: number): { u: number; top: number; bottom: number; low: number } {
-  if (slim(width, height)) { const u = width / 1080, lift = height * .1 - 192 * u, top = lift + (STRIP.heading - 36) * u; return { u, top, bottom: lift + STRIP.shade * u, low: top + HAND.strip * u + HAND.shadow }; }
+/** The unit of all sizes, the top of the block, and the end of the shade behind it. In an upright picture the shade ends above the crosshair. */
+export function outroPlace(width: number, height: number): { u: number; top: number; bottom: number } {
+  if (slim(width, height)) { const u = width / 1080, lift = height * .1 - 192 * u; return { u, top: lift + (STRIP.heading - 36) * u, bottom: lift + STRIP.shade * u }; }
   const upright = height > width, u = Math.min(width, height) / 1080 * (upright ? 1 : .66), top = height * (upright ? .13 : .15);
-  return { u, top, bottom: top + 650 * u, low: top + HAND.card * u + HAND.shadow };
+  return { u, top, bottom: top + 650 * u };
 }
 
 function drawHeading(ctx: Context, cx: number, cy: number, largest: number, room: number, text: string, t: number): void {

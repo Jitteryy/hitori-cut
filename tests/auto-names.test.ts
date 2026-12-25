@@ -114,6 +114,9 @@ test('a wide picture is looked at next to the middle as well', () => {
   // The green sign of a way out with its number hangs on the compass. While nobody turns it stands still, in one piece or in most of them.
   const exit: Sign = { left: .35, right: .4, top: 6.7, bottom: 11.3, colour: [60, 210, 90], step: 4 };
   assert.equal(wide([], [], [{ ...exit, pieces: [1, 2, 4, 5] }]).cut, 0);
+  // A name at the very top, in the place of the compass, is there in most of the pieces. The compass keeps still where nobody turns, and that is hardly ever twice in the same direction.
+  near(wide([], [], [{ left: .26, right: .74, top: 1.5, bottom: 5.5 }]).cut, .058); near(wide([], [], [{ left: .26, right: .74, top: 1.5, bottom: 5.5, pieces: [0, 1, 3, 4] }]).cut, .058);
+  assert.equal(wide([], [], [{ left: .26, right: .74, top: 1.5, bottom: 5.5, pieces: [0, 3] }]).cut, 0);
   // Somebody's name is there again and again. What a single piece has is only passed on: the game writes messages there too.
   const channel: Sign = { left: .1, right: .9, top: 9, bottom: 12 };
   near(wide([], [], [{ ...channel, pieces: [1, 4] }]).cut, .123);
@@ -125,12 +128,21 @@ test('in a wide picture with black bars a name is cut away only as far as the lo
   const high = film(name); near(high.cut, .234); assert.deepEqual([high.left, high.stays], [false, undefined]); assert.equal(film().cut, 0);
   // A plan that takes more than a quarter is refused. The name stays then, and the page says so.
   const low = film({ ...name, top: 22, bottom: 25.2 }); assert.deepEqual([low.cut, low.lone, low.left, low.stays?.length], [0, 0, true, 1]); near(low.stays![0].bottom, .252);
+  // A name in thin letters that stays is told as well.
+  assert.equal(film({ left: .425, right: .575, top: 23.5, bottom: 25.8, step: 22 }).left, true);
   const both = film(name, { ...name, top: 24, bottom: 25.6 }); assert.ok(both.cut <= .25, `${both.cut}`);
   // The game is smaller between the bars, and so is what stands in it: a short name is found there as well as in a full picture.
   const short: Sign = { left: .42, right: .58, top: 9, bottom: 12 }, k = 1 - .098 * 2, small: Sign = { left: .5 - .08 * k, right: .5 + .08 * k, top: 9.8 + 9 * k, bottom: 9.8 + 12 * k };
   near(looks([short], 6, LOOKS_A_PIECE, [[], []]).cut, .123); near(film(small).cut, .098 + .12 * k + .003); near(looks([small], 6, LOOKS_A_PIECE, [], bars).cut, .098 + .12 * k + .003);
   // A phone shows less of the width, and its reel may lose more.
   near(looks([{ ...name, top: 22, bottom: 25.2 }], 6, LOOKS_A_PIECE, [], bars).cut, .255);
+});
+test('a button of the game is no logo when the game is small between high black bars', () => {
+  // A square video with a wide game in it: the lines of a button are as thick as in a full picture, so it is far denser.
+  const bars = { top: .275, bottom: .275 }, button: Sign[] = [{ left: .4, right: .6, top: 57.6, bottom: 61, frame: true }, { left: .44, right: .56, top: 58.4, bottom: 60.2, frame: true }];
+  assert.equal(looks(button, 6, LOOKS_A_PIECE, [], bars).left, false);
+  // Large letters at the same place are.
+  assert.equal(looks([{ left: .3, right: .7, top: 57.6, bottom: 62.5, step: 4 }], 6, LOOKS_A_PIECE, [], bars).left, true);
 });
 test('green lines of a cheat in a lower corner are found and covered, anywhere else they count as a foreign name', () => {
   const green = { colour: [40, 240, 60] as [number, number, number], step: 4 }, status: Sign = { ...green, left: .05, right: .45, top: 88, bottom: 90.5 }, expiry: Sign = { ...green, left: .05, right: .6, top: 92.6, bottom: 95 };

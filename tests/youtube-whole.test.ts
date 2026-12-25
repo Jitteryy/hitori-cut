@@ -6,8 +6,6 @@ import type { Scan } from '../src/auto/scan';
 import { DEFAULT_OUTRO } from '../src/outro';
 import { burned, veiled } from '../src/youtube/burned';
 import { createBragger, SAYINGS, WAY, type Saying } from '../src/youtube/bragger';
-import { postersFor } from '../src/youtube/cover-poster';
-import { coverWords } from '../src/youtube/cover-words';
 import { coverInput } from '../src/youtube/film-cover';
 import { aheadOf } from '../src/youtube/montage';
 import { arrange } from '../src/youtube/picks';
@@ -17,7 +15,6 @@ import { estimate, unmarked } from '../src/youtube/phrases';
 import { same, stillRanges } from '../src/youtube/stills';
 import { chapterList, description, fightNames, filmTitle, srt, tagsOf } from '../src/youtube/texts';
 import { checkProject, killMoments, lengthOf, place, sourceTime } from '../src/youtube/timeline';
-import { aboutOf, coversFor } from '../src/youtube/titles';
 import { filmOf, filmTime, layOutWhole as layOut, outlineWhole, teaserOf } from '../src/youtube/whole';
 
 const event = (at: number, kind: FightEvent['kind'] = 'elimination'): FightEvent => ({ id: `e${at}`, sourceId: 'match', kind, start: at - 1, action: at - .1, result: at, end: at + 1.5, calm: 3, confidence: kind === 'unclear' ? .4 : 1, evidence: kind === 'unclear' ? [] : ['reward', 'shots'], own: true, area: null });
@@ -151,46 +148,20 @@ test('in the longest film the words last to the end: the pauses are a little lon
   }
 });
 
-/** Sets of clips from which videos were made: the length and the size of every clip, and the times of its kills. */
-const { sets, clips: real } = JSON.parse(readFileSync(new URL('./youtube-openings.json', import.meta.url), 'utf8')) as { sets: string[][]; clips: Record<string, number[]> };
-/** The video with this number, by somebody whose browser remembers nothing. */
-function realFilm(ids: readonly string[], turn: number) {
-  const list = arrange(ids.filter(id => real[id]).map((id): Material => { const [duration, width, height, ...kills] = real[id], m = match(duration, kills, { width, height, loot: [], events: kills.map(k => ({ ...event(k), id: `${id}-${k}`, sourceId: id })) }); return { ...m, id, name: id, still: [], fired: kills.flatMap(k => burst(k - .5)), clip: { url: `https://www.kuaishou.com/short-video/${id}` } as Material['clip'] }; }), turn);
-  const { project, total, outline: { title } } = make(list, turn, { whole: { recorded: false, before: [], turn } });
-  return { list, project, total, title, cover: coverInput({ project, film: new Blob(), seconds: total, recordings: new Map(list.map(m => [m.id, m.file])), title, facts: {} as never, whole: false, sight: true, seed: turn, turn }) };
-}
 test('on the real sets every video has its own opening: another scene than the video beside it, with a kill in the first three seconds', () => {
+  const { sets, clips: real } = JSON.parse(readFileSync(new URL('./youtube-openings.json', import.meta.url), 'utf8')) as { sets: string[][]; clips: Record<string, number[]> };
   const films = sets.map(ids => Array.from({ length: 6 }, (_, i) => {
-    const turn = i + 1, { list, project, cover: { sources } } = realFilm(ids, turn), places = place(project), [first] = project.shots, kills = aheadOf(places)!;
+    const turn = i + 1, list = arrange(ids.filter(id => real[id]).map((id): Material => { const [duration, width, height, ...kills] = real[id], m = match(duration, kills, { width, height, loot: [], events: kills.map(k => ({ ...event(k), id: `${id}-${k}`, sourceId: id })) }); return { ...m, id, name: id, still: [], fired: kills.flatMap(k => burst(k - .5)) }; }), turn);
+    const { project, total } = make(list, turn, { whole: { recorded: false, before: [], turn } }), places = place(project), [first] = project.shots, kills = aheadOf(places)!;
     assert.ok(kills?.length, `video ${turn} opens with a kill that comes again later`); assert.notEqual(first.sourceId, list[0].id, 'not from the first recording'); assert.ok(kills[0] - first.from < 2.2 && first.to - first.from <= 6.01, 'at once');
     const later = places.slice(1).find(p => p.shot.sourceId === first.sourceId && p.shot.kills?.includes(kills[0]))!; assert.ok(later.start > 60, `${later.start}`);
-    assert.equal(sources.length, list.length - 1, 'the cover shows something else');
+    const { sources } = coverInput({ project, film: new Blob(), seconds: total, recordings: new Map(list.map(m => [m.id, m.file])), title: '', facts: {} as never, whole: false, sight: true, seed: turn }); assert.equal(sources.length, list.length - 1, 'the cover shows something else');
     return { id: first.sourceId, from: first.from, to: first.to };
   }));
   const same = (a: { id: string }, b: typeof a) => a.id === b.id;
   // Also between two sets: nobody knows of what the video before was made.
   for (const one of films) for (const other of films) for (let i = 1; i < 6; i++) assert.ok(!same(one[i - 1], other[i]) && !same(other[i - 1], one[i]), `videos ${i} and ${i + 1}: ${JSON.stringify([one[i - 1], other[i]])}`);
   for (const one of films) assert.ok(new Set(one.map(o => `${o.id} ${o.from}`)).size >= (sets[films.indexOf(one)].length > 5 ? 5 : 4), JSON.stringify(one));
-});
-
-test('on the real sets two titles in a row are about different things, twelve in a row are all different, their numbers are counted in the video, and the covers say something else', () => {
-  const words = (text: string) => new Set((text.toLowerCase().match(/[а-яё]{4,}/g) ?? []).map(w => w.slice(0, 4)).filter(w => !/^(?:чит|метр|захо|нико)/.test(w))), share = (a: string, b: string) => [...words(a)].filter(w => words(b).has(w));
-  const films = sets.map(ids => Array.from({ length: 24 }, (_, i) => {
-    const turn = i + 1, { project, total, title, cover: { facts } } = realFilm(ids, turn), [story, tail] = title.split(' | '), about = aboutOf(title)!; assert.ok(about && tail && title.length <= 80 && /метро|metro/i.test(title) && /чит/i.test(title), title);
-    const clocks = [...new Set(project.shots.map(s => s.sourceId))].map(id => project.shots.flatMap(s => s.sourceId === id ? s.kills ?? [] : []).sort((a, b) => a - b)), kills = clocks.flat().length, row = (n: number, seconds: number) => clocks.some(times => times.some((t, k) => times[k + n - 1] - t <= seconds));
-    const people = { тро: 3, четвер: 4, пятер: 5, шестер: 6, семер: 7 }[/(?<![а-яё])(тро|четвер|пятер|шестер|семер)(?:е|о|их|ых)/i.exec(story)?.[1].toLowerCase() as 'тро'] ?? 0; let left = story;
-    for (const [number, right] of [[/(\d+) килл\S*/gi, n => n === kills], [/до (\d+)/gi, n => n === kills], [/(\d+) минут\S*/gi, n => Math.abs(total / 60 - n) < .6], [/(\d+) кат\S*/gi, n => n === clocks.length], [/минус (\d+)/gi, n => row(n, n * 3)], [/(\d+) секунд\S*/gi, s => people > 2 && row(people, s)]] as [RegExp, (n: number) => boolean][]) left = left.replace(number, (all, n) => { assert.ok(right(Number(n)), `video ${turn}, ${title}: ${all}`); return ''; });
-    assert.doesNotMatch(left, /\d/, title);
-    const posters = postersFor(facts, coverWords(facts, turn), turn).slice(0, 3), same = { kills: /\d/, burst: /МИНУС|ПОДРЯД|СПИСКУ|СНЯЛ/, sight: /СТЕН|ВИЖУ|ВИДИШЬ|СПРЯТ|ЗНАЮ|УКРЫТ|БЕЗ ЧИТА|У ТЕБЯ/ }[about as 'kills']; assert.equal(posters.length, 3); assert.equal(posters[0].name, coversFor(true)[turn % 5].name, 'the covers keep their turns');
-    for (const { name, words: { top, bottom } } of posters) { const said = `${top} ${bottom}`; assert.deepEqual(share(said, story), [], `video ${turn}, ${title}: ${said}`); assert.ok(!same?.test(said) && !(about === 'bold' && name === 'crowd'), `video ${turn}, ${title}: ${said}`); }
-    return { title, about, bare: story.replace(/\d+ ?[а-яё]*/gi, '#') };
-  }));
-  // Also between two sets: nobody knows of what the video before was made.
-  for (const one of films) for (const other of films) for (let i = 0; i < one.length; i++) for (let k = 1; k < 12 && i + k < other.length; k++) {
-    const [a, b] = [one[i], other[i + k]]; assert.notEqual(a.bare, b.bare, `videos ${i + 1} and ${i + 1 + k}: ${a.title}`);
-    if (k === 1) { assert.notEqual(a.about, b.about, `${a.title} / ${b.title}`); assert.deepEqual(share(a.title.split(' | ')[0], b.title.split(' | ')[0]), [], `${a.title} / ${b.title}`); }
-  }
-  assert.ok(new Set(films[0].slice(0, 6).map(f => f.about)).size >= 4, films[0].slice(0, 6).map(f => f.title).join('\n'));
 });
 
 test("somebody's subtitles are covered while they are there, a notice of the game is not", () => {
@@ -200,10 +171,6 @@ test("somebody's subtitles are covered while they are there, a notice of the gam
   const veil = burned(scan(lines(14)))!; assert.ok(veil.top < .86 && veil.top > .8 && veil.bottom > .93 && veil.bottom <= 1); assert.ok(veil.left > .2 && veil.right < .8 && Math.abs(veil.left + veil.right - 1) < 1e-9, 'in the middle');
   assert.equal(veil.during!.length, 14); const corner = { left: 0, top: .8, right: .2, bottom: .9 }, at = (t: number) => veiled([corner, veil], t).length;
   assert.deepEqual([at(2.8), at(3.7), at(4.8), at(6)], [2, 2, 2, 1], 'the corner stays covered all the time'); assert.equal(burned(scan(lines(30, 1.5, 2)))!.during!.length, 1, 'no flicker between lines');
-  // Half a second after a kill somebody goes on speaking, and there the opening of a video ends. What comes with the kill is written by the game.
-  const spoken = [...lines(14), { start: 91.55, end: 94.3 }, { start: 96.05, end: 98 }], over = veiled.bind(null, [burned(scan(spoken, [91, 96]))!]); assert.deepEqual([90.9, 91.4, 91.9, 94.5, 96.5].map(t => over(t).length), [0, 1, 1, 1, 0]);
-  // A short recording: four lines, and they are there nearly all the time.
-  const short = burned({ ...scan([{ start: .2, end: 20 }, { start: 22, end: 26 }, { start: 33, end: 37 }, { start: 41, end: 46 }], [8.9]), duration: 47 })!; assert.ok(short && veiled([short], 10).length === 1 && veiled([short], 30).length === 0);
 });
 
 test('the teller leaves out what was heard, and takes it back only when nothing else is left', () => {

@@ -67,15 +67,6 @@ export function refusedText(refused:readonly (readonly [name:string,why:string])
   return Array.from(names,([why,list])=>list.some(Boolean)?`${list.join(', ')}: ${why}`:why).join(' ');
 }
 
-/** Said when the person has stopped the export. The faster setting is worth a word only while it is not on. */
-export const stoppedText=({resolution,fps}:Pick<EditSettings,'resolution'|'fps'>):string=>'Экспорт остановлен.'+(resolution>720||fps>30?' С настройкой «Быстрый» соберу скорее: 720p и 30 fps.':'');
-/** Why the preview stopped, by the code of the media error: 3 breaks inside a recording that played well so far, 2 cannot read the file any more. */
-export function previewProblem(code:number|undefined,at:string):string{
-  if(code===3)return `Запись повреждена около ${at}: это место не читается. Вырежи его с запасом в несколько секунд после него или возьми другую копию файла.`;
-  if(code===2)return 'Файл записи больше не читается. Проверь, что он на прежнем месте, и добавь его снова.';
-  return 'Браузер не смог открыть эту запись. Попробуй MP4 с H.264.';
-}
-
 export function exportErrorHint(message:string):string|null{
   if(/out of memory|memory access|allocation|Array buffer allocation/i.test(message))return 'Не хватило памяти. Закрой тяжёлые вкладки и попробуй быстрый режим 720p / 30 fps. Исходное видео не менялось.';
   if(/WORKERFS.*unavailable|memory-copy fallback/i.test(message))return 'Этот браузер не умеет читать большой файл без копирования. Открой редактор в свежем Chrome или Edge на компьютере.';

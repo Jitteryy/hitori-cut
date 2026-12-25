@@ -36,6 +36,16 @@ function normalizeFeedback(value:Record<string,unknown>):Feedback{
 export function loadFeedback():Feedback{return normalizeFeedback(object(read(VOTES)));}
 // Let the view distinguish durable decisions from session-only decisions (quota/private browsing).
 export function saveFeedback(value:Feedback):void{localStorage.setItem(VOTES,JSON.stringify(normalizeFeedback(value)));}
+/**
+ * One change on top of what is stored now, because another tab may have voted since this one was opened.
+ * `own` are the votes of this tab: the start when the browser has refused to store them before.
+ */
+export function changeFeedback(change:(votes:Feedback)=>Feedback,own?:Feedback):{votes:Feedback;stored:boolean}{
+  const votes=change(own??loadFeedback());
+  try{saveFeedback(votes);return {votes,stored:true};}catch{return {votes,stored:false};}
+}
+/** Where a clip lies, to put it back there. */
+export const queueOf=(value:Feedback,id:string):ReviewQueue=>value.later?.includes(id)?'later':value.rejected.includes(id)?'skipped':'fresh';
 export function moveReview(value:Feedback,item:Candidate,to:ReviewQueue|'approved'):Feedback{
   if(value.approved.some(c=>c.id===item.id))return value;
   const later=(value.later??[]).filter(id=>id!==item.id),rejected=value.rejected.filter(id=>id!==item.id);

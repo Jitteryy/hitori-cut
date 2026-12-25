@@ -67,10 +67,11 @@ export const TAME_GAME: Taming = { target: LEVEL.game, over: 3, ratio: 4, peak: 
 /**
  * Clean gunshots. A track of them is silent most of the time, so its loudness says little: three lone shots would be turned up like a long burst.
  * `one` is what a single shot has over 40 ms, however many there are: about 3 dB over the finished voice, as in the reel.
- * `under`: how much deeper than a recording they go while somebody speaks. A crack is over before a word is hidden, so they stay 6 dB under the voice and not 11. `most`: how far the whole is turned up when nobody speaks at all.
+ * `under`: how much deeper than a recording they go while somebody speaks. A burst under a sentence would hide its consonants: it stays 8 dB under the voice, and `createColour` takes that band out of it. `most`: how far the whole is turned up when nobody speaks at all.
  */
-export const SHOTS = { one: LEVEL.speech + 2, under: 1, most: 6 } as const;
-export const TAME_VOICE: Taming = { target: LEVEL.speech, over: 2, ratio: 2.5, peak: gain(-5), boost: 36, release: .1 };
+export const SHOTS = { one: LEVEL.speech + 2, under: .8, most: 6 } as const;
+/** The peaks of the voice are held 8 dB over its loudness: what it leaves free is the room for a hit. */
+export const TAME_VOICE: Taming = { target: LEVEL.speech, over: 2, ratio: 2.5, peak: gain(-7.5), boost: 36, release: .1 };
 
 /** One gain for every hop: brings a sound to its loudness and holds back its loud moments, so a shot never has to push the voice down. */
 export function tame({ power, peak }: Heard, rule: Taming): Float32Array {
@@ -261,10 +262,12 @@ export type Balance = {
   /** Loudness of the track, null without music. */
   music: { loudness: number; alone: number; under: number; /** How it follows the film: a gain at every border of a hop. */ level?: ArrayLike<number> } | null;
   talk: readonly Talk[]; speech: ArrayLike<number>;
+  /** Loudness power of all short sounds, decided when everything else is known. `under`: what the game, the music and the voice bring to every hop. */
+  short?: (under: Float32Array) => Float32Array;
 };
 export type Levels = { game: Float32Array; music: Float32Array | null; whole: number };
 /** Decides every gain from what was heard once. The loudness of the sum follows from the parts, so nothing has to be decoded a third time. */
-export function balance({ hops, game, owner, wanted, gameUnder, shot, music, talk, speech }: Balance): Levels {
+export function balance({ hops, game, owner, wanted, gameUnder, shot, music, talk, speech, short }: Balance): Levels {
   const held = new Float32Array(hops), share = speaking(talk, hops + 1);
   if (shot !== undefined) held.fill(shot > 0 ? gain(SHOTS.one - units(shot)) : 0);
   else for (const source of new Set(owner)) {
@@ -282,12 +285,13 @@ export function balance({ hops, game, owner, wanted, gameUnder, shot, music, tal
     if (music) musicGain![i] = track * (music.alone + (music.under - music.alone) * share[i]) * (music.level?.[i] ?? 1);
     if (i < hops) sum[i] = game.power[i] * gameGain[i] ** 2 + (speech[i] ?? 0) + (musicGain ? own * musicGain[i] ** 2 : 0);
   }
+  if (short) short(sum).forEach((power, i) => { sum[i] += power; });
   const all = loudness(sum);
   return { game: gameGain, music: musicGain, whole: all <= -70 ? 1 : gain(clamp(LEVEL.whole - all, -20, talk.length ? MOST_WITH_VOICE : shot === undefined ? 20 : SHOTS.most)) };
 }
 
 /** What a loud voice leaves to the rest at least, as a share of the ceiling. */
-const ROOM_LEFT = .3;
+const ROOM_LEFT = .6;
 /**
  * Looks a few milliseconds ahead and turns down only the moments that would pass the ceiling. Blocks go in and come out in order, a little later.
  * With a second sound `over` only the first one is turned down, as far as the second leaves room, and both come out together: shots and hits never push the voice.
@@ -360,19 +364,19 @@ export function createRoom(roomAt: (sample: number) => number) {
     }
   };
 }
-/** Music behind a voice: a dip where consonants live while somebody speaks, and less of the top while nothing happens. Both only move gains, so nothing clicks. */
+/** Behind a voice: a dip where consonants live while somebody speaks, and for music less of the top while nothing happens. Both only move gains, so nothing clicks. */
 export const COLOUR = { dip: .5, dark: .62 } as const;
-export function createColour(share: ArrayLike<number>, dark: ArrayLike<number>) {
+export function createColour(share: ArrayLike<number>, dark?: ArrayLike<number>) {
   // A band around 2.2 kHz, two octaves wide, and a shelf from 1.8 kHz.
   const g = Math.tan(Math.PI * 2200 / RATE), k = 1.4, x = 1 / (1 + g * (g + k)), pole = 1 - Math.exp(-2 * Math.PI * 1800 / RATE), state = [[0, 0, 0], [0, 0, 0]];
   return (out: Stereo, at: number): void => out.forEach((channel, c) => {
     let [a, b, low] = state[c];
     for (let i = 0; i < channel.length;) {
-      const hop = Math.floor((at + i) / HOP), end = Math.min(channel.length, (hop + 1) * HOP - at), t = (at + i) / HOP - hop, s0 = (share[hop] ?? 0) * COLOUR.dip, s1 = (share[hop + 1] ?? s0) * COLOUR.dip, d0 = (dark[hop] ?? 0) * COLOUR.dark, d1 = (dark[hop + 1] ?? d0) * COLOUR.dark;
+      const hop = Math.floor((at + i) / HOP), end = Math.min(channel.length, (hop + 1) * HOP - at), t = (at + i) / HOP - hop, s0 = (share[hop] ?? 0) * COLOUR.dip, s1 = (share[hop + 1] ?? share[hop] ?? 0) * COLOUR.dip, d0 = (dark?.[hop] ?? 0) * COLOUR.dark, d1 = (dark?.[hop + 1] ?? dark?.[hop] ?? 0) * COLOUR.dark;
       let s = s0 + (s1 - s0) * t, d = d0 + (d1 - d0) * t;
       for (; i < end; i++, s += (s1 - s0) / HOP, d += (d1 - d0) / HOP) {
         const v = channel[i] - b, band = x * a + g * x * v, deep = b + g * x * a + g * g * x * v; a = 2 * band - a; b = 2 * deep - b;
-        const y = channel[i] - s * band * k; low += pole * (y - low); channel[i] = y - d * (y - low);
+        const y = channel[i] - s * band * k; if (dark) { low += pole * (y - low); channel[i] = y - d * (y - low); } else channel[i] = y;
       }
     }
     state[c] = [a, b, low].map(v => Math.abs(v) < 1e-20 ? 0 : v);

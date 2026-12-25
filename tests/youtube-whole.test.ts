@@ -20,7 +20,7 @@ function match(duration = 987, kills: readonly number[] = KILLS, extra: Partial<
   const scan: Scan = { duration, width: 1280, height: 576, fps: 30, sound: null, clutter: 0, words: { times: [], top: 0, bottom: 0 }, shots: [{ start: 0, end: duration }], cuts: [], jumps: [], light: Array.from({ length: Math.ceil(duration * 2) }, () => 90), loot: [{ start: 604, end: 636 }, { start: 812, end: 839 }].filter(l => l.end < duration), events: kills.map(k => event(k)), ...extra };
   return { id: 'match', name: 'match.mp4', file: new File([], 'match.mp4'), scan, still: LOADING.filter(l => l.end < duration), fired: [...kills.flatMap(k => burst(k - .5)), ...burst(292, 5)].sort((a, b) => a - b), ...more };
 }
-const OPTIONS: StoryOptions = { length: 300, narrator: true, look: 1, logoOpacity: .5, counter: true, outro: DEFAULT_OUTRO, music: true, whole: { recorded: false, before: [] } };
+const OPTIONS: StoryOptions = { narrator: true, look: 1, logoOpacity: .5, counter: true, outro: DEFAULT_OUTRO, music: true, whole: { recorded: false, before: [] } };
 const voiced = (lines: readonly Line[], pace = 1): Spoken[] => lines.filter(l => l.spoken).map(l => ({ id: l.id, rate: 1000, pcm: new Float32Array(Math.round(estimate(l.spoken) * pace * 1000)) }));
 function make(given: Material | readonly Material[], seed = 1, change: Partial<StoryOptions> = {}, pace = 1) {
   const material = [given].flat() as Material[], options = { ...OPTIONS, ...change }, outline = outlineWhole(material, options, seed), project = layOut(outline, material, voiced(outline.lines, pace), options);

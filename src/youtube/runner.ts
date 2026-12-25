@@ -204,7 +204,7 @@ export function createFilmRunner(deps: Deps) {
     const kit = deps.kit(), { on, headings, ...texts } = kit.invite, asked = [...deps.memory().reels, ...state.past].sort((a, b) => a.at - b.at).flatMap(r => r.invite ?? []), { titles } = deps.stock();
     // Below a video on YouTube there is a description, not a profile.
     const outro: Outro | null = on ? { seconds: 4, heading: chooseHeading(headings, asked), ...texts, link: texts.link.replace(/в профиле/i, 'в описании') } : null;
-    return { length: WHOLE.film, narrator: choice.narrator, look: kit.look, logoOpacity: kit.logoOpacity, counter: kit.counter, outro, music: !!tune, whole: { recorded: !!choice.recorded, before: state.past.flatMap(p => p.said ?? []), titles, voice: voice() } };
+    return { narrator: choice.narrator, look: kit.look, logoOpacity: kit.logoOpacity, counter: kit.counter, outro, music: !!tune, whole: { recorded: !!choice.recorded, before: state.past.flatMap(p => p.said ?? []), titles, voice: voice() } };
   }
   const voice = () => ({ ...deps.stock().voice, ...(deps.says ? { says: deps.says } : {}) });
   /** What is missing is told early. A browser that was just opened needs up to 40 seconds to say what it can do, so the first part begins meanwhile and is given up if the answer is no. */
@@ -411,10 +411,10 @@ export function createFilmRunner(deps: Deps) {
         if (mode !== 'again') deps.writeStock(withVoice(deps.stock(), all.flatMap(({ id, pcm, rate }) => { const line = lines.find(l => l.id === id)!; return [{ id, seconds: pcm.length / rate, guess: estimate(line.spoken) }]; })));
         return all;
       };
-      const known = plan.options.whole!.voice?.seconds, unsure = mode !== 'again' && plan.outline.lines.filter(l => !known?.has(l.id)).length > 12;
+      const known = plan.options.whole.voice?.seconds, unsure = mode !== 'again' && plan.outline.lines.filter(l => !known?.has(l.id)).length > 12;
       spoken = await say(plan.outline.lines, p => unsure ? p * .7 : p);
       // The plan was made with guesses about the voice. With the real lengths of the lines there are no holes and no line falls out; only a few of them are new.
-      if (unsure) { plan.options = { ...plan.options, whole: { ...plan.options.whole!, voice: voice() } }; plan.outline = write(); spoken = await say(plan.outline.lines, p => .7 + p * .3); }
+      if (unsure) { plan.options = { ...plan.options, whole: { ...plan.options.whole, voice: voice() } }; plan.outline = write(); spoken = await say(plan.outline.lines, p => .7 + p * .3); }
     }
     await quick(signal);
     const { outline, options } = plan, shapedProject = shaped(layOutWhole(outline, material, spoken, options), choice.quality, material), shown = new Set(shapedProject.shots.map(s => s.sourceId));
@@ -521,7 +521,7 @@ export function createFilmRunner(deps: Deps) {
       const { choice: was, options, tune: played } = film.ready, choice = { ...was, ...(sound ? { music: sound.music, recorded: sound.recorded } : {}) };
       return run('again', async (signal, step, startedAt) => {
         const tune = choice.music === was.music ? played : await tuneOf(choice.music, signal);
-        return make({ ...film.ready, mode: 'again', choice, tune, options: { ...options, music: !!tune, whole: { ...options.whole!, recorded: !!choice.recorded } }, outline: { ...film.outline, lines: [...lines] } }, signal, step, startedAt);
+        return make({ ...film.ready, mode: 'again', choice, tune, options: { ...options, music: !!tune, whole: { ...options.whole, recorded: !!choice.recorded } }, outline: { ...film.outline, lines: [...lines] } }, signal, step, startedAt);
       });
     },
     /** Draws another cover for the finished film. */

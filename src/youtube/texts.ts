@@ -47,18 +47,6 @@ export function chapterList(project: Pick<YouTubeProject, 'chapters' | 'shots' |
   return kept.length < 3 ? '' : kept.map(c => `${clock(c.at)} ${c.title}`).join('\n');
 }
 
-type Counted = { eliminations: number; knocks: number; recordings: number; sight: boolean };
-/** At most 60 letters, a real number first. The number is what the counter on the picture ends with. */
-export function titleFor({ eliminations, knocks, recordings, sight }: Counted, seed = 1): string {
-  const what = eliminations ? kills(eliminations)[1] : `${knocks} ${plural(knocks, 'нокаут', 'нокаута', 'нокаутов')}`;
-  const endings = [
-    'в Метро Рояль. Лучший бой в конце', 'в Метро Рояль без остановок | Metro Royale', 'за одно видео | Метро Рояль, Metro Royale',
-    ...recordings > 1 ? [`из ${recordings} записей | Метро Рояль, Metro Royale`, `в Метро Рояль: ${recordings} записи подряд`.replace(/([5-8]) записи/, '$1 записей')] : ['в Метро Рояль, бой за боем | Metro Royale'],
-    ...sight ? ['с подсветкой врагов | Метро Рояль', 'в Метро Рояль, где врагов видно заранее'] : [],
-  ].filter(e => what.length + 1 + e.length <= 60);
-  return `${what} ${endings[Math.floor(dice(seed ^ 0x2f6e2b1)() * endings.length)]}`;
-}
-
 export type Shown = { kills: number; seconds: number; recordings: number };
 /** One story per title, told by the same cheeky man. Numbers are counted in the film itself; nothing is promised and nothing is made up. */
 function stories({ kills: n, seconds, recordings }: Shown): string[] {
@@ -98,8 +86,8 @@ const links = (material: readonly Material[]) => [...new Set(material.flatMap(m 
 const invitation = ({ outro }: Pick<YouTubeProject, 'outro'>) => outro ? [outro.heading, outro.note, /^@\w{4,}$/.test(outro.name) ? `Telegram: https://t.me/${outro.name.slice(1)}` : outro.name].filter(Boolean).join('\n') : '';
 const HOOKS = ['Садись поудобнее, будет нагло.', 'Комментирую каждый килл и ни о чём не жалею.', 'Скромности в этом видео нет.', 'Они прятались, а я смотрел.', 'Смотри до конца, там самое весёлое.'];
 /** The text below whole recordings: as brazen as the film, with the times of its matches or kills. The first lines are seen without a click, so the link stands there. */
-function wholeDescription(project: YouTubeProject, used: readonly Material[], credit?: string): string {
-  const total = project.shots.reduce((n, s) => n + (s.kills?.length ?? 0), 0), sources = links(used), many = used.length > 1, minutes = Math.floor(lengthOf(project) / 60), name = project.outro?.name ?? '';
+export function description(project: YouTubeProject, material: readonly Material[], credit?: string): string {
+  const used = material.filter(m => project.shots.some(s => s.sourceId === m.id)), total = project.shots.reduce((n, s) => n + (s.kills?.length ?? 0), 0), sources = links(used), many = used.length > 1, minutes = Math.floor(lengthOf(project) / 60), name = project.outro?.name ?? '';
   const what = many ? `${used.length} ${plural(used.length, 'катка', 'катки', 'каток')} подряд${total ? `, ${kills(total)[1]}` : ''}${minutes ? ` за ${minutes} ${plural(minutes, 'минуту', 'минуты', 'минут')}` : ''}` : `Целая катка по порядку${total ? `, ${kills(total)[1]}` : ''}`, chapters = chapterList(project);
   return [
     `Всем привет! Сегодня унижаю с читами в Метро Рояль. ${what}. ${HOOKS[project.title.length % HOOKS.length]}${/^@\w{4,}$/.test(name) ? `\nЧиты из видео лежат в моём Telegram: https://t.me/${name.slice(1)}` : ''}`,
@@ -110,21 +98,5 @@ function wholeDescription(project: YouTubeProject, used: readonly Material[], cr
     credit ? `Музыка: ${credit}` : '',
     project.narration.length ? 'Голос за кадром синтезирован на компьютере.' : '',
     '#МетроРояль #MetroRoyale #PUBGMobile #читы',
-  ].filter(Boolean).join('\n\n');
-}
-
-/** Short and only what is true: counted eliminations, how it was made, where the recordings come from. */
-export function description(project: YouTubeProject, material: readonly Material[], credit?: string): string {
-  const counted = new Set(project.shots.flatMap(s => (s.kills ?? []).map(k => `${s.sourceId} ${k}`))).size, used = material.filter(m => project.shots.some(s => s.sourceId === m.id)), sources = links(used);
-  if (project.whole) return wholeDescription(project, used, credit);
-  const seen = used.some(m => m.sight || m.scan.events.some(e => (e.visible ?? 0) >= .7) || m.clip?.moments.length), chapters = chapterList(project);
-  const about = `${counted ? `${kills(counted)[1]} в Метро Рояль` : 'Бои в Метро Рояль'}${used.length > 1 ? `, ${used.length} ${plural(used.length, 'запись', 'записи', 'записей')} в одном видео` : ''}. Скучное вырезано, самый сильный бой в конце.`;
-  return [
-    seen ? `${about}\nИгра идёт с читом: врагов видно сквозь стены.` : about,
-    invitation(project),
-    chapters,
-    sources.length ? `Исходные записи:\n${sources.join('\n')}` : '',
-    project.narration.length ? 'Голос за кадром синтезирован на компьютере.' : '',
-    '#MetroRoyale #МетроРояль #PUBGMobile',
   ].filter(Boolean).join('\n\n');
 }

@@ -338,7 +338,7 @@ def still_public(item):
         connection.close()
 
 
-def vanished(items, alive, now):
+def vanished(items, alive, now, others=()):
     """Ids of deleted clips. When many seem to be gone at once, the servers refuse this runner and nothing is believed.
 
     A server may refuse a single file for other reasons too. So the first refusal only leaves the mark `g`, and the
@@ -348,6 +348,11 @@ def vanished(items, alive, now):
         answers = [(item, public) for item, public in zip(items, workers.map(alive, items)) if public is not None]
     marked = {item['id'] for item in items if 'g' in item}
     refused = {item['id'] for item, public in answers if not public}
+    # A short list that is refused as a whole tells nothing by itself. Clips of another list show whether anything is served.
+    if others and refused and len(refused) == len(answers) <= 3:
+        with ThreadPoolExecutor(8) as workers:
+            if not any(workers.map(alive, others)):
+                return []
     for item, public in answers:
         if public:
             item.pop('g', None)

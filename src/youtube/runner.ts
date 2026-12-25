@@ -515,9 +515,10 @@ export function createFilmRunner(deps: Deps) {
     const say = (note: string) => { if (state.job) set({ job: { ...state.job, note: chained?.signal.aborted ? LAST : note, progress: null, saving: true } }); };
     const picture = { project, film: made.file, seconds: made.seconds, recordings, title: outline.title, facts: outline.facts, ...told(project, used) };
     let [cover, ...spare]: readonly Blob[] = former?.cover ? [former.cover.blob, ...former.spare] : [], coverProblem: string | undefined;
+    const turn = Math.max(0, deps.stock().films - (mode === 'again' ? 1 : 0));
     if (!cover && deps.cover) { say('Видео готово, рисую обложку'); try { [cover, ...spare] = await draw({ ...picture, seed: plan.seed, turn }); } catch (error) { coverProblem = messageOf(error); } }
     // The wordings below the videos take turns.
-    const turn = Math.max(0, deps.stock().films - (mode === 'again' ? 1 : 0)), placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit, turn), comment: firstComment(project, material, turn), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
+    const placed = new Set(project.narration.map(l => l.id)), texts = { description: description(project, material, tune?.credit, turn), comment: firstComment(project, material, turn), chapters: chapterList(project), subtitles: srt(project), tags: tagsOf(project, used) }, title = outline.title;
     const older = former && (state.past.find(p => p.id === former.id)?.video ?? former.left);
     let video: string | undefined, saveProblem: string | undefined, laid: string | Placed | null | undefined, folderProblem: string | undefined, file = made.file, linked = false;
     say('Видео готово, сохраняю');

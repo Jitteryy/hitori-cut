@@ -74,33 +74,11 @@ const sheet = (width: number, height: number): Context => {
 };
 const drop = (ctx?: Context) => { if (ctx) ctx.canvas.width = ctx.canvas.height = 1; };
 
-/** Where a part of the recording, in its own pixels, lies in the frame. Null when the camera does not see it. */
-export function placeOf(part: Area, framing: Framing, camera: Camera): Rect | null {
-  const { window: box } = framing, seen = lens(framing, camera), across = box.width / seen.width, down = box.height / seen.height;
-  if (part.right <= seen.x || part.left >= seen.x + seen.width || part.bottom <= seen.y || part.top >= seen.y + seen.height) return null;
-  return { x: box.x + (part.left - seen.x) * across, y: box.y + (part.top - seen.y) * down, width: (part.right - part.left) * across, height: (part.bottom - part.top) * down };
-}
-/** A covered line is seen through a tiny copy: this many pixels of a frame of 1080 lines become one. */
-const MIST = 14;
-
 /** Draws frames of recordings. Blurring happens on a tiny copy: the same look for a hundredth of the work. */
 export function createCamera(width: number, height: number) {
-  let back: Context | undefined, mist: Context | undefined;
-  /** No letter can be read, their colour is faint, and the edges melt into the picture. */
-  const cover = (ctx: Context, sample: Pick<VideoSample, 'draw'>, part: Area, framing: Framing, camera: Camera) => {
-    const to = placeOf(part, framing, camera), { window: box, view } = framing, step = MIST * height / 1080 * view.width / box.width;
-    if (!to) return;
-    const w = Math.max(4, Math.round((part.right - part.left) / step)), h = Math.max(4, Math.round((part.bottom - part.top) / step));
-    if (!mist || mist.canvas.width !== w || mist.canvas.height !== h) { drop(mist); mist = sheet(w, h); }
-    mist.globalCompositeOperation = 'copy'; mist.filter = 'blur(1.6px) saturate(.6) brightness(.95)';
-    sample.draw(mist, part.left, part.top, part.right - part.left, part.bottom - part.top, 0, 0, w, h);
-    mist.filter = 'none'; mist.globalCompositeOperation = 'destination-in';
-    for (const [x1, y1] of [[w, 0], [0, h]]) { const fade = mist.createLinearGradient(0, 0, x1, y1), soft = Math.min(.3, 2.4 / (x1 || y1)); for (const [at, alpha] of [[0, 0], [soft, 1], [1 - soft, 1], [1, 0]]) fade.addColorStop(at, `rgba(0,0,0,${alpha})`); mist.fillStyle = fade; mist.fillRect(0, 0, w, h); }
-    ctx.save(); ctx.beginPath(); ctx.rect(box.x, box.y, box.width, box.height); ctx.clip(); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(mist.canvas, to.x, to.y, to.width, to.height); ctx.restore();
-  };
+  let back: Context | undefined;
   return {
-    /** `covers` are pixels of the recording that nobody should read. */
-    draw(ctx: Context, sample: Pick<VideoSample, 'draw'>, framing: Framing, camera: Camera, covers: readonly Area[] = []): void {
+    draw(ctx: Context, sample: Pick<VideoSample, 'draw'>, framing: Framing, camera: Camera): void {
       const { window: box, filled, view } = framing, seen = lens(framing, camera);
       if (filled) {
         back ??= sheet(width / 10, height / 10);
@@ -111,9 +89,8 @@ export function createCamera(width: number, height: number) {
         ctx.fillStyle = 'rgba(6,10,20,.42)'; ctx.fillRect(0, 0, width, height);
       }
       sample.draw(ctx, seen.x, seen.y, seen.width, seen.height, box.x, box.y, box.width, box.height);
-      for (const part of covers) cover(ctx, sample, part, framing, camera);
     },
-    dispose() { drop(back); drop(mist); back = mist = undefined; },
+    dispose() { drop(back); back = undefined; },
   };
 }
 

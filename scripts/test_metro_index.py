@@ -1,6 +1,5 @@
 import json
 import random
-import struct
 import subprocess
 import sys
 import tempfile
@@ -120,12 +119,6 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(len(state['backlog']), attempt < 2)
         self.assertEqual((state['checked'], state['retries']), ([card(1)['id'][2:]], {}))
 
-    def test_one_file_with_a_broken_index_does_not_end_the_round(self):
-        def load(c, *more):
-            return clip(90) if c['id'] == card(1)['id'] else struct.unpack('>I', b'')
-        library, state = run([card(1), card(2)], load=load)
-        self.assertEqual(([item['id'] for item in library['items']], [c['id'] for c in state['backlog']]), ([card(1)['id']], [card(2)['id']]))
-
     def test_unfinished_work_moves_to_the_next_round(self):
         _, state = run([card(1), card(2)], seconds=0)
         self.assertEqual([c['id'] for c in state['backlog']], [card(1)['id'], card(2)['id']])
@@ -144,26 +137,6 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual([item['id'] for item in library['items']], [card(2)['id']])
         with patch.object(m.http.client.HTTPSConnection, 'request', side_effect=OSError()):
             self.assertTrue(m.still_public(library['items'][0]))
-
-    def test_servers_that_refuse_the_runner_do_not_empty_the_library(self):
-        library, state = run([card(i) for i in range(1, 11)])
-        again, _ = run([], library, state, alive=lambda item: False)
-        self.assertEqual(len(again['items']), 10)
-
-    def test_a_deleted_clip_may_come_back_under_a_new_address(self):
-        library, state = run([card(1), card(2)])
-        library, state = run([], library, state, alive=lambda item: item['id'] != card(1)['id'])
-        self.assertEqual(state['checked'], [card(2)['id'][2:]])
-        moved = card(1, preview=card(1)['preview'].replace('/upic/1.', '/upic/new.'))
-        library, _ = run([moved], library, state)
-        self.assertEqual({item['id']: item['p'] for item in library['items']}[card(1)['id']], 'https://cdn.kwimgs.com/upic/new.mp4')
-
-    def test_a_clip_refused_by_a_person_leaves_the_library_and_never_comes_back(self):
-        library, state = run([card(1), card(2)])
-        with patch.object(m, 'REFUSED', {card(1)['id'], card(3)['id']}):
-            library, state = run([card(1), card(3)], library, state | {'checked': []}, load=lambda *a: self.fail('opened'))
-        self.assertEqual([item['id'] for item in library['items']], [card(2)['id']])
-        self.assertTrue(m.REFUSED and all(m.TOKEN.fullmatch(key) for key in m.REFUSED))
 
     def test_unusable_cards_are_never_opened(self):
         bad = [card(1, duration=4), card(2, duration=481), card(3, preview=card(4)['preview']), card(5, preview='https://evil.test/a.mp4'),
@@ -210,13 +183,6 @@ class SearchTests(unittest.TestCase):
         library, _ = run([card(1)], find=find)
         self.assertLess(len(asked), 20)
         self.assertEqual(len(library['items']), 1)
-
-    def test_a_search_that_answers_nothing_at_all_is_an_error_not_a_fresh_library(self):
-        def find(query):
-            raise OSError()
-        library, state = run([card(1)])
-        with self.assertRaisesRegex(RuntimeError, 'does not answer'):
-            run([card(1)], library, state, find=find)
 
     def test_a_question_without_an_answer_is_not_asked_again_at_once(self):
         def find(query):

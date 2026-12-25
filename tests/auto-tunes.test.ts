@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {addSetup,addTunes,EMPTY_KIT,joinTunes,kitVolumes,MAX_TUNES,openKit,readable,sortSetupFiles,readKit,tunesAmong,withTune,withVoice,wordsFile,writeKit,type Kit,type VoiceKit} from '../src/auto/kit';
 import {keepChange,lostNote,shotsNote,soundChange,volumeLabel,wishOf} from '../src/auto/tunes';
+import {createVoicePack} from '../src/auto/voice-pack';
 import {deleteSound,listSounds,saveSound} from '../src/sound-library';
 
 const KEY='hitori-cut:auto-kit:v1',id=(c:string)=>'sound-'+c.repeat(64),tune=(c:string)=>({soundId:id(c),name:'мелодия '+c}),auto={on:true,volume:1};
@@ -65,12 +66,14 @@ test('names are readable and only fitting sounds of the library are offered',()=
 });
 
 // The browser reads the length of a sound through an audio element. Here the text of the file says it.
-const names=['localStorage','document'] as const,native=names.map(n=>Object.getOwnPropertyDescriptor(globalThis,n)),make=URL.createObjectURL;
+const names=['localStorage','document','OfflineAudioContext'] as const,native=names.map(n=>Object.getOwnPropertyDescriptor(globalThis,n)),make=URL.createObjectURL;
 const set=(name:string,value:unknown)=>Object.defineProperty(globalThis,name,{configurable:true,value});
 let sizes=new Map<string,string>();
 before(()=>{
   URL.createObjectURL=object=>{const url=make(object);sizes.set(url,(object as File).name);return url;};
   set('document',{createElement(){const audio={duration:NaN,onloadedmetadata:null as null|(()=>void),onerror:null as null|(()=>void),removeAttribute(){},load(){},set src(url:string){const n=/(\d+)с/.exec(sizes.get(url)??'');queueMicrotask(()=>{if(n){audio.duration=Number(n[1]);audio.onloadedmetadata?.();}else audio.onerror?.();});}};return audio;}});
+  // And how loud a new narration is.
+  set('OfflineAudioContext',class{async decodeAudioData(){const sound=Float32Array.from({length:48000},(_,i)=>.2*Math.sin(i/9));return {length:sound.length,sampleRate:48000,numberOfChannels:1,getChannelData:()=>sound};}});
 });
 after(()=>{URL.createObjectURL=make;names.forEach((n,i)=>native[i]?Object.defineProperty(globalThis,n,native[i]!):Reflect.deleteProperty(globalThis,n));});
 beforeEach(async()=>{sizes=new Map();set('localStorage',store());for(const s of await listSounds())await deleteSound(s.id);});
@@ -88,6 +91,62 @@ test('the narration and the tunes are taken in one go and remembered',async()=>{
   // The next folder adds its tunes and does not change what is playing.
   const again=await addSetup([speech,words,file('ночь 75с.mp3')],go,quiet);
   assert.deepEqual(again.kit.tunes.map(t=>t.name),['night drive 114с','ночь 75с']);assert.equal(again.note,undefined);
+});
+const said=(text:string):VoiceKit['words']=>text.split(' ').map((t,i)=>({start:i/2,end:i/2+.4,text:t}));
+/** The list as the person sees it: a coloured word stands in brackets. */
+const shown=({voices}:Kit)=>voices.map(v=>`${v.name}${v.off?', выключена':''}: ${v.words.map(w=>w.accent?`[${w.text}]`:w.text).join(' ')}`);
+const pack=async(kit:Kit)=>new File([await createVoicePack(kit)],'озвучки.hitori-sounds'),forget=async()=>{for(const s of await listSounds())await deleteSound(s.id);};
+/** Two narrations in the browser. `mine` is the list after the person has corrected and coloured a word of one and switched the other off. */
+async function two(){
+  const first=file('voice 18с.mp3','first'),second=file('voice 20с.mp3','second');
+  await saveSound(first,18,'Первая');await saveSound(second,20,'Вторая');
+  const old:Kit={...EMPTY_KIT,voices:[{...voice(hash('first')),name:'Первая',duration:18,words:said('првет с вами')},{...voice(hash('second')),name:'Вторая',duration:20,words:said('ещё текст')}]};
+  const mine:Kit={...old,voices:[{...old.voices[0],words:[{start:0,end:.4,text:'привет',accent:true},...said('првет с вами').slice(1)]},{...old.voices[1],off:true}]};
+  writeKit(mine);
+  return {first,second,old,mine};
+}
+test('a narration that comes again keeps the corrected words, its name and its switch, and the note says how to take the words of the file',async()=>{
+  const {first,second,old,mine}=await two(),file=await pack(old);
+  const again=await addSetup([file],go,quiet);assert.deepEqual(shown(again.kit),['Первая: [привет] с вами','Вторая, выключена: ещё текст']);assert.deepEqual(readKit(),mine);
+  assert.equal(again.note,'У озвучки «Первая» оставил прежние слова, в файле они другие. Чтобы взять слова из файла, открой озвучку на вкладке «Звук», нажми «Убрать из списка» и добавь файл ещё раз.');
+  // The sounds are gone, and the page itself asks for the file: «Слова и настройки остались».
+  for(const files of [[file],[first,second]]){await forget();await addSetup(files,go,quiet);assert.deepEqual([shown(readKit()),(await listSounds()).length],[shown(mine),2]);}
+  assert.equal((await addSetup([first,second],go,quiet)).note,undefined,'a recording alone brings no words');
+  // Done as the note says.
+  writeKit({...mine,voices:mine.voices.slice(1)});const taken=await addSetup([file],go,quiet);
+  assert.deepEqual([shown(taken.kit),taken.note],[['Вторая, выключена: ещё текст','Первая: првет с вами'],undefined]);
+});
+test('another browser takes the words, the names and the switches from the file',async()=>{
+  const {mine}=await two(),file=await pack(mine);await forget();writeKit(EMPTY_KIT);
+  const {kit,note}=await addSetup([file],go,quiet);assert.deepEqual([shown(kit),note],[shown(mine),undefined]);
+});
+test('many narrations with other words are counted, only two are named',async()=>{
+  const {old}=await two(),more=['3','4','5'],voices=[...old.voices,...more.map(n=>({...voice(hash(n)),name:n}))];for(const n of more)await saveSound(file(`voice 1${n}с.mp3`,n),10,n);
+  const five=await pack({...old,voices}),change=(list:VoiceKit[])=>writeKit({...old,voices:list.map(v=>({...v,words:said('моё')}))});
+  change(old.voices);assert.match((await addSetup([await pack(old)],go,quiet)).note!,/^У озвучек «Первая», «Вторая» оставил прежние слова.* открой каждую /);
+  change(voices);assert.match((await addSetup([five,file('битый.mp3')],go,quiet)).note!,/^«битый» не добавилась\..* У озвучек «Первая», «Вторая» и ещё 3 оставил прежние слова/);
+});
+test('the only narration cannot be taken off the list, so the note asks for a file with its words',async()=>{
+  const {old,mine}=await two(),only=(kit:Kit):Kit=>({...kit,voices:kit.voices.slice(0,1)}),file=await pack(only(old));writeKit(only(mine));
+  const {kit,note}=await addSetup([file],go,quiet);assert.deepEqual(kit,only(mine));
+  assert.match(note!,/^У озвучки «Первая» оставил прежние слова.* нажми «Слова в файл» .* добавь этот файл сюда\.$/);assert.doesNotMatch(note!,/Убрать из списка/);
+});
+test('a file with words replaces the words of its narration, with the recording or without it',async()=>{
+  const {first,old,mine}=await two(),words=file('Первая-слова.json',wordsFile(old.voices[0])),want=['Первая: првет с вами','Вторая, выключена: ещё текст'];
+  for(const files of [[words],[first,words],[await pack(mine),words]]){writeKit(mine);const {kit,note}=await addSetup(files,go,quiet);assert.deepEqual([shown(kit),shown(readKit()),note],[want,want,'Слова озвучки «Первая» взял из файла.']);}
+  assert.equal((await addSetup([first,words],go,quiet)).note,undefined,'they were there already');
+});
+test('a file with words that finds no recording says what is missing and changes nothing',async()=>{
+  const {first,old,mine}=await two(),ask=/^Error: Это слова к озвучке\. Выбери их вместе с самой записью\.$/,words=file('Первая-слова.json',wordsFile(old.voices[0]));
+  await assert.rejects(addSetup([file('чужая-слова.json',wordsFile(voice(id('c'))))],go,quiet),ask);
+  // The narration stands in the list, but its sound is no longer in the browser, and the words do not bring it back.
+  await deleteSound(hash('first'));await assert.rejects(addSetup([words],go,quiet),ask);assert.deepEqual(readKit(),mine);
+  await addSetup([first,words],go,quiet);assert.deepEqual(shown(readKit())[0],'Первая: првет с вами');
+  writeKit(EMPTY_KIT);await assert.rejects(addSetup([words],go,quiet),ask);
+});
+test('when nobody who speaks is left in the browser, the narration that was just chosen speaks, even if it was switched off',async()=>{
+  const {second}=await two();await forget();
+  assert.deepEqual(shown((await addSetup([second],go,quiet)).kit),['Первая: [привет] с вами','Вторая: ещё текст']);
 });
 test('a tune that was added by hand plays at once, a wrong file is explained',async()=>{
   writeKit({...withVoice(EMPTY_KIT,voice(hash('speech'))),tunes:[tune('b')],music:{on:false,volume:1}});

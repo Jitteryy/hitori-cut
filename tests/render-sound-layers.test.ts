@@ -40,11 +40,15 @@ test('bundled WASM: MP4 preserves game and narration under staggered overlapping
       const ch = `0.1*sin(2*PI*t*${hz})`;
       return ['-f', 'lavfi', '-i', `aevalsrc=${ch}|${ch}:s=48000`];
     }
-    run('-f', 'lavfi', '-i', 'color=s=128x72:r=30', ...tone(200), '-t', '1', '-c:v', 'libx264', '-c:a', 'pcm_s16le', 'clip-0.mkv');
+    const piece = /file '(.+)'/.exec(buildConcatManifest(1))![1];
+    run('-f', 'lavfi', '-i', 'color=s=128x72:r=30', ...tone(200), '-t', '1', '-c:v', 'libx264', '-c:a', 'pcm_s16le', piece);
     for (const hz of [500, 800, 1200]) run(...tone(hz), '-t', '2', `${hz}.wav`);
     ff.FS.writeFile('cuts.txt', buildConcatManifest(1, [1]));
     run(...buildFinalCommand({ listPath: 'cuts.txt', musicPath: '500.wav', outputPath: 'out.mp4', duration: 1, settings,
       soundLayers: [{path:'800.wav',start:.25,volume:.25}, {path:'1200.wav',start:.5,volume:.6}] }));
+    // A piece with a clock in whole milliseconds gives frames of 33 and 34 ms by turns.
+    const film = Buffer.from(ff.FS.readFile('out.mp4'));
+    assert.equal(film.readUInt32BE(film.indexOf('stts') + 8), 1, 'all frames last the same');
     run('-i','out.mp4','-map','0:a:0','-af','pan=mono|c0=c0','-f','f32le','left.pcm');
     const bytes: Uint8Array = ff.FS.readFile('left.pcm');
     const samples = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);

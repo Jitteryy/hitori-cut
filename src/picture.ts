@@ -1,4 +1,4 @@
-import type {FitMode,Pan,Punch} from './contracts';
+import type {FitMode,Punch} from './contracts';
 
 export type Rect={x:number;y:number;width:number;height:number};
 const clamp=(value:number,min:number,max:number)=>Math.min(max,Math.max(min,value));
@@ -45,27 +45,4 @@ export function punchScale(punch:Punch|undefined,sourceTime:number):number {
   if(!punch)return 1;
   const t=clamp((sourceTime-punch.at)/PUNCH_SECONDS,0,1);
   return 1+(punch.scale-1)*(1-(1-t)**3);
-}
-
-/** The aim stays in the picture: a window that is a little more than half as wide as it is high never goes further than this from the middle. */
-export const MAX_PAN=.2;
-const MOST_PLACES=400;
-export function parsePan(value:unknown):Pan {
-  const good=(place:unknown,i:number,all:unknown[])=>Array.isArray(place)&&place.length===2&&place.every(v=>typeof v==='number'&&Number.isFinite(v))
-    &&place[0]>=0&&place[0]<=301&&Math.abs(place[1])<=MAX_PAN&&(!i||place[0]>(all[i-1] as number[])[0]);
-  if(!Array.isArray(value)||value.length<2||value.length>MOST_PLACES||!value.every(good))throw new Error('Некорректный сдвиг кадра фрагмента.');
-  return value.map(([at,x]:[number,number])=>[at,x] as const);
-}
-/** Where the window stands at a source time. Between two places it goes evenly: they are close together. */
-export function panShift(pan:Pan|undefined,sourceTime:number):number {
-  if(!pan?.length)return 0;
-  const next=pan.findIndex(([at])=>at>sourceTime);
-  if(next<0)return pan[pan.length-1][1];
-  if(!next)return pan[0][1];
-  const [from,a]=pan[next-1],[to,b]=pan[next];
-  return a+(b-a)*(sourceTime-from)/(to-from);
-}
-/** The same place as a share of what is cut off at the sides, never beyond the edge of the recording. `ratio` and `shown` are width / height of what is seen of the recording and of the window. */
-export function panCrop(cropX:number,shift:number,ratio:number,shown:number):number {
-  return shift&&ratio>shown?clamp(cropX+shift/(ratio-shown),0,1):cropX;
 }

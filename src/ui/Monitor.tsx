@@ -12,11 +12,11 @@ const typing=(target:EventTarget|null)=>target instanceof HTMLElement&&!!target.
 
 type Props={
   /** The same video with another sound keeps its place and goes on. */ id:string;url:string;label:string;
-  /** Kills, or the beginnings of the parts: the two outer buttons jump between them. */ marks?:readonly number[];marksName?:string;/** Stands there until the first press of play. */ poster?:string;
+  /** Kills, or the beginnings of the parts: the two outer buttons jump between them. */ marks?:readonly number[];marksName?:string;
   /** The timeline follows this player. */ onVideo?:(video:HTMLVideoElement|null)=>void;children?:ReactNode;
 };
 /** The player with its own controls. */
-export function Monitor({id,url,label,marks=[],marksName='килл',poster,onVideo,children}:Props){
+export function Monitor({id,url,label,marks=[],marksName='килл',onVideo,children}:Props){
   const video=useRef<HTMLVideoElement>(null),box=useRef<HTMLDivElement>(null),last=useRef({id,url,time:0});
   const [playing,setPlaying]=useState(false),[time,setTime]=useState(0),[length,setLength]=useState(0),[level,setLevel]=useState(readLevel),[muted,setMuted]=useState(false),[full,setFull]=useState(false),[failed,setFailed]=useState(false);
   const fine=length<90;
@@ -39,7 +39,7 @@ export function Monitor({id,url,label,marks=[],marksName='килл',poster,onVid
     window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
   },[length,url]);
   return <div className="monitor" ref={box}>
-    <div className="monitor-view"><video ref={video} key={url} src={url} poster={poster} playsInline preload="auto" aria-label={label} onClick={toggle}
+    <div className="monitor-view"><video ref={video} key={url} src={url} playsInline preload="auto" aria-label={label} onClick={toggle}
       onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onError={()=>setFailed(true)}
       onTimeUpdate={e=>{setTime(e.currentTarget.currentTime);last.current={id,url,time:e.currentTarget.currentTime};}}
       onLoadedMetadata={e=>{

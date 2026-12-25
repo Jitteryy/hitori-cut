@@ -14,7 +14,6 @@ import os
 from pathlib import Path
 import random
 import re
-import struct
 import subprocess
 import sys
 import tempfile
@@ -38,11 +37,7 @@ FEED = 'https://media.157.228.191.202.sslip.io/api/kuaishou/discover?feed=1'
 SEARCH = 'https://semlp-partner.kuaishou.com/dynamic?query='
 WIDTH, HEIGHT = 800, 448
 TOKEN = re.compile('3x[a-z0-9]{13}')
-# Clips a person took out for good, with the reason. The site leaves them out as well, whatever the published list says.
-REFUSED = frozenset(json.loads((ROOT / 'src/metro-refused.json').read_text(encoding='utf-8')))
 SHORTEST, LONGEST = 6, 480
-# Everything one broken or missing file can do. Any other error ends the round.
-BROKEN = ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError, struct.error
 # Recordings of this length may be a whole match. They need another look: see metro_matches.py.
 WHOLE = 480, 2400
 FRAMES, DETAIL = 12, 24
@@ -63,7 +58,7 @@ TALK = re.compile(r'教程|教学|下载|安装|开箱|灵敏度|招募|讲解|�
 
 
 def eligible(card, shortest=SHORTEST, longest=LONGEST):
-    return bool(TOKEN.fullmatch(card.get('id', '')) and card['id'] not in REFUSED and shortest <= card.get('duration', 0) <= longest
+    return bool(TOKEN.fullmatch(card.get('id', '')) and shortest <= card.get('duration', 0) <= longest
                 and not REVIEW.search(f"{card['title']} {card.get('author', '')}")
                 and (GAME.search(card['title']) or not OTHER.search(card['title']))
                 and discovery_preview([{'url': card.get('preview')}], card['id']))
@@ -297,17 +292,10 @@ def still_public(item):
         connection.close()
 
 
-def vanished(items, alive):
-    """Ids of deleted clips. When many seem to be gone at once, the servers refuse this runner and nothing is believed."""
-    with ThreadPoolExecutor(8) as workers:
-        lost = [item['id'] for item, public in zip(items, workers.map(alive, items)) if not public]
-    return lost if len(lost) <= max(3, len(items) // 4) else []
-
-
 def build(library, state, judge, now, seconds, rng=random, find=search, feed=None, load=clip_frames, alive=still_public):
     """One round: ask new questions, look at new clips, extend the library."""
     started = time.monotonic()
-    items = {item['id']: item for item in library.get('items', []) if item['id'] not in REFUSED}
+    items = {item['id']: item for item in library.get('items', [])}
     checked = dict.fromkeys(state.get('checked', []))
     stats = state.get('queries', {})
     # A cheat in another mode is not for the feed, but its author may have posted a Metro clip too.
@@ -318,8 +306,6 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
         cards.setdefault(card['id'], card)
     todo = sorted((card for key, card in cards.items() if key[2:] not in checked and key not in items and eligible(card)),
                   key=priority, reverse=True)
-    if not answers and not todo:
-        raise RuntimeError('The search does not answer; keeping the previous library')
     fresh = {card['id'] for card in todo}
     whole = {card['id']: card for card in [*state.get('whole', []), *(card for key, card in cards.items() if key[2:] not in checked and eligible(card, *WHOLE))]}
     retries = state.get('retries', {})
@@ -330,7 +316,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
             return 'late', None, False
         try:
             return 'done', *examine(card, judge, load)
-        except BROKEN:
+        except (ValueError, OSError, http.client.HTTPException, subprocess.SubprocessError, StopIteration, KeyError, IndexError):
             return 'failed', None, False
     with ThreadPoolExecutor(WORKERS) as workers:
         for card, (outcome, evidence, cheat) in zip(todo, workers.map(work, todo)):
@@ -359,13 +345,12 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
 
     # Authors delete clips. Re-check the entries that were verified longest ago.
     oldest = sorted(items.values(), key=lambda item: item.get('k', item['n']))[:60]
-    lost = vanished(oldest, alive)
-    for item in oldest:
-        item['k'] = now
-    for key in lost:
-        del items[key]
-        # The same clip under a new address may come back.
-        checked.pop(key[2:], None)
+    with ThreadPoolExecutor(8) as workers:
+        for item, public in zip(oldest, workers.map(alive, oldest)):
+            if public:
+                item['k'] = now
+            else:
+                del items[item['id']]
     kept = sorted(items.values(), key=lambda item: item['n'])[-LIBRARY_LIMIT:]
     total = library.get('checked', 0) + len(todo) - len(left)
     recent = [round_ for round_ in library.get('rounds', []) if now - round_[0] < 7 * 86400][-300:]
@@ -385,8 +370,7 @@ def build(library, state, judge, now, seconds, rng=random, find=search, feed=Non
 def main(folder):
     library_file, state_file = folder / 'library.json', folder / 'state.json'
     library, state = (json.loads(path.read_bytes()) if path.exists() else {} for path in (library_file, state_file))
-    # The job ends after 70 minutes, and long recordings, the last clips and the setup need their share.
-    seconds = min(50, float(os.environ.get('SCAN_MINUTES') or 40)) * 60
+    seconds = float(os.environ.get('SCAN_MINUTES') or 40) * 60
     before = len(library.get('items', []))
     library, state = build(library, state, Judge(), int(time.time()), seconds)
     stamp, asked, looked, found = library['rounds'][-1]

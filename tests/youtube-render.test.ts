@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { blackBorders, GAME_LINE, insideBorders } from '../src/auto/borders';
 import type { Card, Shot } from '../src/youtube/contracts';
 import { bitrateOf, buildingNote, runsOf, sizeOf, steady } from '../src/youtube/film';
-import { accentSpot, belowName, cameraAt, cardsAt, frameOf, framingOf, lens, placeOf, MAX_SIDES, NAMED_SIDES, SPOTS, wordsUnder } from '../src/youtube/paint';
+import { accentSpot, belowName, cameraAt, cardsAt, frameOf, framingOf, lens, MAX_SIDES, NAMED_SIDES, SPOTS, wordsUnder } from '../src/youtube/paint';
 import { createParts } from '../src/youtube/parts';
 import { filmTrouble, renderYouTube } from '../src/youtube/render';
 import { place } from '../src/youtube/timeline';
@@ -110,11 +110,4 @@ test('a browser that cannot do it is told before the work, and a stopped job nev
   const project = { version: 1 as const, width: 1280 as const, height: 720 as const, fps: 30 as const, shots: [shot(0, 1)], narration: [], cards: [], cues: [], chapters: [], music: null, gameUnder: 1, logoOpacity: 0, counter: false, outro: null, title: '' };
   await assert.rejects(renderYouTube(project, { recordings: new Map(), speech: [] }, { signal: AbortSignal.abort(), onProgress() {} }), { name: 'AbortError' });
   await assert.rejects(renderYouTube(project, { recordings: new Map(), speech: [] }, { signal: new AbortController().signal, onProgress() {} }), /Chrome или Edge/);
-});
-test('a covered line follows the picture of the recording and its slow camera', () => {
-  const framing = framingOf({ width: 1920, height: 1080 }, { width: 1600, height: 720 }, { left: 0, right: 0, top: 0, bottom: 0 }, .128), part = { left: 172.8, right: 416, top: 534.2, bottom: 699.8 }, still = placeOf(part, framing, { scale: 1, x: .5, y: .5 })!, near = placeOf(part, framing, { scale: 1.06, x: .5, y: .5 })!;
-  // It begins left of the frame and ends before the weapons.
-  assert.ok(still.x < 0 && still.x + still.width > 260 && still.x + still.width < 270 && still.y > 790 && still.y + still.height > 1080);
-  assert.ok(Math.abs(near.width / still.width - 1.06) < 1e-9 && near.x < still.x);
-  assert.equal(placeOf({ left: 20, right: 200, top: 500, bottom: 560 }, framing, { scale: 1, x: .5, y: .5 }), null);
 });

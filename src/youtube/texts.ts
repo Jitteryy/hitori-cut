@@ -1,11 +1,7 @@
 import { proven, type Material, type YouTubeProject } from './contracts';
-import { seedOf } from './montage';
 import { dice, kills } from './phrases';
 import { plural } from './numbers';
 import { lengthOf } from './timeline';
-import { burstOf, minutesOf, PEOPLE } from './titles';
-
-export { filmTitle, type Shown } from './titles';
 
 /** Everything that is typed next to the video on YouTube, and the subtitles file. */
 
@@ -51,98 +47,58 @@ export function chapterList(project: Pick<YouTubeProject, 'chapters' | 'shots' |
   return kept.length < 3 ? '' : kept.map(c => `${clock(c.at)} ${c.title}`).join('\n');
 }
 
-const joined = (tags: readonly string[]) => tags.join(', ');
-/** YouTube takes 500 letters, and a tag of several words has quotes there. */
-const room = (tags: readonly string[]) => tags.reduce((n, t) => n + t.length + (t.includes(' ') ? 3 : 1), 0);
-/** What people type into the search, the most important first. */
-const WORDS = 'метро рояль, метро рояль с читами, метро рояль читы, metro royale, читы метро рояль, метро рояль играю с читами, читер в метро рояль, metro royale с читом, пабг метро рояль с читами, метро рояль читеры, читы на метро рояль, пабг мобайл, pubg mobile, читы пабг мобайл, читы на пабг мобайл, читы пабг мобайл айфон, metro royale cheat, pubg mobile metro royale cheat, pubg metro royale, пабг метро, вх пабг, metro royale читы'.split(', ');
-/** `used`: the recordings that are seen. Only one whole match is called so. */
-export function tagsOf(project: Pick<YouTubeProject, 'cards'>, used: readonly Material[]): string {
-  const own = project.cards.length ? 'метро рояль катки подряд' : proven(used).whole ? 'целая катка метро рояль' : '', tags: string[] = [];
-  for (const tag of [...WORDS.slice(0, 6), ...own ? [own] : [], ...WORDS.slice(6)]) if (room([...tags, tag]) <= 500) tags.push(tag);
-  return joined(tags);
+export type Shown = { kills: number; seconds: number; recordings: number; /** What is known about the recordings (`proven`). Left out: nothing is said of it. */ whole?: boolean; sight?: boolean };
+/** These stories say that he sees where nobody else does. */
+const SEES = /стен|виж|видно|видел|знал, где|угол/i;
+/** One story per title, told by the same cheeky man. Numbers are counted in the film itself; nothing is promised and nothing is made up. */
+function stories({ kills: n, seconds, recordings, whole, sight }: Shown): string[] {
+  const minutes = Math.floor(seconds / 60), counted = kills(n)[1], many = recordings > 1, long = `${minutes} ${plural(minutes, 'минута', 'минуты', 'минут')}`;
+  return [
+    'Включил читы и зашёл в Метро. Им стало ПЛОХО', 'Они думали, что спрятались. А у меня ЧИТЫ', 'Враги за стеной? Я вижу ВСЕХ', 'Спрятаться от меня НЕЛЬЗЯ: вижу сквозь стены', 'Зашёл в Метро с читами и никого НЕ ПОЖАЛЕЛ',
+    'Честная игра закончилась. Я включил ЧИТЫ', 'Вот что делает ЧИТ в Метро Рояль', 'Метро глазами читера: видно ВСЁ', 'Они НЕ ЗНАЛИ, что я вижу их сквозь стены', 'Я включил чит, и Метро стало МОИМ', 'Хожу в Метро с читами, как в МАГАЗИН',
+    'Угол их НЕ СПАС: я играю с читами', 'Чит включён, совесть ВЫКЛЮЧЕНА', 'Сегодня в Метро одно правило: ПРАВ Я', 'УНИЖАЮ с читами и даже не краснею', 'Лобби НЕ ГОТОВО к моим читам', 'Они бежали за лутом, а прибежали КО МНЕ',
+    'Сразу говорю честно: играю С ЧИТАМИ', 'Смотри, как играет КОРОЛЬ Метро', 'Зачем мне план? У меня ЧИТЫ', 'Стены больше НЕ ПОМОГАЮТ', 'Я знал, где они сидят. Они не знали, что я ЗНАЮ', 'Включаю чит, и начинается ШОУ', 'Бегали честно, пока не встретили МЕНЯ',
+    'Я тут БОГ, и мне не стыдно', 'Тихо сидишь? Я тебя всё равно ВИЖУ', 'Моя тактика простая: ВИЖУ и забираю', 'Не прячься, я УЖЕ ТЕБЯ ВИЖУ', 'Играю с читами и болтаю. Им НЕ ДО СМЕХА', 'Ты бы вышел из этой катки. Там Я',
+    ...n >= 5 ? [`Зашёл с читами и забрал ${counted.toUpperCase()}`, `${counted.toUpperCase()} с читами: лобби опустело`, `Они прятались, а я их видел. ${counted.toUpperCase()}`, `Обычный день читера: ${counted.toUpperCase()}`, `Сижу, болтаю и забираю ${counted.toUpperCase()}`, `Считай вместе со мной: ${counted.toUpperCase()}`, `Хотел поиграть спокойно. Вышло ${counted.toUpperCase()}`, `${counted.toUpperCase()}, и мне мало`, `Чит на максимум: ${counted.toUpperCase()}`] : [],
+    ...minutes >= 5 ? [`${long} самой НАГЛОЙ игры с читами`, `${long}, за которые мне НЕ СТЫДНО`, `${long} в Метро глазами БОГА`] : [],
+    ...many ? [`${recordings} ${plural(recordings, 'катка', 'катки', 'каток')} с читами подряд. Я НЕ УСТАЛ`, `Катка за каткой с читами, БЕЗ ЖАЛОСТИ`, 'Ещё одна катка, и я спать. Я СОВРАЛ'] : whole ? ['Целая катка с читами: от начала до ПОСЛЕДНЕГО', 'Показываю ВСЮ катку с читами, ничего не прячу'] : [],
+  ].filter(story => sight || !SEES.test(story));
 }
+const TAILS = ['Метро Рояль', 'Metro Royale', 'Метро Рояль с читами', 'PUBG Metro Royale', 'Читы Метро Рояль', 'Метро Рояль PUBG Mobile'];
+/** The story without its numbers and without what stands behind the line. */
+const storyOf = (title: string) => title.split(' | ')[0].replace(/\d+ [а-яё]+/gi, '#').toLowerCase();
+/** The title of a film: at most 80 letters, never one of `before`, and an old story only when all others were told. */
+export function filmTitle(shown: Shown, seed = 1, before: readonly string[] = []): string {
+  const next = dice(seed ^ 0x2f6e2b1), mixed = <T,>(list: readonly T[]): T[] => list.map(v => ({ v, order: next() })).sort((a, b) => a.order - b.order).map(o => o.v);
+  const taken = new Set(before), told = new Map(before.map((t, i) => [storyOf(t), i])), all = mixed(stories(shown)).flatMap(story => mixed(TAILS).slice(0, 3).map(tail => `${story} | ${tail}`)).filter(t => t.length <= 80);
+  const open = all.filter(t => !taken.has(t)), fresh = open.find(t => !told.has(storyOf(t)));
+  if (fresh) return fresh;
+  // Every story was told: the one of the longest ago comes back with other words behind it.
+  const old = open.sort((a, b) => told.get(storyOf(a))! - told.get(storyOf(b))!)[0];
+  return old ?? `${all[0].split(' | ')[0]} | Метро Рояль, часть ${before.length + 1}`;
+}
+/** What is typed into the field for tags. YouTube takes 500 letters. */
+const WORDS = 'метро рояль, metro royale, метро рояль с читами, читы метро рояль, читы на метро рояль, metro royale читы, пабг мобайл, pubg mobile, читы пабг мобайл, pubg metro royale, метро рояль пабг, чит метро рояль, metro royale cheats';
+/** `used`: the recordings that are seen. Only one whole match is called so. */
+export const tagsOf = (project: Pick<YouTubeProject, 'cards'>, used: readonly Material[]): string => `${WORDS}${project.cards.length ? ', метро рояль катки подряд' : proven(used).whole ? ', целая катка метро рояль' : ''}`;
 /** Everything that is typed on YouTube, as one file beside the video. */
-export const textFile = ({ title, description, tags, comment }: { title: string; description: string; tags?: string; comment?: string }): string => `НАЗВАНИЕ\n${title}\n\nОПИСАНИЕ\n${description}\n${tags ? `\nТЕГИ\n${tags}\n` : ''}${comment ? `\nПЕРВЫЙ КОММЕНТАРИЙ (закрепи его)\n${comment}\n` : ''}`.replace(/\n/g, '\r\n');
-
-/* Wordings take turns: every list has another length, so the same ones do not meet again for a long time. */
-const nth = <T,>(list: readonly T[], turn: number): T => list[turn % list.length];
-/** The first line below a video, with the link behind it. */
-const INVITES = ['Читы для Метро тут:', 'Хочешь играть так же? Читы здесь:', 'Где взять чит? В моём Telegram:', 'Надоело умирать в Метро? Заходи:', 'Мои читы, цены и отзывы:', 'Сначала чит, потом Метро:', 'Хватит терпеть, включай чит:', 'Все читы лежат в моём Telegram:', 'Хочешь быть читером, а не жертвой? Сюда:'];
-const LEADS: readonly ((what: string) => string)[] = [
-  what => `Всем привет! Сегодня унижаю с читами в Метро Рояль: ${what}.`, what => `Метро Рояль с читами и без капли стыда: ${what}.`, what => `Захожу с читами в Метро Рояль, выхожу довольный: ${what}.`, what => `Самая наглая игра с читами в Метро Рояль: ${what}.`,
-  what => `Включил читы, зашёл в Метро Рояль и понеслось: ${what}.`, what => `Метро Рояль, чит включён, совесть выключена: ${what}.`, what => `Показываю, как играть в Метро Рояль с читами: ${what}.`,
-];
-/** Only what the cheat really does. */
-const CHEAT = [
-  'Что умеет чит:\n• показывает игроков сквозь стены\n• помогает целиться, силу выбираешь сам\n• ставит скины\n• всё включается в удобном меню\nРаботает на Android без root и на iPhone через TestFlight.',
-  'С читом ты видишь врага раньше, чем он тебя. Прицел помогает, насколько сам настроишь. Ещё есть скины и удобное меню.\nСтавится на Android без root и на iPhone через TestFlight.',
-  'Почему с читами легче:\n1. Видно, кто сидит за стеной.\n2. Прицел помогает попадать.\n3. Скины и меню уже внутри.\nЕсть для Android без root и для iPhone через TestFlight.',
-  'Крыса в углу? С читом её видно сквозь стену. Прицел настраиваешь под себя, скины и меню тоже есть.\nИграть можно на Android без root и на iPhone через TestFlight.',
-];
-/** Questions that are easy to answer: every answer lifts the video. */
-const QUESTIONS = ['Какой у тебя рекорд киллов за катку? Только честно.', 'Кто бесит больше: крысы или читеры?', 'Включишь чит хотя бы на одну катку? Да или нет?', 'Играешь на Android или на iPhone?', 'Какая пушка в Метро самая сильная?', 'Честная игра или победа? Выбери одно.', 'На какой карте Метро тебя убивают чаще всего?', 'Что сделаешь, если встретишь меня в катке?', 'Сколько уже играешь в Метро: месяц, год, дольше?', 'Оцени мою наглость от 1 до 10.', 'С читами пойдёшь один или с друзьями?'];
-const questionsFor = (many: boolean, sight: boolean) => [...many ? ['В какой катке я самый наглый?'] : [], ...sight ? ['Где от меня можно спрятаться? Есть идеи?'] : [], ...QUESTIONS];
-const COMMENTS = ['Сразу отвечаю, где взять читы:', 'Кому чит, тому сюда:', 'Хочешь так же? Всё тут:', 'Цены, отзывы и обзоры читов:', 'Ссылка на читы, чтобы не искать:', 'Устал умирать в Метро? Тебе сюда:', 'Читы для Android и iPhone:', 'Досмотрел? Теперь твоя очередь:'];
+export const textFile = ({ title, description, tags }: { title: string; description: string; tags?: string }): string => `НАЗВАНИЕ\n${title}\n\nОПИСАНИЕ\n${description}\n${tags ? `\nТЕГИ\n${tags}\n` : ''}`.replace(/\n/g, '\r\n');
 
 const links = (material: readonly Material[]) => [...new Set(material.flatMap(m => m.clip?.url ?? []))];
-const channel = (outro: YouTubeProject['outro']) => outro && /^@\w{4,}$/.test(outro.name) ? `https://t.me/${outro.name.slice(1)}` : '';
-const invitation = ({ outro }: Pick<YouTubeProject, 'outro'>) => outro ? [outro.heading, outro.note, channel(outro) ? `Telegram: ${channel(outro)}` : outro.name].filter(Boolean).join('\n') : '';
-/** YouTube refuses these two signs and everything beyond `most` letters. */
-const typed = (text: string, most: number) => text.replace(/[<>]/g, '').slice(0, most).trim();
-const shownIn = (project: YouTubeProject, material: readonly Material[]) => material.filter(m => project.shots.some(s => s.sourceId === m.id));
-
-/** The text below whole recordings: as brazen as the film, with the times of its matches or fights. Two lines are seen without a click: the link and what is shown. `turn`: how many films were made before. */
-export function description(project: YouTubeProject, material: readonly Material[], credit?: string, turn = seedOf(project.title)): string {
-  const used = shownIn(project, material), total = project.shots.reduce((n, s) => n + (s.kills?.length ?? 0), 0), sources = links(used), many = used.length > 1, minutes = minutesOf(lengthOf(project)), link = channel(project.outro), { whole, sight } = proven(used);
-  const what = many ? `${used.length} ${plural(used.length, 'катка', 'катки', 'каток')}${total ? `, ${kills(total)[1]}` : ''}${minutes ? ` за ${minutes} ${plural(minutes, 'минуту', 'минуты', 'минут')}` : ''}` : `${whole ? 'целая катка' : 'катка'} по порядку${total ? `, ${kills(total)[1]}` : ''}`;
-  const chapters = chapterList(project) || (many || !total ? '' : project.chapters.map(c => `${clock(c.at)} ${c.title}`).join('\n'));
-  return typed([
-    `${link ? `${nth(INVITES, turn)} ${link}\n` : ''}${nth(LEADS, turn)(what)}`,
-    `${nth(CHEAT, turn)}${link ? '\nЦены, отзывы, видеообзоры и инструкции лежат в Telegram.' : ''}`,
+const invitation = ({ outro }: Pick<YouTubeProject, 'outro'>) => outro ? [outro.heading, outro.note, /^@\w{4,}$/.test(outro.name) ? `Telegram: https://t.me/${outro.name.slice(1)}` : outro.name].filter(Boolean).join('\n') : '';
+const HOOKS = ['Садись поудобнее, будет нагло.', 'Комментирую каждый килл и ни о чём не жалею.', 'Скромности в этом видео нет.', 'Они прятались, а я смотрел.', 'Смотри до конца, там самое весёлое.'];
+/** The text below whole recordings: as brazen as the film, with the times of its matches or kills. The first lines are seen without a click, so the link stands there. */
+export function description(project: YouTubeProject, material: readonly Material[], credit?: string): string {
+  const used = material.filter(m => project.shots.some(s => s.sourceId === m.id)), total = project.shots.reduce((n, s) => n + (s.kills?.length ?? 0), 0), sources = links(used), many = used.length > 1, minutes = Math.floor(lengthOf(project) / 60), name = project.outro?.name ?? '';
+  const what = many ? `${used.length} ${plural(used.length, 'катка', 'катки', 'каток')} подряд${total ? `, ${kills(total)[1]}` : ''}${minutes ? ` за ${minutes} ${plural(minutes, 'минуту', 'минуты', 'минут')}` : ''}` : `${proven(used).whole ? 'Целая катка' : 'Катка'} по порядку${total ? `, ${kills(total)[1]}` : ''}`, chapters = chapterList(project);
+  return [
+    `Всем привет! Сегодня унижаю с читами в Метро Рояль. ${what}. ${HOOKS[project.title.length % HOOKS.length]}${/^@\w{4,}$/.test(name) ? `\nЧиты из видео лежат в моём Telegram: https://t.me/${name.slice(1)}` : ''}`,
+    'Врагов видно сквозь стены, прицел помогает, есть скины и удобное меню. Читы есть на Android без root и на iPhone.',
     invitation(project),
-    chapters && `${many ? 'Катки' : 'Киллы'} по времени:\n${chapters}`,
-    `${nth(questionsFor(many, sight), turn)} Пиши в комментариях.`,
+    many ? chapters && `Катки по времени:\n${chapters}` : total ? `Киллы по времени:\n${project.chapters.map(c => `${clock(c.at)} ${c.title}`).join('\n')}` : '',
     sources.length ? `Исходные записи:\n${sources.join('\n')}` : '',
     credit ? `Музыка: ${credit}` : '',
     project.narration.length ? 'Голос за кадром синтезирован на компьютере.' : '',
-    '#МетроРояль #читы #PUBGMobile #MetroRoyale #ПабгМобайл',
-  ].filter(Boolean).join('\n\n'), 5000);
-}
-/** The owner's own first comment, to be pinned: the link again and another question than below the video. */
-export function firstComment(project: YouTubeProject, material: readonly Material[], turn = seedOf(project.title)): string {
-  const used = shownIn(project, material), link = channel(project.outro);
-  return typed(`${link ? `${nth(COMMENTS, turn)} ${link}\n\n` : ''}${nth(questionsFor(used.length > 1, proven(used).sight), turn + 5)} Пиши ниже 👇`, 1000);
-}
-
-/* ---- names of chapters ---- */
-
-const inSeconds = (n: number) => `за ${n} ${plural(n, 'секунду', 'секунды', 'секунд')}`;
-/** Names for the matches of a film. `clocks`: the eliminations of every one by its own clock. No name comes twice. */
-export function matchNames(clocks: readonly (readonly number[])[], seed: number): string[] {
-  const next = dice(seed ^ 0x51ab3), counts = clocks.map(c => c.length), top = Math.max(...counts), given = new Set<string>(), wording = (name: string) => /за \d+ сек/.test(name) ? name : name.replace(/\d+(?: килл[а-я]*)?/g, '#');
-  return clocks.map((times, i) => {
-    const n = times.length, k = kills(n)[1], burst = burstOf([times]), first = i === 0, last = i === clocks.length - 1;
-    const best = n === top && n >= 5 && counts.filter(c => c === top).length === 1, they = burst && PEOPLE[burst.kills][0], quick = burst ? inSeconds(burst.seconds) : '';
-    const special = best ? [`Лучшая катка: ${k}`, `Самая жирная катка: ${k}`, `Вот тут пик: ${k}`, `Главный разнос: ${k}`] : first && n ? [`Погнали: ${k} с читами`, `Захожу с читами: ${k}`, `Для начала ${k}`] : last && n > 1 ? [`Напоследок ${k}`, `Финал: ${k}`, `И на прощание ${k}`]
-      : burst && they ? n > burst.kills ? [`${k}, ${they} ${quick}`, `${they[0].toUpperCase()}${they.slice(1)} ${quick} и ещё ${n - burst.kills}`] : [n === 3 ? `Тройной ${quick}` : `${they[0].toUpperCase()}${they.slice(1)} ${quick}`] : [];
-    const plain = n >= 5 ? [`${k} с читами`, `${k}, и мне мало`, `${k} без жалости`, `Ещё ${k}, легко`, `${k}, даже не вспотел`, `Тут я разошёлся: ${k}`, `Минус ${n} и дальше`, `Разнос на ${k}`, `${k}: им не повезло`]
-      : n > 1 ? [`${k} между делом`, `${k}, коротко и ясно`, `${k} по пути`, `Быстро: ${k}`, `Ещё ${k} в копилку`, `Заглянул на ${k}`, `${k}, и побежал дальше`, `Скромно: ${k}`, `Мелочь, но приятно: ${k}`] : n ? ['Один килл, зато какой', 'Хватило одного килла', 'Зашёл за одним киллом'] : ['Захожу с читами', 'Ищу, кого обидеть', 'Тихо, но ненадолго'];
-    const turned = (list: string[]) => { const from = Math.floor(next() * list.length); return list.map((_, j) => list[(from + j) % list.length]); };
-    const name = [...turned(special), ...turned(plain)].find(t => !given.has(wording(t))) ?? `Катка ${i + 1}: ${n ? k : 'с читами'}`;
-    given.add(wording(name)); return name;
-  });
-}
-const NUMBERS = ['Первый', 'Второй', 'Третий', 'Четвёртый', 'Пятый', 'Шестой', 'Седьмой', 'Восьмой', 'Девятый', 'Десятый'];
-/** Eliminations closer than this belong to one fight. */
-const FIGHT = 12;
-/** The fights of one match: the time of the first elimination, and a name with the score after it. */
-export function fightNames(times: readonly number[]): { at: number; title: string }[] {
-  const fights: number[][] = []; for (const t of times) { const last = fights[fights.length - 1]; if (last && t - last[last.length - 1] <= FIGHT) last.push(t); else fights.push([t]); }
-  let score = 0;
-  return fights.map((fight, i) => {
-    const n = fight.length, seconds = Math.max(2, Math.ceil(fight[n - 1] - fight[0])), before = score; score += n;
-    const what = n === 1 ? i && i === fights.length - 1 ? 'Последний килл' : `${NUMBERS[before] ?? `${score}-й`} килл` : `${n === 2 ? 'Двойной' : n === 3 ? 'Тройной' : kills(n)[1]} ${inSeconds(seconds)}`;
-    return { at: fight[0], title: score > 1 && (n > 1 || i === fights.length - 1) && score > n ? `${what}, всего ${score}` : what };
-  });
+    '#МетроРояль #MetroRoyale #PUBGMobile #читы',
+  ].filter(Boolean).join('\n\n');
 }

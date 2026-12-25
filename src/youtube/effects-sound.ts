@@ -4,8 +4,8 @@ import type { Effect } from './effects';
  * Short sounds for the montage effects, made in code: nothing is loaded and nobody has rights to them. 48 kHz, one channel.
  * Tones are sums of partials far below half of the rate and noise goes through a filter, so nothing folds back; every sound begins and ends at zero.
  */
-export type EffectSound = 'boom' | 'slam' | 'riser' | 'whip' | 'ding' | 'scratch' | 'drop' | 'tick' | 'cash' | 'heartbeat' | 'rewind' | 'shutter' | 'pop' | 'up2' | 'up3' | 'up4' | 'up5';
-export const EFFECT_SOUNDS: readonly EffectSound[] = ['boom', 'slam', 'riser', 'whip', 'ding', 'scratch', 'drop', 'tick', 'cash', 'heartbeat', 'rewind', 'shutter', 'pop', 'up2', 'up3', 'up4', 'up5'];
+export type EffectSound = 'boom' | 'slam' | 'riser' | 'whip' | 'ding' | 'scratch' | 'drop' | 'tick' | 'cash' | 'heartbeat';
+export const EFFECT_SOUNDS: readonly EffectSound[] = ['boom', 'slam', 'riser', 'whip', 'ding', 'scratch', 'drop', 'tick', 'cash', 'heartbeat'];
 export type EffectCue = { kind: EffectSound; at: number; gain: number };
 /** `lead`: samples before the moment the sound belongs to. A riser ends on it, a whip is loudest on it, the others begin on it. */
 export type MadeSound = { sound: Float32Array<ArrayBuffer>; lead: number };
@@ -36,22 +36,7 @@ function make(seconds: number, lead: number, peak: number, attack: number, relea
 /** A struck bell: partials that are not multiples of each other, the high ones gone first. */
 const bell = (base: number, decay: number) => { const partials = [[1, 1], [2.01, .42], [2.76, .5], [5.4, .22], [8.93, .08]].map(([ratio, level]) => ({ level, ratio, sing: tone() })); return (t: number) => t < 0 ? 0 : partials.reduce((sum, { level, ratio, sing }) => sum + sing(base * ratio) * level * Math.exp(-t * ratio ** .7 / decay), 0) * Math.min(1, t / .0015); };
 
-/** One step of the meter: every further kill sounds higher. */
-const up = (step: number) => () => { const base = 392 * 2 ** ([0, 4, 7, 12][step] / 12), body = tone(), fifth = tone(), edge = tone(); return make(.42, 0, .17, .0015, .12, t => (body(base * (1 - .06 * Math.exp(-t / .02))) + .5 * fifth(base * 1.5) + .22 * edge(base * 4) * Math.exp(-t / .03)) * Math.exp(-t / .12)); };
-
 const MAKERS: Record<EffectSound, () => MadeSound> = {
-  /** A tape that runs back: a chattering tone that climbs, and stops. */
-  rewind() {
-    const next = noise(17), air = filter(), voice = tone(), second = tone();
-    return make(.5, .12, .2, .01, .05, t => { const s = t / .5, f = 240 + 1500 * soft(s * 1.15) ** 1.4, chatter = .55 + .45 * Math.sin(TURN * (17 + 16 * s) * t); return (voice(f) * .5 + second(f * 1.52) * .28 + air(next(), 900 + 2600 * s, 1.6).band * .8) * chatter * soft(s / .15) * soft((1 - s) / .2); });
-  },
-  /** A camera: two clicks and the weight of a picture that stands still. */
-  shutter() {
-    const next = noise(18), air = filter(), deep = tone();
-    return make(.62, 0, .42, .001, .15, t => { const click = Math.exp(-t / .006) + (t >= .07 ? .8 * Math.exp(-(t - .07) / .009) : 0); return air(next(), 2700, 1.3).band * click * .9 + deep(44 + 90 * Math.exp(-t / .03)) * Math.exp(-t / .17); });
-  },
-  pop() { const body = tone(); return make(.13, 0, .16, .002, .04, t => body(250 + 620 * soft(t / .06)) * Math.exp(-t / .035)); },
-  up2: up(0), up3: up(1), up4: up(2), up5: up(3),
   /** A deep fall with a dark breath of air: the largest moments. */
   boom() {
     const deep = tone(), body = tone(), knock = tone(), next = noise(11), air = filter();
@@ -105,7 +90,7 @@ const made = new Map<EffectSound, MadeSound>();
 export function effectSound(kind: EffectSound): MadeSound { let sound = made.get(kind); if (!sound) made.set(kind, sound = MAKERS[kind]()); return sound; }
 
 /** What is left of a sound while the narrator speaks. Deep ones may stay, the ones in the range of a voice nearly go. */
-export const UNDER_SPEECH: Readonly<Record<EffectSound, number>> = { boom: .6, slam: .5, riser: .22, whip: .32, ding: .32, scratch: .3, drop: .22, tick: .4, cash: .28, heartbeat: .6, rewind: .24, shutter: .45, pop: .32, up2: .26, up3: .26, up4: .26, up5: .26 };
+export const UNDER_SPEECH: Readonly<Record<EffectSound, number>> = { boom: .6, slam: .5, riser: .22, whip: .32, ding: .32, scratch: .3, drop: .22, tick: .4, cash: .28, heartbeat: .6 };
 /** Two hits of one kind closer than this melt into noise. */
 const CLOSE = .3;
 /** At most this many sounds in the moment of one hit. */
@@ -127,13 +112,6 @@ export function effectCues(effects: readonly Effect[], speech?: readonly { at: n
     // The word lands three frames after the hit.
     case 'stamp': put(e, e.power >= .8 ? 'slam' : 'tick', e.at + .085, e.power >= .8 ? .5 : .8, .9); break;
     case 'whip': put(e, 'whip', e.cut, .9, 2); break;
-    case 'close': put(e, 'slam', e.at, .7, 1.5); break;
-    case 'combo': put(e, (['up2', 'up3', 'up4'] as const)[e.count - 2] ?? 'up5', e.at + .03, 1, 1.6); break;
-    case 'replay': put(e, 'rewind', e.at + .1, 1, 2.5); break;
-    case 'freeze': put(e, 'shutter', e.at, 1, 2.8); break;
-    case 'wipe': put(e, 'whip', e.cut - .16, 1, 2); put(e, 'slam', e.cut - .02, .9, 2); break;
-    case 'comic': put(e, 'pop', e.at + .02, 1, 1); break;
-    case 'road': put(e, 'pop', e.at + .02, .8, 1); put(e, 'tick', e.at + .5, .8, .8); break;
     case 'bars': if (e.beat && e.seconds > 1.2) put(e, 'heartbeat', e.at + .75, .8, 1); break;
     case 'grey': put(e, e.sound, e.at, 1, 3); break;
     case 'ring': put(e, 'tick', e.at + .02, .8, 1); put(e, 'tick', e.at + .3, 1, 1); break;

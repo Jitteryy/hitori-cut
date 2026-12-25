@@ -12,7 +12,7 @@ export function FolderChoice({disabled}:{disabled?:boolean}){
   return <div className="field save-folder"><span aria-hidden="true">Папка для готовых видео</span>
     {folder&&!folder.ready?<button type="button" className="btn" disabled={disabled} onClick={()=>void run(async()=>({name:folder.name,ready:await saveFolder.allow()}))}><Glyph name="folder-open"/>Разрешить «{folder.name}»</button>:
       <button type="button" className="btn" disabled={disabled} onClick={()=>void run(saveFolder.choose)}><Glyph name="folder-open"/>{folder?<span>{folder.name}</span>:'Выбрать папку'}</button>}
-    <p>{folder?folder.ready?'Каждое готовое видео само ложится сюда.':'Браузер перезапускался и просит разрешить папку ещё раз.':'Готовые видео будут сами ложиться туда.'}{folder&&<> <button type="button" className="text-button" disabled={disabled} onClick={()=>void run(async()=>{await saveFolder.forget();setFolder(null);return null;})}>Не сохранять сюда</button></>}</p>
+    <p>{folder?folder.ready?'Каждое готовое видео само ложится сюда.':'Браузер перезапускался и просит разрешить папку ещё раз.':'Выбери один раз, и готовые видео будут сами ложиться туда.'}{folder&&<> <button type="button" className="text-button" disabled={disabled} onClick={()=>void run(async()=>{await saveFolder.forget();setFolder(null);return null;})}>Не сохранять сюда</button></>}</p>
     {trouble&&<p role="alert">{trouble}</p>}
   </div>;
 }

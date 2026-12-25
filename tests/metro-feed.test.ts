@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {moveReview,recordImported,undoSkip,type Feedback} from '../src/discovery';
 import {appeal,bestClips,clipsIn,fetchLibrary,learnTaste,parseLibrary,planFeed,rankClips,since,type Clip,type Slot} from '../src/metro-feed';
-import refused from '../src/metro-refused.json';
 const empty=():Feedback=>({approved:[],rejected:[]}),nobody=new Set<string>();
 const id=(n:number)=>`3x${String(n).padStart(13,'0')}`;
 const RED=[1,0,0],GREEN=[0,1,0];
@@ -27,11 +26,6 @@ test('foreign links, broken entries and an old format never reach the feed',()=>
   const [odd]=parseLibrary(library([item(1,{m:[-1,99,'x',3],v:'<bad>',x:900,s:400,z:'big',t:5,a:{}})])).clips;
   assert.deepEqual([odd.moments,odd.style,odd.ratio,odd.clarity,odd.size,odd.title,odd.author],[[3],[],16/9,0,.5,'Metro Royale',undefined]);
   for(const value of [null,[],{},{...library([]),version:1},{...library([]),updated:0},{...library([]),items:{}}])assert.throws(()=>parseLibrary(value),/автопоиска/);
-});
-test('a clip taken out by hand stays out, even when an old list still has it',()=>{
-  const [first]=Object.keys(refused);
-  assert.match(first,/^3x[a-z0-9]{13}$/);
-  assert.deepEqual(ids(parseLibrary(library([item(1,{id:first}),item(2)])).clips),[id(2)]);
 });
 test('the library is requested without cookies or a referrer and an error is not an empty feed',async t=>{
   const seen:RequestInit[]=[];let status=200;

@@ -11,9 +11,10 @@ import SoundLibrary from './SoundLibrary';
 import EditorSoundMixer from './EditorSoundLayers';
 import type {SavedSound} from './sound-library';
 import {createEditHistory,joinSources,reorderSources} from './edit-history';
+import {createSections} from './sections';
 import {previewPosition,stepFrame} from './preview-position';
 import {useMonitorTools} from './MonitorTools';
-import {readDraft,writeDraft,removeDraft} from './draft';
+import {dropAside,putAside,readDraft,writeDraft,removeDraft} from './draft';
 import type {EditorDraft} from './draft';
 import {applyPreset,strongOpening,inspectMontage} from './montage-tools';
 import {findSavedSource,reconcileProjectSources} from './relink';
@@ -30,7 +31,7 @@ import {IntroTitleControls,IntroTitlePreview} from './IntroTitleControls';
 import {OverlayControls,OverlayPreview} from './OverlayControls';
 import {activeIntroText} from './intro-title';
 import {EditorNotes,EditorStart,FinishedVideo,OpeningReview,TaskProgressPanel} from './EditorStatus';
-import {exportFileName,isLivePreviewPatch} from './editor-ui';
+import {exportFileName,isLivePreviewPatch,mayBeRecording,recordingProblem,refusedText} from './editor-ui';
 import {createSourceUrlPool,prepareSourcePreview} from './source-urls';
 import SoundBackup from './SoundBackup';
 import VideoArchive from './VideoArchive';
@@ -39,7 +40,6 @@ import {runner} from './auto/live';
 import {readKit} from './auto/kit';
 import type {Chosen} from './auto/runner';
 import MontageModes,{showMontage,useFilm} from './YouTubePanel';
-import Resume from './Resume';
 import {announce,occupied} from './one-job';
 import {saveVideo} from './video-archive';
 import {audioRanges,audioLength,audioPoint,cutAudioRange} from './audio-timeline';
@@ -57,16 +57,12 @@ import './ui/shell.css';
 import './ui/feed.css';
 import './ui/archive.css';
 import './ui/editor.css';
-import './ui/touch.css';
 import {continuousFootage,type ClipEdit} from './clip-edit';
-import {panCrop,panShift,pictureClip,pictureRatio,pictureStyle,punchScale} from './picture';
+import {pictureClip,pictureStyle,punchScale} from './picture';
 
 type Source = VideoSource & {thumbnail?:string};
 type Result = {url:string;name:string;size:number;duration:number;width:number;height:number;fps:number;hasLogo:boolean;archiveIssue?:string};
 type StudioTab=Page;
-const tabHash:Record<StudioTab,string>={auto:'',edit:'#editor',import:'#feed',videos:'#videos'};
-/** Old links to the feed stay valid. */
-const tabOf=(hash:string)=>(Object.keys(tabHash) as StudioTab[]).find(tab=>tabHash[tab]===hash)??(hash==='#kuaishou'?'import':'auto');
 const reasonNames={audio:'Пик звука',motion:'Движение',manual:'Твоя отметка',fallback:'Черновой выбор'};
 const messageOf=(error:unknown)=>error instanceof Error?error.message:String(error);
 const clamp=(value:number,min:number,max:number)=>Math.min(max,Math.max(min,value));
@@ -97,7 +93,7 @@ async function waitForMedia(media:HTMLMediaElement,eventName:string,ready:()=>bo
 }
 
 function App(){
-  const [tab,setTab]=useState<StudioTab>(()=>tabOf(location.hash));
+  const [sections]=useState(()=>createSections(history,location)),[tab,setTab]=useState<StudioTab>(sections.first);
   const autoJob=useAuto().job,filmJob=useFilm().job;
   const [archiveBusy,setArchiveBusy]=useState(false);
   const [shelf,setShelf]=useState<ShelfMode|null>(null),[projectBusy,setProjectBusy]=useState(false);
@@ -142,8 +138,8 @@ function App(){
   const [time,setTime]=useState(0);
   const [editHistory]=useState(()=>createEditHistory({segments:[],settings:{...DEFAULT_SETTINGS}}));
   const [,setHistoryRevision]=useState(0);
-  const historyReset=useRef(false),historyReplaying=useRef(false),historySources=useRef('');
-  const [draftOffer,setDraftOffer]=useState<EditorDraft|null>(null),[draftRead,setDraftRead]=useState(false);
+  const historyReset=useRef(false),historyReplaying=useRef(false),historySources=useRef(''),press=useRef(0);
+  const [draftOffer,setDraftOffer]=useState<EditorDraft|null>(null),[draftRead,setDraftRead]=useState(false),draftAside=useRef(false);
   const baseline=useRef('');
   const [draftStatus,setDraftStatus]=useState(''),[draftProblem,setDraftProblem]=useState('');
   const abortRef=useRef<AbortController|null>(null);
@@ -172,10 +168,11 @@ function App(){
   function changeTab(next:StudioTab){
     if(busy)return;
     stopPreview();document.querySelector<HTMLVideoElement>('#montage-output video')?.pause();
-    setTab(next);history.replaceState(null,'',location.pathname+location.search+tabHash[next]);
+    setTab(next);sections.open(next);
     window.scrollTo({top:0,behavior:'instant'});
   }
-  useEffect(()=>{const navigate=()=>{if(busy){history.replaceState(null,'',location.pathname+location.search+tabHash[tab]);return;}const next=tabOf(location.hash);if(next!==tab)changeTab(next);};window.addEventListener('hashchange',navigate);return()=>window.removeEventListener('hashchange',navigate);},[busy,tab]);
+  // An open dialog keeps the section as a job does: hidden together with it, it would still hold the whole page.
+  useEffect(()=>{const navigate=()=>{const next=sections.moved(tab,busy||!!document.querySelector('dialog[open]'));if(next!==tab)changeTab(next);};window.addEventListener('hashchange',navigate);return()=>window.removeEventListener('hashchange',navigate);});
   const full=settings.keepFullVideo===true;
   const edited=full&&settings.videoCuts===true;
   const timeline=useMemo(()=>full&&!edited?fullVideoSegments(sources):segments,[full,edited,sources,segments]);
@@ -289,8 +286,10 @@ function App(){
     if(busy)return;const snapshot={segments,settings,sourceOrder:sources.map(s=>s.id)};
     if(historyReset.current||historySources.current!==sourceFingerprint){editHistory.reset(snapshot);historyReset.current=false;historyReplaying.current=false;historySources.current=sourceFingerprint;setHistoryRevision(value=>value+1);return;}
     if(historyReplaying.current){historyReplaying.current=false;return;}
-    if(editHistory.push(snapshot))setHistoryRevision(value=>value+1);
+    if(editHistory.push(snapshot,press.current))setHistoryRevision(value=>value+1);
   },[segments,settings,busy,sources,sourceFingerprint,editHistory]);
+  // A new press begins a new undo step. A drag with pauses or a text typed slowly stays one.
+  useEffect(()=>{const down=()=>{press.current++;};window.addEventListener('pointerdown',down,true);return()=>window.removeEventListener('pointerdown',down,true);},[]);
   useEffect(()=>{
     let alive=true;
     async function inspect(){
@@ -300,23 +299,27 @@ function App(){
           const entries=await listLocalProjects().catch(()=>[]);
           if(entries.some(item=>item.id===link.id&&item.revision===link.revision))return;
         }
-        if(alive)setDraftOffer(draft);
+        if(alive){draftAside.current=!!draft?.aside;setDraftOffer(draft);}
       }catch(error){if(alive)setDraftProblem(messageOf(error));}
       finally{if(alive)setDraftRead(true);}
     }
     void inspect();return()=>{alive=false;};
   },[]);
   useEffect(()=>{
-    if(!draftRead||draftOffer||busy||(!sources.length&&!pending))return;
+    if(!draftRead||busy||(!sources.length&&!pending))return;
+    let stored=false;
     const save=()=>{try{
+      // Nobody has answered about the last montage yet: it waits aside, and the new work is kept from the first minute.
+      if(draftOffer&&!draftAside.current){putAside();draftAside.current=true;}
       const text=projectText();
       const linked=activeProject?{id:activeProject.id,revision:activeProject.revision,position:positionRef.current,
         unchanged:baseline.current===JSON.stringify(parseProject(text))}:undefined;
-      writeDraft(text,selectedSoundId,linked);
+      writeDraft(text,selectedSoundId,linked);stored=true;
       setDraftStatus(linked?.unchanged?'Проект сохранён с файлами':linked?'Правки в черновике · проект не обновлён':'Черновик сохранён на устройстве');setDraftProblem('');
     }catch(error){setDraftProblem(messageOf(error));}};
-    const timer=setTimeout(save,700);window.addEventListener('pagehide',save);
-    return()=>{clearTimeout(timer);window.removeEventListener('pagehide',save);};
+    // An old tab in which nothing has changed must not write over what a newer one has kept. Only the place in a saved project is stored on leaving.
+    const leave=()=>{if(!stored||activeProject)save();},timer=setTimeout(save,700);window.addEventListener('pagehide',leave);
+    return()=>{clearTimeout(timer);window.removeEventListener('pagehide',leave);};
   },[draftRead,draftOffer,busy,sources,timeline,settings,music?.name,selectedSoundId,pending,full,activeProject]);
   useEffect(()=>{
     const key=(event:KeyboardEvent)=>{
@@ -326,8 +329,10 @@ function App(){
       if((event.ctrlKey||event.metaKey)&&event.code==='KeyS'){event.preventDefault();if(sources.length||pending)showProjects('save');else setNotice('Сначала добавь видео, затем можно сохранить проект.');return;}
       if((event.ctrlKey||event.metaKey)&&event.code==='KeyO'){event.preventDefault();fileInput.current?.click();return;}
       if((event.ctrlKey||event.metaKey)&&event.code==='Enter'){event.preventDefault();void doExport();return;}
-      if(target?.closest('input,textarea,select,[contenteditable]'))return;
-      if((event.ctrlKey||event.metaKey)&&(event.code==='KeyZ'||event.code==='KeyY')){event.preventDefault();travelHistory(event.code==='KeyY'||event.shiftKey?'redo':'undo');return;}
+      const undoing=(event.ctrlKey||event.metaKey)&&(event.code==='KeyZ'||event.code==='KeyY');
+      // A slider, a switch and a list keep the focus after use, but have no undo of their own.
+      if(target?.closest('input,textarea,select,[contenteditable]')&&!(undoing&&target.matches('input[type=range],input[type=checkbox],select')))return;
+      if(undoing){event.preventDefault();travelHistory(event.code==='KeyY'||event.shiftKey?'redo':'undo');return;}
       if(event.ctrlKey||event.metaKey)return;
       if(event.code==='KeyK'&&!full){event.preventDefault();markMoment();}
       else if(event.code==='Space'){if(target?.closest('button,summary,video,audio'))return;const video=videoRef.current;if(!video)return;event.preventDefault();if(full||previewing)void playMontage();else if(video.paused)void video.play().catch(()=>setNotice('Нажми кнопку воспроизведения на видео.'));else video.pause();}
@@ -337,7 +342,7 @@ function App(){
   useEffect(()=>{
     const hasFiles=(event:DragEvent)=>Array.from(event.dataTransfer?.types||[]).includes('Files');
     const over=(event:DragEvent)=>{if(hasFiles(event))event.preventDefault();};
-    const drop=(event:DragEvent)=>{if(!hasFiles(event))return;const handled=event.defaultPrevented;event.preventDefault();if(handled||busy)return;const files=Array.from(event.dataTransfer?.files||[]);if(tab==='videos'||tab==='auto')return;if(tab==='edit'&&files.length===1&&/\.json$/i.test(files[0].name)){void loadProject(files[0]);return;}if(tab==='edit'&&files.length&&files.every(file=>file.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name)))void addFiles(files);else setNotice('Сюда можно перетащить видео. Звук добавь на вкладке «Звуки», он останется в списке.');};
+    const drop=(event:DragEvent)=>{if(!hasFiles(event))return;const handled=event.defaultPrevented;event.preventDefault();if(handled||busy)return;const files=Array.from(event.dataTransfer?.files||[]);if(tab==='videos'||tab==='auto')return;if(tab==='edit'&&files.length===1&&/\.json$/i.test(files[0].name)){void loadProject(files[0]);return;}if(tab==='edit'&&files.length&&files.every(file=>!file.size||mayBeRecording(file)))void addFiles(files);else setNotice('Сюда можно перетащить видео. Звук добавь на вкладке «Звуки», он останется в списке.');};
     window.addEventListener('dragover',over);window.addEventListener('drop',drop);return()=>{window.removeEventListener('dragover',over);window.removeEventListener('drop',drop);};
   });
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;abortRef.current?.abort();sourceUrls.clear();cancelEncoder();};},[sourceUrls]);
@@ -357,23 +362,21 @@ function App(){
     if(!files||job!==null||libraryBusy)return;
     stopPreview();setError('');setNotice('');setJob('upload');
     const controller=new AbortController();abortRef.current=controller;
-    const accepted=[...sources],failures:string[]=[];
+    const accepted=[...sources],failures:[string,string][]=[];
     const incoming=Array.from(files);
     setProgress({progress:0,message:'Проверяю видео…'});
     try{
       for(let index=0;index<incoming.length;index++){
         if(controller.signal.aborted)break;
         const file=incoming[index];let id=sourceKey(file);
-        if(accepted.length>=10){failures.push('Можно добавить максимум 10 записей.');break;}
+        if(accepted.length>=10){failures.push(['','Можно добавить максимум 10 записей.']);break;}
         if(accepted.some(source=>source.id===id))continue;
-        if(file.size>1.5*1024**3){failures.push(`${file.name}: больше 1,5 ГБ. Нужен файл меньшего размера, без сокращения длительности.`);continue;}
-        if(!file.size||(!file.type.startsWith('video/')&&!/\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name))){failures.push(`${file.name}: нужен видеофайл.`);continue;}
+        const problem=recordingProblem(file);if(problem){failures.push([file.name,problem]);continue;}
         setProgress({progress:index/incoming.length,message:`Читаю ${file.name}`});
         let url:string|undefined;
         try{
-          const meta=await getVideoMetadata(file,controller.signal);
-          if(meta.duration>301)throw new Error('запись длиннее 5 минут; полная обработка такой длительности пока не поддерживается. Видео не обрезано.');
-          if(meta.duration<.2)throw new Error('запись слишком короткая.');
+          const meta=await getVideoMetadata(file,controller.signal),unfit=recordingProblem(file,meta.duration);
+          if(unfit)throw new Error(unfit);
           if(controller.signal.aborted||!mounted.current)break;
           const restored=pending?findSavedSource(pending.sources,file,id,meta.duration,new Set(accepted.map(source=>source.id))):undefined;
           if(restored)id=restored.id;
@@ -383,16 +386,16 @@ function App(){
           const image=prepared.image;
           accepted.push({id,file,url,name:file.name,...meta,candidates:restored?.candidates||[],analyzed:Boolean(restored?.candidates.length),audioAvailable:null,thumbnail:image});
           url=undefined;
-        }catch(error){if(url)sourceUrls.revoke(url);if(controller.signal.aborted||!mounted.current)break;failures.push(`${file.name}: ${messageOf(error)}`);}
+        }catch(error){if(url)sourceUrls.revoke(url);if(controller.signal.aborted||!mounted.current)break;failures.push([file.name,messageOf(error)]);}
       }
       if(!mounted.current)return;
       if(accepted.length===sources.length){
-        if(failures.length)setError(failures.join(' '));
+        if(failures.length)setError(refusedText(failures));
         else if(incoming.length&&!controller.signal.aborted)setNotice('Эти записи уже в проекте.');
         return false;
       }
       const connected=applyConnectedSources(accepted);if(!selectedId&&connected.length)setSelectedId(connected[0].id);
-      invalidate();if(failures.length)setError(failures.join(' '));
+      invalidate();if(failures.length)setError(refusedText(failures));
       if(!sources.length&&tab==='edit')window.scrollTo({top:0,behavior:'instant'});
       return !controller.signal.aborted&&incoming.every(file=>connected.some(s=>s.file===file||s.id===sourceKey(file)));
     }finally{if(mounted.current){setJob(null);abortRef.current=null;if(fileInput.current)fileInput.current.value='';}}
@@ -411,7 +414,7 @@ function App(){
     if(sources.some(s=>s.id===sourceKey(file)))throw new Error('Эта запись уже в проекте. Открой вкладку «Видео».');
     if(!await addFiles([file]))throw new Error('Не удалось подключить запись. Проверь формат и длительность видео.');
     if(full)commandPreview(total,false);
-    setSelectedId(sourceKey(file));setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
+    setSelectedId(sourceKey(file));setTab('edit');sections.open('edit');
     window.scrollTo({top:0,behavior:'instant'});
   }
   function removeSource(id:string){if(busy)return;stopPreview();const index=sources.findIndex(item=>item.id===id),source=sources[index];if(!source)return;sourceUrls.revoke(source.url);setRemovedSource({source:{...source,url:''},index,kept:timeline.filter(c=>c.sourceId===id),edited});setSources(items=>items.filter(item=>item.id!==id));setSegments(items=>items.filter(item=>item.sourceId!==id));if(!pending&&sources.length===1){setSettings(current=>({...current,videoCuts:false}));setActiveProject(null);}if(selectedId===id)setSelectedId(sources.find(item=>item.id!==id)?.id||null);invalidate();}
@@ -739,7 +742,7 @@ function App(){
       setSelectedId(project.segments[previewPosition(project.segments,position,project.settings.fps)?.index??0].sourceId);
       setMusic(track);setSelectedSoundId(saved.music?.id??null);setProjectLayers(saved.layers);
       baseline.current=JSON.stringify(original.project);
-      if(draft||draftOffer&&draftOffer.soundId===(saved.music?.id??null)&&JSON.stringify(draftOffer.project)===baseline.current)setDraftOffer(null);
+      if(draft||draftOffer&&draftOffer.soundId===(saved.music?.id??null)&&JSON.stringify(draftOffer.project)===baseline.current)answerDraft();
       restoredMusicName.current=null;setActiveProject(saved.info);setError('');
       setNotice(draft?'Правки к проекту восстановлены.':'Проект открыт.');
       temp.length=0;window.scrollTo({top:0,behavior:'instant'});return true;
@@ -748,23 +751,17 @@ function App(){
       setProjectBusy(false);abortRef.current=null;
     }
   }
-  // The push into the picture and the way after an enemy follow the same clock and the same formula as the export.
-  const {punch,pan}=full&&!pending&&playback[previewIndex]||{punch:undefined,pan:undefined};
+  // The push into the picture follows the same clock and the same formula as both exporters.
+  const punch=full&&!pending?playback[previewIndex]?.punch:undefined;
   useLayoutEffect(()=>{
-    const layers=[videoRef.current,bridgeRef.current];let frame=0,shown=NaN,aside=0;
+    const layers=[videoRef.current,bridgeRef.current];let frame=0,shown=NaN;
     const apply=(zoom:number)=>{
       if(zoom===shown)return;shown=zoom;
       for(const layer of layers)if(layer){layer.style.transform=zoom>1?`scale(${zoom})`:'';layer.style.clipPath=pictureClip(zoom,settings.cutTop,settings.cutBottom);}
     };
-    const go=(shift:number)=>{
-      if(shift===aside||!activeSource)return;aside=shift;
-      const seen=activeSource.width/(activeSource.height*(1-(settings.cutTop??0)-(settings.cutBottom??0))),out=outputShape.width/outputShape.height;
-      const x=panCrop(settings.cropX,shift,seen,settings.fit==='crop'?out:pictureRatio(outputShape.width,outputShape.height,seen,1,settings.pictureShape));
-      for(const layer of layers)if(layer)layer.style.objectPosition=`${x*100}% ${layer.style.objectPosition.split(' ')[1]??'center'}`;
-    };
-    const tick=()=>{const p=previewPosition(playback,positionRef.current,settings.fps),here=p?.index===previewIndex;apply(here?punchScale(punch,p.sourceTime):1);go(here?panShift(pan,p.sourceTime):0);if((punch||pan)&&previewing)frame=requestAnimationFrame(tick);};
-    tick();return()=>{cancelAnimationFrame(frame);go(0);};
-  },[punch,pan,playback,previewIndex,previewing,previewClock,activeSource?.url,settings.fps,settings.fit,settings.cropX,settings.pictureShape,settings.cutTop,settings.cutBottom]);
+    const tick=()=>{const p=previewPosition(playback,positionRef.current,settings.fps);apply(p?.index===previewIndex?punchScale(punch,p.sourceTime):1);if(punch&&previewing)frame=requestAnimationFrame(tick);};
+    tick();return()=>cancelAnimationFrame(frame);
+  },[punch,playback,previewIndex,previewing,previewClock,activeSource?.url,settings.fps,settings.cutTop,settings.cutBottom]);
   // Without a window the element keeps its plain fit, as before.
   const picture=activeSource&&full&&(settings.fit==='blur'&&settings.pictureShape!==undefined||punch||settings.cutTop||settings.cutBottom)
     ?pictureStyle(outputShape.width,outputShape.height,activeSource.width,activeSource.height,settings.fit,settings.cropX,settings.pictureShape,settings.cutTop,settings.cutBottom)
@@ -789,7 +786,7 @@ function App(){
     try{cover=await thumbnail(url,new AbortController().signal);}finally{sourceUrls.revoke(url);}
     const info=await saveLocalProject({...reel,cover});
     if(!await openSnapshot(info,undefined,!pending))return;
-    setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
+    setTab('edit');sections.open('edit');
     setNotice(`Ролик открыт как проект «${info.name}». Двигай склейки, меняй слова и надпись, потом нажми «Скачать MP4».${before?` Прошлый монтаж сохранён как «${before.name}».`:''}`);
   }
   function connectProject(project:Project){
@@ -812,6 +809,8 @@ function App(){
     setNotice(`Проект прочитан. ${legacy?'Старую нарезку не применяем: записи будут целиком. ':''}${complete?'Видео уже подключены.':'Добавь исходные записи с теми же именами.'}${project.musicName?' Выбери звук в библиотеке или добавь файл: '+project.musicName:''}`);
     return complete;
   }
+  /** The last montage is on the desk again or thrown away: a copy that was put aside for the new work goes too. */
+  function answerDraft(){if(draftAside.current){try{dropAside();}catch{/* It is offered once more, nothing is lost. */}}draftAside.current=false;setDraftOffer(null);}
   async function restoreDraft(){
     if(!draftOffer||busy)return;
     if(sources.length&&!window.confirm('Заменить текущий монтаж сохранённым черновиком? Несохранённые изменения будут потеряны.'))return;
@@ -822,7 +821,7 @@ function App(){
     stopPreview();setError('');setJob('upload');setProgress({progress:0,message:'Восстанавливаю черновик…'});
     const saved=draftOffer,controller=new AbortController();abortRef.current=controller;
     try{
-      const complete=connectProject(saved.project);setDraftOffer(null);
+      const complete=connectProject(saved.project);answerDraft();
       const sounds=await listSounds();if(controller.signal.aborted)return;
       const matches=sounds.filter(item=>item.name===saved.project.musicName||item.fileName===saved.project.musicName);
       const sound=sounds.find(item=>item.id===saved.soundId)||(matches.length===1?matches[0]:undefined);
@@ -830,7 +829,7 @@ function App(){
       setDraftStatus(complete?'Черновик восстановлен':'Черновик восстановлен — подключи исходные видео');
     }catch(error){setError('Не всё удалось восстановить: '+messageOf(error));}finally{setJob(null);abortRef.current=null;}
   }
-  function discardDraft(){if(busy||!window.confirm('Удалить сохранённый черновик? Исходные файлы и готовые видео останутся на месте.'))return;try{removeDraft();setDraftOffer(null);setDraftProblem('');setDraftStatus('Старый черновик удалён');}catch(error){setDraftProblem(messageOf(error));}}
+  function discardDraft(){if(busy||!window.confirm('Удалить сохранённый черновик? Исходные файлы и готовые видео останутся на месте.'))return;try{if(draftOffer&&draftAside.current)answerDraft();else{removeDraft();const next=readDraft();draftAside.current=!!next?.aside;setDraftOffer(next);}setDraftProblem('');setDraftStatus('Старый черновик удалён');}catch(error){setDraftProblem(messageOf(error));}}
   async function loadProject(file:File|undefined){
     if(!file||busy)return;stopPreview();setError('');setJob('upload');setProgress({progress:0,message:'Открываю проект…'});
     const controller=new AbortController();abortRef.current=controller;
@@ -838,6 +837,7 @@ function App(){
       if(file.size>1024*1024)throw new Error('Проект больше 1 МБ. Выбери JSON, сохранённый в HITORI CUT.');
       const project=parseProject(await file.text());if(controller.signal.aborted)throw new DOMException('Отменено','AbortError');
       if(sources.length&&!window.confirm('Открыть другой проект вместо текущего? Сохрани текущий проект в JSON, если хочешь вернуться к нему.'))return;
+      if(draftOffer&&!draftAside.current)putAside();draftAside.current=false;
       connectProject(project);setDraftOffer(null);
     }catch(error){if(controller.signal.aborted)setNotice('Открытие проекта отменено.');else setError(messageOf(error));}finally{setJob(null);abortRef.current=null;if(projectInput.current)projectInput.current.value='';}
   }
@@ -856,12 +856,11 @@ function App(){
     </EditorNotes>
     {job&&job!=='subtitles'&&<TaskProgressPanel kind={job} progress={progress} onCancel={cancel}/>}
   </>;
-  const frame=Math.min(Math.ceil(outputTotal*settings.fps),1+Math.floor(previewClock*settings.fps+1e-7)),saved=!draftProblem&&!draftOffer;
+  const frame=Math.min(Math.ceil(outputTotal*settings.fps),1+Math.floor(previewClock*settings.fps+1e-7)),saved=!draftProblem;
   const cutDock=full&&<div id="player-cut-dock" className="player-cut-dock" tabIndex={-1}><FullVideoTimeline activeEditor={tab==='edit'} onClipEdit={editClip} fps={settings.fps} sources={sources} previewPosition={previewClock} segments={timeline} onSeek={seekTimeline} onCut={removeRange} onKeep={keepRange} onPreviewRange={previewRange} playingRange={transport.playing&&transport.endAt!==null} onCutMusic={removeMusicRange} onTrimMusicTail={()=>removeMusicRange(total,musicDuration,{preview:false})} onDetachMusic={music?detachSound:undefined} onRestoreMusic={!music&&detached?restoreDetached:undefined} musicFile={music?.file} musicRanges={musicEdit.ranges} musicDuration={musicDuration} musicName={music?.name} words={subtitleWords} layers={settings.soundLayers?.map(l=>({...l,length:layerLengths[l.soundId]}))} total={total} checks={checks} busy={busy} blockedReason={pending?'Подключи исходник или выбери открытое видео.':undefined} canUndo={editHistory.canUndo()} canRedo={editHistory.canRedo()} onUndo={()=>travelHistory('undo')} onRedo={()=>travelHistory('redo')}/></div>;
   return <>
     <a className="skip" href="#workspace">К содержимому</a>
     <TopBar home={()=>changeTab('auto')}/>
-    <Resume blocked={busy} onGo={(kind,pressed)=>{showMontage(kind);if(pressed&&tab!=='auto')changeTab('auto');}}/>
     <Rail page={tab} select={changeTab} disabled={busy} job={filmJob??autoJob} offline={offline} saving={offlineLoading} onOffline={()=>void installOffline()} onBackups={openBackups}/>
     <main id="workspace">
       {offlineMessage&&<p className="offline-status" role="status"><ToolIcon name="offline"/>{offlineMessage}<button className="dismiss-tool" aria-label="Закрыть статус офлайн-копии" onClick={()=>setOfflineMessage('')}><ToolIcon name="close"/></button></p>}
@@ -883,15 +882,15 @@ function App(){
             commandPreview(offset+(at<0?0:reviewAt-timeline[index].start),false);
           }else if(full)commandPreview(total+reviewAt,false);
           else setSelectedId(sourceKey(files[0]));
-          setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);
+          setTab('edit');sections.open('edit');
           requestAnimationFrame(()=>document.querySelector('#edit-panel .preview-panel')?.scrollIntoView({block:'start'}));
           return;
         }
-        setDetached(null);if(separate){stopPreview();invalidate();historyReset.current=true;restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');history.replaceState(null,'',location.pathname+location.search+tabHash.edit);}}/></div>
+        setDetached(null);if(separate){stopPreview();invalidate();historyReset.current=true;restoredMusicName.current=null;if(music)sourceUrls.revoke(music.url);setMusic({file:separate.file,url:sourceUrls.create(separate.file),name:separate.name,duration:separate.duration,analysis:null});setSelectedSoundId(separate.id);updateSettings({voiceSubtitles:settings.voiceSubtitles?.soundId===separate.id?settings.voiceSubtitles:undefined,gameVolume:separate.gameVolume,musicVolume:separate.musicVolume,musicStart:separate.musicStart,musicRanges:undefined});}else updateSettings({gameVolume:1});setTab('edit');sections.open('edit');}}/></div>
       <div id="edit-panel" role="tabpanel" aria-labelledby="tab-edit" hidden={tab!=='edit'}
         onDragOver={event=>{if(!busy&&event.dataTransfer.types.includes('Files'))setDragging(true);}} onDragLeave={event=>{if(!(event.relatedTarget instanceof Node&&event.currentTarget.contains(event.relatedTarget)))setDragging(false);}} onDrop={()=>setDragging(false)}>
       {tab==='edit'&&!starting&&<>
-        <InBar side="left"><h1 className="bar-title" title={activeProject?.name}>{activeProject?.name??'Новый монтаж'}</h1><p className="bar-note" role="status" data-warn={!saved||undefined}><Glyph name={saved?'check':'warning-circle'} size={15}/><span>{draftProblem?'Черновик не сохраняется':draftOffer?'Автосохранение ждёт ответа про прошлый монтаж':(draftStatus||'Автосохранение включено').replace(' · ',', ')}</span></p></InBar>
+        <InBar side="left"><h1 className="bar-title" title={activeProject?.name}>{activeProject?.name??'Новый монтаж'}</h1><p className="bar-note" role="status" data-warn={!saved||undefined}><Glyph name={saved?'check':'warning-circle'} size={15}/><span>{draftProblem?'Черновик не сохраняется':(draftStatus||'Автосохранение включено').replace(' · ',', ')}</span></p></InBar>
         <InBar side="right">
           {result&&seenResult===result&&<button type="button" className="btn plain result-again" onClick={()=>{stopPreview();/* after the effect that puts it away */setTimeout(()=>setSeenResult(null));}}><Glyph name="check-circle-fill"/><span>MP4 готов</span></button>}
           <button type="button" className="btn plain desk-key" disabled={busy} title="Открыть проект" aria-label="Открыть проект" onClick={()=>showProjects('open')}><Glyph name="folder-open"/><span>Открыть</span></button>

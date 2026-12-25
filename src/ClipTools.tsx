@@ -1,5 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState,type PointerEvent} from 'react';
 import {clipAt,clipSpans,MIN_CLIP,removeClip,splitClip,splitIssue,trimClip,trimIssue,trimLimits,type ClipEdit,type Edge} from './clip-edit';
+import {removedNote} from './editor-ui';
 import {timecode} from './ui/Monitor';
 import {Glyph} from './ui/Glyph';
 import type {Segment,VideoSource} from './contracts';
@@ -10,7 +11,7 @@ export type ClipOptions={
   activeEditor?:boolean;
 };
 type Options=ClipOptions & {
-  sources:VideoSource[];segments:Segment[];head:number;locked:boolean;video:boolean;hasMarks:boolean;
+  sources:VideoSource[];segments:Segment[];head:number;locked:boolean;video:boolean;hasMarks:boolean;ownSound?:boolean;
   focus:()=>void;clear:()=>void;seek:(at:number)=>void;
   from:number;to:number;position:(at:number)=>string;
 };
@@ -20,7 +21,7 @@ const Trim=({edge}:{edge:Edge})=><svg className="glyph" aria-hidden="true" width
 
 /** Clip selection is UI state, never a second timeline. A trim is one commit at pointer-up. */
 export function useClipTools(options:Options){
-  const {head,segments,sources,locked,onClipEdit,video,hasMarks,clear,seek,focus,from,to,position,activeEditor,fps=30}=options;
+  const {head,segments,sources,locked,onClipEdit,video,hasMarks,clear,seek,focus,from,to,position,activeEditor,ownSound,fps=30}=options;
   const [chosen,choose]=useState<string|null>(null),[marking,mark]=useState(false);
   const [message,say]=useState(''),[pending,show]=useState<EdgeDrag|null>(null);
   const drag=useRef<EdgeDrag|null>(null);
@@ -46,7 +47,7 @@ export function useClipTools(options:Options){
   function split(){apply(()=>splitClip(sources,segments,head),'Разрезано. Выбери ненужную часть и нажми Delete.');}
   function remove(){
     if(!selected){say('Сначала нажми на фрагмент видео.');return;}
-    apply(()=>removeClip(sources,segments,selected.clip.id),'Фрагмент удалён. Звук остался на месте.');
+    apply(()=>removeClip(sources,segments,selected.clip.id),removedNote(!!ownSound));
   }
   function shorten(edge:Edge){
     if(!current||trimProblem[edge]){say(trimProblem[edge]);return;}

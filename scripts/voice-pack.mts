@@ -1,4 +1,4 @@
-// Makes one file with narrations, their checked words and tunes, for «Свой файл» in «Кто говорит в роликах?» on the site.
+// Makes one file with narrations, their checked words and tunes, for «Выбери один файл с озвучками» on the site.
 // node node_modules/tsx/dist/cli.mjs scripts/voice-pack.mts <list.json> <out.hitori-sounds>
 // list.json: {"voices":[{"file":"voice.mp3","name":"Первая","words":"voice-слова.json"}],"tunes":[{"file":"tune.mp3","name":"Мелодия","seconds":114.6}]}
 // `words` is a file saved by the site (it knows its recording by the hash) or {"duration":18.1,"words":[{"start":0,"end":0.4,"text":"почему"}]}.

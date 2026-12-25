@@ -1,6 +1,6 @@
 /* The desk of the short reels: narrations that take turns, and several reels in a row. */
 .start>.start-keys{width:300px;max-width:100%}
-.start-more{display:grid;gap:var(--s4);width:min(300px,100%);margin-top:var(--s3);padding-top:var(--s4);border-top:1px solid color-mix(in srgb,var(--text) 12%,transparent);text-align:left}
+.start-more{display:grid;gap:var(--s4);width:min(300px,100%);margin-top:var(--s3);padding-top:var(--s4);border-top:1px solid var(--edge);text-align:left}
 .start-more .save-folder p,.bin-more .save-folder p{color:var(--text-3);font-size:12px;line-height:1.45}
 .bin-more{grid-column:1/-1;display:grid;gap:var(--s3);padding-top:var(--s2)}.bin-more .field{gap:5px;font-size:12.5px}
 
@@ -17,4 +17,4 @@
 .voices li[data-off] .voice-name{opacity:.5}
 .voice-open{grid-column:1/-1;display:grid;gap:var(--s3);padding:4px 6px 10px}.voice-open>div:last-child{display:flex;justify-content:space-between;gap:var(--s3)}.voices .word-edit{background:var(--raise)}.voices .word-edit input:not([type=checkbox]){background:var(--panel)}
 .inspector .auto-setup-work{display:grid;gap:var(--s2);justify-items:start}
-@media(max-width:860px){.bin-more{padding-bottom:var(--s2)}.still-working{font-size:12px;padding:7px 12px}}
+@media(max-width:860px){.start-more{width:min(320px,100%)}.bin-more{padding-bottom:var(--s2)}.still-working{font-size:12px;padding:7px 12px}}

@@ -2,8 +2,11 @@ import { parseProject, type Project } from './project';
 
 export const DRAFT_STORAGE_KEY = 'hitori-cut-editor-draft-v1';
 export const DRAFT_MAX_BYTES = 2 * 1024 * 1024;
+/** Montages somebody began over without saying what becomes of the last one, the newest first. */
+export const EARLIER_DRAFTS_KEY = 'hitori-cut-editor-drafts-earlier-v1';
+const EARLIER_LIMIT = 5;
 export type DraftLink = { id:string; revision:string; unchanged:boolean; position:number };
-export type EditorDraft = { project: Project; soundId: string | null; savedAt: number; linked?:DraftLink };
+export type EditorDraft = { project: Project; soundId: string | null; savedAt: number; linked?:DraftLink; /** It was put aside for a newer one. */ aside?: true };
 function validLink(value:unknown):DraftLink|undefined {
   if(!value||typeof value!=='object')return;
   const {id,revision,position,unchanged}=value as DraftLink;
@@ -69,9 +72,29 @@ export function createDraftStorage(storage?: DraftStorage | null) {
     }
   }
 
+  function earlier(target: DraftStorage): string[] {
+    try { const list: unknown = JSON.parse(target.getItem(EARLIER_DRAFTS_KEY) ?? '[]'); return Array.isArray(list) ? list.filter(text => typeof text === 'string') : []; } catch { return []; }
+  }
+  const keep = (target: DraftStorage, list: string[]) => list.length ? target.setItem(EARLIER_DRAFTS_KEY, JSON.stringify(list)) : target.removeItem(EARLIER_DRAFTS_KEY);
+
+  /** The last montage, and when that has been answered the one before it. */
   function readDraft(): EditorDraft | null {
-    const text = access('read', target => target.getItem(DRAFT_STORAGE_KEY));
-    return text === null ? null : decodeDraft(text);
+    const last = access('read', target => target.getItem(DRAFT_STORAGE_KEY)), text = last ?? access('read', target => earlier(target)[0] ?? null);
+    return text === null ? null : { ...decodeDraft(text), ...(last === null ? { aside: true as const } : {}) };
+  }
+
+  /** New work begins although nobody has answered about the last montage: that one waits aside instead of being written over. */
+  function putAside(): void {
+    access('write', target => {
+      const text = target.getItem(DRAFT_STORAGE_KEY);
+      if (text === null) return;
+      keep(target, [text, ...earlier(target)].slice(0, EARLIER_LIMIT));
+      target.removeItem(DRAFT_STORAGE_KEY);
+    });
+  }
+  /** The person has answered about the montage that was put aside: opened it again or thrown it away. */
+  function dropAside(): void {
+    access('remove', target => keep(target, earlier(target).slice(1)));
   }
 
   function writeDraft(projectJson: string, soundId: string | null, linked?: DraftLink): void {
@@ -94,10 +117,10 @@ export function createDraftStorage(storage?: DraftStorage | null) {
   }
 
   function removeDraft(): void {
-    access('remove', target => target.removeItem(DRAFT_STORAGE_KEY));
+    access('remove', target => { if (target.getItem(DRAFT_STORAGE_KEY) === null) keep(target, earlier(target).slice(1)); else target.removeItem(DRAFT_STORAGE_KEY); });
   }
 
-  return { writeDraft, readDraft, removeDraft };
+  return { writeDraft, readDraft, removeDraft, putAside, dropAside };
 }
 
 // Creating the facade does not access storage; each operation remains explicit.
@@ -105,3 +128,5 @@ const defaultStorage = createDraftStorage();
 export const writeDraft = defaultStorage.writeDraft;
 export const readDraft = defaultStorage.readDraft;
 export const removeDraft = defaultStorage.removeDraft;
+export const putAside = defaultStorage.putAside;
+export const dropAside = defaultStorage.dropAside;

@@ -4,7 +4,7 @@ import {Shortcuts} from '../StudioControls';
 import {useTheme} from '../ThemeSwitch';
 import {Glyph,type GlyphName} from './Glyph';
 
-export const VERSION='2.3';
+export const VERSION='2.2';
 
 /** What the open page puts into the bar on top. */
 export function InBar({side,children}:{side:'left'|'right';children:ReactNode}){
@@ -41,7 +41,7 @@ export function Rail({page,select,disabled,job,offline,saving,onOffline,onBackup
     event.preventDefault();select(pages[next].id);document.getElementById('tab-'+pages[next].id)?.focus();
   }
   return <nav className="rail" aria-label="Разделы">
-    <div role="tablist" aria-label="Разделы" aria-orientation="vertical" onKeyDown={move}>{pages.map(({id,name,glyph})=><button type="button" className="rail-button" key={id} id={'tab-'+id} role="tab" tabIndex={page===id?0:-1} aria-selected={page===id} aria-controls={id+'-panel'} disabled={disabled} onClick={()=>select(id)}><Glyph name={glyph} size={21}/>{name}{id==='auto'&&job&&page!=='auto'&&<JobBadge progress={job.progress}/>}</button>)}</div>
+    <div role="tablist" aria-label="Разделы" aria-orientation="vertical" onKeyDown={move}>{pages.map(({id,name,glyph})=><button type="button" className="rail-button" key={id} id={'tab-'+id} role="tab" tabIndex={page===id?0:-1} aria-selected={page===id} aria-controls={id+'-panel'} /* The open one keeps the keyboard. */ disabled={disabled&&page!==id} onClick={()=>select(id)}><Glyph name={glyph} size={21}/>{name}{id==='auto'&&job&&page!=='auto'&&<JobBadge progress={job.progress}/>}</button>)}</div>
     <div className="rail-end" ref={box}>
       <button type="button" className="rail-button" aria-expanded={open} aria-controls="more-menu" onClick={()=>setOpen(!open)}><Glyph name="dots-three" size={21}/>Ещё</button>
       {open&&<div className="more" id="more-menu">

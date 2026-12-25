@@ -4,9 +4,9 @@ import { loadSubtitleFont } from './subtitle-font';
 import { frameSubtitle } from './subtitle-export';
 import {drawBrandLogo,loadBrandBytes,logoOpacity} from './branding';
 import {introTitleOpacity,introTitleStrip,paintIntroTitle} from './intro-title';
-import {MAX_CUT,panCrop,panShift,pictureWindow,punchScale,type Rect} from './picture';
+import {MAX_CUT,pictureWindow,punchScale,type Rect} from './picture';
 import {overlayKey,type OverlayPainter} from './overlay';
-import type {OutputFps,Pan,Punch} from './contracts';
+import type {OutputFps,Punch} from './contracts';
 import {isOutputFps} from './edited-timing';
 import {ENLARGED,type Clarity} from './clarity';
 import {gradeFilter,type Grade} from './grade';
@@ -35,8 +35,6 @@ export type NativeVideoOptions = {
   overlay?: Pick<OverlayPainter, 'at' | 'draw'>;
   /** One small push into the picture, at a time of the source. */
   punch?: Punch;
-  /** The window goes after an enemy at the side, by times of the source. */
-  pan?: Pan;
   /** Enlarges the picture on the graphics card. Without it the canvas does it, only softer. */
   clarity?: Clarity | null;
   /** The light of this piece. */
@@ -54,6 +52,24 @@ const MAX_WALL_MS = 8 * 60 * 1000;
 const STALL_MS = 45_000;
 const FPS = 60;
 const abortError = () => new DOMException('Конвертация видео отменена.', 'AbortError');
+
+/** A recording that broke off still states the length it was meant to have. A piece that ends before the break can be made all the same. */
+export function sourceLengthIssue(name: string, actual: number, stated: number, end: number): string | null {
+  if (!Number.isFinite(actual) || actual > MAX_SECONDS || actual - stated > 0.25) return 'Длительность исходника изменилась или превышает 301 секунду.';
+  if (stated - actual <= 0.25 || end <= actual) return null;
+  const seconds = (value: number) => `${(Math.floor(value * 10) / 10).toFixed(1).replace('.', ',')} с`;
+  return `Запись «${name}» оборвана: из ${seconds(stated)} целы только первые ${seconds(actual)}. Вырежи всё после этого места и собери ещё раз.`;
+}
+
+/** The last moment that is still in the file, to a twentieth of a second. */
+export async function wholePart(stated: number, readable: (time: number) => Promise<boolean>): Promise<number> {
+  let whole = 0, broken = stated;
+  while (broken - whole > 0.05) {
+    const middle = (whole + broken) / 2;
+    if (await readable(middle)) whole = middle; else broken = middle;
+  }
+  return whole;
+}
 
 function validateFPS(fps: number): void {
   if (!isOutputFps(fps)) throw new Error('Ожидается 30, 48 или 60 fps.');
@@ -110,7 +126,7 @@ const inside = (rect: Rect, width: number, height: number): Rect => { const x = 
 export function drawNativeFrame(sample: Pick<VideoSample, 'draw'>,
   context: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
   width: number, height: number, sourceWidth: number, sourceHeight: number, framing?: NativeFraming, zoom = 1,
-  { clarity, grade }: Pick<NativeVideoOptions, 'clarity' | 'grade'> = {}, shift = 0): void {
+  { clarity, grade }: Pick<NativeVideoOptions, 'clarity' | 'grade'> = {}): void {
   // Everything is laid out for what stays of the recording; the rest is drawn above and below that place and never seen.
   const cut = framing?.cutTop ?? 0, stays = 1 - cut - (framing?.cutBottom ?? 0), seen = sourceHeight * stays;
   const light = gradeFilter(grade);
@@ -134,12 +150,12 @@ export function drawNativeFrame(sample: Pick<VideoSample, 'draw'>,
       context.filter = 'none';
     }
     if (zoom === 1 && (framing.fit === 'crop' || stays === 1 && (framing.fit !== 'blur' || framing.shape === undefined))) {
-      const rect = nativeDrawRect(width, height, sourceWidth, seen, framing.fit === 'crop' ? 'crop' : 'contain', panCrop(framing.cropX, shift, sourceWidth / seen, width / height));
+      const rect = nativeDrawRect(width, height, sourceWidth, seen, framing.fit === 'crop' ? 'crop' : 'contain', framing.cropX);
       show(rect.x, rect.y, rect.width, rect.height, inside(rect, width, height));
     } else {
       // The window stays, the picture inside it moves closer.
       const window = pictureWindow(width, height, sourceWidth, seen, framing.fit, framing.shape);
-      const rect = nativeDrawRect(window.width, window.height, sourceWidth, seen, 'crop', panCrop(framing.cropX, shift, sourceWidth / seen, window.width / window.height));
+      const rect = nativeDrawRect(window.width, window.height, sourceWidth, seen, 'crop', framing.cropX);
       context.beginPath(); context.rect(window.x, window.y, window.width, window.height); context.clip();
       const x = window.x + rect.x - (window.width / 2 - rect.x) * (zoom - 1), y = window.y + rect.y - (window.height / 2 - rect.y) * (zoom - 1);
       show(x, y, rect.width * zoom, rect.height * zoom, window);
@@ -215,6 +231,14 @@ export async function chooseEncoder(width: number, height: number, bitrate: numb
     }
   }
   return null;
+}
+
+/** Recorders keep the clock of a picture in whole milliseconds, so a frame is read at its middle, as in the long video:
+ * read at its very edge, every third frame of 60 was lost and its neighbour shown twice. Never moves the picture by a whole output frame. */
+export function nativeFrameLead(shown: number, next: number | undefined, start: number, fps: number): number {
+  const step = 1 / fps, half = Math.min(step, next !== undefined && next > shown ? next - shown : step) / 2;
+  // A picture that begins later than the cut keeps its own time.
+  return half - Math.max(0, start - shown) % step;
 }
 
 /**
@@ -305,9 +329,12 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     const audioConfig = audio ? await wait(audio.getDecoderConfig()) : null;
     if (audio && !audioConfig) return null;
     const actualDuration = await wait(input.computeDuration(sourceAudio ? [video, sourceAudio] : [video]));
-    if (!Number.isFinite(actualDuration) || actualDuration > MAX_SECONDS || Math.abs(actualDuration - (cut?.sourceDuration ?? options.duration)) > 0.25) {
-      throw new Error('Длительность исходника изменилась или превышает 301 секунду.');
-    }
+    const statedDuration = cut?.sourceDuration ?? options.duration, tracks = [video, ...(sourceAudio ? [sourceAudio] : [])].map(track => new mb.EncodedPacketSink(track));
+    // Behind the break nothing can be looked up, and the length of the whole file reads as nothing.
+    const wholeDuration = statedDuration - actualDuration > 0.25 ? Math.max(actualDuration, await wholePart(statedDuration, async time =>
+      (await Promise.all(tracks.map(sink => wait(sink.getPacket(time, { metadataOnly: true }))))).every(Boolean))) : actualDuration;
+    const lengthIssue = sourceLengthIssue(file.name, wholeDuration, statedDuration, (cut?.start ?? 0) + options.duration);
+    if (lengthIssue) throw new Error(lengthIssue);
     const displayWidth = await wait(video.getDisplayWidth());
     const displayHeight = await wait(video.getDisplayHeight());
     if (!options.framing && Math.abs(displayWidth / displayHeight / (options.width / options.height) - 1) > 1 / 540) {
@@ -394,6 +421,7 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     current = first.value;
     const second = await readSample();
     upcoming = second.done ? undefined : second.value;
+    const lead = nativeFrameLead(current.timestamp, upcoming?.timestamp, cut?.start ?? 0, fps);
     if (options.subtitles?.length) await wait(loadSubtitleFont());
     const firstOutputFrame=options.firstOutputFrame??0;
     const titleY=introTitleStrip(options.height,options.introY).y;
@@ -404,25 +432,25 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     }
     let drawn: VideoSample | undefined;
     let drawnSubtitle: SubtitlePose | undefined;
-    let drawnTitleAlpha=0,drawnZoom=1,drawnShift=0,drawnOverlay='';
+    let drawnTitleAlpha=0,drawnZoom=1,drawnOverlay='';
     const message = `Быстрый локальный H.264: ${options.width}×${options.height}, ${fps} fps, вся запись. Недостающие кадры повторяются.`;
     for (let index = 0; index < frameCount; index++) {
       check();
       const timing = { timestamp: index / fps, duration: 1 / fps };
       const sourceTime = (cut?.start ?? 0) + Math.min(index, contentFrames - 1) / fps;
-      while (upcoming && upcoming.timestamp <= sourceTime + 1e-7) {
+      while (upcoming && upcoming.timestamp <= sourceTime + lead + 1e-7) {
         current.close(); current = upcoming; upcoming = undefined;
         const next = await readSample();
         upcoming = next.done ? undefined : next.value;
       }
       const outputFrame=firstOutputFrame+index;
       const caption = frameSubtitle(options.subtitles, outputFrame, fps, options.captions);
-      const zoom = punchScale(options.punch, sourceTime), shift = panShift(options.pan, sourceTime);
+      const zoom = punchScale(options.punch, sourceTime);
       const titleAlpha=titleCanvas?introTitleOpacity(outputFrame/fps):0;
       const over=options.overlay?.at(outputFrame/fps),overKey=over?overlayKey(over):'';
-      if (drawn !== current || !samePose(drawnSubtitle, caption) || drawnTitleAlpha!==titleAlpha || drawnZoom!==zoom || drawnShift!==shift || drawnOverlay!==overKey) {
-        drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing, zoom, options, shift);
-        drawnZoom=zoom;drawnShift=shift;
+      if (drawn !== current || !samePose(drawnSubtitle, caption) || drawnTitleAlpha!==titleAlpha || drawnZoom!==zoom || drawnOverlay!==overKey) {
+        drawNativeFrame(current, context, options.width, options.height, displayWidth, displayHeight, options.framing, zoom, options);
+        drawnZoom=zoom;
         if(logo)drawBrandLogo(context,logo,options.width,options.height,opacity,options.logoY);
         if(titleCanvas&&titleAlpha>0){
           context.save();context.globalAlpha=titleAlpha;context.drawImage(titleCanvas,0,titleY);context.restore();

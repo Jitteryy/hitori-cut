@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {accentInvitation} from '../src/auto/captions';
-import {BUILT_IN_PHRASES} from '../src/auto/titles';
-import {BUILT_IN_HEADINGS,chooseHeading,DEFAULT_INVITE,DEFAULT_POST,FIRST_POST,inviteSeconds,MAX_HEADINGS,parseHeadings,postText,readInvite} from '../src/auto/invite';
+import {BUILT_IN_HEADINGS,chooseHeading,DEFAULT_INVITE,DEFAULT_POST,inviteSeconds,MAX_HEADINGS,parseHeadings,postText,readInvite} from '../src/auto/invite';
 import {EMPTY_KIT,readKit,withVoice,writeKit} from '../src/auto/kit';
 import {readMemory,writeMemory} from '../src/auto/memory';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
@@ -33,10 +32,7 @@ test('the word that says where to go is coloured while the card is on the screen
   assert.deepEqual(marked(accentInvitation(words.filter(v=>v.text!=='забанят'),8) as typeof words),['читами','преодолеешь','профиле']);
 });
 test('the text for publishing takes the title and the question from the video',()=>{
-  assert.equal(postText(FIRST_POST,'Кто последний в метро?','Хочешь так же?').split('\n')[0],'Кто последний в метро? Хочешь так же? Ссылка в профиле 🔗');
-  const posts=BUILT_IN_PHRASES.map((phrase,i)=>postText(DEFAULT_POST,phrase,BUILT_IN_HEADINGS[i%BUILT_IN_HEADINGS.length]));
-  for(const post of posts){const [first,second,tags]=post.split('\n');assert.match(first,/профил/);assert.ok(second.length>5&&tags.startsWith('#'));assert.doesNotMatch(post.replace(/\{(?:число|киллы|секунды)\}/g,'7'),/[{}]|бан[^и]|бесплатн|гарант/i);}
-  assert.ok(new Set(posts.map(p=>p.split('\n')[0].split(/[.?] /).pop())).size>=8,'the link is offered in many ways');assert.equal(postText(DEFAULT_POST,'Раз','Два'),postText(DEFAULT_POST,'Раз','Два'),'the page and the folder say the same');
+  assert.equal(postText(DEFAULT_POST,'Кто последний в метро?','Хочешь так же?').split('\n')[0],'Кто последний в метро? Хочешь так же? Ссылка в профиле 🔗');
   assert.equal(postText('{надпись} {призыв} Дальше','Самое вкусное в конце','Теперь твоя очередь'),'Самое вкусное в конце. Теперь твоя очередь. Дальше');
   assert.equal(postText('{надпись} {призыв} Дальше','Самое вкусное в конце'),'Самое вкусное в конце. Дальше','no question, no gap');
   assert.equal(postText('Просто текст\n#тег','Т','В'),'Просто текст\n#тег');assert.equal(postText('{надпись}','$& $1'),'$& $1.','nothing in a title is a command');

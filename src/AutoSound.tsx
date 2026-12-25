@@ -52,7 +52,7 @@ export function AddTune({disabled,main,aside,onAdded}:{disabled?:boolean;main?:b
   return <div className="auto-add-tune">
     <input ref={input} type="file" multiple hidden accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.aac,.flac" onChange={e=>{const files=Array.from(e.target.files??[]);e.target.value='';if(files.length)void work.run((signal,report)=>addTunes(files,signal,report,aside));}}/>
     {work.status?<p role="status">{work.status} <button type="button" className="text-button" onClick={work.stop}>Остановить</button></p>:
-      main?<button type="button" className="btn" disabled={disabled} onClick={()=>input.current?.click()}><Icon name="plus"/>Добавить мелодию</button>:<button type="button" className="btn" disabled={disabled} title="Добавить мелодию" aria-label="Добавить мелодию" onClick={()=>input.current?.click()}><Icon name="plus"/></button>}
+      main?<button type="button" className="btn solid" disabled={disabled} onClick={()=>input.current?.click()}><Icon name="plus"/>Добавить мелодию</button>:<button type="button" className="btn" disabled={disabled} title="Добавить мелодию" aria-label="Добавить мелодию" onClick={()=>input.current?.click()}><Icon name="plus"/></button>}
     {work.problem&&<p className="auto-problem" role="alert">{work.problem}</p>}{work.note&&<p className="auto-note" role="status">{work.note}</p>}
   </div>;
 }

@@ -3,7 +3,6 @@ import type { Loudness } from './gunfire';
 import { CLEAN, type Names, type NamesMessage } from './names';
 import type { Words } from './screen';
 import type { Range } from './shots';
-import type { Seen } from './sight';
 
 /** What one recording contains. Plain data: it can be cached and sent between threads. */
 export type Scan = {
@@ -22,8 +21,6 @@ export type Scan = {
   /** Average brightness of every half second, 0..255. */
   light: number[];
   events: FightEvent[];
-  /** Where the marks of the cheat stand, SIGHTS times a second. */
-  marks?: Seen[];
   /** When a window with things to take covers the middle. Only the long video looks at it: it needs calm footage. */
   loot?: Range[];
 };
@@ -40,12 +37,10 @@ export class ScanProblem extends Error {
 }
 
 const abortError = () => new DOMException('Разбор остановлен.', 'AbortError');
-/** Asked before the button is pressed, and once more before a file is opened. */
-export const canScan = (): boolean => ![typeof VideoDecoder, typeof OffscreenCanvas, typeof Worker].includes('undefined');
 /** Runs in its own thread, so the page stays quick; stopping kills the thread at once. */
 export function scanVideo(file: File, id: string, signal: AbortSignal, onProgress: (progress: number) => void): Promise<Scan> {
   if (signal.aborted) return Promise.reject(abortError());
-  if (!canScan()) return Promise.reject(new ScanProblem('browser'));
+  if (typeof VideoDecoder === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof Worker === 'undefined') return Promise.reject(new ScanProblem('browser'));
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' });
     let timer: ReturnType<typeof setTimeout>;

@@ -562,7 +562,8 @@ class PageParser(HTMLParser):
         self.metadata = []
 
     def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
+        # An attribute without a value comes as None.
+        attrs = {key: value or '' for key, value in attrs}
         if tag == 'script':
             self.script = []
         elif tag == 'title':
@@ -611,7 +612,7 @@ def frame_rate(value):
 def video_resource_manifests(value, json_budget):
     """Restrict a photo's videoResource to explicitly offered codec manifests."""
     if isinstance(value, str):
-        size = len(value.encode('utf-8'))
+        size = len(value.encode('utf-8', 'surrogatepass'))
         if size > json_budget:
             return {}, json_budget
         json_budget -= size
@@ -736,7 +737,8 @@ def primary_media_scopes(roots, json_budget):
         elif isinstance(item, list):
             stack.extend((value, named_photo, cache) for value in item)
         elif isinstance(item, str) and item.lstrip().startswith(('{', '[')):
-            size = len(item.encode('utf-8'))
+            # Text that was cut in the middle of an emoji has no bytes in plain UTF-8.
+            size = len(item.encode('utf-8', 'surrogatepass'))
             if size <= json_budget:
                 json_budget -= size
                 try:
@@ -835,8 +837,8 @@ def parse_page(source):
             stack.extend((value, context) for value in item)
         elif isinstance(item, str):
             value = html.unescape(item)
-            if value.lstrip().startswith(('{', '[')) and len(value.encode('utf-8')) <= json_budget:
-                json_budget -= len(value.encode('utf-8'))
+            if value.lstrip().startswith(('{', '[')) and len(value.encode('utf-8', 'surrogatepass')) <= json_budget:
+                json_budget -= len(value.encode('utf-8', 'surrogatepass'))
                 try:
                     stack.append((json.loads(value), context))
                 except (ValueError, RecursionError):

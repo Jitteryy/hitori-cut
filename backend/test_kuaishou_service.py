@@ -404,6 +404,18 @@ class ParserTests(unittest.TestCase):
                 s.parse_page('<script>' + json.dumps({'photo': empty_primary,
                                                      'recommended': photo('222', 'wrong', 1080)}) + '</script>')
 
+    def test_odd_text_beside_the_video_does_not_stop_the_import(self):
+        def page(caption, head=''):
+            photo = {'photoId': '111', 'caption': caption,
+                     'mainMvUrls': [{'url': 'https://v1.kwaicdn.com/clip.mp4'}]}
+            return head + '<script>' + json.dumps({'photo': photo, 'note': caption}) + '</script>'
+        plain = s.parse_page(page('plain'))[1]
+        # A caption that was cut in the middle of an emoji, and tags whose attributes have no value.
+        for text in (page('[\u73ab\u7470] fight \ud83d'), page('{ \udc4d'),
+                     page('plain', '<meta property="og:title" content><meta name><meta content>')):
+            with self.subTest(text=ascii(text)):
+                self.assertEqual(s.parse_page(text)[1], plain)
+
     def test_multiple_unlinked_primary_photo_identities_fail_closed(self):
         def photo(identity):
             return {'photoId': identity, 'mainMvUrls': [{'url': 'https://v1.kwaicdn.com/' + identity + '.mp4'}]}

@@ -20,7 +20,7 @@ import { ScanProblem, type Scan } from './scan';
 import { covered } from './screen';
 import type { Range } from './shots';
 import type { ReelSound, ShotsFound, SoundRequest, TrackVolumes } from './sound/contracts';
-import { chooseTitle, plural, spread, type Observed } from './titles';
+import { chooseTitle, namesKills, plural, spread, type Observed } from './titles';
 
 /** A recording the person chose, or a clip of the feed that still has to be downloaded. */
 export type Chosen = { file: File; clip?: Clip } | { file?: undefined; clip: Clip };
@@ -373,10 +373,10 @@ export function createRunner(deps: Deps) {
     if (!known) step('scan', 'Проверяю, нет ли чужих надписей');
     // Nobody follows a call into a channel under the name of another one.
     const names = known ?? await look(used, planned, signal);
-    // A number is only counted aloud when no other kill is in doubt and it does not stand still.
-    const counter = kit.counter && rules.counter && seen.exact && keepsCounting(planned, length);
     // A browser that has made nothing yet begins where the edit itself says, so the reels of two new ones are not called the same.
     const turn = (state.memory.turn ?? spread(planned.signature)) + state.memory.reels.length, { phrase, title } = chooseTitle(kit.phrases, seen, state.memory.reels.map(r => r.phrase), turn);
+    // A number is only counted aloud when no other kill is in doubt. Whoever reads it in the title looks for it on the picture; without that it has to keep growing.
+    const counter = kit.counter && rules.counter && seen.exact && (namesKills(phrase) || keepsCounting(planned, length));
     const { on, headings, ...texts } = kit.invite, invite = on ? chooseHeading(headings, state.memory.reels.flatMap(r => r.invite ?? []), turn) : undefined;
     const outro = invite === undefined ? undefined : { seconds: inviteSeconds(opened.voice.words, length), heading: invite, ...texts };
     const aimed = outro ? pushBefore(planned, length - outro.seconds) : planned, edit = lit(counter ? markKills(aimed) : aimed, names.light);

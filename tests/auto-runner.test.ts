@@ -375,6 +375,16 @@ test('browsers that know nothing of each other give their reels other titles and
   const alone=[];for(const times of [RICH,[5,9,15,21,30,37,44,50],[3,8,13,19,26,33,41,48],[6,12,17,24,31,36,43,52]])alone.push((await made(times)).title.replace(/\d+/g,'N'));
   assert.ok(new Set(alone).size>=3,alone.join(' | '));
 });
+test('a title with the number of kills always comes with the counter, however many knocks lie between them',async()=>{
+  const fights=(kinds:string)=>scan([],{events:[...kinds].map((k,i)=>event([4,10,16,22,28,34,40,46][i],k==='k'?'elimination':'knock'))}),named:string[]=[];
+  for(const [i,kinds] of ['kookkook','koookkok','kookokkk','kkoookko','okkookoo','kokokoko'].entries()){
+    const w=world({one:fights(kinds)},{kit:()=>withVoice({...EMPTY_KIT,phrases:['Считай вместе со мной: {киллы}','Просто бой в метро']},{soundId,name:'voice',duration:18.2,level:-18,words:[{start:.1,end:.5,text:'сегодня'}]})});
+    if(!await w.runner.auto())continue;const {title,settings,edit}=w.runner.get().reel!,sure=edit.scenes.flatMap(s=>s.events).filter(e=>e.kind==='elimination').length;
+    if(!/\d/.test(title))continue;named.push(kinds);
+    assert.ok(settings.killCounter,`${i}: ${title}`);assert.equal(killTimes(edit.segments).length,sure);assert.equal(Number(/\d+/.exec(title)![0]),sure);
+  }
+  assert.ok(named.length>=3,'the test proves something');
+});
 test('a kill in doubt is never counted aloud, and both parts can be switched off',async()=>{
   const events=RICH.map((t,i)=>event(t,'elimination',i%2?.74:.9)),doubt=world({mine:scan([],{events})});
   assert.equal(await doubt.runner.edit([{file:file('mine')}]),true);

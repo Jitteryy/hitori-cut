@@ -4,20 +4,20 @@ on:
     branches: [voice-film]
 permissions:
   contents: read
-  actions: read
 jobs:
   say:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 75
     strategy:
+      fail-fast: false
       matrix:
-        part: [0]
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27]
     steps:
       - uses: actions/checkout@v4
       - env:
           FILM_KEY: ${{ secrets.FILM_KEY }}
-          GH_TOKEN: ${{ github.token }}
-        run: mkdir -p ~/w/out && openssl enc -d -aes-256-cbc -pbkdf2 -in job/pay.enc -pass env:FILM_KEY | tar -xz -C ~/w && bash ~/w/pay/finrun.sh
+        run: mkdir -p ~/w/out && openssl enc -d -aes-256-cbc -pbkdf2 -in job/pay.enc -pass env:FILM_KEY | tar -xz -C ~/w
+      - run: bash ~/w/pay/run.sh ${{ matrix.part }}
       - if: always()
         env:
           FILM_KEY: ${{ secrets.FILM_KEY }}

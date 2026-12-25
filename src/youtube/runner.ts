@@ -42,7 +42,7 @@ export type Problem = { kind: 'busy' | 'offline' | 'empty' | 'fights' | 'downloa
 /** The tune of one film. `credit` stands in the description. */
 export type Tune = { id: string; file: File; credit?: string; /** Other tunes for the matches after the first one. Their authors stand in `credit` too. */ more?: readonly File[] };
 /** Recordings that are looked through, and everything that was decided about them. Enough to begin again without the long first part. */
-type Ready = { mode: Mode; choice: Choice; options: StoryOptions; seed: number; tune: Tune | null; material: Material[]; names: Map<string, Names>; notes: string[]; outline?: Outline; };
+type Ready = { mode: Mode; choice: Choice; options: StoryOptions; seed: number; tune: Tune | null; material: Material[]; names: Map<string, Names>; notes: string[]; outline?: Outline; /** The plan was made with the real lengths of its lines: a second try keeps the words. */ heard?: true };
 export type Cover = { blob: Blob; url: string };
 export type Film = {
   id: string; url: string; file: Blob; name: string; title: string; seconds: number; width: number; height: number; fps: number;
@@ -465,10 +465,10 @@ export function createFilmRunner(deps: Deps) {
         if (mode !== 'again') deps.writeStock(withVoice(deps.stock(), all.flatMap(({ id, pcm, rate }) => { const line = lines.find(l => l.id === id)!; return [{ id, seconds: pcm.length / rate, guess: estimate(line.spoken) }]; })));
         return all;
       };
-      const known = plan.options.whole.voice?.seconds, unsure = mode !== 'again' && plan.outline.lines.filter(l => !known?.has(l.id)).length > 12;
+      const known = plan.options.whole.voice?.seconds, unsure = mode !== 'again' && !plan.heard && plan.outline.lines.filter(l => !known?.has(l.id)).length > 12;
       spoken = await say(plan.outline.lines, p => unsure ? p * .7 : p);
       // The plan was made with guesses about the voice. With the real lengths of the lines there are no holes and no line falls out; only a few of them are new.
-      if (unsure) { plan.options = { ...plan.options, whole: { ...plan.options.whole, voice: voice() } }; plan.outline = write(); spoken = await say(plan.outline.lines, p => .7 + p * .3); }
+      if (unsure) { plan.options = { ...plan.options, whole: { ...plan.options.whole, voice: voice() } }; plan.outline = write(); plan.heard = true; spoken = await say(plan.outline.lines, p => .7 + p * .3); }
     }
     await quick(signal);
     const { outline, options } = plan, shapedProject = shaped(layOutWhole(outline, material, spoken, options), choice.quality, material), shown = new Set(shapedProject.shots.map(s => s.sourceId));

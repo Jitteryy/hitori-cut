@@ -133,7 +133,8 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
     if(!undo||locked)return;
     const {clip,from}=undo,votes=persist(votes=>moveReview(votes,clip,from));
     setUndo(null);setPlaying(true);
-    if(tab==='feed')setFeed(old=>planFeed([...old.slice(0,place).filter(slot=>slot.clip.id!==clip.id),{key:`${clip.id}:back${Date.now()}`,clip,again:false}],clips,votes,seen));
+    // A clip that came from another list goes back there and does not push the one on the screen away.
+    if(tab==='feed'&&from==='fresh')setFeed(old=>planFeed([...old.slice(0,place).filter(slot=>slot.clip.id!==clip.id),{key:`${clip.id}:back${Date.now()}`,clip,again:false}],clips,votes,seen));
   }
   async function edit(item:Candidate){
     if(locked||busy.current)return;
@@ -223,7 +224,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
         {!transfer&&stalled&&<div className="feed-note">
           <p role="alert">Видео не открываются. Похоже, нет связи с Kuaishou.</p><div><button type="button" className="btn" onClick={retry}><Glyph name="arrow-clockwise"/>Попробовать снова</button></div>
         </div>}
-      </>:loading?<><div className="feed-slide feed-loading"><div className="feed-view"><div className="feed-frame" style={{'--ratio':2.1} as CSSProperties}/></div><span className="sr-only" role="status">Открываю ленту</span></div><div className="feed-bar"/></>:<div className="start feed-empty">
+      </>:loading?<><div className="feed-slide feed-loading"><div className="feed-view"><div className="feed-frame" style={{'--ratio':2.1} as CSSProperties}/></div><span className="sr-only" role="status">Открываю ленту</span></div><div className="feed-bar"/></>:!transfer&&<div className="start feed-empty">
         <h2 role="status">{empty[0]}</h2>{empty[1]&&<p>{empty[1]}</p>}
         <div className="start-keys">
           {!library&&(tab==='feed'||tab==='top')&&<button type="button" className="btn" onClick={()=>setRound(n=>n+1)}><Glyph name="arrow-clockwise"/>Повторить</button>}

@@ -65,10 +65,14 @@ const worth = (e: FightEvent) => (e.kind === 'elimination' ? 1 : e.kind === 'kno
 /** From the first shot to the result. */
 const fireOf = (e: FightEvent) => Math.max(0, e.result - e.start);
 
+/** What a line gets that could not be read for sure, a kill as well as a knock. A plain knock has .66 and more, so the number alone says nothing against it. */
+const DOUBT = .74, PLAIN_KNOCK = .66;
+const sureEnough = (e: FightEvent, least: number): boolean => e.confidence >= (e.kind === 'knock' && Math.abs(e.confidence - DOUBT) > .001 ? Math.min(least, PLAIN_KNOCK) : least);
+
 /** Kills that follow each other at once stay one continuous scene. */
 export function findScenes(footage: Footage, taste: Taste = DEFAULT_TASTE): Scene[] {
   const { sourceId, shots, moments, light, words, jumps = [] } = footage, all = footage.events.filter(e => e.kind !== 'unclear').sort((a, b) => a.result - b.result);
-  const usable = (e: FightEvent) => e.own && e.confidence >= taste.minConfidence && (taste.knocks || e.kind !== 'knock');
+  const usable = (e: FightEvent) => e.own && sureEnough(e, taste.minConfidence) && (taste.knocks || e.kind !== 'knock');
   const shotOf = (time: number) => shots.findIndex(s => time >= s.start - .05 && time <= s.end + .05);
   const groups: FightEvent[][] = [];
   for (const [i, event] of all.entries()) {

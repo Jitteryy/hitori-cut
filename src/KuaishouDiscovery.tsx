@@ -2,7 +2,7 @@ import {useEffect,useEffectEvent,useMemo,useRef,useState,type CSSProperties,type
 import {fetchFacts,type Facts} from './auto/known';
 import {confirmed} from './auto/plan';
 import {changeFeedback,loadFeedback,moveReview,queueOf,rememberWatched,type Candidate,type Feedback,type ReviewQueue} from './discovery';
-import {bestClips,clipsIn,fetchLibrary,planFeed,seenClips,since,type Clip,type Library,type Slot} from './metro-feed';
+import {bestClips,bringBack,clipsIn,fetchLibrary,replan,seenClips,since,turn,type Clip,type Feed,type Library,type Slot} from './metro-feed';
 import {ClipBar,ClipPlayer,useReel} from './ClipReel';
 import {ClipStrip} from './ClipStrip';
 import {timecode} from './ui/Monitor';
@@ -37,8 +37,8 @@ type Props={
 export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAuto,onLoad,onStop}:Props){
   const [feedback,setFeedback]=useState(loadFeedback),[storageWarning,setStorageWarning]=useState(false);
   const [library,setLibrary]=useState<Library>(),[offline,setOffline]=useState(false),[round,setRound]=useState(0);
-  const [tab,setTab]=useState<Tab>('feed'),[places,setPlaces]=useState<Record<Tab,number>>({feed:0,top:0,later:0,skipped:0});
-  const [feed,setFeed]=useState<Slot[]>([]),[shortOnly,setShortOnly]=useState(false);
+  const [tab,setTab]=useState<Tab>('feed'),[places,setPlaces]=useState({top:0,later:0,skipped:0});
+  const [feed,setFeed]=useState<Feed>({slots:[],place:0}),[shortOnly,setShortOnly]=useState(false);
   const [sound,setSound]=useState(storedSound),[playing,setPlaying]=useState(true);
   const [broken,setBroken]=useState<ReadonlySet<string>>(new Set()),[stalled,setStalled]=useState(false);
   // A player that has given up does not try again by itself: another try gets another player.
@@ -55,15 +55,14 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
   const lists=useMemo(()=>({
     top:toSlots(bestClips(clips,feedback)),later:toSlots(clipsIn(feedback.later,all??[])),skipped:toSlots(clipsIn(feedback.rejected,all??[])),
   }),[clips,all,feedback]);
-  const slots=tab==='feed'?feed:lists[tab],place=Math.max(0,Math.min(places[tab],slots.length-1)),current=slots[place];
-  const fresh=feed.slice(places.feed).filter(slot=>!slot.again).length;
+  const slots=tab==='feed'?feed.slots:lists[tab],place=Math.max(0,Math.min(tab==='feed'?feed.place:places[tab],slots.length-1)),current=slots[place];
+  const fresh=feed.slots.slice(feed.place).filter(slot=>!slot.again).length;
   const {reel,step}=useReel(tab,slots,place,move,open&&!locked);
 
   // Everything after the current clip is planned again: a vote or a new find counts at once.
-  const replan=useEffectEvent((votes:Feedback,keep:number)=>
-    setFeed(old=>planFeed(old.slice(0,keep).filter(slot=>!broken.has(slot.clip.id)),clips,votes,seen)));
-  useEffect(()=>{replan(feedback,places.feed+1);},[clips]);
-  useEffect(()=>{if(feed.length&&feed.length-places.feed<6)replan(feedback,feed.length);},[places.feed,feed.length]);
+  const plan=useEffectEvent((votes:Feedback,more?:boolean)=>setFeed(old=>replan(old,clips,votes,seen,{broken,more})));
+  useEffect(()=>{plan(feedback);},[clips]);
+  useEffect(()=>{if(feed.slots.length&&feed.slots.length-feed.place<6)plan(feedback,true);},[feed.place,feed.slots.length]);
   useEffect(()=>{
     if(!open)return;
     const request=new AbortController(),timer=setTimeout(()=>request.abort(),20000);
@@ -112,7 +111,8 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
 
   function move(to:number){
     if(current&&to>place)rememberWatched(current.clip.id);
-    setPlaces(old=>({...old,[tab]:to}));setPlaying(true);setNotice('');
+    if(tab==='feed')setFeed(old=>turn(old,feed,to));else setPlaces(old=>({...old,[tab]:to}));
+    setPlaying(true);setNotice('');
   }
   function browse(to:Tab){
     setTab(to);setPlaying(true);setFailure('');setNotice('');
@@ -120,7 +120,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
   }
   function persist(change:(votes:Feedback)=>Feedback){
     const {votes,stored}=changeFeedback(change,storageWarning?feedback:undefined);
-    setFeedback(votes);replan(votes,places.feed+1);setStorageWarning(!stored);return votes;
+    setFeedback(votes);plan(votes);setStorageWarning(!stored);return votes;
   }
   function decide(to:'later'|'skipped'|'fresh'){
     if(!current||locked)return;
@@ -134,7 +134,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
     const {clip,from}=undo,votes=persist(votes=>moveReview(votes,clip,from));
     setUndo(null);setPlaying(true);
     // A clip that came from another list goes back there and does not push the one on the screen away.
-    if(tab==='feed'&&from==='fresh')setFeed(old=>planFeed([...old.slice(0,place).filter(slot=>slot.clip.id!==clip.id),{key:`${clip.id}:back${Date.now()}`,clip,again:false}],clips,votes,seen));
+    if(tab==='feed'&&from==='fresh')setFeed(old=>bringBack(old,clip,clips,votes,seen));
   }
   async function edit(item:Candidate){
     if(locked||busy.current)return;
@@ -228,7 +228,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
         <h2 role="status">{empty[0]}</h2>{empty[1]&&<p>{empty[1]}</p>}
         <div className="start-keys">
           {!library&&(tab==='feed'||tab==='top')&&<button type="button" className="btn" onClick={()=>setRound(n=>n+1)}><Glyph name="arrow-clockwise"/>Повторить</button>}
-          {tab!=='feed'&&feed.length>0&&<button type="button" className="btn" onClick={()=>browse('feed')}><Glyph name="cards"/>Смотреть ленту</button>}
+          {tab!=='feed'&&feed.slots.length>0&&<button type="button" className="btn" onClick={()=>browse('feed')}><Glyph name="cards"/>Смотреть ленту</button>}
           {tab==='feed'&&library&&shortOnly&&<button type="button" className="btn" onClick={()=>setShortOnly(false)}>Показать любые</button>}
           {tab==='feed'&&library&&!shortOnly&&lists.skipped.length>0&&<button type="button" className="btn" onClick={()=>browse('skipped')}>Пересмотреть отклонённые</button>}
         </div>

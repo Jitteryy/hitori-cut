@@ -17,8 +17,17 @@ test('the look for names takes its time beside other work, only a silent one is 
   const look = () => inspectPieces(file(), PIECES, new AbortController().signal, true), slow = look();
   for (let i = 1; i < 5; i++) { tick(20); threads[0].onmessage({ data: { progress: i } }); }
   threads[0].onmessage({ data: { names: NAMES } }); assert.deepEqual(await slow, NAMES); assert.equal(threads[0].ended, true);
-  const silent = look(); tick(30.001); assert.deepEqual(await silent, CLEAN);
+  const silent = look(); threads[1].onmessage({ data: { progress: 0 } }); tick(30.001); assert.deepEqual(await silent, CLEAN);
   const broken = look(); threads[2].onmessage({ data: { problem: 'no picture' } }); assert.deepEqual(await broken, CLEAN);
+}));
+test('a look for names that did not load does not call the recording clean', t => played(t, async (threads, tick) => {
+  const look = (signal = new AbortController().signal) => inspectPieces(file(), PIECES, signal), settled = () => new Promise(resolve => setImmediate(resolve)), said = (work: Promise<unknown>) => work.then(names => assert.fail(`an answer: ${JSON.stringify(names)}`), (error: ScanProblem) => [error.kind, error.message] as const);
+  const back = look(); threads[0].onerror({}); await settled(); tick(3.001); await settled(); assert.equal(threads.length, 2, 'the script is asked for again'); threads[1].onmessage({ data: { names: NAMES } }); assert.deepEqual(await back, NAMES); threads.length = 0;
+  const lost = said(look()); for (const [i, pause] of [3, 10, 0].entries()) { threads[i].onerror({}); await settled(); tick(pause + .001); await settled(); } const [kind, text] = await lost; assert.equal(kind, 'browser'); assert.match(text, /^Не загрузилась/); assert.equal(threads.length, 3); threads.length = 0;
+  const never = said(look()); for (const pause of [3, 10, 0]) { tick(45.001); await settled(); tick(pause + .001); await settled(); } assert.equal((await never)[0], 'browser', 'not a word since the beginning'); assert.ok(threads.every(t => t.ended)); threads.length = 0;
+  const stop = new AbortController(), left = look(stop.signal).then(() => 'done', (error: Error) => error.name); threads[0].onerror({}); await settled(); stop.abort(); assert.equal(await left, 'AbortError'); assert.equal(threads.length, 1);
+  // It ran and then fell over: that is the recording, as before.
+  threads.length = 0; const fell = look(); threads[0].onmessage({ data: { progress: 0 } }); threads[0].onerror({ message: 'out of memory' }); assert.deepEqual(await fell, CLEAN);
 }));
 test('a thread that did not load says nothing about the recording', t => played(t, async (threads, tick) => {
   const scan = () => scanVideo(file(), 'a', new AbortController().signal, () => {}), said = (work: Promise<unknown>) => work.then(() => assert.fail('no answer expected'), (error: ScanProblem) => [error.kind, error.message] as const);

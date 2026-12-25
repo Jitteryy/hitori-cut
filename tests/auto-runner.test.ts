@@ -194,6 +194,21 @@ test('noise alone is refused, and a guess is made only when the person asks for 
   assert.equal(await mixed.runner.edit([{file:file('mine')}]),false);assert.equal(mixed.runner.get().problem?.offer,'sound');assert.match(mixed.runner.get().problem!.text,/Киллов здесь мало: 1 момент/);
   assert.equal(await noise.runner.edit([{file:file('quiet')}]),false);assert.equal(noise.runner.get().problem?.offer,undefined);assert.equal(await noise.runner.draft(),false,'nothing to build from');
 });
+const LOST='Не загрузилась часть сайта. Обнови страницу.',lost=async()=>{throw new ScanProblem('browser',undefined,LOST);};
+test('without the look for foreign names no reel is built, and nothing is held against the clip',async()=>{
+  const w=world({good:scan(RICH)},{inspect:lost}),told=()=>{const {problem,reel}=w.runner.get();assert.equal(reel,null);return [problem?.kind,problem?.text];};
+  assert.equal(await w.runner.auto(),false);assert.deepEqual(told(),['codec',LOST]);assert.deepEqual(w.memory().unsuitable,[]);
+  assert.equal(await w.runner.edit([{file:file('good')}]),false);assert.deepEqual(told(),['codec',LOST]);
+  assert.ok(!w.log.includes('render'),w.log.join());
+});
+test('a clear clip in hand becomes a reel, though a part of the site did not load for the next one',async()=>{
+  // Three kills and knocks are enough for an edit, but not strong enough to stop the search.
+  const weak=scan([],{events:[event(5,'knock'),event(9),event(15,'knock'),event(21),event(30,'knock'),event(37),event(44,'knock')]}),fail=(name:string)=>name.startsWith('second')?lost():undefined;
+  for(const change of [{inspect:async f=>await fail(f.name)??{cut:0,left:false}},{scan:async f=>await fail(f.name)??weak}] as Partial<Deps>[]){
+    const w=world({first:weak,second:scan(RICH)},change);
+    assert.equal(await w.runner.auto(),true,JSON.stringify(w.runner.get().problem));assert.deepEqual(w.memory().reels.map(r=>r.clips),[['first']]);assert.ok(w.log.includes('download second'),w.log.join());assert.deepEqual(w.memory().unsuitable,[]);
+  }
+});
 test('with nothing new in the feed the used clips give another edit, but only on request',async()=>{
   const w=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50])});
   await w.runner.auto();await w.runner.auto();const before=w.memory().reels.map(r=>r.signature);
@@ -217,6 +232,14 @@ test('used clips whose files are gone do not stand in the way of the others',asy
   // Without a connection nothing is held against the clips.
   const offline=world(scans,{download:async()=>{throw new TypeError('network');}});offline.runner.markUsed(ids.map(i=>'https://www.kuaishou.com/short-video/'+i).join(' '));
   assert.equal(await offline.runner.again(),false);assert.deepEqual(offline.memory().unsuitable,[]);
+});
+test('a part of the site that did not load ends the search among used clips at the first of them',async()=>{
+  const scans=spread(7),marks=Object.keys(scans).map(i=>'https://www.kuaishou.com/short-video/'+i).join(' ');
+  for(const change of [{scan:lost},{inspect:lost}] as Partial<Deps>[]){
+    const w=world(scans,change);w.runner.markUsed(marks);
+    assert.equal(await w.runner.again(),false);assert.deepEqual([w.runner.get().problem?.kind,w.runner.get().problem?.text],['codec',LOST]);
+    assert.equal(w.log.filter(l=>l.startsWith('download')).length,1,w.log.join());assert.deepEqual(w.memory().unsuitable,[]);
+  }
 });
 test('of the used clips of one author every one gets its turn, not only the best three',async()=>{
   const scans=spread(6),ids=Object.keys(scans),w=world(scans,{library:async()=>ids.map((id,i)=>clip(id,{author:'один',clarity:1-i*.02}))});
@@ -257,6 +280,13 @@ test('a failed or wrong export is not a success',async()=>{
     assert.equal(await w.runner.auto(),false);
     assert.equal(w.runner.get().problem?.kind,'render');assert.match(w.runner.get().problem!.text,/[а-яё]/i);assert.equal(w.runner.get().reel,null);assert.deepEqual(w.memory().reels,[]);assert.deepEqual(w.used,[]);
   }
+});
+test('a finished reel that does not open is no fault of the recording, so nobody is sent to save it in another format',async()=>{
+  let closed=true;const w=world({good:scan(RICH)},{verify:async()=>{if(closed)throw new Error('Браузер не смог открыть этот файл. Пересохрани его в MP4 с H.264.');return {duration:LENGTH,width:1080,height:1920};}});
+  const said=()=>{const text=w.runner.get().problem!.text;assert.match(text,/Готовое видео/);assert.doesNotMatch(text,/H\.264/);};
+  assert.equal(await w.runner.auto(),false);said();
+  closed=false;await w.runner.edit([{file:file('good')}]);closed=true;
+  assert.equal(await w.runner.resound({volumes:{music:.5}}),false);said();
 });
 test('a full archive does not lose the finished video, and it can be saved later',async()=>{
   let full=true;const w=world({good:scan(RICH)},{archive:async()=>{if(full)throw new Error('Нет места.');return {id:'video-late'};}});
@@ -310,6 +340,11 @@ test('a history that the browser does not write is still good for this visit, an
   // With storage again everything of this visit is written.
   refuse=false;assert.equal(await w.runner.auto(),true);assert.equal(w.runner.get().notice,'');assert.deepEqual(w.memory().reels.map(r=>[r.clips[0],r.complaints.length]),[['one',0],['two',1],['three',0]]);
   refuse=true;const more=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50])},{writeMemory:()=>false});await more.runner.series(2);assert.match(more.runner.get().notice,/не записал историю/,'after a series too');
+});
+test('two quick clicks save the finished video once',async()=>{
+  let full=true,copies=0;const w=world({good:scan(RICH)},{archive:async()=>{if(full)throw new Error('Нет места.');await new Promise(resolve=>setImmediate(resolve));return {id:'video-'+ ++copies};}});
+  await w.runner.auto();full=false;await Promise.all([w.runner.keep(),w.runner.keep()]);
+  assert.equal(copies,1);assert.equal(w.runner.get().reel?.saved,true);assert.equal(w.memory().reels[0].video,'video-1');
 });
 test('ratings change the next edit at once and can be forgotten',async()=>{
   const w=world({good:scan(RICH)});await w.runner.auto();const {id}=w.runner.get().reel!;

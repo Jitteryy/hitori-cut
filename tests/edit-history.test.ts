@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createEditHistory, reorderSources, type EditSnapshot } from '../src/edit-history';
-import {validateEditedVideo} from '../src/full-video';
+import { createEditHistory, reorderSources, withoutSource, type EditSnapshot } from '../src/edit-history';
+import {fullVideoSegments,validateEditedVideo,validateFullVideo} from '../src/full-video';
 import { DEFAULT_SETTINGS } from '../src/project';
 
 const snapshot = (start = 0): EditSnapshot => ({
@@ -249,6 +249,15 @@ test('a removed recording leaves the cuts in the others to take back, and brings
   assert.equal(history.undo(), null);
 });
 
+test('removing the only recording with pieces does not leave an empty track, which cannot be saved', () => {
+  const cut = [piece('b', 0, 5), piece('b', 7, 2)], left = withoutSource(cut, 'b', true);
+  assert.deepEqual(left, { segments: [], videoCuts: false });
+  assert.notEqual(validateEditedVideo([footage[0]], left.segments), null, 'as cuts nobody could edit it');
+  assert.equal(validateFullVideo([footage[0]], fullVideoSegments([footage[0]])), null, 'whole it can be edited and saved');
+  assert.deepEqual(withoutSource([piece('a', 0, 9), ...cut], 'b', true), { segments: [piece('a', 0, 9)], videoCuts: true });
+  assert.deepEqual(withoutSource([], 'b', false), { segments: [], videoCuts: false });
+});
+
 test('a montage left without a piece by a removed recording shows the others whole, not an empty track', () => {
   const both = ['a', 'b'], history = createEditHistory(montage([], []));
   history.reset(montage([piece('a', 0, 20), piece('b', 0, 12)], both), on(2));
@@ -291,9 +300,22 @@ test('a cut undone while a recording was away can be redone when it is back', ()
   history.returning('b', [piece('b', 0, 12)]);history.move(montage(whole, both), on(2));
   assert.equal(seen(history.redo()), 'a:0+9 b:0+12');assert.equal(history.redo(), null);
   // Volumes that came together with a recording are a step of their own, before the undone cut.
-  history.undo();history.move(montage([...whole, piece('c', 0, 8)], ['a', 'b', 'c'], { gameVolume: 1 }), on(3));
-  assert.equal(history.undo()!.settings.gameVolume, DEFAULT_SETTINGS.gameVolume);assert.equal(history.redo()!.settings.gameVolume, 1);
+  history.undo();history.move(montage([...whole, piece('c', 0, 8)], ['a', 'b', 'c'], { gameVolume: .5 }), on(3));
+  assert.equal(history.undo()!.settings.gameVolume, DEFAULT_SETTINGS.gameVolume);assert.equal(history.redo()!.settings.gameVolume, .5);
   assert.equal(seen(history.redo()), 'a:0+9 b:0+12 c:0+8');
+});
+
+test('a recording that comes back to pieces with its names leaves every step to undo', () => {
+  const both = ['a', 'b'], halves = (id: string) => [piece(id, 0, 4, 'cut-1'), piece(id, 9, 3, 'cut-2')], history = createEditHistory(montage([], []));
+  history.reset(montage([piece('a', 0, 20), piece('b', 0, 12)], both), on(2));
+  history.push(montage([piece('a', 0, 20), ...halves('b')], both));
+  history.move(montage([piece('a', 0, 20)], ['a']), on(1));
+  history.push(montage(halves('a'), ['a']));history.push(montage([halves('a')[0]], ['a']));
+  history.returning('b', halves('b'));
+  history.move(montage([halves('a')[0], piece('b', 0, 4, 'cut-1-2'), piece('b', 9, 3, 'cut-2')], both), on(2));
+  const back = history.undo()!;
+  assert.equal(seen(back), 'a:0+4 a:9+3 b:0+4 b:9+3');assert.equal(validateEditedVideo(footage.slice(0, 2), back.segments), null);
+  assert.equal(seen(history.undo()), 'a:0+20 b:0+4 b:9+3');assert.equal(seen(history.undo()), 'a:0+20 b:0+12');
 });
 
 test('without a main sound neither its cuts nor its volume come back, and it finds both again', () => {
@@ -340,7 +362,7 @@ test('one drag of a slider is one undo step and never pushes earlier cuts out of
   assert.deepEqual(history.undo(), snapshot(1)); // before the drag, not somewhere in it
   assert.equal(history.redo()!.settings.gameVolume, .9);
   history.undo();
-  volume(.4, 4); volume(.2, 4); // there and back leaves no step that does nothing
+  volume(.4, 4); volume(DEFAULT_SETTINGS.gameVolume, 4); // there and back leaves no step that does nothing
   assert.deepEqual(history.undo(), snapshot());
   assert.equal(history.canUndo(), false);
 });

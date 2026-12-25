@@ -159,13 +159,14 @@ function closeUp(width: number, height: number, ratio: number, cropX: number, pu
 
 /** Entire sharp image stays visible in blur/contain; only crop, a narrower shape and a push discard pixels. */
 export function buildVideoFilter(settings: EditSettings, frames: number, contentFrames = frames,
-  close?: { sourceRatio: number; from: number; punch?: Punch }): string {
+  close?: { sourceRatio: number; from: number; punch?: Punch }, read?: { from: number; to: number }): string {
   const { width: w, height: h } = getOutputDimensions(settings);
   const duration = number(frames / settings.fps), cut = settings.cutTop ?? 0, below = settings.cutBottom ?? 0, stays = 1 - cut - below;
-  const head = `[0:v:0]setpts=PTS-STARTPTS,scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,` +
+  // `read` is the piece on the clock of the input. A picture from before it is still standing there when the next one comes later: `fps` holds it until then.
+  const head = `[0:v:0]${read ? `trim=end=${number(read.to)},` : ''}scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,` +
     // From here on what stays is the whole recording.
     (stays < 1 ? `crop=iw:2*trunc(ih*${number(stays)}/2):0:${below ? `(ih-oh)*${number(cut / (cut + below))}` : 'ih-oh'},` : '') +
-    `fps=fps=${settings.fps}:start_time=0,` +
+    `fps=fps=${settings.fps}:start_time=${number(read?.from ?? 0)},` +
     (contentFrames < frames ? `trim=end_frame=${contentFrames},` : '') + `tpad=stop_mode=clone:stop_duration=${duration},` +
     `trim=end_frame=${frames},setpts=N/(${settings.fps}*TB)`;
   const contain = `scale=${w}:${h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos`;
@@ -214,6 +215,8 @@ export type ClipCommandOptions = {
   sourceRatio?: number;
   /** Milliseconds of fade that keep a hard cut in the game sound from clicking. */
   edges?: { start: boolean; end: boolean };
+  /** The part of the recording heard here, when it is not that of the picture: see soundSpans(). */
+  sound?: { start: number; duration: number };
 };
 
 /** Sound that begins later than its picture waits in silence for its own time instead of moving to the start. */
@@ -232,16 +235,18 @@ function edgeFades(edges: ClipCommandOptions['edges'], seconds: number): string 
 export function buildClipCommand(options: ClipCommandOptions): string[] {
   const { inputPath, outputPath, segment, settings, frames, hasAudio } = options;
   const duration = number(frames / settings.fps);
-  const args = ['-ss', number(segment.start), '-t', number(segment.duration), '-threads', '1', '-i', inputPath];
+  const sound = options.sound ?? segment, zero = Math.min(segment.start, sound.start), picture = segment.start - zero, heard = sound.start - zero;
+  // Read from the key picture before the piece, with the pictures and the sound in between; the filters begin and end the piece.
+  const args = ['-noaccurate_seek', '-ss', number(zero), '-threads', '1', '-i', inputPath];
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   const opacity=logoOpacity(settings.logoOpacity);
   if(opacity>0&&!options.logoPath)throw new Error('Не найден логотип для сохранения видео.');
   if(opacity>0)args.push('-loop','1','-framerate',String(settings.fps),'-i',options.logoPath!);
   const full = settings.keepFullVideo === true;
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
-  const audio = `[${hasAudio ? '0:a:0' : '1:a:0'}]${ON_TIME},` +
-    `aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Math.min(Number(pcmEnd), segment.duration))}[a]`;
-  let video=buildVideoFilter(settings,frames,options.contentFrames,options.sourceRatio===undefined?undefined:{sourceRatio:options.sourceRatio,from:segment.start,punch:segment.punch});
+  const audio = `[${hasAudio ? `0:a:0]atrim=start=${number(heard)}:end=${number(heard + sound.duration)},${heard > 0 ? `asetpts=PTS-${number(heard)}/TB,` : ''}` : '1:a:0]'}${ON_TIME},` +
+    `aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Math.min(Number(pcmEnd), sound.duration))}[a]`;
+  let video=buildVideoFilter(settings,frames,options.contentFrames,options.sourceRatio===undefined?undefined:{sourceRatio:options.sourceRatio,from:segment.start,punch:segment.punch},{from:picture,to:picture+segment.duration});
   // Without the graphics card the light of the scene is still corrected.
   if(segment.grade)video=video.replace(/format=yuv420p,setsar=1\[v\]$/,`format=yuv420p,${gradeLut(segment.grade)},setsar=1[v]`);
   if(opacity>0){
@@ -277,16 +282,16 @@ export function buildClipCommand(options: ClipCommandOptions): string[] {
 /** Native video is already framed/encoded. Only decode audio to priming-free PCM. */
 export function buildNativeClipCommand(options: Omit<ClipCommandOptions, 'videoBitrate'>): string[] {
   const { inputPath, outputPath, frames, settings, hasAudio } = options;
-  const full = settings.keepFullVideo === true;
+  const full = settings.keepFullVideo === true, sound = options.sound ?? options.segment;
   const duration = number(frames / settings.fps);
   const args = ['-threads', '1', '-i', inputPath];
   // The picture was read by the clock of the file. FFmpeg would count from the first packet, and a recording that does not begin at zero would sound too early.
-  if (hasAudio && options.originalAudioPath) args.push('-seek_timestamp', '1', '-ss', number(options.segment.start), '-t', number(options.segment.duration), '-i', options.originalAudioPath);
+  if (hasAudio && options.originalAudioPath) args.push('-seek_timestamp', '1', '-ss', number(sound.start), '-t', number(sound.duration), '-i', options.originalAudioPath);
   const pcmEnd = number((options.contentFrames ?? frames) / settings.fps);
   if (!hasAudio) args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000');
   args.push('-filter_complex_threads', '1', '-filter_complex',
     `[${hasAudio && !options.originalAudioPath ? '0:a:0' : '1:a:0'}]${ON_TIME},aformat=sample_fmts=${full ? 'flt' : 's16'}:${STEREO},` +
-    `apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Math.min(Number(pcmEnd), options.segment.duration))}[a]`,
+    `apad,atrim=duration=${pcmEnd}${edgeFades(options.edges, Math.min(Number(pcmEnd), sound.duration))}[a]`,
     '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', '-c:a', full ? 'pcm_f32le' : 'pcm_s16le', '-ar', '48000', '-ac', '2',
     '-t', duration, '-map_metadata', '-1', outputPath);
   return args;
@@ -459,6 +464,13 @@ export async function answered<T>(work: Promise<T>, signal: AbortSignal, limitMs
   } finally { clearTimeout(limit); signal.removeEventListener('abort', stop); }
 }
 
+/** FFmpeg ends a command by leaving the core from the middle of its work, and what the command had on the stack stays there
+ * for good. The whole stack is 64 KB, so after a hundred pieces, or forty without the encoder of the browser, the next command
+ * wrote past its end ("memory access out of bounds"). Here every command gives its place back. */
+export function mendCore(code: string): string {
+  return code.replace('function exec(..._args){', 'function exec(..._args){const place=stackSave();try{return execOnce(..._args)}finally{stackRestore(place)}}function execOnce(..._args){');
+}
+
 async function loadEncoder(job: Job): Promise<FFmpeg> {
   checkJob(job);
   if (encoder?.loaded) return encoder;
@@ -471,17 +483,21 @@ async function loadEncoder(job: Job): Promise<FFmpeg> {
   const asset = (path: string) => new URL(`${import.meta.env.BASE_URL}ffmpeg/${path}`, location.origin).href;
   try {
     // A worker whose file is missing never answers, so the files are asked for first.
+    let core = '';
     for (const path of ['ffmpeg/worker.js', 'core/ffmpeg-core.js']) {
       const answer = await answered(fetch(asset(path), { signal }), signal);
       if (!answer.ok || /text\/html/i.test(answer.headers.get('content-type') ?? '')) throw new Error(`${path}: ${answer.status}`);
-      await answered(answer.arrayBuffer(), signal);
+      core = await answered(answer.text(), signal);
     }
     checkJob(job);
-    await answered(ff.load({
-      classWorkerURL: asset('ffmpeg/worker.js'),
-      coreURL: asset('core/ffmpeg-core.js'),
-      wasmURL: asset('core/ffmpeg-core.wasm'),
-    }), signal);
+    const coreURL = URL.createObjectURL(new Blob([mendCore(core)], { type: 'text/javascript' }));
+    try {
+      await answered(ff.load({
+        classWorkerURL: asset('ffmpeg/worker.js'),
+        coreURL,
+        wasmURL: asset('core/ffmpeg-core.wasm'),
+      }), signal);
+    } finally { URL.revokeObjectURL(coreURL); }
   } catch (error) {
     if (encoder === ff) encoder = null;
     try { ff.terminate(); } catch { /* it never started */ }
@@ -628,6 +644,19 @@ export function soundEdges(clips: readonly Pick<PlannedClip, 'segment'>[], index
   return { start: !joined(clips[index - 1]?.segment, own), end: !joined(own, clips[index + 1]?.segment) };
 }
 
+/**
+ * A piece lasts whole pictures, up to one more or less than its part of the recording. Where the next piece goes on with the same
+ * recording, its sound begins exactly where this one stopped, so that nothing is missing or silent between them.
+ */
+export function soundSpans(clips: readonly Pick<PlannedClip, 'segment' | 'contentFrames'>[], fps: number): { start: number; duration: number }[] {
+  let next = 0;
+  return clips.map(({ segment, contentFrames }, i) => {
+    const edges = soundEdges(clips, i), seconds = contentFrames / fps, start = edges.start ? segment.start : next;
+    next = start + seconds;
+    return { start, duration: edges.end ? Math.min(seconds, segment.start + segment.duration - start) : seconds };
+  });
+}
+
 export async function exportVideo(request: ExportRequest): Promise<ExportResult> {
   const plan = validateExportRequest(request);
   return exclusive(request.signal, async (job) => {
@@ -727,6 +756,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
       let intermediateBytes = 0;
       let completed = 0;
       let outputFrame = 0;
+      const spans = edited ? soundSpans(plan.clips, request.settings.fps) : undefined;
       for (let i = 0; i < plan.clips.length; i++) {
         checkJob(job);
         const clip = plan.clips[i];
@@ -780,7 +810,7 @@ export async function exportVideo(request: ExportRequest): Promise<ExportResult>
           ?await prepareIntroLayer(outputFrame):undefined;
         const options = { subtitleLayer, overlayLayer, introLayer, inputPath: input, outputPath: output, segment: clip.segment,
           settings: request.settings, frames: clip.frames, contentFrames: clip.contentFrames, hasAudio, videoBitrate,logoPath,
-          sourceRatio: clip.source.width / clip.source.height, edges: edited ? soundEdges(plan.clips, i) : undefined,
+          sourceRatio: clip.source.width / clip.source.height, edges: edited ? soundEdges(plan.clips, i) : undefined, sound: spans?.[i],
           originalAudioPath: native && hasAudio ? `${inputDir}/original` : undefined };
         const bytes = await execChecked(ff, native ? buildNativeClipCommand(options) : buildClipCommand(options),
           job, clip.duration, fraction => onClipProgress(native ? 0.9 + fraction * 0.1 : fraction));

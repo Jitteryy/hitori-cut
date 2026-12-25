@@ -278,6 +278,18 @@ class SearchTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'does not answer'):
             run([card(1)], library, state, find=find)
 
+    def test_work_left_over_from_an_earlier_round_does_not_pass_for_a_search(self):
+        def silent(query):
+            raise OSError()
+        _, state = run([card(1), card(2)], seconds=0)
+        library, state = run([], {'updated': NOW, 'items': []}, state, find=silent, now=NOW + 7200)
+        # The site tells when the search answered last. A page that is open takes only a library with a later time.
+        self.assertEqual((len(library['items']), library['updated']), (2, NOW + 1))
+        library, state = run([card(1), card(3)], library, state, find=silent, now=NOW + 14400)
+        self.assertEqual(library['updated'], NOW + 14400, 'the importer has found something new')
+        library, _ = run([], library, state, now=NOW + 21600)
+        self.assertEqual(library['updated'], NOW + 21600)
+
     def test_a_question_without_an_answer_is_not_asked_again_at_once(self):
         def find(query):
             if query == silent:

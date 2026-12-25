@@ -200,7 +200,9 @@ export function fitDigits(reader: ReturnType<typeof createReader>, crops: readon
 
 /** One step of the counter: the first picture with the new number. */
 export type Step = { index: number; time: number; from: number; to: number; /** 0..1 */ confidence: number; popped: boolean };
-export type Track = { /** -1 where there is none. */ numbers: Int16Array; steps: Step[]; /** How well the number could be read on the whole. */ likeness: number };
+/** The last picture with a number before something hid it and the first one behind, and how many rounds were gone by then. */
+type Gap = { from: number; to: number; rounds: number };
+export type Track = { /** -1 where there is none. */ numbers: Int16Array; steps: Step[]; gaps?: Gap[]; /** How well the number could be read on the whole. */ likeness: number };
 
 const GAIN = 6;
 /** How strongly a likeness speaks for a number. */
@@ -270,9 +272,10 @@ export function followCounter(likeness: readonly Float32Array[], times: readonly
   let sum = 0, visible = 0;
   for (let i = count - 1; i >= 0; i--) { path[i] = k; if (k === NONE) { numbers[i] = -1; k = hid[i]; } else { numbers[i] = k / S | 0; sum += Math.max(0, likeness[i][k]); visible++; k = back[i][k]; } }
   const best = (i: number, n: number) => { let r = 0; for (let s = 0; s < S; s++) r = Math.max(r, likeness[i][n * S + s]); return weight(r); };
-  const steps: Step[] = [], changes = [...numbers.keys()].filter(i => i > 0 && numbers[i] !== numbers[i - 1] && !broken[i]);
+  const steps: Step[] = [], gaps: Gap[] = [], changes = [...numbers.keys()].filter(i => i > 0 && numbers[i] !== numbers[i - 1] && !broken[i]);
   changes.forEach((index, c) => {
-    const from = numbers[index - 1], to = numbers[index];
+    const from = numbers[index - 1], to = numbers[index], hidden = changes[c - 1] ?? 0;
+    if (from < 0 && hidden && numbers[hidden] < 0 && numbers[hidden - 1] > to && !broken.slice(hidden, index).includes(true)) gaps.push({ from: times[hidden - 1], to: times[index], rounds: numbers[hidden - 1] - to });
     if (from < 0 || to < 0) return;
     const before = changes[c - 1] ?? 0, after = changes[c + 1] ?? count;
     let a = 0, b = 0;
@@ -281,7 +284,7 @@ export function followCounter(likeness: readonly Float32Array[], times: readonly
     steps.push({ index, time: times[index], from, to, confidence: Math.max(0, 1 - Math.exp(-Math.max(0, Math.min(a, b)) / 3)), popped: path[index] % S < FULL });
   });
   // A few lucky pictures are no counter.
-  return { numbers, steps, likeness: visible >= Math.min(12, count) ? sum / visible : 0 };
+  return { numbers, steps, gaps, likeness: visible >= Math.min(12, count) ? sum / visible : 0 };
 }
 
 /** One own shot. `time` is the first picture with the new number, `even` the same shot in the steady rhythm of the weapon: a recording drops and repeats pictures, a gun does not. */
@@ -328,7 +331,7 @@ export function burstsOf(track: Track, frame: number): Burst[] {
   };
   // No weapon is that fast: another weapon was taken, or another recording begins.
   const slow = (row: Shot[]) => row.length < 2 || row[row.length - 1].time - row[0].time > (row.length - 1) * .036;
-  return rows.filter(slow).flatMap(row => {
+  const bursts = rows.filter(slow).flatMap(row => {
     const whole = steady(row);
     if (whole) return [whole];
     // A finger that was lifted for a moment starts a new row.
@@ -336,6 +339,15 @@ export function burstsOf(track: Track, frame: number): Burst[] {
     for (let i = 1, from = 0; i <= row.length; i++) if (i === row.length || row[i].time - row[i - 1].time > usual * 1.5 + frame * 1.5) { const part = row.slice(from, i); if (slow(part)) parts.push(steady(part) ?? { shots: part, period: 0 }); from = i; }
     return parts;
   });
+  // A title over the number hides when the rounds went, not how many. Where he shot when it came and when it was gone, and just so many beats lie in between, he never stopped.
+  for (const { from, to, rounds } of track.gaps ?? []) {
+    const i = bursts.findIndex(b => b.shots[0].time > to), a = bursts[i - 1], b = bursts[i], last = a?.shots[a.shots.length - 1], next = b?.shots[0], period = a?.period || b?.period;
+    if (!last || !next || !period || b.period && Math.abs(b.period - period) > period * .12 || Math.max(from - last.time, next.time - to) > period + frame * 1.5) continue;
+    const step = (next.even - last.even) / (rounds + 1); if (Math.abs(step - period) * (rounds + 1) > period * .35) continue;
+    const under = Array.from({ length: rounds }, (_, k): Shot => { const time = last.even + (k + 1) * step; return { time, even: time, left: last.left - k - 1, confidence: Math.min(last.confidence, next.confidence) }; });
+    bursts.splice(i - 1, 2, { period, shots: [...a.shots, ...under, ...b.shots] });
+  }
+  return bursts;
 }
 
 /** The rhythm that the first reading found, as a price for changes at other moments. With it the second reading gets over numbers that cannot be read well. */

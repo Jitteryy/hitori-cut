@@ -5,7 +5,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import re
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'hitori-cut-offline.zip'
-FILES = ['README.md','DESIGN.md','THIRD_PARTY_NOTICES.md','LICENSE','public/icon.svg','public/manifest.webmanifest','public/voice-capture.worklet.js','public/licenses','public/fonts','public/sounds','serve-local.py','serve-local.mjs','start-windows.cmd','package.json','package-lock.json','index.html','receive-sounds.html','tsconfig.json','vite.config.ts','src','scripts',':!scripts/metro']
+FILES = ['README.md','DESIGN.md','THIRD_PARTY_NOTICES.md','LICENSE','public','serve-local.py','serve-local.mjs','start-windows.cmd','package.json','package-lock.json','index.html','receive-sounds.html','tsconfig.json','vite.config.ts','src','scripts',':!scripts/metro']
 # What the build itself makes. The rest of dist comes from public/ and is under git.
 BUILT = re.compile(r'(index|receive-sounds)\.html|sw\.js|(assets|ffmpeg|models/(gigaam|ort|voice|cutout)-[^/]+)/.+')
 def git(*command): return check_output(['git',*command],cwd=ROOT,encoding='utf-8')

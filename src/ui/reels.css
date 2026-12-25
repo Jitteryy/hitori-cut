@@ -1,0 +1,20 @@
+/* The desk of the short reels: narrations that take turns, and several reels in a row. */
+.start>.start-keys{width:300px;max-width:100%}
+.start-more{display:grid;gap:var(--s4);width:min(300px,100%);margin-top:var(--s3);padding-top:var(--s4);border-top:1px solid color-mix(in srgb,var(--text) 12%,transparent);text-align:left}
+.start-more .save-folder p,.bin-more .save-folder p{color:var(--text-3);font-size:12px;line-height:1.45}
+.bin-more{grid-column:1/-1;display:grid;gap:var(--s3);padding-top:var(--s2)}.bin-more .field{gap:5px;font-size:12.5px}
+
+.auto-setup-saved{justify-content:center}.auto-setup-saved>small{flex:1 0 100%}
+
+.auto-working .series-place{min-height:0;color:var(--signal-text);font-size:var(--f4);font-weight:600}
+.still-working{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:var(--s3);max-width:calc(100% - 24px);padding:8px 14px;border-radius:18px;background:var(--panel);box-shadow:var(--pop);font-size:var(--f2);white-space:nowrap}
+.still-working::before{content:'';width:7px;height:7px;flex:none;border-radius:50%;background:var(--signal)}.still-working>span{overflow:hidden;text-overflow:ellipsis}
+
+.voices>h3{display:flex;justify-content:space-between;gap:var(--s2)}.voices>h3 small{font-weight:450}
+.voices>ul{display:grid;gap:1px;margin:0 calc(var(--s2)*-1)}
+.voices li{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:6px;padding:0 var(--s2) 0 2px;border-radius:var(--r2)}.voices li:hover{background:var(--panel)}.voices li[data-open]{background:var(--panel)}
+.voice-name{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s2);min-width:0;padding:7px 0}.voice-name strong{min-width:0;overflow:hidden;font-size:13px;font-weight:550;line-height:1.3;text-overflow:ellipsis;white-space:nowrap}.voice-name small{flex:none;padding-right:4px}
+.voices li[data-off] .voice-name{opacity:.5}
+.voice-open{grid-column:1/-1;display:grid;gap:var(--s3);padding:4px 6px 10px}.voice-open>div:last-child{display:flex;justify-content:space-between;gap:var(--s3)}.voices .word-edit{background:var(--raise)}.voices .word-edit input:not([type=checkbox]){background:var(--panel)}
+.inspector .auto-setup-work{display:grid;gap:var(--s2);justify-items:start}
+@media(max-width:860px){.bin-more{padding-bottom:var(--s2)}.still-working{font-size:12px;padding:7px 12px}}

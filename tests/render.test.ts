@@ -1,0 +1,489 @@
+import assert from 'node:assert/strict';
+import { File } from 'node:buffer';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import type { EditSettings, ExportRequest, Segment, VideoSource } from '../src/contracts';
+import { fullVideoSegments } from '../src/full-video';
+import {
+  MAX_FALLBACK_BYTES, buildAudioProbeCommand, buildClipCommand, buildConcatManifest, buildFinalCommand, buildSoundCommand,
+  buildVideoFilter, getOutputDimensions, isAudioStreamLog, validateExportRequest,
+  buildNativeClipCommand, fullVideoBitrate, FULL_INTERMEDIATE_LIMIT, parseProbeDuration, validateFullOutputDuration,
+  validateFullVideoTrackMetadata,
+} from '../src/render';
+
+function settings(patch: Partial<EditSettings> = {}): EditSettings {
+  return { duration: 25, format: 'vertical', fit: 'blur', cropX: 0.5, resolution: 720,
+    fps: 30, musicStart: 0, musicVolume: 0.8, gameVolume: 0.2, bpm: null, ...patch };
+}
+function source(patch: Partial<VideoSource> = {}): VideoSource {
+  return { id: 'recording', file: new File(['local bytes'], 'recording.mp4') as unknown as globalThis.File,
+    url: 'blob:local', name: 'recording.mp4', duration: 120, width: 1920, height: 1080,
+    candidates: [], analyzed: true, audioAvailable: null, ...patch };
+}
+function segment(patch: Partial<Segment> = {}): Segment {
+  return { id: 'cut', sourceId: 'recording', start: 5, duration: 25, score: 0.8, reason: 'manual', ...patch };
+}
+function request(patch: Partial<ExportRequest> = {}): ExportRequest {
+  return { sources: [source()], segments: [segment()], music: null, settings: settings(), ...patch };
+}
+function option(args: string[], name: string): string | undefined {
+  const at = args.indexOf(name);
+  return at < 0 ? undefined : args[at + 1];
+}
+
+test('full 105.19s preserves start, middle and tail with ceiling-per-clip frames', () => {
+  for (const fps of [30, 48, 60] as const) {
+    const sources = [source({ duration: 105.19 })];
+    const plan = validateExportRequest(request({ sources, segments: fullVideoSegments(sources),
+      settings: settings({ keepFullVideo: true, fps, duration: 105.19 }) }));
+    assert.equal(plan.clips[0].segment.start, 0);
+    assert.equal(plan.clips[0].segment.duration, 105.19);
+    assert.equal(plan.clips[0].frames, Math.ceil(105.19 * fps));
+    assert.ok(plan.duration >= 105.19 && plan.duration - 105.19 < 1 / fps);
+    for (const timestamp of [0, 52.595, 105.18]) assert.ok(timestamp < plan.duration);
+  }
+});
+
+test('edited full mode removes gaps, rounds cumulative boundaries, and holds the last frame for the whole selected song even when muted', () => {
+  const pieces = Array.from({ length: 24 }, (_, i) => segment({ id: String(i), start: i, duration: .211 }));
+  for (const fps of [30, 48, 60] as const) for (const musicVolume of [0, .8]) {
+    const music = { file: source().file, url: '', name: 'track', duration: 312.155, analysis: null };
+    const plan = validateExportRequest(request({ segments: pieces, music, settings: settings({ keepFullVideo: true,
+      videoCuts: true, fps, musicStart: 3, musicVolume }) }));
+    assert.deepEqual(plan.clips.map(c => c.segment.start), pieces.map(s => s.start));
+    assert.equal(plan.clips.reduce((n, c) => n + c.contentFrames, 0), Math.ceil(24 * .211 * fps));
+    assert.equal(plan.duration, Math.ceil((music.duration - 3) * fps) / fps);
+    assert.ok(plan.clips.slice(0, -1).every(c => c.frames === c.contentFrames));
+    assert.ok(plan.clips.at(-1)!.frames > plan.clips.at(-1)!.contentFrames);
+  }
+});
+
+test('whole recordings still hold their final frame for independently retained narration', () => {
+  const sources = [source({ duration: 1 })];
+  const music = { file: source().file, url: '', name: 'voice', duration: 302.75, analysis: null };
+  const make = (patch: Partial<EditSettings>) => request({ sources, segments: fullVideoSegments(sources), music,
+    settings: settings({ keepFullVideo: true, musicStart: 1.5, ...patch }) });
+  assert.equal(validateExportRequest(make({})).duration, Math.ceil(301.25 * 30) / 30);
+  const ranges = [{ start: .5, duration: .75 }, { start: 302, duration: .75 }];
+  const plan = validateExportRequest(make({ musicRanges: ranges }));
+  assert.equal(plan.duration, 1.5);
+  assert.deepEqual([plan.clips[0].contentFrames, plan.clips[0].frames], [30, 45]);
+  assert.throws(() => validateExportRequest(make({ musicRanges: [{ start: 302, duration: 1 }] })));
+  assert.throws(() => validateExportRequest({ ...make({ musicRanges: ranges }), music: null }));
+});
+
+test('TikTok finish never extends the last picture or changes the timed cuts to fit narration', () => {
+  const music = {file: source().file, url: '', name: 'voice', duration: 5000, analysis: null};
+  const sources = [source(), source({id: 'second', duration: 3.117})];
+  for (const fps of [30, 60] as const) for (const videoCuts of [true, false]) {
+    const segments = videoCuts ? [segment({duration: 1.021}), segment({id: 'part2', sourceId: 'second', start: 1, duration: 1.021})] : fullVideoSegments(sources);
+    const picture = request({sources, segments, settings: settings({keepFullVideo: true, videoCuts, fps})});
+    const expected = validateExportRequest(picture);
+    const kept = {...picture.settings, musicRanges: [{start: .5, duration: 1.7}, {start: 9, duration: 4200}]};
+    assert.throws(() => validateExportRequest({...picture, settings: kept, music}), /250/);
+    assert.deepEqual(validateExportRequest({...picture, settings: kept, music, endWithVideo: true}), expected);
+    const final = buildFinalCommand({listPath: 'cuts.txt', outputPath: 'out.mp4', musicPath: 'music', settings: kept, duration: expected.duration});
+    assert.ok(Math.abs(Number(option(final, '-t')) - expected.duration) < 1e-7);
+    assert.match(option(final, '-filter_complex')!, /atrim=start_sample=24000:end_sample=105600/);
+    assert.throws(() => validateExportRequest({...picture, music, endWithVideo: true, settings: {...kept, musicRanges: [{start: 4999, duration: 2}]}}));
+  }
+});
+
+test('shipped FFmpeg core retains exactly the requested PCM across a narration edit, without edge fades', async () => {
+  const require = createRequire(import.meta.url);
+  // The shipped UMD module targets workers. Supply only its worker location;
+  // the actual WASM is loaded locally, not fetched or replaced by a mock.
+  const oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) });
+    const rate = 48000;
+    const source = new Int16Array(4 * rate); // two seconds, stereo
+    for (let i = 0; i < source.length; i++) source[i] = i % 11111 - 5555;
+    ff.FS.writeFile('voice.pcm', new Uint8Array(source.buffer));
+    const spans = [{ start: 123 / rate, duration: 8765 / rate }, { start: 1.25, duration: 7235 / rate }];
+    const args = buildFinalCommand({ listPath: 'unused', outputPath: 'unused', musicPath: 'voice.pcm', duration: 1 / 3,
+      settings: settings({ keepFullVideo: true, musicStart: .25, musicRanges: spans, musicVolume: 1, gameVolume: 0 }) });
+    assert.ok(!args.includes('-ss'));
+    const log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    const ret = ff.exec('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', 'voice.pcm',
+      '-filter_complex_threads', '1', '-filter_complex', option(args, '-filter_complex'), '-map', '[a]', '-f', 's16le', 'mix.pcm');
+    assert.equal(ret, 0, log.slice(-8).join('\n'));
+    const expected = Buffer.concat(spans.map(r => Buffer.from(source.buffer, 4 * Math.round(r.start * rate), 4 * Math.round(r.duration * rate))));
+    const actual = Buffer.from(ff.FS.readFile('mix.pcm'));
+    assert.equal(actual.length, expected.length);
+    assert.ok(actual.equals(expected), 'All retained PCM samples must match in order');
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+  }
+});
+
+test('unencodable music tail is rejected before mounting instead of being silently truncated', () => {
+  const music = { file: source().file, url: '', name: 'track', duration: 3600, analysis: null };
+  assert.throws(() => validateExportRequest(request({ music, settings: settings({ keepFullVideo: true, videoCuts: true }) })), /250/);
+});
+
+test('both encoders stop gameplay at the source range; native seeks the original audio, not the rendered video', () => {
+  const opts = { inputPath: 'rendered', outputPath: 'out', segment: segment({ start: 48.2, duration: .53 }),
+    settings: settings({ keepFullVideo: true, videoCuts: true }), frames: 150, contentFrames: 16, hasAudio: true };
+  const native = buildNativeClipCommand({ ...opts, originalAudioPath: 'original' });
+  assert.deepEqual(native.slice(0, 10), ['-threads', '1', '-i', 'rendered', '-ss', '48.2', '-t', '0.53', '-i', 'original']);
+  assert.match(option(native, '-filter_complex')!, /\[1:a:0\].*apad,atrim=duration=0.53333333/);
+  const software = buildClipCommand(opts);
+  assert.equal(option(software, '-ss'), '48.2');
+  assert.match(option(software, '-filter_complex')!, /trim=end_frame=16,tpad=stop_mode=clone:stop_duration=5,trim=end_frame=150/);
+  assert.match(option(software, '-filter_complex')!, /apad,atrim=duration=0.53333333/);
+  const final = buildFinalCommand({ listPath: 'cuts', outputPath: 'out', musicPath: 'song', settings: opts.settings, duration: 5 });
+  assert.match(option(final, '-filter_complex')!, /\[0:a:0\]volume=0.2,apad,atrim=duration=5/);
+  assert.equal(final.filter(x => x === 'song').length, 1);
+});
+
+test('full mode rejects missing, repeated, reordered, trimmed and over-budget footage', () => {
+  const sources = [source({ id: 'a', duration: 60 }), source({ id: 'b', duration: 45.19 })];
+  const segments = fullVideoSegments(sources);
+  const base = request({ sources, segments, settings: settings({ keepFullVideo: true }) });
+  for (const cuts of [[segments[0]], [segments[1], segments[0]],
+    [segments[0], { ...segments[0], id: 'again' }],
+    [{ ...segments[0], duration: 59 }, segments[1]],
+    [{ ...segments[0], start: 0.00001 }, segments[1]]]) {
+    assert.throws(() => validateExportRequest({ ...base, segments: cuts }));
+  }
+  const oversize = [source({ id: 'a', duration: 150 }), source({ id: 'b', duration: 151.001 })];
+  assert.throws(() => validateExportRequest({ ...base, sources: oversize, segments: fullVideoSegments(oversize) }), /301/);
+  const eleven = Array.from({ length: 11 }, (_, i) => source({ id: String(i), duration: 1 }));
+  assert.throws(() => validateExportRequest({ ...base, sources: eleven, segments: [] }));
+});
+
+test('full boundary rounding preserves the final partial frame of every source independently', () => {
+  for (const fps of [30, 60] as const) {
+    for (const duration of [1, 1 + 0.1 / fps, 1 + 0.9 / fps]) {
+      const sources = [source({ id: 'a', duration }), source({ id: 'b', duration })];
+      const plan = validateExportRequest(request({ sources, segments: fullVideoSegments(sources),
+        settings: settings({ keepFullVideo: true, fps }) }));
+      const expected = Math.ceil(duration * fps);
+      assert.deepEqual(plan.clips.map(clip => clip.frames), [expected, expected]);
+      assert.equal(plan.duration, 2 * expected / fps);
+    }
+  }
+});
+
+test('full final command never applies the legacy 30s clamp and copies encoded video', () => {
+  const args = buildFinalCommand({ listPath: 'cuts.txt', outputPath: 'full.mp4', musicPath: 'music',
+    settings: settings({ keepFullVideo: true }), duration: 105.2 });
+  assert.deepEqual(args.flatMap((arg, i) => arg === '-t' ? [args[i + 1]] : []), ['105.2', '105.2']);
+  assert.match(option(args, '-filter_complex')!, /atrim=duration=105.2/);
+  assert.doesNotMatch(option(args, '-filter_complex')!, /afade/);
+  assert.equal(option(args, '-c:v'), 'copy');
+});
+
+test('native full intermediary only muxes video and decodes AAC to float PCM (or stereo silence)', () => {
+  for (const hasAudio of [true, false]) {
+    const args = buildNativeClipCommand({ inputPath: 'native.mp4', outputPath: 'clip.mkv',
+      segment: segment({ start: 0, duration: 105.19 }), frames: 3156,
+      settings: settings({ keepFullVideo: true }), hasAudio });
+    assert.equal(option(args, '-c:v'), 'copy');
+    assert.equal(option(args, '-c:a'), 'pcm_f32le');
+    assert.match(option(args, '-filter_complex')!, /aformat=sample_fmts=flt:channel_layouts=stereo/);
+    assert.equal(option(args, '-t'), '105.2');
+    assert.equal(args.filter(arg => arg === '-i').length, hasAudio ? 1 : 2);
+    assert.doesNotMatch(option(args, '-filter_complex')!, /scale|\[v\]|fps=/);
+    assert.match(option(args, '-filter_complex')!, hasAudio ? /\[0:a:0\]/ : /\[1:a:0\]/);
+  }
+});
+
+test('full bitrate budget uses combined rounded duration with PCM and overshoot reserves', () => {
+  assert.equal(fullVideoBitrate(105.2), 12_000_000);
+  for (const duration of [105.2, 180, 301, 301 + 10 / 30]) {
+    const bitrate = fullVideoBitrate(duration);
+    assert.ok(bitrate <= 12_000_000 && bitrate >= 1_000_000);
+    assert.ok(bitrate * duration / 8 * 1.15 + duration * 384_000 + 12 * 1024 * 1024 <= FULL_INTERMEDIATE_LIMIT);
+  }
+  const args = buildClipCommand({ inputPath: 'original', outputPath: 'clip.mkv',
+    segment: segment({ start: 0, duration: 105.19 }), frames: 3156, settings: settings({ keepFullVideo: true }),
+    hasAudio: true, videoBitrate: fullVideoBitrate(301) });
+  assert.equal(option(args, '-preset'), 'superfast');
+  assert.equal(option(args, '-maxrate'), String(fullVideoBitrate(301)));
+  assert.ok(!args.includes('-crf'));
+  assert.equal(option(args, '-c:a'), 'pcm_f32le');
+  assert.match(option(args, '-filter_complex')!, /aformat=sample_fmts=flt:channel_layouts=stereo/);
+});
+
+test('full actual output duration check rejects a truncated tail despite a correct plan', () => {
+  assert.equal(parseProbeDuration('  Duration: 00:01:45.22, start: 0.000000, bitrate: 12000 kb/s'), 105.22);
+  assert.equal(parseProbeDuration('Duration: N/A'), null);
+  const sources = [{ duration: 105.19 }];
+  assert.doesNotThrow(() => validateFullOutputDuration(105.22, 105.2, sources, 30));
+  for (const actual of [30, 105, 106, NaN, Infinity]) {
+    assert.throws(() => validateFullOutputDuration(actual, 105.2, sources, 30), /verification/);
+  }
+});
+
+test('full final video-track guard permits 1ms mux rounding but rejects any missing final frame', () => {
+  const sources = [source({ duration: 105.1 })];
+  const plan = validateExportRequest(request({ sources, segments: fullVideoSegments(sources),
+    settings: settings({ keepFullVideo: true, fps: 60, resolution: 1080 }) }));
+  const count = plan.clips.reduce((sum, clip) => sum + clip.frames, 0);
+  assert.equal(count, 6306);
+  for (const duration of [105.099, 105.1, 105.101]) {
+    assert.doesNotThrow(() => validateFullVideoTrackMetadata(duration, 1080, 1920, count, plan));
+  }
+  assert.throws(() => validateFullVideoTrackMetadata(105.099, 1080, 1920, count - 1, plan));
+  assert.throws(() => validateFullVideoTrackMetadata(105.099, 1080, 1920, count + 1, plan));
+  assert.throws(() => validateFullVideoTrackMetadata(105.1 - 1 / 60, 1080, 1920, count, plan));
+  assert.throws(() => validateFullVideoTrackMetadata(105.097, 1080, 1920, count, plan));
+  assert.throws(() => validateFullVideoTrackMetadata(105.099, 720, 1280, count, plan));
+});
+
+test('audio inspection uses a successful zero-duration null transcode, not ffprobe', () => {
+  const args = buildAudioProbeCommand('/render/input/input');
+  assert.equal(option(args, '-i'), '/render/input/input');
+  assert.equal(option(args, '-t'), '0');
+  assert.equal(option(args, '-f'), 'null');
+  assert.equal(option(args, '-loglevel'), 'info');
+  assert.equal(args.at(-1), '-');
+  assert.ok(args.includes('-hide_banner'));
+});
+
+test('audio stream metadata is recognized with language and stream-ID variants', () => {
+  for (const line of [
+    '  Stream #0:1: Audio: aac (LC), 48000 Hz, stereo',
+    '  Stream #0:1(und): Audio: aac (LC), 48000 Hz, stereo',
+    '  Stream #0:1[0x2](eng): Audio: pcm_s16le, 48000 Hz, stereo',
+    '  Stream #0:12: Audio: opus, 48000 Hz, stereo',
+    'Input #0, mp4\n  Stream #0:1: Audio: aac',
+  ]) assert.equal(isAudioStreamLog(line), true, line);
+  for (const line of [
+    '  Stream #0:0(und): Video: h264 (High), yuv420p, 1920x1080',
+    '  Stream #0:0 -> #0:0 (h264 (native) -> wrapped_avframe (native))',
+    '  Stream #1:0: Audio: aac',
+    '    title: Audio: commentary',
+    'Output file is empty, nothing was encoded',
+  ]) assert.equal(isAudioStreamLog(line), false, line);
+});
+
+test('all four exact output dimensions', () => {
+  assert.deepEqual(getOutputDimensions(settings()), { width: 720, height: 1280 });
+  assert.deepEqual(getOutputDimensions(settings({ resolution: 1080 })), { width: 1080, height: 1920 });
+  assert.deepEqual(getOutputDimensions(settings({ format: 'landscape' })), { width: 1280, height: 720 });
+  assert.deepEqual(getOutputDimensions(settings({ format: 'landscape', resolution: 1080 })), { width: 1920, height: 1080 });
+});
+
+test('validates 20–30 second selections and keeps requested source ranges', () => {
+  const plan = validateExportRequest(request());
+  assert.equal(plan.duration, 25);
+  assert.equal(plan.clips[0].frames, 750);
+  assert.equal(plan.clips[0].segment.start, 5);
+  assert.equal(plan.clips[0].source.id, 'recording');
+  for (const duration of [20, 30]) {
+    assert.equal(validateExportRequest(request({ segments: [segment({ duration })] })).duration, duration);
+  }
+});
+
+test('rounding cumulative cut boundaries prevents drift', () => {
+  const segments = Array.from({ length: 60 }, (_, i) => segment({ id: `cut-${i}`, start: i, duration: 25 / 60 }));
+  const plan = validateExportRequest(request({ segments }));
+  assert.equal(plan.clips.reduce((sum, cut) => sum + cut.frames, 0), 750);
+  assert.equal(plan.duration, 25);
+  assert.deepEqual(new Set(plan.clips.map(cut => cut.frames)), new Set([12, 13]));
+});
+
+test('manual selection total is independent from the automatic plan target', () => {
+  const plan = validateExportRequest(request({ settings: settings({ duration: 30 }),
+    segments: [segment({ duration: 21.5 })] }));
+  assert.equal(plan.duration, 21.5);
+});
+
+test('60fps rounds total duration to the nearest frame', () => {
+  const plan = validateExportRequest(request({ settings: settings({ fps: 60 }), segments: [segment({ duration: 25.008 })] }));
+  assert.equal(plan.clips[0].frames, 1500);
+  assert.ok(Math.abs(plan.duration - 25.008) <= 1 / 120);
+});
+
+test('source count, ID, duration, dimensions and file metadata are bounded', () => {
+  const invalid: VideoSource[][] = [[], Array.from({ length: 11 }, (_, i) => source({ id: String(i) })),
+    [source(), source()], [source({ duration: 302 })], [source({ duration: NaN })],
+    [source({ width: Infinity })], [source({ height: 0 })], [source({ id: '' })],
+    [source({ file: new File([], 'empty.mp4') as unknown as globalThis.File })]];
+  for (const sources of invalid) assert.throws(() => validateExportRequest(request({ sources })));
+  assert.doesNotThrow(() => validateExportRequest(request({ sources: [source({ duration: 301 })] })));
+});
+
+test('whole-video local input is bounded at 1.5GiB before mounting or reading',()=>{
+  let reads=0;const file={name:'large.mp4',size:1.5*1024**3,arrayBuffer(){reads++;throw new Error('no whole-file copy');}} as unknown as globalThis.File;
+  const input=source({file}),options=settings({keepFullVideo:true});
+  const make=(value:VideoSource)=>request({sources:[value],segments:[segment({start:0,duration:120})],settings:options});
+  assert.doesNotThrow(()=>validateExportRequest(make(input)));
+  assert.throws(()=>validateExportRequest(make(source({file:{...file,size:file.size+1} as globalThis.File}))),/1,5/);assert.equal(reads,0);
+});
+
+test('large source metadata does not trigger reading the file', () => {
+  let read = false;
+  const file = { size: 2 * 1024 ** 3, name: 'large.mp4', arrayBuffer() { read = true; throw new Error('must not read'); } };
+  assert.doesNotThrow(() => validateExportRequest(request({ sources: [source({ file: file as unknown as globalThis.File })] })));
+  assert.equal(read, false);
+  assert.equal(MAX_FALLBACK_BYTES, 64 * 1024 ** 2);
+});
+
+test('all numeric settings reject nonfinite/out of range values', () => {
+  const patches: Partial<EditSettings>[] = [
+    { duration: 19 }, { duration: 31 }, { duration: NaN }, { cropX: -0.1 }, { cropX: 1.1 },
+    { cropX: Infinity }, { musicStart: -1 }, { musicStart: NaN }, { musicVolume: -1 },
+    { musicVolume: 1.01 }, { gameVolume: NaN }, { gameVolume: 2 }, { bpm: Infinity }, { bpm: 0 },
+    { fps: 24 as 30 }, { resolution: 2160 as 1080 }, { fit: 'stretch' as 'crop' },
+    { format: 'square' as 'vertical' },
+  ];
+  for (const patch of patches) assert.throws(() => validateExportRequest(request({ settings: settings(patch) })), JSON.stringify(patch));
+});
+
+test('invalid cut sources, ranges, durations, counts and IDs are rejected', () => {
+  const cases: Segment[][] = [[], [segment({ sourceId: 'missing' })], [segment({ start: NaN })],
+    [segment({ start: -1 })], [segment({ start: 110 })], [segment({ duration: Infinity })],
+    [segment({ duration: 0 })], [segment({ duration: 1 / 60 })], [segment({ duration: 19 })],
+    [segment({ duration: 31 })], [segment({ score: NaN })], [segment({ id: '' })],
+    [segment({ duration: 10 }), segment({ duration: 15 })],
+    Array.from({ length: 121 }, (_, i) => segment({ id: String(i), duration: 0.2 })),
+  ];
+  for (const segments of cases) assert.throws(() => validateExportRequest(request({ segments })));
+});
+
+test('music bounds are checked before encoding, short music is allowed without looping', () => {
+  const music = { file: source().file, url: 'blob:music', name: 'song', duration: 10, analysis: null };
+  assert.doesNotThrow(() => validateExportRequest(request({ music })));
+  assert.throws(() => validateExportRequest(request({ music, settings: settings({ musicStart: 10 }) })));
+  assert.throws(() => validateExportRequest(request({ music: { ...music, duration: NaN } })));
+});
+
+test('blur fills behind an uncropped sharp foreground', () => {
+  const filter = buildVideoFilter(settings(), 750);
+  assert.match(filter, /split=2\[bg\]\[fg\]/);
+  assert.match(filter, /\[bg\].*force_original_aspect_ratio=increase.*gblur=/);
+  assert.match(filter, /\[fg\]scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos\[sharp\]/);
+  assert.match(filter, /\[fill\]\[sharp\]overlay=\(W-w\)\/2:\(H-h\)\/2/);
+  assert.match(filter, /setsar=1/);
+  assert.match(filter, /fps=fps=30:start_time=0/);
+  assert.match(filter, /trim=end_frame=750/);
+  assert.match(filter, /format=yuv420p,setsar=1\[v\]$/);
+});
+
+test('every fit branch resets output SAR after all scaling and compositing', () => {
+  for (const fit of ['blur', 'contain', 'crop'] as const) {
+    assert.match(buildVideoFilter(settings({ fit }), 750), /,setsar=1\[v\]$/, fit);
+  }
+});
+
+test('contain has letterboxing without any crop or blur', () => {
+  const filter = buildVideoFilter(settings({ fit: 'contain', format: 'landscape', resolution: 1080 }), 750);
+  assert.match(filter, /scale=1920:1080:force_original_aspect_ratio=decrease/);
+  assert.match(filter, /pad=1920:1080:.*color=black/);
+  assert.doesNotMatch(filter, /crop=|gblur=|overlay=/);
+});
+
+test('crop uses user horizontal position at left, center and right', () => {
+  for (const cropX of [0, 0.5, 1]) {
+    const filter = buildVideoFilter(settings({ fit: 'crop', cropX }), 750);
+    assert.ok(filter.includes(`crop=720:1280:(iw-ow)*${cropX}:(ih-oh)/2`));
+    assert.match(filter, /force_original_aspect_ratio=increase/);
+    assert.doesNotMatch(filter, /\bpad=|gblur=|overlay=/);
+  }
+});
+
+test('clip command seeks and decodes only selected input range, encodes high quality H264', () => {
+  const args = buildClipCommand({ inputPath: '/render/input/input', outputPath: '/render/clip-0.mkv',
+    segment: segment({ start: 107.25, duration: 2.5 }), settings: settings({ fps: 60 }), frames: 150, hasAudio: true });
+  assert.equal(option(args, '-ss'), '107.25');
+  assert.equal(option(args, '-t'), '2.5');
+  assert.ok(args.indexOf('-ss') < args.indexOf('-i'));
+  assert.ok(args.indexOf('-t') < args.indexOf('-i'));
+  assert.equal(args.filter(a => a === '-i').length, 1);
+  assert.equal(option(args, '-c:v'), 'libx264');
+  assert.equal(option(args, '-crf'), '18');
+  assert.equal(option(args, '-pix_fmt'), 'yuv420p');
+  assert.equal(option(args, '-r'), '60');
+  assert.equal(option(args, '-threads'), '1');
+  assert.equal(option(args, '-c:a'), 'pcm_s16le');
+  assert.equal(option(args, '-ar'), '48000');
+  assert.equal(option(args, '-ac'), '2');
+  assert.match(option(args, '-filter_complex')!, /\[0:a:0\].*apad,atrim=duration=2.5\[a\]/);
+  assert.equal(args.at(-1), '/render/clip-0.mkv');
+});
+
+test('silent sources have a real stereo silence track, no optional-audio filter references', () => {
+  const args = buildClipCommand({ inputPath: 'input', outputPath: 'out.mkv',
+    segment: segment(), settings: settings(), frames: 750, hasAudio: false });
+  assert.equal(args.filter(a => a === '-i').length, 2);
+  assert.ok(args.includes('anullsrc=channel_layout=stereo:sample_rate=48000'));
+  assert.match(option(args, '-filter_complex')!, /\[1:a:0\]aresample=48000/);
+  assert.doesNotMatch(option(args, '-filter_complex')!, /\[0:a/);
+});
+
+test('concat manifest has only safe internal names in cut order', () => {
+  assert.equal(buildConcatManifest(3), "file 'clip-0.mkv'\nfile 'clip-1.mkv'\nfile 'clip-2.mkv'\n");
+  for (const count of [0, -1, 1.5, 121, NaN]) assert.throws(() => buildConcatManifest(count));
+  assert.equal(buildConcatManifest(2, [0.4, 13 / 30]),
+    "file 'clip-0.mkv'\nduration 0.4\nfile 'clip-1.mkv'\nduration 0.43333333\n");
+  assert.throws(() => buildConcatManifest(2, [1]));
+  assert.throws(() => buildConcatManifest(1, [NaN]));
+});
+
+test('one music input spans all cuts with trim, volume, short edge fades and no looping', () => {
+  const args = buildFinalCommand({ listPath: '/render/cuts.txt', outputPath: 'final.mp4',
+    musicPath: '/render/input/input', settings: settings({ musicStart: 12.25, musicVolume: 0.75, gameVolume: 0.15 }), duration: 25 });
+  const filter = option(args, '-filter_complex')!;
+  assert.equal(args.filter(a => a === '-i').length, 2);
+  assert.equal(option(args, '-ss'), '12.25');
+  assert.match(filter, /\[0:a:0\]volume=0.15/);
+  assert.match(filter, /\[1:a:0\].*apad,atrim=duration=25,volume=0.75/);
+  assert.match(filter, /afade=t=in:st=0:d=0.18/);
+  assert.match(filter, /afade=t=out:st=24.75:d=0.25/);
+  assert.match(filter, /amix=inputs=2:duration=first:dropout_transition=0:normalize=0/);
+  assert.match(filter, /alimiter=/);
+  assert.equal(option(args, '-c:v'), 'copy');
+  assert.equal(option(args, '-c:a'), 'aac');
+  assert.equal(option(args, '-b:a'), '192k');
+  assert.equal(option(args, '-ar'), '48000');
+  assert.equal(option(args, '-movflags'), '+faststart');
+  assert.equal(option(args, '-safe'), '1');
+  assert.ok(!args.includes('-stream_loop'));
+  assert.doesNotMatch(filter, /xfade|acrossfade|whoosh/);
+});
+
+test('hard thirty-second ceiling applies to final mux, audio trim and music fade', () => {
+  const args = buildFinalCommand({ listPath: 'cuts.txt', outputPath: 'final.mp4', musicPath: 'music',
+    settings: settings({ duration: 30 }), duration: 30.02 });
+  const filter = option(args, '-filter_complex')!;
+  const limits = args.flatMap((arg, i) => arg === '-t' ? [args[i + 1]] : []);
+  assert.deepEqual(limits, ['30', '30']);
+  assert.match(filter, /atrim=duration=30,/);
+  assert.match(filter, /afade=t=out:st=29.75:d=0.25/);
+  assert.equal(option(args, '-use_editlist'), '1');
+  const plan = validateExportRequest(request({ settings: settings({ duration: 30 }),
+    segments: [segment({ id: 'a', duration: 15.00025 }), segment({ id: 'b', start: 40, duration: 15.00025 })] }));
+  assert.ok(plan.duration <= 30);
+});
+
+test('no music and muted gameplay still encode a silent AAC track', () => {
+  const args = buildFinalCommand({ listPath: 'cuts.txt', outputPath: 'final.mp4', musicPath: null,
+    settings: settings({ gameVolume: 0 }), duration: 20 });
+  const filter = option(args, '-filter_complex')!;
+  assert.equal(args.filter(a => a === '-i').length, 1);
+  assert.match(filter, /\[0:a:0\]volume=0,atrim=duration=20/);
+  assert.match(filter, /\[game\]anull\[a\]/);
+  assert.doesNotMatch(filter, /\[1:a|amix|afade/);
+  assert.equal(option(args, '-c:a'), 'aac');
+});
+
+test('another sound for a finished video copies the picture and takes nothing of the old sound', () => {
+  const args = buildSoundCommand({ videoPath: '/sound/video', soundPath: '/sound/sound', outputPath: '/resound.mp4', duration: 18.5 });
+  assert.equal(option(args, '-c:v'), 'copy');
+  assert.deepEqual(args.filter((_, i) => args[i - 1] === '-map'), ['0:v:0', '1:a:0']);
+  assert.deepEqual(args.filter((_, i) => args[i - 1] === '-i'), ['/sound/video', '/sound/sound']);
+  // The mix is finished: it only gets its exact length, no limiter and no other volume.
+  assert.equal(option(args, '-af'), 'aresample=48000,apad,atrim=duration=18.5');
+  assert.equal(option(args, '-t'), '18.5');
+  assert.equal(option(args, '-b:a'), '256k');
+  assert.equal(args[args.length - 1], '/resound.mp4');
+  assert.throws(() => buildSoundCommand({ videoPath: 'a', soundPath: 'b', outputPath: 'c', duration: NaN }));
+});

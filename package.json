@@ -1,0 +1,36 @@
+{
+  "name": "hitori-cut",
+  "version": "2.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5178",
+    "build": "tsc --noEmit && vite build && node scripts/prune-retired-audio.mjs && node scripts/build-offline.mjs",
+    "preview": "vite preview --host 127.0.0.1 --port 5178",
+    "test": "tsx --test tests/*.test.ts",
+    "postinstall": "node scripts/vendor-ffmpeg.mjs && node scripts/vendor-native.mjs",
+    "predev": "node scripts/vendor-asr.mjs && node scripts/vendor-voice.mjs && node scripts/vendor-hero.mjs",
+    "prebuild": "node scripts/vendor-asr.mjs && node scripts/vendor-voice.mjs && node scripts/vendor-hero.mjs"
+  },
+  "dependencies": {
+    "@audio/neural-separate": "0.7.1",
+    "@ffmpeg/core": "0.12.10",
+    "@ffmpeg/ffmpeg": "0.12.15",
+    "fourier-transform": "2.8.0",
+    "mediabunny": "1.66.5",
+    "onnxruntime-web": "1.31.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "fake-indexeddb": "6.2.8",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  },
+  "overrides": {
+    "esbuild": "0.28.2"
+  }
+}

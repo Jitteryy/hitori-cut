@@ -1,0 +1,35 @@
+[Unit]
+Description=HITORI CUT media import HTTPS endpoint
+After=network-online.target hitori-media.service
+Wants=network-online.target hitori-media.service
+
+[Service]
+Type=notify
+User=hitori-media-proxy
+Group=hitori-media-proxy
+WorkingDirectory=/var/lib/hitori-media-proxy
+Environment=HOME=/var/lib/hitori-media-proxy XDG_DATA_HOME=/var/lib/hitori-media-proxy/data XDG_CONFIG_HOME=/var/lib/hitori-media-proxy/config
+ExecStart=/usr/local/lib/hitori-ai/caddy run --config /etc/hitori-media/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=2048
+MemoryMax=128M
+CPUQuota=20%
+TasksMax=48
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/hitori-media-proxy
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

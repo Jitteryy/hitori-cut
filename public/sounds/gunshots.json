@@ -1,0 +1,536 @@
+{
+ "format": "hitori-cut-gunshots",
+ "version": 1,
+ "file": "gunshots.ogg",
+ "bytes": 203557,
+ "sha256": "a9fda3604783579b5c0e8eedda49bb5f50c600d65d98e0eafa9be12ab7566885",
+ "sampleRate": 48000,
+ "channels": 1,
+ "samples": 873600,
+ "licence": "CC0 1.0: every source is CC0, the layering and the low thump are own work and are given away under CC0 as well",
+ "play": {
+  "neverRepeatWithin": 3,
+  "gainJitterDb": 0.8,
+  "rateJitter": 0.012,
+  "firstShotDb": 0.8,
+  "tailWhenNextShotComesDb": -9,
+  "tailFallSeconds": 0.014
+ },
+ "classes": {
+  "mk14": {
+   "weapons": "marksman rifle, loud (Mk14, SLR, Mini14, SKS)",
+   "gainDb": 0,
+   "interval": 0.1,
+   "loudnessDb": -12.8,
+   "shots": [
+    {
+     "start": 4800,
+     "length": 20160,
+     "peak": 0.802,
+     "crack": "M_21P ch1 @1.0338s",
+     "body": "fs402791 ch0 @25.6256s"
+    },
+    {
+     "start": 29760,
+     "length": 20160,
+     "peak": 0.86,
+     "crack": "W_29P ch0 @0.5789s",
+     "body": "fs402791 ch1 @12.2331s"
+    },
+    {
+     "start": 54720,
+     "length": 20160,
+     "peak": 0.85,
+     "crack": "B_24P ch1 @6.7311s",
+     "body": "fs402791 ch0 @17.3053s"
+    },
+    {
+     "start": 79680,
+     "length": 20160,
+     "peak": 0.767,
+     "crack": "M_21P ch1 @9.1556s",
+     "body": "fs402791 ch1 @31.8400s"
+    },
+    {
+     "start": 104640,
+     "length": 20160,
+     "peak": 0.804,
+     "crack": "W_29P ch0 @5.6666s",
+     "body": "fs402791 ch1 @52.9250s"
+    },
+    {
+     "start": 129600,
+     "length": 20160,
+     "peak": 0.896,
+     "crack": "E_25P ch1 @0.5239s",
+     "body": "fs660978 ch0 @13.6078s"
+    }
+   ]
+  },
+  "rifle": {
+   "weapons": "automatic rifle, loud (M416, AKM, M762, SCAR-L, ACE32, Groza)",
+   "gainDb": 0,
+   "interval": 0.0867,
+   "loudnessDb": -11.9,
+   "shots": [
+    {
+     "start": 154560,
+     "length": 20160,
+     "peak": 0.792,
+     "crack": "D_32P ch0 @0.7055s",
+     "body": "fs402791 ch0 @12.2334s"
+    },
+    {
+     "start": 179520,
+     "length": 20160,
+     "peak": 0.783,
+     "crack": "C_28P ch1 @3.2574s",
+     "body": "fs660978 ch0 @10.2306s"
+    },
+    {
+     "start": 204480,
+     "length": 20160,
+     "peak": 0.804,
+     "crack": "U_14P ch0 @10.2126s",
+     "body": "fs402791 ch1 @17.3053s"
+    },
+    {
+     "start": 229440,
+     "length": 20160,
+     "peak": 0.874,
+     "crack": "D_32P ch1 @5.6474s",
+     "body": "fs660978 ch0 @20.6366s"
+    },
+    {
+     "start": 254400,
+     "length": 20160,
+     "peak": 0.887,
+     "crack": "C_28P ch1 @0.6112s",
+     "body": "fs402791 ch0 @52.9259s"
+    },
+    {
+     "start": 279360,
+     "length": 20160,
+     "peak": 0.858,
+     "crack": "U_14P ch1 @13.2911s",
+     "body": "fs660978 ch0 @29.7251s"
+    }
+   ]
+  },
+  "silenced": {
+   "weapons": "any rifle with a silencer",
+   "gainDb": 0,
+   "interval": 0.0867,
+   "loudnessDb": -13.7,
+   "shots": [
+    {
+     "start": 304320,
+     "length": 10560,
+     "peak": 0.837,
+     "crack": "T_27P ch1 @0.9506s",
+     "body": "fs867604 ch0 @0.0872s"
+    },
+    {
+     "start": 319680,
+     "length": 10560,
+     "peak": 0.836,
+     "crack": "A_42P ch0 @5.0015s",
+     "body": "fs867604 ch1 @0.0871s"
+    },
+    {
+     "start": 335040,
+     "length": 10560,
+     "peak": 0.89,
+     "crack": "X_39P ch0 @6.4454s",
+     "body": "fs867604 ch0 @0.0872s"
+    },
+    {
+     "start": 350400,
+     "length": 10560,
+     "peak": 0.808,
+     "crack": "T_27P ch1 @4.9680s",
+     "body": "fs867604 ch1 @0.0871s"
+    },
+    {
+     "start": 365760,
+     "length": 10560,
+     "peak": 0.835,
+     "crack": "F_47P ch0 @4.4098s",
+     "body": "fs867604 ch0 @0.0872s"
+    }
+   ]
+  },
+  "smg": {
+   "weapons": "submachine gun (UMP, Vector, UZI, MP5K, P90)",
+   "gainDb": 0,
+   "interval": 0.075,
+   "loudnessDb": -12.2,
+   "shots": [
+    {
+     "start": 381120,
+     "length": 13440,
+     "peak": 0.824,
+     "crack": "G_31P ch0 @0.3115s",
+     "body": "fs201671 ch0 @1.7101s"
+    },
+    {
+     "start": 399360,
+     "length": 13440,
+     "peak": 0.787,
+     "crack": "P_30P ch0 @4.3884s",
+     "body": "fs660978 ch0 @13.6078s"
+    },
+    {
+     "start": 417600,
+     "length": 13440,
+     "peak": 0.895,
+     "crack": "G_31P ch1 @3.5013s",
+     "body": "fs201671 ch0 @1.7130s"
+    },
+    {
+     "start": 435840,
+     "length": 13440,
+     "peak": 0.836,
+     "crack": "P_30P ch1 @11.4213s",
+     "body": "fs660978 ch0 @29.7251s"
+    },
+    {
+     "start": 454080,
+     "length": 13440,
+     "peak": 0.735,
+     "crack": "G_31P ch0 @6.7291s",
+     "body": "fs402791 ch1 @12.2331s"
+    },
+    {
+     "start": 472320,
+     "length": 13440,
+     "peak": 0.856,
+     "crack": "P_30P ch0 @15.0912s",
+     "body": "fs201671 ch0 @1.7114s"
+    }
+   ]
+  },
+  "sniper": {
+   "weapons": "bolt sniper rifle (AWM, M24, Kar98k)",
+   "gainDb": 0,
+   "interval": 1.2,
+   "loudnessDb": -10.3,
+   "shots": [
+    {
+     "start": 490560,
+     "length": 29760,
+     "peak": 0.84,
+     "crack": "W_29P ch1 @0.5773s",
+     "body": "fs402791 ch0 @25.6256s"
+    },
+    {
+     "start": 525120,
+     "length": 29760,
+     "peak": 0.822,
+     "crack": "E_25P ch0 @4.0316s",
+     "body": "fs402791 ch1 @52.9250s"
+    },
+    {
+     "start": 559680,
+     "length": 29760,
+     "peak": 0.807,
+     "crack": "B_24P ch0 @1.3097s",
+     "body": "fs402791 ch1 @40.3880s"
+    },
+    {
+     "start": 594240,
+     "length": 29760,
+     "peak": 0.854,
+     "crack": "M_21P ch1 @5.0198s",
+     "body": "fs402791 ch1 @25.6264s"
+    }
+   ]
+  },
+  "shotgun": {
+   "weapons": "shotgun (DBS, S12K, S686)",
+   "gainDb": 0,
+   "interval": 0.5,
+   "loudnessDb": -9.4,
+   "shots": [
+    {
+     "start": 628800,
+     "length": 24960,
+     "peak": 0.82,
+     "crack": "K_22P ch0 @0.8422s",
+     "body": "fs232954 ch0 @8.5757s"
+    },
+    {
+     "start": 658560,
+     "length": 24960,
+     "peak": 0.841,
+     "crack": "O_21P ch0 @3.4655s",
+     "body": "fs232954 ch1 @12.2874s"
+    },
+    {
+     "start": 688320,
+     "length": 24960,
+     "peak": 0.845,
+     "crack": "H_21P ch0 @0.4643s",
+     "body": "fs232954 ch0 @15.7300s"
+    },
+    {
+     "start": 718080,
+     "length": 24960,
+     "peak": 0.761,
+     "crack": "N_30P ch0 @1.6968s",
+     "body": "fs232954 ch1 @18.7876s"
+    },
+    {
+     "start": 747840,
+     "length": 24960,
+     "peak": 0.849,
+     "crack": "K_22P ch0 @7.4454s",
+     "body": "fs232954 ch0 @21.9008s"
+    }
+   ]
+  },
+  "pistol": {
+   "weapons": "pistol",
+   "gainDb": 0,
+   "interval": 0.2,
+   "loudnessDb": -15.3,
+   "shots": [
+    {
+     "start": 777600,
+     "length": 13440,
+     "peak": 0.868,
+     "crack": "X_39P ch0 @1.4079s",
+     "body": "fs402791 ch0 @12.2334s"
+    },
+    {
+     "start": 795840,
+     "length": 13440,
+     "peak": 0.807,
+     "crack": "A_42P ch0 @0.9415s",
+     "body": "fs402791 ch1 @17.3053s"
+    },
+    {
+     "start": 814080,
+     "length": 13440,
+     "peak": 0.824,
+     "crack": "X_39P ch1 @6.4444s",
+     "body": "fs402791 ch0 @52.9259s"
+    },
+    {
+     "start": 832320,
+     "length": 13440,
+     "peak": 0.901,
+     "crack": "F_47P ch0 @0.3344s",
+     "body": "fs402791 ch1 @12.2331s"
+    },
+    {
+     "start": 850560,
+     "length": 13440,
+     "peak": 0.731,
+     "crack": "A_42P ch1 @5.0021s",
+     "body": "fs402791 ch0 @17.3053s"
+    }
+   ]
+  }
+ },
+ "sources": [
+  {
+   "id": "A_42P",
+   "title": "1911 .45",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/1911/A_42P.wav",
+   "sha256": "8e84438e771c157155a6a1ff47a6a7a7d81b6f39b185d41e426c57337a82254a"
+  },
+  {
+   "id": "B_24P",
+   "title": "Springfield 1917 .30-06",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/1917/B_24P.wav",
+   "sha256": "6e0ec58bc70c39d68afdc7dc9e6d100ef6394eb7f4ab9671385d468b3b14b931"
+  },
+  {
+   "id": "C_28P",
+   "title": "AK-47 7.62x39",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/AK-47/C_28P.wav",
+   "sha256": "e0934c1d79192d2216db62fdf6ab57bf9d5d585267af367a1cfb21f0972a537d"
+  },
+  {
+   "id": "D_32P",
+   "title": "AR-15 5.56x45",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/AR-15/D_32P.wav",
+   "sha256": "acee9d2106b68fe5956225a19d7aedf943d97793817f9bda9d486a2b74b0a812"
+  },
+  {
+   "id": "E_25P",
+   "title": "Arisaka .30-06",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/Arisaka/E_25P.wav",
+   "sha256": "0f0190fb6826fb167b4eb5f1d2df25372b0c220d64633446d9e4ab48c018630d"
+  },
+  {
+   "id": "F_47P",
+   "title": "Bersa .380",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/Bersa/F_47P.wav",
+   "sha256": "f800c86f9a724bd52f6fe844909adbb9ad3c50cac654908ee83bf15d1ad18ce3"
+  },
+  {
+   "id": "G_31P",
+   "title": "Carl Gustav M45 9 mm",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/Carl Gustav M45/G_31P.wav",
+   "sha256": "5982c6c2fa44545b750ba6217ed57797a6a15c02f5c9943ac0e99e5f3ab2b158"
+  },
+  {
+   "id": "H_21P",
+   "title": "Charles Daly, 12 gauge",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/CD/H_21P.wav",
+   "sha256": "29d1565cf449bc0e61e5d4b8090a1212faa3d1060df243bffb3ccc1d21cbc26a"
+  },
+  {
+   "id": "K_22P",
+   "title": "Winchester Model 12, 12 gauge",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/Model 12/K_22P.wav",
+   "sha256": "ea19e9a0be4686054847a58b0a43f6be82fbe65345489f41aa02dbcf166d34d0"
+  },
+  {
+   "id": "M_21P",
+   "title": "Mosin Nagant 7.62x54",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/Mosin Nagant/M_21P.wav",
+   "sha256": "970ed2322ba61579dc8afaefb4f25e6ae791a3acb1e6e23372ea948cfe2a97b3"
+  },
+  {
+   "id": "N_30P",
+   "title": "Mossberg 190, 12 gauge",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/Mossberg/N_30P.wav",
+   "sha256": "b5a28243e16f8cb10adfc5225d96e90f108d24393fcfffcaa6dcf203af03634a"
+  },
+  {
+   "id": "O_21P",
+   "title": "Benelli Nova, 12 gauge",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/Nova/O_21P.wav",
+   "sha256": "5661d0625e4634f19e6e316c13693b80c8e28cd9f716cf9c75c465153ae40815"
+  },
+  {
+   "id": "P_30P",
+   "title": "PPSh 7.62x25",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/PPSh/P_30P.wav",
+   "sha256": "75621034e31c390edc44c963e00d44c995fb62ebcb11bec36ad7a752fafd4346"
+  },
+  {
+   "id": "T_27P",
+   "title": "Savage 10 .300 Blackout",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/Savage 10 .300 Blackout/T_27P.wav",
+   "sha256": "92296c320f7854da29ff28d1687da21a110cb1242bb03e5e1e62f6a4e7f79f3b"
+  },
+  {
+   "id": "U_14P",
+   "title": "SKS 7.62x39",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/SKS/U_14P.wav",
+   "sha256": "ad33d11af79d73ec8b7a527a8aed948a086a0d764cec5a54d2e86887351d6c96"
+  },
+  {
+   "id": "W_29P",
+   "title": "Tikka T3 .30-06",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/Tikka/W_29P.wav",
+   "sha256": "b1ffe3c104391bf8ceb8337aa4d5a2ca47938fb88ccbd051cdd2b2e205d9e72b"
+  },
+  {
+   "id": "X_39P",
+   "title": "Walther PPQ 9 mm",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney (The Free Firearm Sound Library)",
+   "licence": "CC0 1.0",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "file": "Prepared SFX Library.7z: Prepared SFX Library/Walther PPQ/X_39P.wav",
+   "sha256": "d679a3cd87eae2898d984159f83544392932e6b77526045b672e3aaa9c2dda9f"
+  },
+  {
+   "id": "fs201671",
+   "title": "MP5 submachine gun down the street.aif",
+   "author": "Franki-01234",
+   "licence": "CC0 1.0",
+   "page": "https://freesound.org/people/Franki-01234/sounds/201671/",
+   "file": "public preview -hq.ogg",
+   "sha256": "7bde5de7819224154e9aea2a85ec20366adfb6bb69cecb677f96ada7b837516f"
+  },
+  {
+   "id": "fs232954",
+   "title": "shotgun UTS-15 slugshot with pump action.wav",
+   "author": "klangfabrik",
+   "licence": "CC0 1.0",
+   "page": "https://freesound.org/people/klangfabrik/sounds/232954/",
+   "file": "public preview -hq.ogg",
+   "sha256": "d255509b4dbed345bed2adca4e69a968ecea5e9971210708d8afe3a4fd36072a"
+  },
+  {
+   "id": "fs402791",
+   "title": "AK47 and various other gunshots at indoor shooting range",
+   "author": "acidsnowflake",
+   "licence": "CC0 1.0",
+   "page": "https://freesound.org/people/acidsnowflake/sounds/402791/",
+   "file": "public preview -hq.ogg",
+   "sha256": "91e2264c2ca48ce684b78005b73a5800563226efd7e78c5d86ba2554bd365ff1"
+  },
+  {
+   "id": "fs660978",
+   "title": "shooting_1.ogg (rifle outdoors)",
+   "author": "mchrpt",
+   "licence": "CC0 1.0",
+   "page": "https://freesound.org/people/mchrpt/sounds/660978/",
+   "file": "public preview -hq.ogg",
+   "sha256": "a31eee03495e8f2184b406a86cf4821261c1ae7be4a22d669ed0217dadb798ed"
+  },
+  {
+   "id": "fs867604",
+   "title": "9MM suppressor",
+   "author": "Biro2131",
+   "licence": "CC0 1.0",
+   "page": "https://freesound.org/people/Biro2131/sounds/867604/",
+   "file": "public preview -hq.ogg",
+   "sha256": "175ff16e0ff7512a73c8d44edb2a851a38c978d876d7c943f08b8f6329a407a1"
+  }
+ ]
+}

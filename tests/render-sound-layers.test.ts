@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import type { EditSettings, ExportRequest } from '../src/contracts';
+import { buildConcatManifest, buildFinalCommand, validateExportRequest } from '../src/render';
+
+const settings: EditSettings = { keepFullVideo: true, duration: 25, format: 'landscape', fit: 'contain',
+  cropX: .5, resolution: 720, fps: 30, musicStart: 0, gameVolume: .4, musicVolume: .7, bpm: null };
+
+test('extra tracks are bounded, resolved without omission, and never extend the edit', () => {
+  const file = new File(['data'], 'source');
+  const saved = {soundId:'fx', name:'effect', start:300, volume:0};
+  const resolved = {...saved, file};
+  const request: ExportRequest = {settings:{...settings, soundLayers:[saved]}, soundLayers:[resolved], music:null,
+    sources:[{id:'v', file, name:'v', url:'', duration:1, width:100,height:100,candidates:[],analyzed:false,audioAvailable:true}],
+    segments:[{id:'clip',sourceId:'v',start:0,duration:1,score:0,reason:'manual'}]};
+  assert.equal(validateExportRequest(request).duration, 1);
+  assert.throws(() => validateExportRequest({...request, soundLayers:undefined}), /Reconnect/);
+  assert.throws(() => validateExportRequest({...request, soundLayers:[{...resolved, soundId:'wrong'}]}), /Reconnect/);
+  assert.throws(() => validateExportRequest({...request, soundLayers:[{...resolved,file:new File([], 'empty')}]}), /nonempty/);
+  for (const patch of [{start:NaN}, {start:-1}, {start:301}, {volume:1.01}, {volume:-.01}]) {
+    assert.throws(() => validateExportRequest({...request, settings, soundLayers:[{...resolved, ...patch}]}), /between/);
+  }
+  assert.throws(() => validateExportRequest({...request, settings, soundLayers:Array(4).fill(resolved)}), /three/);
+});
+
+test('bundled WASM: MP4 preserves game and narration under staggered overlapping tones at the requested gains', async () => {
+  const require = createRequire(import.meta.url);
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) });
+    let logs: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => logs.push(message));
+    function run(...args: string[]) {
+      logs = []; ff.reset(); assert.equal(ff.exec(...args), 0, logs.slice(-14).join('\n'));
+    }
+    function tone(hz: number) {
+      const ch = `0.1*sin(2*PI*t*${hz})`;
+      return ['-f', 'lavfi', '-i', `aevalsrc=${ch}|${ch}:s=48000`];
+    }
+    run('-f', 'lavfi', '-i', 'color=s=128x72:r=30', ...tone(200), '-t', '1', '-c:v', 'libx264', '-c:a', 'pcm_s16le', 'clip-0.mkv');
+    for (const hz of [500, 800, 1200]) run(...tone(hz), '-t', '2', `${hz}.wav`);
+    ff.FS.writeFile('cuts.txt', buildConcatManifest(1, [1]));
+    run(...buildFinalCommand({ listPath: 'cuts.txt', musicPath: '500.wav', outputPath: 'out.mp4', duration: 1, settings,
+      soundLayers: [{path:'800.wav',start:.25,volume:.25}, {path:'1200.wav',start:.5,volume:.6}] }));
+    run('-i','out.mp4','-map','0:a:0','-af','pan=mono|c0=c0','-f','f32le','left.pcm');
+    const bytes: Uint8Array = ff.FS.readFile('left.pcm');
+    const samples = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+    assert.ok(samples.length >= 48000 && samples.length < 49024, 'no extension for either extra track');
+    for (const start of [.1, .35, .65, .89]) {
+      for (const [hz, amp] of [[200,.04],[500,.07],[800,start > .25 ? .025 : 0],[1200,start > .5 ? .06 : 0]]) {
+        let x=0, y=0;
+        for (let i=0; i<4800; ++i) {
+          const v=samples[Math.round(start*48000)+i], angle=2*Math.PI*i*hz/48000;
+          x+=v*Math.sin(angle); y+=v*Math.cos(angle);
+        }
+        const actual=Math.hypot(x,y)/2400;
+        assert.ok(Math.abs(actual-amp)<.004, `at ${start}s, ${hz}Hz amplitude ${actual} vs ${amp}`);
+      }
+    }
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'self', old); else Reflect.deleteProperty(globalThis, 'self');
+  }
+});

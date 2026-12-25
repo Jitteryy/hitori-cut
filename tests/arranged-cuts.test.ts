@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {continuousFootage,removeClip,splitClip,trimClip,trimLimits} from '../src/clip-edit';
+import type {Segment} from '../src/contracts';
+import {joinSources,reorderSources} from '../src/edit-history';
+import {validateEditedVideo} from '../src/full-video';
+import {introTitleStrip} from '../src/intro-title';
+import {subtitlePoseAt,subtitleStrip} from '../src/subtitles';
+
+const piece=(id:string,sourceId:string,start:number,duration:number,extra:Partial<Segment>={}):Segment=>({id,sourceId,start,duration,score:1,reason:'motion',...extra});
+const sources=[{id:'a',duration:60,width:1280,height:720},{id:'b',duration:30,width:1280,height:720}];
+/** An automatic edit: the best moment first, recordings alternate. */
+const arranged=[piece('1','a',40,3,{punch:{at:41,scale:1.07}}),piece('2','b',5,2),piece('3','a',10,4),piece('4','b',20,3)];
+
+test('pieces may stand in any order, but no footage is shown twice',()=>{
+  assert.equal(validateEditedVideo(sources,arranged),null);
+  assert.match(validateEditedVideo(sources,[...arranged,piece('5','a',12,3)])!,/не должны пересекаться/);
+  assert.match(validateEditedVideo(sources,[...arranged,piece('5','c',1,3)])!,/нет в проекте/);
+});
+test('an edge moves freely until it meets footage of the same recording used elsewhere',()=>{
+  // Positions on the track: piece 3 plays from 5 to 9 and shows 10-14 of the recording, piece 1 shows 40-43.
+  const middle=trimLimits(sources,arranged,'3'),first=trimLimits(sources,arranged,'1');
+  assert.deepEqual([middle.left,middle.right],[5-10,9+(40-14)]);
+  assert.deepEqual([first.left,first.right],[0-(40-14),3+(60-43)]);
+  const longer=trimClip(sources,arranged,'3','right',12);
+  assert.throws(()=>trimClip(sources,arranged,'3','right',36));
+  assert.ok(longer.segments.every((s,i)=>s.sourceId===arranged[i].sourceId));assert.equal(validateEditedVideo(sources,longer.segments),null);
+});
+test('splitting or deleting an arranged piece keeps the order, the push and the rest',()=>{
+  const split=splitClip(sources,arranged,1.5);
+  assert.deepEqual(split.segments.map(s=>s.sourceId),['a','a','b','a','b']);
+  assert.ok(split.segments.slice(0,2).every(s=>s.punch?.at===41));
+  assert.deepEqual(continuousFootage(split.segments).map(s=>[s.start,s.duration]),arranged.map(s=>[s.start,s.duration]));
+  assert.deepEqual(removeClip(sources,arranged,'2').segments.map(s=>s.id),['1','3','4']);
+});
+test('touching pieces with a different push are not merged',()=>{
+  const pieces=[piece('1','a',10,2),piece('2','a',12,2,{punch:{at:12.5,scale:1.07}})];
+  assert.equal(continuousFootage(pieces).length,2);
+  assert.equal(continuousFootage([pieces[0],{...pieces[1],punch:undefined}]).length,1);
+});
+test('adding or removing a recording does not shuffle an arranged edit',()=>{
+  const [a,b]=sources,c={...a,id:'c'},fresh=(s:{id:string})=>[piece('new-'+s.id,s.id,0,5)];
+  assert.deepEqual(joinSources([a,b],[a,b,c],arranged,fresh).map(s=>s.id),['1','2','3','4','new-c']);
+  assert.deepEqual(joinSources([a,b],[a],arranged,fresh).map(s=>s.id),['1','3']);
+  // Whole recordings one after another still follow the order of the list.
+  const plain=[piece('a','a',0,60),piece('b','b',0,30)];
+  assert.deepEqual(joinSources([a,b],[b,a,c],plain,fresh).map(s=>s.id),['b','a','new-c']);
+  assert.deepEqual(reorderSources([a,b],arranged,0,1)?.segments.map(s=>s.id),['1','2','3','4']);
+  assert.deepEqual(reorderSources([a,b],plain,0,1)?.segments.map(s=>s.id),['b','a']);
+});
+test('a settling caption grows a little, comes to rest and keeps its colour; the old look is untouched',()=>{
+  const words=[{start:1,end:1.5,text:'раз',accent:true as const},{start:1.5,end:2,text:'два'}],style={y:.75};
+  const poses=Array.from({length:30},(_,i)=>subtitlePoseAt(words,1+i/60,style));
+  assert.equal(poses[0].phase,1);assert.equal(poses[29].phase,0);assert.ok(poses.every(p=>p.settle&&p.accent&&p.text==='раз'));
+  assert.equal(poses.findIndex(p=>p.phase===0),9,'at rest after .15 s');
+  assert.equal(subtitlePoseAt(words,1.6).settle,undefined);assert.equal(subtitlePoseAt(words,1.6).accent,undefined);
+});
+test('raised captions and titles stay inside the picture',()=>{
+  for(const y of [.3,.63,.75,.89]){const s=subtitleStrip(1080,1920,{y});assert.ok(s.y>=0&&s.y+s.height<=1920,`${y}`);}
+  for(const y of [.1,.27,.5,.9]){const s=introTitleStrip(1920,y);assert.ok(s.y>=0&&s.y+s.height<=1920&&s.y%2===0&&s.height%2===0,`${y}`);}
+});

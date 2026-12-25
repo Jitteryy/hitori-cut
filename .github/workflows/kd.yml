@@ -1,0 +1,42 @@
+# Reads the kill lines of the public clips once more for a check by eye: S/kd-work/job/send.sh pushes this file with the code to a branch kd-<time>.
+# The repository is public: the log says only how far it is, what was seen leaves encrypted.
+name: kill lines
+on:
+  push:
+    branches: ['kd-*']
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        k: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: sudo apt-get install -y -qq ffmpeg > /dev/null; pip install -q numpy opencv-python-headless
+      - run: git fetch -q --depth 1 origin refs/heads/metro-index && git show FETCH_HEAD:library.json > library.json && sed -i 's/^    frame, crop,$/    frame, crop, samples,/' src/auto/observe.ts && grep -c 'crop, samples' src/auto/observe.ts
+      - run: node --import tsx kd/look.ts ${{ matrix.k }} 6 /tmp/out && python kd/sheets.py /tmp/out && ls /tmp/out | wc -l
+        env:
+          ONLY: ''
+      - name: Encrypt
+        if: always()
+        env:
+          TRIAL_KEY: ${{ secrets.TRIAL_KEY }}
+        run: test -n "$TRIAL_KEY" && tar -cf - -C /tmp/out . | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:TRIAL_KEY -out /tmp/lines-${{ matrix.k }}.enc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lines-${{ matrix.k }}
+          path: /tmp/lines-${{ matrix.k }}.enc
+          retention-days: 1
+          compression-level: 0

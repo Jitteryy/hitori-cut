@@ -1,0 +1,19 @@
+# Local Russian speech recognition
+
+Weights: [`istupakov/gigaam-v3-onnx`, pinned revision `322c3b29492673eb7d0b434bfa9dfb8653e34d02`](https://huggingface.co/istupakov/gigaam-v3-onnx/tree/322c3b29492673eb7d0b434bfa9dfb8653e34d02), unmodified `v3_ctc.int8.onnx` (224,721,181 bytes). SHA-256: `ceb61454e2e1a2dec5872cbac1de0fe0a4271d1148f6b26b5bda53ff30a12acd`. This is the plain Russian character CTC model, not the E2E or RNN-T variant. The preprocessing and label definitions follow `v3_ctc.yaml` and `v3_vocab.txt` at that revision. Timestamps are estimates from CTC emissions, not forced alignments. No training or fine-tuning by this project.
+
+Upstream: [GigaAM-v3 model card](https://huggingface.co/ai-sage/GigaAM-v3/tree/ec1dc1f01d0d627ab2c0d3acc1e235702300d95e) (MIT); [GigaAM code](https://github.com/salute-developers/GigaAM). Upstream and export license notices are `GIGAAM-LICENSE.txt` and `ONNX-EXPORT-LICENSE.txt` in this directory. Inference uses the pinned npm distribution `onnxruntime-web@1.31.1`, `ort.wasm.min.mjs` and its WASM backend, with notices under `licenses/audio-onnxruntime-*` at the application root.
+
+`npm run build` and `npm run dev` invoke `scripts/vendor-asr.mjs`. Only build machines contact Hugging Face. To build without downloading, supply the original file via `GIGAAM_ONNX_FILE` or retain the previously verified generated parts. The script verifies SHA-256 and splits at 20 MiB without modifying the model bytes. `src/gigaam-assets.json` pins all part digests. The browser fetches only immutable, same-origin assets and verifies each weight part before inference. Offline packages include the same bytes and runtime. No audio or transcript is uploaded.
+
+# Local Russian narrator (YouTube mode)
+
+Weights: [`egnch/tiny-voca-ru`, pinned revision `406538817cc365e55b6571c12b81ca74e4cb878c`](https://huggingface.co/egnch/tiny-voca-ru/tree/406538817cc365e55b6571c12b81ca74e4cb878c), unmodified `onnx/model.onnx` (21,398,935 bytes, Apache-2.0), built-in synthetic voice `M`; no reference recording is used. Stress dictionary and stress network: `stress.txt.gz` (served as `stress.bin`, same bytes) and `accent.onnx` from [`yilbegan/tiny-voca-ru` at `ce5da767253437bc7dba4c1bf1d6cfc11091b865`](https://github.com/yilbegan/tiny-voca-ru/tree/ce5da767253437bc7dba4c1bf1d6cfc11091b865), derived from RUAccent (MIT). `src/youtube/speech-text.ts` is a TypeScript port of its text front end 0.2.3 (Apache-2.0, changed: numbers and Latin words are read by our own `speech-words.ts`). Notices: `licenses/tiny-voca-ru-Apache-2.0.txt`, `licenses/tiny-voca-ru-NOTICE.txt`, `licenses/ruaccent-MIT.txt` at the application root.
+
+`npm run build` and `npm run dev` invoke `scripts/vendor-voice.mjs`; only build machines contact Hugging Face and GitHub. To build without downloading, put `model.onnx`, `stress.txt.gz` and `accent.onnx` into a folder and name it in `VOICE_FILES`, or keep the verified files. `src/youtube/voice-assets.json` pins sizes and SHA-256. The browser loads them from the same origin, only when a narrated video is ordered. The phrases never leave the device.
+
+# Local cut-out of the player (YouTube cover)
+
+Weights: `u2netp.onnx` (4,574,861 bytes, Apache-2.0, SHA-256 `309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8`), unmodified from [rembg release `v0.0.0`](https://github.com/danielgatis/rembg/releases/tag/v0.0.0); the model is [U2-Net](https://github.com/xuebinqin/U-2-Net) by Xuebin Qin. License: `../licenses/u2net-Apache-2.0.txt`.
+
+`npm run build` and `npm run dev` invoke `scripts/vendor-hero.mjs`; only build machines contact GitHub. To build without downloading, name the file in `HERO_ONNX_FILE`, or keep the verified one. `src/youtube/hero-assets.json` pins size and SHA-256, and the browser checks the hash once more. It is loaded from the same origin, only when a cover is made; without it the covers are made without a cut-out player.

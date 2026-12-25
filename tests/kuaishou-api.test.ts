@@ -249,6 +249,18 @@ test('the automatic download survives a slow connection and gives up on a silent
     await assert.rejects(downloadClip(clip,stop.signal,()=>{},5000),{name:'AbortError'});
   }finally{globalThis.fetch=original;}
 });
+test('a long file may take more than five minutes as long as it keeps coming',async context=>{
+  const original=globalThis.fetch,timeout=AbortSignal.timeout,bytes=new Uint8Array(await new Response(transferFixture().data).arrayBuffer());
+  // The clock of the limits runs 2500 times faster: five minutes are 120 ms, and the file needs twice as long.
+  context.mock.method(AbortSignal,'timeout',(ms:number)=>timeout.call(AbortSignal,ms/2500));
+  try{
+    globalThis.fetch=async(_input,init)=>new Response(new ReadableStream({async start(stream){
+      init?.signal?.addEventListener('abort',()=>{try{stream.error(init.signal!.reason);}catch{/* already read to the end */}},{once:true});
+      try{for(let i=0;i<bytes.length;i+=4){await new Promise(resolve=>setTimeout(resolve,40));stream.enqueue(bytes.slice(i,i+4));}stream.close();}catch{/* stopped */}
+    }}),{headers:{'Content-Length':String(bytes.length)}});
+    assert.equal((await downloadClip(clip,new AbortController().signal,()=>{})).size,bytes.length);
+  }finally{globalThis.fetch=original;}
+});
 test('a damaged or missing public copy is reported instead of being imported',async()=>{
   const original=globalThis.fetch,restore=fakeVideoElement(21);
   try{

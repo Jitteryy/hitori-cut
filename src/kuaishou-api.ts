@@ -210,12 +210,13 @@ const clipFileName=(url:string)=>`kuaishou-${/3x[a-z0-9]{13}/.exec(url)?.[0]??Da
 /**
  * The automatic edit takes the public file only: when it fails, the next clip is a better use of time than the importer's queue.
  * A slow connection may take its time while the file keeps coming; one that stands still for `quiet` ms is dropped.
+ * An hour is enough for the largest file at 70 KB a second, so a trickle cannot hold the whole night.
  */
 export function downloadClip(item:{url:string;preview:string},signal:AbortSignal,report:(message:string,progress?:number)=>void,quiet=15_000):Promise<File>{
   const still=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
   const wait=()=>{clearTimeout(timer);timer=setTimeout(()=>still.abort(new Error('Ролик перестал скачиваться.')),quiet);};
   wait();
-  return downloadPreview(item.preview,clipFileName(item.url),AbortSignal.any([signal,still.signal,AbortSignal.timeout(300_000)]),(message,progress)=>{wait();report(message,progress);}).finally(()=>clearTimeout(timer));
+  return downloadPreview(item.preview,clipFileName(item.url),AbortSignal.any([signal,still.signal,AbortSignal.timeout(3_600_000)]),(message,progress)=>{wait();report(message,progress);}).finally(()=>clearTimeout(timer));
 }
 const HEAD_START=20_000;
 /**

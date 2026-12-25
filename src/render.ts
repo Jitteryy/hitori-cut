@@ -436,15 +436,27 @@ async function loadEncoder(job: Job): Promise<FFmpeg> {
   const ff = new FFmpeg();
   encoder = ff;
   const asset = (path: string) => new URL(`${import.meta.env.BASE_URL}ffmpeg/${path}`, location.origin).href;
+  // A worker whose file is missing never answers, so the files are asked for first and the start has a limit.
+  let limit: ReturnType<typeof setTimeout> | undefined;
   try {
-    await ff.load({
+    for (const path of ['ffmpeg/worker.js', 'core/ffmpeg-core.js']) {
+      const answer = await fetch(asset(path));
+      if (!answer.ok || /text\/html/i.test(answer.headers.get('content-type') ?? '')) throw new Error(`${path}: ${answer.status}`);
+      await answer.arrayBuffer();
+    }
+    checkJob(job);
+    await Promise.race([ff.load({
       classWorkerURL: asset('ffmpeg/worker.js'),
       coreURL: asset('core/ffmpeg-core.js'),
       wasmURL: asset('core/ffmpeg-core.wasm'),
-    });
+    }), new Promise<never>((_, reject) => { limit = setTimeout(() => reject(new Error('no answer in 3 minutes')), 180_000); })]);
   } catch (error) {
+    if (encoder === ff) encoder = null;
+    try { ff.terminate(); } catch { /* it never started */ }
     checkJob(job);
     throw new Error(`Could not load the local video encoder. Check that ffmpeg assets are cached/available. ${String(error)}`);
+  } finally {
+    clearTimeout(limit);
   }
   checkJob(job);
   return ff;

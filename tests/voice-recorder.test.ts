@@ -96,6 +96,24 @@ test('oversize chunks auto-finish at exactly 60s; no indefinite PCM growth',asyn
   assert.equal(f.calls.close,1);assert.ok(f.calls.stop>=1);
 });
 
+test('what was said before the microphone broke off is handed out once and marked as cut short',async()=>{
+  const lost=fixture();await lost.capture.start();
+  lost.emit({type:'chunk',samples:new Float32Array(96000)});lost.track.onended?.();
+  assert.equal(lost.errors.length,0);assert.equal(lost.recordings.length,0,'the last block is still on its way');
+  lost.emit({type:'chunk',samples:new Float32Array(48000)});lost.emit({type:'done'});lost.emit({type:'done'});
+  assert.equal(lost.recordings.length,1);assert.equal(lost.recordings[0].duration,3);assert.equal(lost.recordings[0].cut,true);
+  assert.equal(lost.recordings[0].wav.byteLength,44+48000*3*2);assert.equal(lost.calls.close,1);assert.equal(lost.errors.length,0);
+  const damaged=fixture();await damaged.capture.start();
+  damaged.emit({type:'chunk',samples:new Float32Array(48000)});damaged.emit({type:'chunk',samples:Float32Array.of(NaN)});damaged.emit({type:'done'});
+  assert.equal(damaged.recordings[0]?.duration,1,'one damaged block does not cost the blocks before it');assert.equal(damaged.errors.length,0);
+  const broken=fixture();await broken.capture.start();
+  broken.emit({type:'chunk',samples:new Float32Array(48000)});(broken.node.onprocessorerror as unknown as ()=>void)();broken.emit({type:'done'});
+  assert.equal(broken.recordings[0]?.cut,true);assert.equal(broken.errors.length,0);
+  const stopped=fixture();await stopped.capture.start();
+  stopped.emit({type:'chunk',samples:new Float32Array(48000)});stopped.capture.stop();stopped.emit({type:'done'});
+  assert.equal(stopped.recordings[0].cut,undefined,'a stop by hand is no break');
+});
+
 test('permission errors, empty recordings, invalid chunks and microphone loss clean up',async()=>{
   const denied=fixture({permission:Promise.reject(Object.assign(new Error('denied'),{name:'NotAllowedError'}))});
   await denied.capture.start();assert.match(denied.errors[0].message,/Разреши/);assert.equal(denied.calls.close,1);

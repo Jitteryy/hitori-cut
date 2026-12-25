@@ -300,8 +300,8 @@ test('a cut undone while a recording was away can be redone when it is back', ()
   history.returning('b', [piece('b', 0, 12)]);history.move(montage(whole, both), on(2));
   assert.equal(seen(history.redo()), 'a:0+9 b:0+12');assert.equal(history.redo(), null);
   // Volumes that came together with a recording are a step of their own, before the undone cut.
-  history.undo();history.move(montage([...whole, piece('c', 0, 8)], ['a', 'b', 'c'], { gameVolume: 1 }), on(3));
-  assert.equal(history.undo()!.settings.gameVolume, DEFAULT_SETTINGS.gameVolume);assert.equal(history.redo()!.settings.gameVolume, 1);
+  history.undo();history.move(montage([...whole, piece('c', 0, 8)], ['a', 'b', 'c'], { gameVolume: .5 }), on(3));
+  assert.equal(history.undo()!.settings.gameVolume, DEFAULT_SETTINGS.gameVolume);assert.equal(history.redo()!.settings.gameVolume, .5);
   assert.equal(seen(history.redo()), 'a:0+9 b:0+12 c:0+8');
 });
 
@@ -362,7 +362,7 @@ test('one drag of a slider is one undo step and never pushes earlier cuts out of
   assert.deepEqual(history.undo(), snapshot(1)); // before the drag, not somewhere in it
   assert.equal(history.redo()!.settings.gameVolume, .9);
   history.undo();
-  volume(.4, 4); volume(.2, 4); // there and back leaves no step that does nothing
+  volume(.4, 4); volume(DEFAULT_SETTINGS.gameVolume, 4); // there and back leaves no step that does nothing
   assert.deepEqual(history.undo(), snapshot());
   assert.equal(history.canUndo(), false);
 });

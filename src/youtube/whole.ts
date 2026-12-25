@@ -287,9 +287,9 @@ export function outlineWhole(material: readonly Material[], options: StoryOption
   if (long) throw new StoryProblem(`Запись «${long.name}» длиннее ${LIMITS.recordingSeconds / 60} минут. Обрежь её или раздели на части.`);
   const film = filmOf(material), many = film.parts.length > 1;
   if (film.seconds < LIMITS.minimum) throw new StoryProblem(`${material.length > 1 ? 'В записях' : `В записи «${material[0].name}»`} меньше ${LIMITS.minimum} секунд игры. Возьми запись целой катки.`);
-  const teller = createBragger(seed, options.whole?.before, many, options.whole?.voice), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
+  const teller = createBragger(seed, options.whole.before, many, options.whole.voice), says = options.narrator ? write(film, teller, options) : [], placed = new Set(settle(says, film, teller.long).map(p => p.say.id)), kept = says.filter(s => placed.has(s.id));
   return {
-    title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length }, seed, options.whole?.titles), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
+    title: filmTitle({ kills: film.kills.length, seconds: film.seconds, recordings: film.parts.length }, seed, options.whole.titles), lines: kept.map(({ id, spoken, shown, style }) => ({ id, spoken, shown, style })), beats: [{ whole: true, says: kept } satisfies Plan],
     facts: { eliminations: film.kills.length, knocks: film.knocks, recordings: film.parts.length, seconds: film.seconds },
   };
 }
@@ -305,7 +305,7 @@ export function layOutWhole(outline: Outline, material: readonly Material[], spo
   const narration: Narration[] = placed.map(({ say: { id, spoken, shown, style }, at, seconds }) => ({ id, spoken, shown, style, at: round(at), seconds }));
   const partOf = (time: number) => film.parts.reduce((a, b) => b.offset <= time + 1e-6 ? b : a);
   const shots = film.pieces.flatMap(({ from, to, speed }) => {
-    const pieces = speed > 1 && options.whole?.recorded ? Math.max(1, Math.round((to - from) / STEP)) : 1, edge = (i: number) => i === pieces ? to : from + (to - from) * i / pieces, { material: { id }, offset } = partOf(from);
+    const pieces = speed > 1 && options.whole.recorded ? Math.max(1, Math.round((to - from) / STEP)) : 1, edge = (i: number) => i === pieces ? to : from + (to - from) * i / pieces, { material: { id }, offset } = partOf(from);
     return Array.from({ length: pieces }, (_, i): Omit<Shot, 'id'> => { const own = film.kills.filter(k => k >= edge(i) && k < edge(i + 1)).map(k => k - offset); return { sourceId: id, from: Math.max(0, edge(i) - offset), to: edge(i + 1) - offset, speed, sound: 1, ...(own.length ? { kills: own } : {}) }; });
   }).map((shot, i): Shot => ({ id: `shot-${i + 1}`, ...shot }));
   const { parts } = film, many = parts.length > 1, killsIn = (i: number) => film.kills.filter(k => k >= parts[i].offset && k < (parts[i + 1]?.offset ?? Infinity)).length, cuts = parts.map((p, i) => i ? filmTime(film, p.offset) : 0);

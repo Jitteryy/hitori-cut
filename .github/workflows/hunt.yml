@@ -1,0 +1,68 @@
+# Experiments of the bug hunt. Lives only on hunt-* branches and is never merged.
+name: hunt
+on:
+  push:
+    branches: ['hunt-*']
+permissions:
+  contents: read
+concurrency:
+  group: hunt-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lab:
+    if: ${{ !contains(github.event.head_commit.message, '[full]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24', cache: npm }
+      - run: npm ci --no-audit --no-fund > /dev/null 2>&1
+      - name: Lab
+        run: |
+          set +e
+          bash lab.sh > lab.out 2>&1; code=$?
+          echo '=====LAB'; tail -c 24000 lab.out; echo; echo "=====END exit $code"
+          exit $code
+  test:
+    if: ${{ contains(github.event.head_commit.message, '[full]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix: { part: [0, 1, 2] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24', cache: npm }
+      - run: npm ci --no-audit --no-fund > /dev/null 2>&1
+      - name: Tests
+        run: |
+          set +e
+          npx tsx --test $(ls tests/*.test.ts | awk -v p=${{ matrix.part }} 'NR%3==p') > out.txt 2>&1; code=$?
+          echo '=====LAB'; grep -E '^ℹ (tests|pass|fail|duration_ms) ' out.txt
+          if test $code != 0; then if grep -q 'failing tests' out.txt; then sed -n '/failing tests/,$p' out.txt | head -200; else tail -60 out.txt; fi; fi
+          echo "=====END exit $code"
+          exit $code
+  build:
+    if: ${{ contains(github.event.head_commit.message, '[full]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24', cache: npm }
+      - run: npm ci --no-audit --no-fund > /dev/null 2>&1
+      - uses: actions/cache/restore@v4
+        with: { path: 'public/models/gigaam-*/', key: "gigaam-${{ hashFiles('src/gigaam-assets.json') }}" }
+      - uses: actions/cache/restore@v4
+        with: { path: 'public/models/voice-*/', key: "voice-${{ hashFiles('src/youtube/voice-assets.json') }}" }
+      - name: Types, build and the tests of the server
+        run: |
+          set +e
+          { npm run build && python3 -m unittest discover -s backend -p 'test_*.py'; } > out.txt 2>&1; code=$?
+          echo '=====LAB'; tail -40 out.txt; echo "=====END exit $code"
+          exit $code

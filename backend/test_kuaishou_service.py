@@ -289,6 +289,12 @@ class SafetyTests(unittest.TestCase):
                     client.close()
                     writer.join(timeout=2)
 
+    def test_an_address_with_foreign_letters_fails_alone(self):
+        network = s.Network()
+        self.addCleanup(network.close)
+        with patch.object(s, 'public_addresses', return_value=['93.184.216.34']), self.assertRaises(s.ImportFailure):
+            network.open('https://v1.kwaicdn.com/\u89c6\u9891.mp4', True, time.monotonic() + 5)
+
     def test_redirect_rechecks_dns_even_same_host(self):
         n = s.Network()
         try:
@@ -403,6 +409,18 @@ class ParserTests(unittest.TestCase):
             with self.subTest(primary=empty_primary), self.assertRaises(s.ImportFailure):
                 s.parse_page('<script>' + json.dumps({'photo': empty_primary,
                                                      'recommended': photo('222', 'wrong', 1080)}) + '</script>')
+
+    def test_odd_text_beside_the_video_does_not_stop_the_import(self):
+        def page(caption, head=''):
+            photo = {'photoId': '111', 'caption': caption,
+                     'mainMvUrls': [{'url': 'https://v1.kwaicdn.com/clip.mp4'}]}
+            return head + '<script>' + json.dumps({'photo': photo, 'note': caption}) + '</script>'
+        plain = s.parse_page(page('plain'))[1]
+        # A caption that was cut in the middle of an emoji, and tags whose attributes have no value.
+        for text in (page('[\u73ab\u7470] fight \ud83d'), page('{ \udc4d'),
+                     page('plain', '<meta property="og:title" content><meta name><meta content>')):
+            with self.subTest(text=ascii(text)):
+                self.assertEqual(s.parse_page(text)[1], plain)
 
     def test_multiple_unlinked_primary_photo_identities_fail_closed(self):
         def photo(identity):

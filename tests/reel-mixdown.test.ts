@@ -93,3 +93,8 @@ test('the piece of the song keeps its place, rings out, and a short song goes on
   const short = song(9, 120, 0), shortMap = mapMusic(short, RATE), long = placeMusic(short, RATE, shortMap, chooseStart(shortMap, LENGTH), LENGTH), energy = (a: number) => { let s = 0; for (let i = a * RATE; i < (a + 1) * RATE; i++) s += long[0][i] ** 2; return s; };
   for (let s = 0; s < 17; s++) assert.ok(energy(s) > energy(1) * .4, `silence at ${s}`);
 });
+test('a tune that is as good as silent is no tune, and its hiss is not lifted over the voice', () => {
+  let seed = 1; const hiss = Float32Array.from({ length: 6 * RATE }, () => { seed = seed * 16807 % 2147483647; return (seed / 1073741823.5 - 1) * 2e-4; }), said = speech(6).sound;
+  const quiet = mixdown({ voice: said, shots: null, music: [hiss, hiss.slice()], seconds: 6 }), none = mixdown({ voice: said, shots: null, music: null, seconds: 6 });
+  assert.ok(quiet.mix[0].every((v, i) => Math.abs(v - none.mix[0][i]) < .002), 'the voice alone');
+});

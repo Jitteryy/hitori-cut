@@ -6,8 +6,16 @@ export const DEEPEST = .055, DIMMEST = .8, LIFT = .62;
 const CALM_WHITE = .08;
 /** Below this average a scene counts as dark. */
 const DUSK = .36;
+/** The best channels stand at 142 to 167 of 255, recordings of phones at 85 to 125. The average of a scene goes up to `mean`, but by no more than a third, or it looks washed out. */
+const BRIGHT = { mean: .55, most: 1.35 } as const;
 /** The mild curve, the colour that goes with it, and how much the picture stands out from its own surroundings. */
 export const CURVE = .3, COLOUR = 1.08, LOCAL = { share: .35, most: .05 } as const;
+/** Only on the graphics card. A place whose surroundings are darker than `below` is lifted, `most` being the strongest curve: whoever stands in a tunnel is seen. */
+export const DARK = { below: .27, most: .72 } as const;
+/** The pattern of grass, bark and cloth. */
+export const FINE = { share: .45, most: .06 } as const;
+/** Pale colours get a little more, plants and the sky more than the rest; what is already strong, like the marks of the game, stays. */
+export const RICH = { all: .08, nature: .14 } as const;
 
 export function parseGrade(value: unknown): Grade {
   const raw = value as Partial<Grade> | null, between = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && v >= min && v <= max;
@@ -30,7 +38,7 @@ export function gradeOf(counts: ArrayLike<number>): Grade | undefined {
   if (!total) return undefined;
   const black = Math.min(DEEPEST, Math.max(0, level(counts, total, .01) / 255 - .012)), white = Math.min(1, Math.max(DIMMEST, level(counts, total, .99) / 255 + .01, level(counts, total, .9) / 255 + CALM_WHITE));
   const middle = Math.max(.02, (sum / total / 255 - black) / (white - black));
-  return { black: short(black), white: short(white), gamma: middle >= DUSK ? 1 : short(Math.max(LIFT, Math.log(DUSK) / Math.log(middle))) };
+  return { black: short(black), white: short(white), gamma: Math.min(brighter(counts, { black, white }), middle >= DUSK ? 1 : short(Math.max(LIFT, Math.log(DUSK) / Math.log(middle)))) };
 }
 /** Brightness by the weights of HD video, four bytes a point, added to 256 counts. */
 export function countLight(data: Uint8ClampedArray, counts: Uint32Array): void {
@@ -41,6 +49,13 @@ export function countLight(data: Uint8ClampedArray, counts: Uint32Array): void {
 export function graded({ black, white, gamma }: Grade, v: number): number {
   const t = Math.min(1, Math.max(0, (v - black) / (white - black))) ** gamma;
   return t + CURVE * (t * t * (3 - 2 * t) - t);
+}
+/** The weakest curve that brings the average of these points where it should be. */
+export function brighter(counts: ArrayLike<number>, { black, white }: Pick<Grade, 'black' | 'white'>): number {
+  const mean = (of: (v: number) => number) => { let sum = 0, all = 0; for (let i = 0; i < 256; i++) { sum += counts[i] * of(i / 255); all += counts[i]; } return sum / all; }, goal = Math.min(BRIGHT.mean, mean(v => v) * BRIGHT.most);
+  let gamma = 1;
+  while (gamma > LIFT + .001 && mean(v => graded({ black, white, gamma }, v)) < goal) gamma -= .01;
+  return short(gamma);
 }
 /** The same in the words of CSS for a preview, the blurred fill and a browser without the graphics card: the straight line that lies closest to the curve. Black stays black. */
 export function gradeFilter(grade: Grade | undefined): string {

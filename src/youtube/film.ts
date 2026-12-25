@@ -1,6 +1,9 @@
 import type { Input, InputVideoTrack, VideoSample, VideoSampleSink } from 'mediabunny';
+import type { Area } from '../auto/events';
 import { blackBorders, greyOf } from '../auto/borders';
 import type { Guns } from '../auto/sound/reel-sound';
+import { openClarity } from '../clarity';
+import { lookOf, type Seen } from '../look';
 import { chooseEncoder } from '../native-video-quality';
 import { StoryProblem, type RenderFiles, type YouTubeProject } from './contracts';
 import { shotsOf } from './fire';
@@ -9,10 +12,10 @@ import { createEffectPainter } from './effects-paint';
 import { RATE } from './mix';
 import { montageOf } from './montage';
 import { cameraAt, createCamera, framingOf, openPainter, wordsUnder, type Framing } from './paint';
-import { openMixer, SoundReader, type Said } from './sound';
+import { openMixer, SoundReader, type Track, type Said } from './sound';
 import { checkProject, framesOf, goesOn, place, sourceTime, type Place } from './timeline';
 
-export type FilmFiles = { recordings: readonly (readonly [string, File])[]; speech: readonly Said[]; music?: File; fire?: NonNullable<RenderFiles['fire']> & { guns: Guns } };
+export type FilmFiles = { recordings: readonly (readonly [string, File])[]; speech: readonly Said[]; music?: File; more?: readonly File[]; fire?: NonNullable<RenderFiles['fire']> & { guns: Guns } };
 /** Takes the bytes of the file in any order. */
 export type Sink = { write(position: number, data: Uint8Array<ArrayBuffer>): void };
 
@@ -88,15 +91,16 @@ class Reel {
 
 type Footage = { name: string; input: Input; track: InputVideoTrack; sink: VideoSampleSink; sound: SoundReader | null; seconds: number; period: number; width: number; height: number };
 
-/** Looks at some bright moments that will be shown and finds out how to cut this recording to the frame. */
+/** Looks at some bright moments that will be shown and finds out how to cut this recording to the frame and which light it needs. */
 async function measure({ sink, width, height }: Footage, times: readonly number[], project: YouTubeProject, trim: number): Promise<Framing> {
-  const w = Math.min(480, width), h = Math.max(16, Math.round(w * height / width)), ctx = new OffscreenCanvas(w, h).getContext('2d', { alpha: false, willReadFrequently: true })!, looks: Uint8Array[] = [];
+  const w = Math.min(480, width), h = Math.max(16, Math.round(w * height / width)), ctx = new OffscreenCanvas(w, h).getContext('2d', { alpha: false, willReadFrequently: true })!, looks: Uint8Array[] = [], seen: Seen[] = [];
   for await (const sample of sink.samplesAtTimestamps(times)) {
     if (!sample) continue;
     try { sample.draw(ctx, 0, 0, w, h); } finally { sample.close(); }
-    looks.push(greyOf(ctx.getImageData(0, 0, w, h).data));
+    const picture = ctx.getImageData(0, 0, w, h); seen.push(picture); looks.push(greyOf(picture.data));
   }
-  return framingOf(project, { width, height }, blackBorders(looks, w, h), trim);
+  const framing = framingOf(project, { width, height }, blackBorders(looks, w, h), trim), { y, height: tall } = framing.view;
+  return { ...framing, clear: { width, height, look: lookOf(seen, { top: y / height, bottom: (y + tall) / height }) } };
 }
 
 /** Makes the whole MP4 in one go. Runs in a worker; stopping it means ending the worker. */
@@ -135,11 +139,18 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
   const song = await SoundReader.open(songTrack);
   if (songInput && !song) throw new StoryProblem('Музыка не открывается. Возьми другой файл, лучше всего MP3 или M4A.');
   const game = files.fire ? { shots: shotsOf(places, fps, files.fire.seen, leads, files.fire.loud).shots, guns: files.fire.guns } : new Map([...footage].map(([id, f]) => [id, f.sound]));
+  // A second tune that does not open is no reason to stop: the film has the first one.
+  const others: Track[] = [], otherInputs: Input[] = [];
+  if (song) for (const file of files.more ?? []) try {
+    const input = open(file), track = (otherInputs.push(input), await input.getPrimaryAudioTrack()), reader = await SoundReader.open(track);
+    if (reader) others.push({ reader, seconds: await input.computeDuration([track!]) });
+  } catch (error) { console.warn('Музыка:', error); }
   const mixer = await openMixer(project, places, game, files.speech, song, songTrack ? await songInput!.computeDuration([songTrack]) : 0,
-    share => tell(.01 + (HEARD - .01) * share, 'Слушаю звук и выравниваю громкость'));
+    share => tell(.01 + (HEARD - .01) * share, 'Слушаю звук и выравниваю громкость'), others);
 
-  const seenAs = new Map([...footage].map(([id, { width: w, height: h }]) => [id, { framing: framings.get(id)!, marks: (project.marks?.[id] ?? []).map(({ left, top, right, bottom }) => ({ left: left * w, right: right * w, top: top * h, bottom: bottom * h })) }]));
-  const painter = await openPainter(project, places, card => wordsUnder(card, places, width, height, seenAs)), camera = createCamera(width, height), canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d', { alpha: false })!;
+  const pixels = (id: string, list: readonly Area[] = []) => { const { width: w, height: h } = footage.get(id)!; return list.map(({ left, top, right, bottom }) => ({ left: left * w, right: right * w, top: top * h, bottom: bottom * h })); };
+  const seenAs = new Map([...footage.keys()].map(id => [id, { framing: framings.get(id)!, marks: pixels(id, project.marks?.[id]) }])), covers = new Map([...footage.keys()].map(id => [id, pixels(id, project.covers?.[id])]));
+  const painter = await openPainter(project, places, card => wordsUnder(card, places, width, height, seenAs)), camera = createCamera(width, height, openClarity()), canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d', { alpha: false })!;
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   const effects = montageOf(project, places), extras = effects.length ? createEffectPainter(effects, width, height) : null;
   const bitrate = bitrateOf(project, seconds), choice = await chooseEncoder(width, height, bitrate, fps, promise => promise);
@@ -185,13 +196,13 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
   };
   let drawn: VideoSample | undefined, drawnKey = '', told = 0;
   for (const [index, spot] of places.entries()) {
-    const { shot, first, frames } = spot, framing = framings.get(shot.sourceId)!, next = runs.indexOf(runs[index] + 1);
+    const { shot, first, frames } = spot, framing = framings.get(shot.sourceId)!, hidden = covers.get(shot.sourceId)!, next = runs.indexOf(runs[index] + 1);
     if (index && runs[index] !== runs[index - 1]) { await reels.get(runs[index - 1])?.close(); reels.delete(runs[index - 1]); drawn = undefined; }
     for (let n = first; n < first + frames; n++) {
       const time = n / fps, sample = await reel(index).at(sourceTime(spot, time) + leads[index]), eye = cameraAt(places, index, time), push = extraCameraAt(effects, time, width / height), grade = gradeAt(effects, time);
       const key = `${eye.scale.toFixed(5)} ${eye.x} ${eye.y} ${painter.key(time)}${extras ? ` ${Object.values(push).map(v => v.toFixed(5))} ${Object.values(grade).map(v => v.toFixed(3))} ${extras.key(time)}` : ''}`;
       if (sample !== drawn || key !== drawnKey) {
-        if (extras) extras.picture(ctx, push, grade, to => camera.draw(to as OffscreenCanvasRenderingContext2D, sample, framing, eye)); else camera.draw(ctx, sample, framing, eye);
+        if (extras) extras.picture(ctx, push, grade, to => camera.draw(to as OffscreenCanvasRenderingContext2D, sample, framing, eye, hidden)); else camera.draw(ctx, sample, framing, eye, hidden);
         // The counter, the cards and the channel lie on top: rays and cinema bars would darken or cut them.
         extras?.draw(ctx, time); painter.draw(ctx, time); drawn = sample; drawnKey = key;
       }
@@ -214,6 +225,6 @@ export async function makeFilm(project: YouTubeProject, files: FilmFiles, sink: 
   for (const r of reels.values()) await r.close();
   await mixer.close(); camera.dispose(); painter.dispose(); extras?.dispose();
   for (const { input } of footage.values()) input.dispose();
-  songInput?.dispose();
+  songInput?.dispose(); for (const input of otherInputs) input.dispose();
   return { seconds };
 }

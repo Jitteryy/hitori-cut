@@ -1,6 +1,7 @@
 import { BRAND_LOGO_HEIGHT, BRAND_LOGO_WIDTH, loadBrandBytes } from '../branding';
 import { loadSubtitleFont } from '../subtitle-font';
 import type { Outline } from './contracts';
+import { beside } from './cover-words';
 import { dice, kills } from './phrases';
 import type { CoverOrder } from './runner';
 
@@ -14,11 +15,12 @@ const BOX = { x: 52, bottom: 668, width: 900 } as const;
 const COLOURS = [['#ffe14a', '#ff8a00'], ['#ff6a4d', '#e0102e'], ['#7cf0ff', '#1f9dff'], ['#b8ff5a', '#2fc31f']] as const;
 
 /** Two lines. A number stands there only when the film really has so many, and walls only when the cheat is seen (`sight`). */
-export function plainWords({ eliminations: n }: Pick<Outline['facts'], 'eliminations'>, seed: number, sight = false): [string, string] {
+export function plainWords({ eliminations: n }: Pick<Outline['facts'], 'eliminations'>, seed: number, sight = false, title = ''): [string, string] {
   const loud: [string, string][] = [['УНИЖАЮ', 'С ЧИТАМИ'], ['БОГ', 'МЕТРО'], ['ЧИТ', 'ВКЛЮЧЁН'], ['БЕЗ', 'ЖАЛОСТИ'], ['ЧИТЫ НА', 'МАКСИМУМ'], ['КОРОЛЬ', 'МЕТРО'], ['КУДА', 'БЕЖИШЬ?']];
   if (sight) loud.push(['Я ВИЖУ', 'ВСЕХ'], ['СТЕНЫ', 'НЕ СПАСУТ'], ['ПРЯТАТЬСЯ', 'БЕСПОЛЕЗНО']);
   if (n >= 5) { const counted = kills(n)[1].toUpperCase(); loud.push(...[['С ЧИТАМИ', counted], [counted, 'С ЧИТАМИ'], [counted, 'И МНЕ МАЛО'], ['МИНУС', counted.replace(/ КИЛЛ.*/, '')]] as [string, string][]); }
-  return loud[Math.floor(dice(seed ^ 0x3c6ef3)() * loud.length)];
+  const from = Math.floor(dice(seed ^ 0x3c6ef3)() * loud.length), turned = [...loud.slice(from), ...loud.slice(0, from)].map(([top, bottom]) => ({ top, bottom })), { top, bottom } = (title ? beside(turned, title) : turned)[0];
+  return [top, bottom];
 }
 
 type Context = CanvasRenderingContext2D;
@@ -50,7 +52,7 @@ export function closeUp(width: number, height: number, trim = 0): { x: number; y
   return { x: (width - wide) / 2, y: top, width: wide, height: tall };
 }
 
-export async function plainCover({ project, recordings, facts, sight, seed }: CoverOrder, signal: AbortSignal): Promise<Blob> {
+export async function plainCover({ project, recordings, title, facts, sight, seed }: CoverOrder, signal: AbortSignal): Promise<Blob> {
   const next = dice(seed), shots = project.shots.flatMap(s => (s.kills ?? []).map(at => ({ id: s.sourceId, at }))), places = shots.length ? shots : project.shots.map(s => ({ id: s.sourceId, at: (s.from + s.to) / 2 }));
   // Another cover of the same film looks at other kills.
   const wanted = places.map(p => ({ ...p, order: next() })).sort((a, b) => a.order - b.order).slice(0, LOOKS), mb = await import('mediabunny'), small = sheet(192, 108);
@@ -77,7 +79,7 @@ export async function plainCover({ project, recordings, facts, sight, seed }: Co
   if (!best) throw new Error('Для обложки не нашлось кадра.');
   await loadSubtitleFont();
   const logo = await createImageBitmap(new Blob([await loadBrandBytes(signal)], { type: 'image/png' })).catch(() => null);
-  const out = paint(best.ctx.canvas, plainWords(facts, seed, sight), COLOURS[Math.floor(next() * COLOURS.length)], logo);
+  const out = paint(best.ctx.canvas, plainWords(facts, seed, sight, title), COLOURS[Math.floor(next() * COLOURS.length)], logo);
   logo?.close();
   const blob = await new Promise<Blob | null>(done => out.canvas.toBlob(done, 'image/jpeg', .92));
   if (!blob) throw new Error('Обложка не записалась.');

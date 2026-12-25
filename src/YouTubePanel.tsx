@@ -73,12 +73,18 @@ function YouTubePanel({blocked}:{blocked:boolean}){
   // In a chain the next film is already on its way, and somebody may be watching an earlier one.
   useEffect(()=>{if(film&&!runner.get().chain){setOld(null);setPage('video');}},[film?.id,!chain]);
   function change(patch:Partial<Choice>){const next={...choice,...patch};setChoice(next);writeChoice(next);}
-  function start(work:()=>Promise<boolean>){if(busy)return;setTrouble('');setOld(null);void work();}
-  async function make(){
-    if(busy)return;
-    // After a restart the browser wants one more click for the folder, and this is one.
+  /** After a restart the browser wants one more click for the folder, and every one that begins a film will do. */
+  async function allow(){
+    if(!canSaveToFolder())return;
     const folder=await saveFolder.state().catch(()=>null);if(folder&&!folder.ready){await saveFolder.allow().catch(()=>false);setAsked(n=>n+1);}
-    start(()=>runner.make(choice,series));
+  }
+  async function start(work:()=>Promise<boolean>){if(busy)return;await allow();setTrouble('');setOld(null);void work();}
+  async function choose(){
+    if(busy)return;
+    await allow();
+    // A long look at the question of the browser uses up the click, and then it opens no files.
+    if(navigator.userActivation?.isActive===false){setTrouble('Нажми «Из своих записей» ещё раз.');return;}
+    setTrouble('');picker.current?.click();
   }
   function pick(files:FileList|null){
     // The browser empties this very list when the picker is cleared.
@@ -86,7 +92,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
     if(picker.current)picker.current.value='';
     if(!given.length||busy)return;
     if(!videos.length){setTrouble('Нужны видеофайлы: MP4, MOV или WebM.');return;}
-    start(()=>runner.files(videos,choice));
+    void start(()=>runner.files(videos,choice));
   }
   function drop(event:DragEvent){setOver(false);if(!event.dataTransfer.types.includes('Files'))return;event.preventDefault();pick(event.dataTransfer.files);}
   async function open(record:PastFilm){
@@ -97,12 +103,12 @@ function YouTubePanel({blocked}:{blocked:boolean}){
   }
   // The finished video still has the sound it was made with. What was chosen since then can be put into it.
   const other=!!film&&(film.ready.choice.music!==choice.music||!!film.ready.choice.recorded!==!!choice.recorded);
-  function again(lines:Line[]){start(()=>runner.again(lines,choice));}
+  function again(lines:Line[]){void start(()=>runner.again(lines,choice));}
   const shown=old??film,recent=[...past].reverse(),said=trouble||(working?'':problem?.text??notice);
   const pages={...shown&&{video:'Готово',texts:'Тексты'},...film&&!old&&film.ready.choice.narrator&&{words:'Диктор'},order:'Настройки'},at=page in pages?page:'order';
   const seconds=old?old.record.seconds:film?film.seconds:WHOLE.film,bundle=():Ready[]=>old?old.file?filesOf({...old.record,file:old.file,covers:old.cover?[old.cover.blob]:[]}):[]:film?filesOf({...film,covers:film.cover?[film.cover.blob,...film.spare]:[]}):[];
-  const go=<button type="button" className="btn solid tall auto-go" disabled={busy} title="Сам возьму катки, озвучу, соберу и нарисую обложку" onClick={()=>void make()}><Icon name="star"/>{series===1?shown?'Сделать ещё видео':'Сделать видео':series?`Сделать ${series} видео`:'Делать без остановки'}</button>;
-  const own=<button type="button" className="btn plain" disabled={busy} title={`До ${LIMITS.recordings} файлов, можно целые катки`} onClick={()=>picker.current?.click()}><Icon name="file"/>Из своих записей</button>;
+  const go=<button type="button" className="btn solid tall auto-go" disabled={busy} title="Сам возьму катки, озвучу, соберу и нарисую обложку" onClick={()=>void start(()=>runner.make(choice,series))}><Icon name="star"/>{series===1?shown?'Сделать ещё видео':'Сделать видео':series?`Сделать ${series} видео`:'Делать без остановки'}</button>;
+  const own=<button type="button" className="btn plain" disabled={busy} title={`До ${LIMITS.recordings} файлов, можно целые катки`} onClick={()=>void choose()}><Icon name="file"/>Из своих записей</button>;
   const rows=<><SeriesChoice value={series} disabled={busy} onChange={n=>{setSeries(n);writeSeries(SERIES,n);}}/><FolderChoice key={asked} disabled={busy}/></>;
   const watching=!!old&&working;
   return <section className="desk film" aria-labelledby="film-title" data-over={over||undefined}
@@ -122,7 +128,7 @@ function YouTubePanel({blocked}:{blocked:boolean}){
         <div className="start"><h2>Видео для YouTube</h2><p>Жми и жди. Сам возьму катки с читами, нагло озвучу от первого лица, соберу 10 минут и больше, нарисую обложку, напишу название и описание.</p><div className="start-keys auto-actions">{go}{own}</div><div className="start-more">{rows}</div><small>Одно видео собирается примерно полчаса.</small></div>}
       {watching&&<button type="button" className="btn film-back" onClick={()=>setOld(null)}><Icon name="next"/>{chain?.of?`Собираю ${chain.number} из ${chain.of}`:'Собираю следующее'}{job?.progress!=null&&<b>{Math.round(job.progress*100)}%</b>}</button>}
       {!!said&&<div className="stage-note" role={trouble||problem?'alert':'status'}><p className={trouble||problem?'auto-problem':'auto-note'}>{said}</p><div>
-        {!trouble&&!working&&problem?.offers.map(o=><button type="button" className="btn" key={o} disabled={busy} onClick={()=>start(o==='retry'?runner.retry:runner.silent)}><Icon name={offers[o].icon}/>{offers[o].text}</button>)}
+        {!trouble&&!working&&problem?.offers.map(o=><button type="button" className="btn" key={o} disabled={busy} onClick={()=>void start(o==='retry'?runner.retry:runner.silent)}><Icon name={offers[o].icon}/>{offers[o].text}</button>)}
         <button type="button" className="text-button" onClick={()=>{setTrouble('');if(!working)runner.dismiss();}}>Понятно</button></div></div>}
     </div>
     <aside className="inspector" aria-label="Видео и настройки">

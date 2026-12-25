@@ -15,9 +15,9 @@ const clip = (id: string, extra: Partial<Clip> = {}): Clip => ({ id, url: `https
 const row = (n: number, from = 8) => Array.from({ length: n }, (_, i) => from + i * 7);
 
 test('soft, foreign, upright and empty clips are never picked, nobody looks at a spoiled one again', () => {
-  const known = new Map([['good', facts('good', row(6))], ['soft', facts('soft', row(9), { width: 960, height: 430 })], ['foreign', facts('foreign', row(9), { names: { cut: .19, left: true } })], ['none', facts('none', [])], ['tall', facts('tall', row(9), { width: 720, height: 1280 })], ['blink', facts('blink', row(1), { duration: 9 })], ['spoiled', facts('spoiled', row(9))]]);
+  const known = new Map([['good', facts('good', row(6))], ['soft', facts('soft', row(9), { width: 960, height: 430 })], ['foreign', facts('foreign', row(9), { names: { cut: .19, left: true } })], ['none', facts('none', [])], ['tall', facts('tall', row(9), { width: 720, height: 1280 })], ['blink', facts('blink', row(1), { duration: 9 })], ['brisk', facts('brisk', [4.9, 8.7], { duration: 10.9 })], ['spoiled', facts('spoiled', row(9))]]);
   const { queue, aside } = lineUp([...known.keys(), 'new', 'newTall'].map(id => clip(id, id === 'newTall' ? { ratio: .5 } : {})), known, new Map(), new Set(['spoiled']), 1);
-  assert.deepEqual([queue.map(q => q.clip.id).sort(), aside], [['good', 'new'], 2]);
+  assert.deepEqual([queue.map(q => q.clip.id).sort(), aside], [['brisk', 'good', 'new'], 2]);
 });
 
 test('clips no film has shown come first, then the ones shown longest ago, and the dice mix the rest', () => {

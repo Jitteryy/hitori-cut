@@ -197,3 +197,11 @@ test('a short recording is no whole match, and only clips of the feed prove that
   assert.ok(!own.titles.some(t => sight.test(t)), own.titles.find(t => sight.test(t))); assert.ok(feed.titles.some(t => sight.test(t)));
   assert.ok(long.titles.some(t => whole.test(t))); assert.ok(long.texts.every(t => /Целая катка по порядку, 5 киллов/.test(t)));
 });
+
+test('a clip that comes out of black and goes back into it is shown without both, a dark cave stays', () => {
+  const fade = (light: number[], extra: Partial<Scan> = {}) => filmOf(match(60, [20, 40], { light, loot: [], ...extra }, { still: [] })).pieces, level = (n: number, v = 90) => Array.from({ length: n }, () => v), ends = (list: ReturnType<typeof fade>) => [list[0].from, list[list.length - 1].to];
+  assert.deepEqual(ends(fade([2, 30, ...level(116), 40, 3])), [1, 59]); assert.deepEqual(ends(fade(level(120))), [0, 59.95]);
+  // Dark for longer than a fade, only a little darker, or with a kill in it: nothing goes.
+  assert.deepEqual(ends(fade([...level(20, 30), ...level(100)])), [0, 59.95]); assert.deepEqual(ends(fade([80, 80, ...level(118)])), [0, 59.95]);
+  assert.equal(ends(fade([2, 30, ...level(118)], { events: [event(1.5), event(40)] }))[0], 0);
+});

@@ -61,9 +61,20 @@ type Piece = { from: number; to: number; speed: number; at: number };
 export type Film = { pieces: Piece[]; fights: Fight[]; loot: Range[]; kills: number[]; knocks: number; /** No kill may have been missed. */ sure: boolean; seconds: number; /** Everything that can be shown, at its own speed. */ whole: number;
   /** The recordings that are seen, in order, and where each of them lies on the tape. */ parts: { material: Material; offset: number }[] };
 
+/** So many looks at the brightness at an end may belong to a fade. */
+const FADE = 5;
+/** Many clips come out of black and go back into it. Seconds at one end that are darker than what follows; nothing where somebody dies in the dark. */
+function faded(light: readonly number[], dies: (seconds: number) => boolean): number {
+  const usual = median(light.slice(0, 8)) * .72;
+  let n = 0;
+  while (n < FADE && light[n] < usual) n++;
+  return n && n < FADE && !dies(n * LIGHT_STEP) ? n * LIGHT_STEP : 0;
+}
 /** What is left of a recording without its loading pictures, black moments and empty ends. */
 function shown({ scan, still = [] }: Material): Range[] {
-  let left: Range[] = [{ start: 0, end: scan.duration - .05 }];
+  const own = scan.events.filter(e => e.own).map(e => e.result), full = Math.floor(scan.duration / LIGHT_STEP), rest = scan.duration - full * LIGHT_STEP;
+  const into = faded(scan.light, s => own.some(t => t < s + 1)), out = faded(scan.light.slice(0, full).reverse(), s => own.some(t => t > scan.duration - rest - s - .4));
+  let left: Range[] = [{ start: into, end: scan.duration - (out ? rest + out : .05) }];
   const dark: Range[] = scan.light.flatMap((level, i) => level < 10 ? [{ start: i * LIGHT_STEP, end: (i + 1) * LIGHT_STEP }] : []);
   // A still picture is found to half a second; where the whole picture changes at once is known to the frame.
   const near = (time: number, back: number, on: number) => scan.jumps.filter(j => j > time - back && j < time + on);

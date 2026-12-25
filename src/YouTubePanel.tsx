@@ -6,7 +6,7 @@ import {readKit,tunesAmong} from './auto/kit';
 import {shotsNote} from './auto/tunes';
 import {elapsedLabel} from './editor-ui';
 import {clock,sizeLabel} from './project';
-import {canSaveToFolder,saveFolder,type Finished as Ready} from './save-folder';
+import {canSaveToFolder,fileName,saveFolder,type Finished as Ready} from './save-folder';
 import {FolderChoice,SeriesChoice} from './SaveFolder';
 import {readSeries,writeSeries,type Series} from './series';
 import {Glyph,type GlyphName} from './ui/Glyph';
@@ -57,7 +57,7 @@ const SERIES='hitori-cut:youtube-series';
 /** One click, all files. The browser asks once whether the site may give several. */
 async function downloadAll(files:readonly Ready[]){
   for(const {name,blob} of files){
-    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=fileName(name);document.body.append(a);a.click();a.remove();
     await new Promise(done=>setTimeout(done,500));setTimeout(()=>URL.revokeObjectURL(url),120_000);
   }
 }

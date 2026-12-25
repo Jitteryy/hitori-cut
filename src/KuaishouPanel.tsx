@@ -13,8 +13,8 @@ import type {SavedSound} from './sound-library';
 import {clock,sizeLabel} from './project';
 import {getVideoMetadata} from './analyze';
 import {saveVideo} from './video-archive';
-import './kuaishou.css';
-import './ks-import-layout.css';
+import {Glyph} from './ui/Glyph';
+import {InBar} from './ui/Shell';
 import {editorHandoff,retainedBytes,type AppliedSound,type SeparateTrack} from './kuaishou-handoff';
 
 type Downloaded={
@@ -40,7 +40,7 @@ function simpleStatus(message:string){
   return message;
 }
 function audioNote(settings:SimpleAudioSettings,soundName:string|null){
-  return `Исходный звук: ${Math.round(settings.originalVolume*100)}%. ${soundName?`Свой звук: «${soundName}», ${Math.round(settings.addedVolume*100)}%.`:'Без добавленной дорожки.'} Нейроочистка и разделение звука не используются.`;
+  return `Исходный звук ${Math.round(settings.originalVolume*100)}%. ${soundName?`Свой звук «${soundName}» ${Math.round(settings.addedVolume*100)}%.`:'Без своего звука.'}`;
 }
 export default function KuaishouPanel({active=true,onAuto,onUseInEditor,onBusyChange}:Props){
   const [text,setText]=useState(''),[manual,setManual]=useState(false),[pasteIssue,setPasteIssue]=useState('');
@@ -227,78 +227,75 @@ export default function KuaishouPanel({active=true,onAuto,onUseInEditor,onBusyCh
     }catch(error){if(mounted.current)setError(abort.signal.aborted?'Открытие отменено.':messageOf(error));}
     finally{if(mounted.current)setStatus('');finish();}
   }
-  return <section className="kuaishou-panel" data-mode={manual?'link':'feed'} aria-labelledby="kuaishou-title">
-    <div className="ks-workspace-head">
-      <h1 id="kuaishou-title">Kuaishou</h1>
-      <div className="ks-mode" role="group" aria-label="Способ импорта">
-        <button aria-controls="ks-search" aria-pressed={!manual} disabled={blocked} onClick={()=>setManual(false)}>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="m10 9 5 3-5 3zM7 2h10M7 22h10"/></svg>Лента
-        </button>
-        <button aria-controls="ks-manual" aria-pressed={manual} disabled={blocked} onClick={showSource}>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 14a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2M15 10a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2"/></svg>По ссылке
-          {links.length>0&&<small aria-label={`Ссылок: ${links.length}`}>{links.length}</small>}
-        </button>
-      </div>
-    </div>
+  const chosenSound=ownSound?.name||`исходный ${Math.round(audio.originalVolume*100)}%`;
+  return <section className="feed-page" data-mode={manual?'link':'feed'} aria-labelledby="kuaishou-title">
+    <h1 className="sr-only" id="kuaishou-title">{manual?'Ролики по ссылке':'Лента'}</h1>
+    {active&&!manual&&<InBar side="right"><button type="button" className="btn plain feed-link" aria-controls="ks-manual" disabled={blocked} title="Загрузить ролик Kuaishou по ссылке" onClick={showSource}><Glyph name="link-simple"/><span>По ссылке</span>{links.length>0&&<small aria-label={`Ссылок: ${links.length}`}>{links.length}</small>}</button></InBar>}
+    {active&&manual&&<InBar side="left"><button type="button" className="btn plain" aria-controls="ks-search" disabled={blocked} onClick={()=>setManual(false)}><Glyph name="arrow-left"/>В ленту</button></InBar>}
     <div id="ks-search" ref={discovery} hidden={manual}>
       <KuaishouDiscovery active={active} visible={!manual} disabled={blocked} onQueue={queueDiscoveryLink} onAuto={(clip:Clip)=>onAuto({clip})} onLoad={loadPick} onStop={stop}/>
     </div>
-    <div id="ks-manual" className="ks-manual" hidden={!manual}>
-    <div className="import-form">
-      <section className="ks-entry" aria-labelledby="import-source-title">
-        <div className="ks-entry-head">
-          <div><h2 id="import-source-title"><label htmlFor="kuaishou-links">Вставь ссылки</label></h2>
-            <p id="import-links-note">Можно вставить весь текст из «Поделиться». До 10 публичных роликов за раз.</p>
+    <div id="ks-manual" className="by-link" hidden={!manual}>
+      <div className="import-form">
+        <section aria-labelledby="import-source-title">
+          <h2 id="import-source-title"><label htmlFor="kuaishou-links">Ролики по ссылке</label></h2>
+          <p id="import-links-note">Вставь ссылки на Kuaishou или весь текст из «Поделиться», до 10 роликов за раз.</p>
+          <textarea ref={source} id="kuaishou-links" aria-describedby="import-links-note ks-entry-feedback" aria-invalid={!!issue} value={text} onChange={event=>updateSource(event.target.value)} disabled={blocked} placeholder="https://v.kuaishou.com/…" rows={4} spellCheck={false} autoCapitalize="off" autoCorrect="off"/>
+          <div className="by-link-line">
+            <p id="ks-entry-feedback" role="status" data-recognized={links.length>0} data-invalid={!!(issue||pasteIssue)}>{pasteIssue||issue||(links.length?`Нашёл ссылок: ${links.length} из 10`:'')}</p>
+            {text&&<button type="button" className="btn plain" disabled={blocked} onClick={()=>{updateSource('');source.current?.focus();}}>Очистить</button>}
+            <button type="button" className="btn" disabled={blocked} onClick={()=>void readClipboard()}><Glyph name="copy"/>Вставить из буфера</button>
           </div>
-          <div className="ks-entry-tools">
-            {text&&<button disabled={blocked} onClick={()=>{updateSource('');source.current?.focus();}}>Очистить</button>}
-            <button disabled={blocked} onClick={()=>void readClipboard()}>
-              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M9 12h6m-6 4h4"/></svg>Вставить из буфера
-            </button>
-          </div>
+        </section>
+        <details className="fold" ref={audioOptions}>
+          <summary>Звук <small>{chosenSound}</small></summary>
+          <div className="by-link-sound"><div>
+            <SimpleAudioControls value={audio} onChange={setAudio} disabled={blocked} hasSound={!!ownSound} soundDuration={ownSound?.duration}/>
+            {ownSound&&<p className="by-link-line"><strong title={ownSound.name}>{ownSound.name}</strong><button type="button" className="text-button" disabled={blocked} onClick={()=>{setOwnSound(null);setAudio(current=>({...current,addedStart:0}));}}>Убрать звук</button></p>}
+          </div><aside id="import-sound-library">{soundTarget&&<div className="alert notice" role="status"><span>Выбери звук для готового ролика. Он заменится после «Применить».</span><button type="button" className="text-button" onClick={()=>returnToResult(soundTarget)}>Вернуться к ролику</button></div>}<SoundLibrary idPrefix="import-sounds" addLabel="Добавить свой звук" selectionLabel="Выбран" showRecorder={false} disabled={busy} active={active&&manual} selectedId={ownSound?.id||null} currentName={ownSound?.name||null} onSelect={selectSound} onRename={renameSound} onBusyChange={setLibraryBusy} onListen={pauseVideos}/></aside></div>
+        </details>
+        <div className="by-link-go">
+          <button type="button" className={results.length?'btn tall':'btn solid tall'} onClick={()=>void run()} disabled={blocked||!links.length}><Glyph name="download-simple"/>Загрузить</button>
+          {busy?<button type="button" className="btn" onClick={stop}>Остановить</button>:<small>MP4 в лучшем качестве, картинку не пережимаю</small>}
         </div>
-        <textarea ref={source} id="kuaishou-links" aria-describedby="import-links-note ks-entry-feedback" aria-invalid={!!issue} value={text} onChange={event=>updateSource(event.target.value)} disabled={blocked} placeholder="https://v.kuaishou.com/…" rows={3} spellCheck={false} autoCapitalize="off" autoCorrect="off"/>
-        <p id="ks-entry-feedback" role="status" className="ks-entry-hint" data-recognized={links.length>0} data-invalid={!!(issue||pasteIssue)}>
-          {pasteIssue||issue||(links.length?`Распознано ссылок: ${links.length} из 10. Повторы не учитываются.`:'Каждую ссылку вставляй с новой строки.')}
-        </p>
-      </section>
-      <details className="ks-audio-options" ref={audioOptions}>
-        <summary><svg className="ks-cue" style={{display:'var(--ks-cues, none)'}} aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-8v6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>Настроить звук<small>{ownSound?.name||`Оригинал ${Math.round(audio.originalVolume*100)}%`}</small></summary>
-        <div className="import-audio-layout"><div className="import-audio-settings">
-          <SimpleAudioControls value={audio} onChange={setAudio} disabled={blocked} hasSound={!!ownSound} soundDuration={ownSound?.duration}/>
-          {ownSound&&<div className="import-sound-selected"><div><span>Выбранный звук</span><strong>{ownSound.name}</strong></div><button className="text-button" disabled={blocked} onClick={()=>{setOwnSound(null);setAudio(current=>({...current,addedStart:0}));}}>Убрать звук</button></div>}
-        </div><aside className="import-sounds" id="import-sound-library">{soundTarget&&<div className="import-sound-return" role="status"><p>Выбери звук для готового ролика. Он заменится только после «Применить».</p><button className="text-button" onClick={()=>returnToResult(soundTarget)}>Вернуться к ролику</button></div>}<SoundLibrary idPrefix="import-sounds" addLabel="Добавить свой звук" selectionLabel="Выбран" showRecorder={false} disabled={busy} active={active&&manual} selectedId={ownSound?.id||null} currentName={ownSound?.name||null} onSelect={selectSound} onRename={renameSound} onBusyChange={setLibraryBusy} onListen={pauseVideos}/></aside></div>
-      </details>
-      <div className="import-submit">
-        <div><button className="primary" onClick={()=>void run()} disabled={blocked||!links.length}>Загрузить в лучшем качестве</button>
-          {busy&&<button className="import-stop" onClick={stop}>Остановить обработку</button>}
-        </div>
-        <p>MP4 без перекодирования видео. Звук обрабатывается на устройстве.</p>
+        {(busy||status)&&<div className="by-link-progress" role="status">
+          <p>{status||'Готовлю…'}{busy&&progress>0&&<span className="num">{Math.round(progress*100)}%</span>}</p>
+          {busy&&<progress max="1" value={progress||undefined} aria-label="Обработка ссылок"/>}
+        </div>}
+        {error&&<div className="alert error" role="alert"><div>{error.includes('\n')?<ul>{error.split('\n').map((line,index)=><li key={index}>{line}</li>)}</ul>:<p>{error}</p>}{results.length>0&&<small>Готовые ролики остались ниже.</small>}</div></div>}
       </div>
-      {(busy||status)&&<div className="import-progress" role="status">
-        <p>{status||'Подготовка…'}{busy&&progress>0&&<strong>{Math.round(progress*100)}%</strong>}</p>
-        {busy&&<progress max="1" value={progress||undefined} aria-label="Обработка ссылок"/>}
+      {results.length>0&&<div className="by-link-results">
+        <header><h2>Готовые ролики</h2><span title="Они хранятся в этой вкладке до её закрытия">{sizeLabel(retainedBytes(results,ownSound?.file))} из 600 МБ</span>
+          <button type="button" className="btn plain" disabled={blocked} onClick={()=>{results.forEach(revokeResult);positions.current.clear();setResults([]);setOriginalPreview(null);setSoundTarget(null);}}>Очистить</button>
+          <button type="button" className="btn" disabled={blocked} onClick={()=>void openEditor([...results].reverse())}><Glyph name="scissors"/>Все в редактор</button></header>
+        {results.map((item,place)=>{
+          const showingOriginal=originalPreview===item.id,src=showingOriginal?item.originalUrl:item.url,kept=archivedVersions.current.has(item.file);
+          return <article className="by-link-result" id={'import-result-'+item.id} key={item.id}>
+            <div className="by-link-view">
+              <video ref={node=>{if(node)videoNodes.current.set(item.id,node);else videoNodes.current.delete(item.id);}} src={src} controls playsInline preload="metadata" aria-label={showingOriginal?'Просмотр оригинала':'Просмотр готового ролика'} onLoadedMetadata={event=>restore(item.id,event.currentTarget)} onPlay={event=>pauseVideos(event.currentTarget)} onError={()=>previewFailed(item.id,src)}/>
+              {item.previewError===src&&<p role="status">Браузер не показал это видео. Скачай файл и открой его в плеере.</p>}
+              {item.audioApplied&&<button type="button" className="text-button" aria-pressed={showingOriginal} disabled={blocked} onClick={()=>compare(item.id)}>{showingOriginal?'Вернуть новый звук':'Послушать исходный звук'}</button>}
+            </div>
+            <div className="by-link-copy">
+              <h3 title={item.file.name}>{item.file.name}</h3>
+              <p>{clock(item.duration)}, {item.quality.replace(' · ',', ')}, {sizeLabel(item.file.size)}<br/>{item.warning}</p>
+              <div className="by-link-keys">
+                <button type="button" className={place?'btn':'btn solid'} disabled={blocked} title="Готовый ролик с твоей озвучкой одной кнопкой" onClick={()=>onAuto({file:item.original})}><Glyph name="lightning-fill"/>Смонтировать</button>
+                <button type="button" className="btn" disabled={blocked} onClick={()=>void openEditor([item])}><Glyph name="scissors"/>В редактор</button>
+                <a className="btn" href={item.url} download={item.file.name}><Glyph name="download-simple"/>Скачать MP4</a>
+                <button type="button" className="btn" disabled={blocked||kept} onClick={()=>void keepResult(item)}><Glyph name={kept?'check':'film-strip'}/>{kept?'В «Моих видео»':'В «Мои видео»'}</button>
+              </div>
+              <details className="fold result-simple-audio"><summary>Звук этого ролика</summary><div>
+                <p>{ownSound?<>После применения: <strong>{ownSound.name}</strong></>:'После применения: без своего звука.'} <button type="button" className="text-button" disabled={blocked} onClick={()=>openSoundLibrary(item.id)}>{ownSound?'Выбрать другой':'Выбрать звук'}</button></p>
+                <SimpleAudioControls value={item.audioDraft} hasSound={!!ownSound} soundDuration={ownSound?.duration} disabled={blocked} onChange={value=>setResults(current=>current.map(other=>other.id===item.id?{...other,audioDraft:value}:other))}/>
+                <div><button type="button" className="btn result-audio-apply" disabled={blocked} onClick={()=>void applyAudio(item)}>Применить к этому ролику</button></div>
+              </div></details>
+              <div className="by-link-line">{item.audioApplied&&<a className="text-button" href={item.originalUrl} download={item.original.name}>Скачать с исходным звуком</a>}<button type="button" className="text-button" disabled={blocked} onClick={()=>remove(item.id)}>Убрать из списка</button></div>
+            </div>
+          </article>;
+        })}
       </div>}
-      {error&&<div className="import-error" role="alert"><strong>Что не получилось</strong>{error.includes('\n')?<ul>{error.split('\n').map((line,index)=><li key={index}>{line}</li>)}</ul>:<p>{error}</p>}{results.length>0&&<span>Уже готовые файлы остаются ниже.</span>}</div>}
+      <p className="by-link-rule">Публикуй только свои ролики или те, на которые есть разрешение автора.</p>
     </div>
-    {results.length>0&&<div className="import-results"><div className="import-results-title"><div><h2>Готовые ролики</h2><p>{results.length} в этой вкладке · {sizeLabel(retainedBytes(results,ownSound?.file))} из 600 МБ. Скачай нужное перед закрытием.</p></div><div className="import-results-tools"><button disabled={blocked} onClick={()=>void openEditor([...results].reverse())}>Всю партию в редактор</button><button className="text-button" disabled={blocked} onClick={()=>{results.forEach(revokeResult);positions.current.clear();setResults([]);setOriginalPreview(null);setSoundTarget(null);}}>Очистить список</button></div></div>
-      {results.map(item=>{
-        const showingOriginal=originalPreview===item.id,src=showingOriginal?item.originalUrl:item.url;
-        return <article className="import-result" id={'import-result-'+item.id} key={item.id}><div className="import-result-preview">
-          <div className="import-preview-label">{showingOriginal||!item.audioApplied?'Как в Kuaishou':'С настроенным звуком'}</div>
-          <video ref={node=>{if(node)videoNodes.current.set(item.id,node);else videoNodes.current.delete(item.id);}} src={src} controls playsInline preload={positions.current.has(item.id)?'metadata':'none'} aria-label={showingOriginal?'Просмотр оригинала':'Просмотр готового ролика'} onLoadedMetadata={event=>restore(item.id,event.currentTarget)} onPlay={event=>pauseVideos(event.currentTarget)} onError={()=>previewFailed(item.id,src)}/>
-          {item.previewError===src&&<p className="import-preview-error" role="status">Браузер не смог показать видео. Скачай файл и открой его в плеере.</p>}
-          {item.audioApplied&&<button className="import-compare" aria-pressed={showingOriginal} disabled={blocked} onClick={()=>compare(item.id)}>{showingOriginal?'Вернуться к результату':'Послушать исходный звук'}</button>}
-        </div><div className="import-result-copy">
-          <div className="import-result-badges"><span className="import-result-badge original">Картинка без перекодирования</span><span className={'import-result-badge '+(item.audioApplied?'processed':'original')}>{item.audioApplied?item.appliedSound?'Добавлен свой звук':'Громкость настроена':'Звук не изменён'}</span></div>
-          <h3 title={item.file.name}>{item.file.name}</h3><div className="import-file-facts"><span>{item.quality}</span><span>{clock(item.duration)} · целиком</span><span>{sizeLabel(item.file.size)}</span></div><p className="audio-applied">{item.warning}</p>
-          <details className="result-simple-audio"><summary>Изменить звук этого ролика</summary><div className="result-audio-content"><p className="result-audio-selection">{ownSound?<>После применения: <strong>{ownSound.name}</strong></>:'После применения: без добавленной дорожки.'}</p><button className="text-button" disabled={blocked} onClick={()=>openSoundLibrary(item.id)}>{ownSound?'Сменить звук в библиотеке':'Выбрать звук в библиотеке'}</button><SimpleAudioControls value={item.audioDraft} hasSound={!!ownSound} soundDuration={ownSound?.duration} disabled={blocked} onChange={value=>setResults(current=>current.map(other=>other.id===item.id?{...other,audioDraft:value}:other))}/><button className="result-audio-apply" disabled={blocked} onClick={()=>void applyAudio(item)}>Применить только к этому ролику</button><p>Звук берётся из оригинала. Картинка не меняется.</p></div></details>
-          <div className="import-result-actions"><a className="export-button" href={item.url} download={item.file.name}>Скачать MP4</a><button disabled={blocked||archivedVersions.current.has(item.file)} onClick={()=>void keepResult(item)}>{archivedVersions.current.has(item.file)?'В «Моих видео»':'В «Мои видео»'}</button><button disabled={blocked} title="Готовый ролик с твоей озвучкой одной кнопкой" onClick={()=>onAuto({file:item.original})}>Смонтировать</button><button disabled={blocked} onClick={()=>void openEditor([item])}>Открыть в редакторе</button></div>
-          <div className="import-result-secondary">{item.audioApplied&&<a className="text-link" href={item.originalUrl} download={item.original.name}>Скачать оригинал без изменений</a>}<button className="text-button import-remove" disabled={blocked} onClick={()=>remove(item.id)}>Убрать из вкладки</button></div>
-        </div></article>;
-      })}
-    </div>}
-    </div>
-    <p className="import-bottom-note">Публикуй только свои ролики или видео, на которые у тебя есть разрешение автора.</p>
   </section>;
 }

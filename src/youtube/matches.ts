@@ -1,4 +1,5 @@
 import { MAX_IMPORT_BYTES } from '../kuaishou-api';
+import { patiently } from '../ask';
 import { parseLibrary, type Clip } from '../metro-feed';
 
 // scripts/metro_matches.py looks for whole matches and publishes this list next to the library of short clips. Rows have the same fields and `b`, the size in megabytes.
@@ -15,9 +16,13 @@ export function parseMatches(value: unknown, heaviest = MAX_IMPORT_BYTES): Match
     .filter(clip => clip.duration >= SHORTEST_MATCH && clip.ratio >= 1.2 && clip.bytes <= heaviest);
 }
 /** Whole matches of the feed. Empty as long as nobody has found one: then the film is made out of several clips. */
-export async function loadMatches(signal: AbortSignal): Promise<Match[]> {
-  const response = await fetch(MATCHES, { signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]), credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-cache' });
-  if (response.status === 404) return [];
-  if (!response.ok) throw new Error('Список целых каток недоступен.');
-  return parseMatches(await response.json());
+export async function loadMatches(signal: AbortSignal, pauses?: readonly number[]): Promise<Match[]> {
+  // All tries together: a server that says nothing is not waited for again.
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+  return patiently(async () => {
+    const response = await fetch(MATCHES, { signal: limit, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-cache' });
+    if (response.status === 404) return [];
+    if (!response.ok) throw new Error('Список целых каток недоступен.');
+    return parseMatches(await response.json());
+  }, limit, pauses);
 }

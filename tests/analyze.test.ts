@@ -75,8 +75,8 @@ function fakeMedia(duration: number, { width = 640, answer = 'loadedmetadata', f
     duration = duration; videoWidth = width; videoHeight = width && 360;
     readyState = first ? 1 : 4;
     private time = 0;
-    /** `first` is what comes on the way to the first picture, after the length and the size. */
-    load() { if (this.src) queueMicrotask(() => { this.dispatchEvent(new Event(answer)); if (first) setImmediate(() => this.dispatchEvent(new Event(first))); }); }
+    /** `first` is what comes on the way to the first picture, after the length and the size. Like Chrome, it only looks at that picture when asked to load by itself. */
+    load() { if (this.src) queueMicrotask(() => { this.dispatchEvent(new Event(answer)); if (first) setImmediate(() => this.dispatchEvent(new Event(this.preload === 'auto' ? first : 'loadeddata'))); }); }
     pause() { counts.paused++; }
     removeAttribute() { this.src = ''; }
     set currentTime(value: number) { this.time = value; counts.seeks++; queueMicrotask(() => this.dispatchEvent(new Event('seeked'))); }

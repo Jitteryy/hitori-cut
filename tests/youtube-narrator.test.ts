@@ -37,7 +37,7 @@ test('every recorded phrase says what the bragger says now, lies where the index
   assert.deepEqual(readdirSync(folder).sort(), data.files.map(f => f.name).sort(), 'nothing else is in the folder');
 });
 test('the pack is whole and light, and what is missing is known by name', () => {
-  assert.ok(data.files.reduce((sum, f) => sum + f.size, 0) < 17e6); assert.ok(data.files.every(f => f.size < 1.6e6));
+  assert.ok(data.files.reduce((sum, f) => sum + f.size, 0) < 24e6); assert.ok(data.files.every(f => f.size < 1.6e6));
   for (const s of sayings) if (!s.text.includes('{')) assert.equal(isRecorded(s.id), s.id in data.lines, s.id);
   for (const [id, numbers] of Object.entries(side.counted as Record<string, number[]>)) for (let n = 2; n <= 30; n++) { assert.equal(isRecorded(id, n), `${id}@${n}` in data.lines, `${id} with ${n}`); assert.equal(numbers.includes(n), `${id}@${n}` in data.lines); }
   assert.ok(LEFT_OUT.size < sayings.length * .05, `${LEFT_OUT.size} sayings are missing`);

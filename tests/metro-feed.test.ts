@@ -45,7 +45,7 @@ test('the library is requested without cookies or a referrer and an error is not
   });
   assert.equal((await fetchLibrary(new AbortController().signal)).clips.length,1);
   assert.deepEqual([seen[0].credentials,seen[0].referrerPolicy],['omit','no-referrer']);
-  status=503;await assert.rejects(fetchLibrary(new AbortController().signal),/недоступна/);
+  status=503;await assert.rejects(fetchLibrary(new AbortController().signal,[]),/недоступна/);
 });
 test('the copy from the last visit replaces a library that cannot be reached',async t=>{
   const asked:unknown[]=[];
@@ -63,7 +63,7 @@ test('a pasted link of a clip in the feed finds that clip, any other link and a 
   assert.equal((await feedClip(at+id(1)+'?authorId=5&streamSource=find',signal))?.preview,'https://a.kwimgs.com/upic/2026/1_b.mp4');
   assert.equal(await feedClip(at+id(3),signal),undefined);
   const before=asked;assert.equal(await feedClip('https://v.kuaishou.com/Ab12cd',signal),undefined);assert.equal(asked,before);
-  answer=()=>new Response('',{status:503});assert.equal(await feedClip(at+id(1),signal),undefined);
+  answer=()=>new Response('',{status:503});assert.equal(await feedClip(at+id(1),signal,[]),undefined);
   const stop=new AbortController();stop.abort();await assert.rejects(feedClip(at+id(1),stop.signal),{name:'AbortError'});
 });
 test('the best looking clip leads and one author does not fill the screen',()=>{

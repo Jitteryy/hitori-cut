@@ -54,10 +54,16 @@ test('a fight shown before the hello hits hard, is counted by nobody and does no
 test('comic cards come only where nobody falls, never twice the same, and their numbers are true', () => {
   const calm: Facts['calm'] = [{ from: 10, to: 60, what: 'way' }, { from: 61, to: 90, what: 'loot' }, { from: 100, to: 290, what: 'way' }], kills = [66, 95, 297], plan = planEffects({ seconds: 320, kills, calm }, { seed: 3, energy: 'normal' }), cards = of(plan, 'comic');
   assert.ok(cards.length > 5); for (const c of cards) { const area = areaOf(c)!; for (const [name, zone] of Object.entries(FIGHT)) assert.ok(area.right <= zone.left || area.left >= zone.right || area.bottom <= zone.top || area.top >= zone.bottom, `${c.text} over ${name}`); assert.ok(!kills.some(k => k > c.at - 2 && k < c.at + c.seconds)); for (const e of plan) if (e !== c && areaOf(e)) assert.ok(!meet(e, c)); }
-  cards.forEach((c, i) => { if (i) assert.ok(c.at - cards[i - 1].at > 17); }); const said = cards.filter(c => !c.clock && c.until === undefined).map(c => c.text); assert.ok(said.slice(1).every((t, i) => t !== said[i]), said.join());
+  cards.forEach((c, i) => { if (i) assert.ok(c.at - cards[i - 1].at > 17); }); const said = cards.filter(c => !c.clock && c.until === undefined).map(c => c.text); assert.equal(new Set(said).size, said.length, said.join()); assert.ok(cards.every(c => areaOf(c)!.right < .4), 'the window of the loot opens on the right');
+  const long = of(planEffects({ seconds: 1500, kills: [700], calm: [{ from: 10, to: 690, what: 'way' }, { from: 1000, to: 1100, what: 'loot' }] }, { seed: 3, energy: 'normal' }), 'comic').filter(c => !c.clock && c.until === undefined).map(c => c.text); assert.ok(long.length > 12); assert.equal(new Set(long).size, long.length, long.join());
   const shown = (card: (typeof cards)[number], t: number) => { const pose = overlaysAt(plan, t).find(p => p.kind === 'comic'); return pose?.kind === 'comic' ? pose.count : null; };
   const clock = cards.find(c => c.clock)!; assert.equal(shown(clock, clock.at + .5), Math.floor(clock.at + .5)); const down = cards.find(c => c.until !== undefined)!; assert.ok(kills.includes(down.until!)); assert.equal(shown(down, down.at + .5), Math.ceil(down.until! - down.at - .5));
   assert.equal(of(planEffects({ seconds: 320, kills }, { seed: 3, energy: 'normal' }), 'comic').length, 0, 'nobody has looked, so nothing is said');
+});
+test('a zoom to the crosshair leaves the crosshair where it is', () => {
+  const near: Effect = { kind: 'close', at: 1, seconds: .44, why: 'double', power: .5, scale: .4, talk: false }, c = cameraAt([near], 1.2); assert.ok(c.scale > 1.3);
+  // The game holds it at .42 on foot and .46 through a scope: neither moves by more than a hundredth of the height.
+  for (const y of [.42, .46]) assert.ok(Math.abs(c.y + (y - c.y) * c.scale + c.dy - y) < .012, `${y} at ${c.y}`);
 });
 test('the line of the film counts what is behind and what is still to come', () => {
   const kills = [20, 40, 58, 140, 200, 260, 330, 380], calm: Facts['calm'] = [{ from: 70, to: 130, what: 'way' }, { from: 270, to: 320, what: 'way' }], facts = { seconds: 400, kills, calm }, plan = planEffects(facts, { seed: 3, energy: 'normal' }), roads = of(plan, 'road');

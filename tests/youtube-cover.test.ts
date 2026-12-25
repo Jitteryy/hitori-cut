@@ -11,8 +11,8 @@ import { CORNER, coverWords, dirtOf, drawCover, makeCover, makeCovers, MAX_BYTES
 
 const picture = (width: number, height: number, colour: (x: number, y: number) => readonly [number, number, number]): Pixels => { const data = new Uint8ClampedArray(width * height * 4); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const [r, g, b] = colour(x, y), p = (y * width + x) * 4; data[p] = r; data[p + 1] = g; data[p + 2] = b; data[p + 3] = 255; } return { data, width, height }; };
 const noise = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
-/** A field, trees and a sky: what a good frame looks like. */
-const field = (x: number, y: number, h: number): [number, number, number] => { const n = noise(x, y) * 26 + noise(x >> 3, y >> 3) * 60 + (x % 320 > 190 ? 95 : 0); return y < h * .4 ? [60 + (x % 320 >> 4), 120 + (y >> 1), 205] : [50 + n * .7, 70 + n * .7, 22 + n * .2]; };
+/** A field, trees and a sky: what a good frame looks like. Nothing in it is quite level or upright, as in the game. */
+const field = (x: number, y: number, h: number): [number, number, number] => { const n = noise(x, y) * 26 + noise(x >> 3, y >> 3) * 60 + (x % 320 + y * .8 > 230 ? 95 : 0); return y < h * .4 + x % 320 * .06 ? [60 + (x % 320 >> 4), 120 + (y >> 1), 205] : [50 + n * .7, 70 + n * .7, 22 + n * .2]; };
 const mask = (width: number, height: number, at: (x: number, y: number) => boolean | number): Cut => ({ box: { x: 0, y: 0, width, height }, mask: Uint8Array.from({ length: width * height }, (_, i) => Number(at(i % width, Math.floor(i / width))) * 255) });
 /** A back with a head, 80 wide and 130 high. */
 const person = (x: number, y: number) => Math.hypot(x - 100, y - 50) < 18 || (x > 60 && x < 140 && y > 66 && y < 180);

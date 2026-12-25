@@ -114,3 +114,6 @@ test('the words and the mark leave the rounds of the weapon readable', () => {
   // A weapon that is kept right under the line leaves the words where they were.
   assert.equal(chooseLook(recorded, lines, 'auto', [], true, .125, none, []).captions!.y, chooseLook(recorded, lines, 'auto', [], true, .125).captions!.y);
 });
+test('the big title always stands at a height that the project accepts', () => {
+  for (let x = 1200; x <= 1920; x++) { const { titleY } = chooseLook([{ width: 1920, height: 1080 }], [{ left: .4, top: .6, right: x / 1920, bottom: .64 }], 'auto', [], false, 0); assert.ok(titleY !== undefined && titleY >= .1 && titleY <= .9, `a line that ends at ${x}: ${titleY}`); }
+});

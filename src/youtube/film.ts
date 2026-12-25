@@ -52,7 +52,14 @@ export async function leadsOf(places: readonly Place[], fps: number, shown: (id:
   for (const [i, { shot }] of places.entries()) {
     const before = places[i - 1]?.shot, on = goesOn(before, shot), last = leads[i - 1] ?? 0;
     // A held picture and the shots around it keep one reading, so nothing moves by a frame at the joint.
-    leads.push(on && (shot.hold !== undefined || before!.speed === shot.speed) ? last : steady(await shown(shot.sourceId, shot.from + (on ? last : 0)), shot.from, shot.speed / fps, period(shot.sourceId)));
+    if (on && (shot.hold !== undefined || before!.speed === shot.speed)) { leads.push(last); continue; }
+    const long = period(shot.sourceId), step = Math.min(shot.speed / fps, long), read = async (ahead: number) => {
+      const at = shot.from + ahead, frame = await shown(shot.sourceId, at), places = Math.floor(long / step + .01);
+      // A slow piece shows one frame several times: of these places the one is taken where the reading stands already.
+      return steady(frame, shot.from, step, long) + (on ? step * Math.max(0, Math.min(places - 1, Math.round((at - frame) / step - .5))) : 0);
+    }, lead = await read(on ? last : 0);
+    // Every change of speed moves the reading by a part of a frame, and over a whole film these add up. More than a frame away from the sound it starts anew.
+    leads.push(on && Math.abs(lead) > long ? await read(0) : lead);
   }
   return leads;
 }

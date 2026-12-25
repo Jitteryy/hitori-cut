@@ -110,7 +110,7 @@ export function ClipBar({clip,video,kills,playing,sound,full,onPlaying,onSound,o
  */
 export function useReel(list:string,slots:{key:string}[],index:number,onIndex:(value:number)=>void,enabled:boolean){
   const count=slots.length,current=slots[index]?.key;
-  const reel=useRef<HTMLDivElement>(null),target=useRef<number|null>(null),shown=useRef<{area:HTMLDivElement;index:number}>(null),wanted=useRef(index);
+  const reel=useRef<HTMLDivElement>(null),target=useRef<number|null>(null),shown=useRef<{area:HTMLDivElement;index:number;key?:string}>(null),wanted=useRef(index);
   // Two quick notches may arrive before the page has drawn the first one. Both count.
   useLayoutEffect(()=>{wanted.current=index;});
   const step=useEffectEvent((by:number)=>{
@@ -134,9 +134,9 @@ export function useReel(list:string,slots:{key:string}[],index:number,onIndex:(v
   useLayoutEffect(()=>{
     const area=reel.current;if(!area)return;
     const distance=Math.abs(area.scrollTop/(area.clientHeight||1)-index),before=shown.current;
-    shown.current={area,index};
-    // A new list, or another clip in the same place after a vote or an undo.
-    if(before?.area!==area||before.index===index||distance>1.5||matchMedia('(prefers-reduced-motion: reduce)').matches){jump();return;}
+    shown.current={area,index,key:current};
+    // A new list, another clip in the same place after a vote or an undo, or the same clip in another place after an earlier one has gone.
+    if(before?.area!==area||before.index===index||before.key===current||distance>1.5||matchMedia('(prefers-reduced-motion: reduce)').matches){jump();return;}
     if(distance<.5)return;
     target.current=index;area.scrollTo({top:index*area.clientHeight,behavior:'smooth'});
     // A removed slide or a hidden tab can cancel the scroll without a final event.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {moveReview,recordImported,undoSkip,type Feedback} from '../src/discovery';
-import {appeal,bestClips,clipsIn,fetchLibrary,learnTaste,parseLibrary,planFeed,rankClips,since,type Clip,type Slot} from '../src/metro-feed';
+import {loadReferences,moveReview,recordImported,undoSkip,type Feedback} from '../src/discovery';
+import {appeal,bestClips,bringBack,clipsIn,fetchLibrary,learnTaste,parseLibrary,planFeed,rankClips,replan,since,type Clip,type Feed,type Slot} from '../src/metro-feed';
 import refused from '../src/metro-refused.json';
 const empty=():Feedback=>({approved:[],rejected:[]}),nobody=new Set<string>();
 const id=(n:number)=>`3x${String(n).padStart(13,'0')}`;
@@ -32,6 +32,10 @@ test('a clip taken out by hand stays out, even when an old list still has it',()
   const [first]=Object.keys(refused);
   assert.match(first,/^3x[a-z0-9]{13}$/);
   assert.deepEqual(ids(parseLibrary(library([item(1,{id:first}),item(2)])).clips),[id(2)]);
+});
+test('one damaged style costs only itself, not the whole feed',()=>{
+  const {clips}=parseLibrary(library([item(1,{v:'fwAAA'}),item(2,{v:'fwAA='}),item(3)]));
+  assert.deepEqual(clips.map(c=>[c.id,c.style]),[[id(1),[]],[id(2),[]],[id(3),[1,0,0]]]);
 });
 test('the library is requested without cookies or a referrer and an error is not an empty feed',async t=>{
   const seen:RequestInit[]=[];let status=200;
@@ -108,6 +112,38 @@ test('new finds appear right after the current clip without moving it',()=>{
   const fresh=clip(3,{likeness:1,clarity:1,coverage:1}),next=planFeed(feed.slice(0,1),[...old,fresh],empty(),nobody);
   assert.equal(next[0],feed[0]);assert.equal(next[1].clip.id,fresh.id);
 });
+test('a clip that leaves the shown part of the feed does not carry a new one past the screen',()=>{
+  const clips=Array.from({length:20},(_,i)=>clip(i)),start:Feed={slots:planFeed([],clips,empty(),nobody),place:5};
+  const now=({slots,place}:Feed)=>slots[place].clip.id,on=now(start),first=start.slots[2].clip;
+  // Refused in «Топ-10», or its link is dead.
+  const votes=moveReview(empty(),first,'skipped');
+  assert.equal(now(replan(start,clips,votes,nobody)),on);
+  assert.equal(now(replan(start,clips,empty(),nobody,{broken:new Set([start.slots[4].clip.id])})),on);
+  assert.equal(now(replan(start,clips,votes,nobody,{more:true})),on);
+  // The clip on the screen goes away itself, and an earlier showing of it as well.
+  const again:Feed={slots:[{...start.slots[5],key:'again'},...start.slots],place:6},without=moveReview(empty(),start.slots[5].clip,'skipped');
+  const after=replan(again,clips,without,nobody);
+  assert.equal(after.place,5);assert.ok(!ids(again.slots.slice(0,7)).includes(now(after)),'the next one was not shown yet');
+  assert.equal(now(bringBack(after,start.slots[5].clip,clips,empty(),nobody)),on);
+});
+test('every new clip comes to the screen once, whatever is refused or dead on the way',()=>{
+  let dice=7;const roll=(n:number)=>(dice=dice*48271%2147483647)%n;
+  for(let round=0;round<20;round++){
+    const count=3+roll(30),clips=Array.from({length:count},(_,i)=>clip(i)),broken=new Set<string>(),shown=new Set<string>();
+    let votes=empty(),feed:Feed={slots:planFeed([],clips,votes,nobody),place:0};
+    for(let steps=0;steps<count*3;steps++){
+      const {slots,place}=feed,open=clips.filter(c=>!broken.has(c.id));
+      if(!slots[place])break;
+      shown.add(slots[place].clip.id);
+      assert.equal(new Set(slots.map(slot=>slot.key)).size,slots.length,'every slot has its own key');
+      const other=slots[roll(place+2)]?.clip;
+      if(!roll(4)&&other){votes=moveReview(votes,other,'skipped');feed=replan(feed,open,votes,nobody,{broken});}
+      else if(!roll(6)&&other){broken.add(other.id);feed=replan(feed,clips.filter(c=>!broken.has(c.id)),votes,nobody,{broken});}
+      else{feed={slots,place:place+1};if(slots.length-feed.place<6)feed=replan(feed,open,votes,nobody,{broken,more:true});}
+    }
+    assert.deepEqual(clips.filter(c=>!shown.has(c.id)&&!broken.has(c.id)&&!votes.rejected.includes(c.id)).map(c=>c.id),[],`round ${round}`);
+  }
+});
 test('clips that were edited, saved for later, refused or imported by a link stay out of the feed and the top',()=>{
   const store=new Map<string,string>();
   Object.defineProperty(globalThis,'localStorage',{value:{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v)},configurable:true});
@@ -131,4 +167,11 @@ test('the personal top has ten clips, two per author at most, and refills after 
 test('the last search is described in plain words',()=>{
   const now=1800000000;
   assert.deepEqual([since(now,now),since(now-300,now),since(now-7200,now),since(now-259200,now)],['только что','5 минут назад','2 часа назад','3 дня назад']);
+});
+test('a clip that came by a short link does not free another one with the same title',t=>{
+  const own=globalThis as {localStorage?:unknown},before=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),data=new Map<string,string>();
+  t.after(()=>{if(before)Object.defineProperty(globalThis,'localStorage',before);else delete own.localStorage;});
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}}});
+  recordImported('https://www.kuaishou.com/short-video/'+id(1),'地铁逃生');recordImported('https://v.kuaishou.com/short','地铁逃生');recordImported('https://v.kuaishou.com/short','地铁逃生');
+  assert.deepEqual(loadReferences().map(r=>r.id),[id(1),'']);
 });

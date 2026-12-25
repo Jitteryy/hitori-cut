@@ -1,11 +1,12 @@
 import {IMPORT_API} from './import-contracts';
 import type {ImportJob} from './import-contracts';
-import {getVideoMetadata} from './analyze';
+import {getVideoMetadata as readVideoMetadata} from './analyze';
 const SHARE_HOSTS=new Set(['www.kuaishou.com','kuaishou.com','v.kuaishou.com','m.gifshow.com','v.m.chenzhongtech.com']);
 export const MAX_IMPORT_BYTES=250*1024**2;
 export function extractKuaishouLinks(text:string):string[]{
   if(text.length>20000)throw new Error('Слишком длинный текст. Вставь до 10 ссылок.');
-  const candidates=text.match(/https?:\/\/[^\s<>"'，。！？；）)\]}【】《》「」『』“”‘’]+/gi)||[];
+  // A link ends where the next one begins, its path at the first sign that the importer refuses (validate_url in backend/kuaishou_service.py).
+  const candidates=text.match(/https?:\/\/[\w.-]+(?:\/(?:(?!https?:\/\/)[\w-])+)+\/?(?:\?(?:(?!https?:\/\/)[\w\-.~:\/?@!$&*+,;=%])*)?/gi)||[];
   const urls:string[]=[];
   for(const raw of candidates){
     let url:URL;try{url=new URL(raw.replace(/[.,;!?]+$/,''));}catch{continue;}
@@ -41,12 +42,36 @@ async function responseError(response:Response):Promise<Error>{
   return new Error(response.status===429?'Сработало ограничение нагрузки. Попробуй позже.':`Обработчик недоступен (${response.status}). Попробуй позже.`);
 }
 function delay(ms:number,signal:AbortSignal):Promise<void>{return new Promise((resolve,reject)=>{if(signal.aborted){reject(new DOMException('Отменено','AbortError'));return;}const abort=()=>{clearTimeout(timer);reject(new DOMException('Отменено','AbortError'));};const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);signal.addEventListener('abort',abort,{once:true});});}
+/** How the import is getting on, or null when no answer came: another network, the proxy without its service, a computer that has just woken up. */
+async function askJob(id:string,signal:AbortSignal):Promise<ImportJob|null>{
+  let response:Response,answer:unknown;
+  try{
+    response=await fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(id),{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),credentials:'omit',cache:'no-store'});
+    if(response.ok)answer=await response.json();
+  }catch{signal.throwIfAborted();return null;}
+  if(response.status>=500)return null;
+  if(!response.ok)throw await responseError(response);
+  return parseImportJob(answer);
+}
+/**
+ * The answer with the file. After a break `more` requests may follow: the network can be away for some seconds, and the service does not
+ * hear of the break and holds the file until its own write has timed out (12 s). It counts only transfers that begin, so asking costs nothing.
+ */
+async function openJobFile(id:string,signal:AbortSignal,more:number):Promise<Response>{
+  for(;;more--){
+    const response=await fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(id)+'/file',{signal,credentials:'omit',cache:'no-store'}).catch((error:unknown)=>{if(signal.aborted||!more)throw error;return null;});
+    if(response?.ok)return response;
+    if(response&&(response.status!==404||!more))throw await responseError(response);
+    // "Still held" and "gone" are the same 404 here. The question about the job ends with an error when the service no longer knows it.
+    if(response)await askJob(id,signal);
+    await delay(3000,signal);
+  }
+}
 class IncompleteDownload extends Error {}
 async function downloadJobFile(job:ImportJob,signal:AbortSignal,onProgress:(job:ImportJob)=>void):Promise<Blob>{
   for(let attempt=0;attempt<2;attempt++){
     try{
-      const response=await fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(job.id)+'/file',{signal,credentials:'omit',cache:'no-store'});
-      if(!response.ok)throw await responseError(response);
+      const response=await openJobFile(job.id,signal,attempt?8:0);
       const announced=Number(response.headers.get('content-length'))||job.bytes||0;
       if(announced>MAX_IMPORT_BYTES){await response.body?.cancel();throw new Error('Видео больше 250 МБ. Выбери короткий ролик.');}
       const reader=response.body?.getReader();let blob:Blob;
@@ -81,6 +106,11 @@ async function downloadJobFile(job:ImportJob,signal:AbortSignal,onProgress:(job:
   }
   throw new Error('Не удалось получить файл видео.');
 }
+/** The clip has arrived, but this browser cannot show it (often HEVC). A stop stays a stop. */
+async function getVideoMetadata(file:File,signal:AbortSignal){
+  try{return await readVideoMetadata(file,signal);}
+  catch{signal.throwIfAborted();throw new Error('Браузер не смог открыть видео этого ролика. Возьми другой ролик или открой сайт в свежем Chrome или Edge на компьютере.');}
+}
 export async function importFromKuaishou(url:string,signal:AbortSignal,onProgress:(job:ImportJob)=>void,options:{videoValidation?:'browser'|'caller'}={}):Promise<{file:File;job:ImportJob;metadata?:{duration:number;width:number;height:number}}>{
   if(signal.aborted)throw new DOMException('Отменено','AbortError');
   const controller=new AbortController();let expired=false;
@@ -95,11 +125,13 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
     const created=await fetch(IMPORT_API+'/v1/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),signal:requestSignal,credentials:'omit'});
     if(!created.ok)throw await responseError(created);
     job=parseImportJob(await created.json());reportServer(job);
-    while(job.state!=='ready'&&job.state!=='error'){
+    for(let lost=0;job.state!=='ready'&&job.state!=='error';){
       await delay(1200,requestSignal);
-      const response=await fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(job.id),{signal:requestSignal,credentials:'omit',cache:'no-store'});
-      if(!response.ok)throw await responseError(response);
-      job=parseImportJob(await response.json());reportServer(job);
+      const answer:ImportJob|null=await askJob(job.id,requestSignal);
+      // The service works on without the page, so only half a minute of silence ends the import. Questions are counted, not seconds: a computer that sleeps asks none.
+      if(answer){job=answer;lost=0;reportServer(job);}
+      else if(++lost>=25)throw new TypeError('No answer');
+      else if(lost>1)reportServer({...job,message:'Нет связи с сервером импорта. Спрашиваю ещё раз…'});
     }
     if(job.state==='error')throw new Error(job.error||job.message||'Не удалось получить видео.');
     phase='file';clearTimeout(timer);timer=setTimeout(timeout,480000);
@@ -127,10 +159,10 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
  * reads on to the end all the same: a part that no helper gets still comes with it. When it breaks itself, the helpers
  * finish the file. If parts are not supported, the first connection simply goes on alone.
  */
-export async function readInParts(url:string,response:Response,total:number,signal:AbortSignal,grown:(bytes:number)=>void,{part=1024**2,helpers=5,glance=1500,/** Bytes a second. */slow=1024**2,/** Seconds. */patience=8,/** Ms before a failed part is asked for again, twice as long every time. */rest=500,/** Ms without a byte after which a helper counts as broken. */silence=8000}={}):Promise<Uint8Array<ArrayBuffer>>{
+export async function readInParts(url:string,response:Response,total:number,signal:AbortSignal,grown:(bytes:number)=>void,{part=1024**2,helpers=5,glance=1500,/** Bytes a second. */slow=1024**2,/** Seconds. */patience=8,/** Ms before a failed part is asked for again, longer every time. */rest=500,/** Ms without a byte after which a helper counts as broken. */silence=8000}={}):Promise<Uint8Array<ArrayBuffer>>{
   const data=new Uint8Array(total),FREE=0,TAKEN=1,READY=2,parts=new Uint8Array(Math.ceil(total/part)),filled=new Uint32Array(parts.length);
   const over=new AbortController(),running=AbortSignal.any([signal,over.signal]),reader=response.body!.getReader();
-  let have=0,came=0,seen=0,busy=0,alone=true,first=true,finish=()=>{},fail=(_reason:unknown)=>{};
+  let have=0,came=0,seen=0,busy=0,idle=0,wait=10,alone=true,first=true,able=true,cause:unknown,finish=()=>{},fail=(_reason:unknown)=>{};
   const complete=new Promise<void>((resolve,reject)=>{finish=resolve;fail=reject;});
   // A part may come twice, from a helper and from the first connection, but it counts once.
   const write=(at:number,bytes:Uint8Array)=>{
@@ -139,9 +171,11 @@ export async function readInParts(url:string,response:Response,total:number,sign
     grown(have);
   };
   const ready=(i:number)=>{parts[i]=READY;if(parts.every(state=>state===READY))finish();};
-  const settle=()=>{if(!first&&!busy)fail(new Error('Kuaishou не отдал файл целиком. Попробуй ещё раз.'));};
+  // A TypeError means the network: whoever asked for the clip must not take it for a bad one.
+  const settle=()=>{if(!first&&!busy)fail(cause instanceof TypeError?cause:new Error('Kuaishou не отдал файл целиком. Попробуй ещё раз.'));};
   async function help(){
-    for(let faults=0;faults<5&&!running.aborted;){
+    // With the default pauses 15 seconds of trying, and 6 when the part is refused.
+    for(let faults=0;faults<7&&able&&!running.aborted;){
       const i=parts.lastIndexOf(FREE),from=i*part,to=Math.min(total,from+part),still=new AbortController();let at=from,timer:ReturnType<typeof setTimeout>|undefined;
       if(i<0)return;
       parts[i]=TAKEN;
@@ -150,8 +184,12 @@ export async function readInParts(url:string,response:Response,total:number,sign
       const next=<T,>(answer:Promise<T>)=>{clearTimeout(timer);timer=setTimeout(()=>still.abort(new Error('Часть молчит.')),silence);return Promise.race([answer,silent]);};
       try{
         const piece=await next(fetch(url,{headers:{Range:`bytes=${from}-${to-1}`},signal:AbortSignal.any([running,still.signal]),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'}));
-        // Without parts, or without this file, there is nothing to ask for again.
-        if(piece.status!==206||!piece.body){void piece.body?.cancel().catch(()=>{});if(piece.status<500&&piece.status!==429)faults=5;throw new Error('Без частей.');}
+        if(piece.status!==206||!piece.body){
+          void piece.body?.cancel().catch(()=>{});
+          // The whole file instead of a part: this server knows no parts.
+          if(piece.ok)able=false;else if(piece.status<500&&piece.status!==429)faults+=2;
+          throw new Error('Без частей.');
+        }
         const stream=piece.body.getReader();
         for(let step=await next(stream.read());!step.done;step=await next(stream.read())){
           // The first connection was quicker.
@@ -160,18 +198,21 @@ export async function readInParts(url:string,response:Response,total:number,sign
           write(at,step.value);at+=step.value.length;
         }
         if(at<to&&parts[i]!==READY)throw new Error('Часть не дошла.');
-        ready(i);faults=0;
-      }catch{
+        ready(i);faults=0;wait=10;
+      }catch(error){
+        if(able)cause=error;
         if(parts[i]===TAKEN)parts[i]=FREE;
         still.abort(new Error('Часть не дошла.'));
-        if(++faults<5)await delay(rest*2**(faults-1),running).catch(()=>{});
+        if(++faults<7&&able)await delay(rest*Math.min(8,2**(faults-1)),running).catch(()=>{});
       }finally{clearTimeout(timer);}
     }
   }
-  const hire=()=>{while(busy<helpers&&!running.aborted&&parts.includes(FREE)){busy++;void help().finally(()=>{busy--;settle();});}};
+  const hire=()=>{while(able&&busy<helpers&&!running.aborted&&parts.includes(FREE)){busy++;void help().finally(()=>{busy--;settle();});}};
   const watch=setInterval(()=>{
     const speed=(came-seen)/glance*1000;seen=came;
-    if(alone&&speed<slow&&(total-have)/Math.max(1,speed)>patience){alone=false;hire();}
+    if(alone){if(speed<slow&&(total-have)/Math.max(1,speed)>patience){alone=false;hire();}}
+    // All helpers have given up and the first connection crawls on alone. Others are asked for again, more and more seldom.
+    else if(!busy&&++idle>=wait){idle=0;wait*=2;hire();}
   },glance);
   async function lead(){
     let front=0;const here=()=>Math.floor(front/part);
@@ -181,7 +222,7 @@ export async function readInParts(url:string,response:Response,total:number,sign
         write(front,bytes);front+=bytes.length;
         for(let i=before;i<(front===total?parts.length:here());i++)ready(i);
       }
-    }catch{/* The helpers bring the rest. */}
+    }catch(error){cause=error;/* The helpers bring the rest. */}
     first=false;hire();settle();
   }
   signal.addEventListener('abort',()=>fail(signal.reason),{once:true,signal:over.signal});
@@ -223,22 +264,25 @@ export function downloadClip(item:{url:string;preview:string},signal:AbortSignal
   wait();
   return downloadPreview(item.preview,clipFileName(item.url),AbortSignal.any([signal,still.signal,AbortSignal.timeout(3_600_000)]),(message,progress)=>{wait();report(message,progress);}).finally(()=>clearTimeout(timer));
 }
-const HEAD_START=20_000;
+const HEAD_START=20_000,QUIET=15_000;
 /**
  * One button of the feed. The importer fetches the same public file the feed is playing, only later and
  * a dozen times an hour at most. So the browser goes first: what was already watched comes from its cache
  * at once. The importer joins when that fails or takes long, and the first complete file wins.
  */
 export async function importClip(item:{url:string;preview?:string},signal:AbortSignal,report:(message:string,canStop:boolean,progress?:number)=>void):Promise<{file:File;duration:number}>{
-  const race=new AbortController(),running=AbortSignal.any([signal,race.signal]);
-  let ahead=0,timer:ReturnType<typeof setTimeout>|undefined;
+  const race=new AbortController(),running=AbortSignal.any([signal,race.signal]),still=new AbortController();
+  let ahead=0,alone=false,timer:ReturnType<typeof setTimeout>|undefined,silence:ReturnType<typeof setTimeout>|undefined;
+  // A public file that stands still leaves the screen to the importer. It may go on at any time, so it is given up only after the importer has refused.
+  const wait=()=>{clearTimeout(silence);silence=setTimeout(()=>{ahead=0;if(alone)still.abort(new Error('Ролик перестал скачиваться. Попробуй ещё раз.'));},QUIET);};
   const show=(message:string,progress?:number)=>{if(!running.aborted&&(progress??0)>=ahead){ahead=progress??0;report(message,true,progress);}};
   const server=async()=>{
     const {file,metadata}=await importFromKuaishou(item.url,running,job=>show(`${job.message} · ${Math.round(job.progress*100)}%`,job.progress));
     return {file,duration:metadata!.duration};
   };
   const copy=async(preview:string)=>{
-    const file=await downloadPreview(preview,clipFileName(item.url),running,show);
+    wait();
+    const file=await downloadPreview(preview,clipFileName(item.url),AbortSignal.any([running,still.signal]),(message,progress)=>{wait();show(message,progress);});
     return {file,duration:(await getVideoMetadata(file,running)).duration};
   };
   try{
@@ -247,12 +291,12 @@ export async function importClip(item:{url:string;preview?:string},signal:AbortS
       timer=setTimeout(resolve,HEAD_START);
       first.catch(()=>{ahead=0;resolve();});
     });
-    return await Promise.any([first,late.then(()=>{running.throwIfAborted();return server();})]);
+    return await Promise.any([first,late.then(()=>{running.throwIfAborted();return server();}).catch(error=>{alone=true;wait();throw error;})]);
   }catch(error){
     if(signal.aborted)throw new DOMException('Отменено','AbortError');
     if(!(error instanceof AggregateError))throw error;
     // A plain network failure says less than the answer of the importer.
     const [direct,importer]=error.errors;
     throw direct instanceof TypeError?importer:direct;
-  }finally{clearTimeout(timer);race.abort();}
+  }finally{clearTimeout(timer);clearTimeout(silence);race.abort();}
 }

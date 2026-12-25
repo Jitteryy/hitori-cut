@@ -418,10 +418,10 @@ export async function makeCovers(scenes: readonly Found[], facts: CoverFacts, se
   }
   return out;
 }
-/** Where the player stands in a picture out of which nobody has cut him: roughly his back, so that he does not stand there a second time. */
+/** Where the player stands in a picture out of which nobody has cut him: roughly his back, so that he does not stand there a second time. A larger round head would pass for the aim of the game (cover-hero.ts). */
 const somebody = ({ width, height }: Pick<Scene, 'width' | 'height'>): Cut => {
   const box = { x: Math.round(width * .355), y: Math.round(height * .4), width: Math.round(width * .2), height: height - Math.round(height * .4) }, w = 100, h = 130;
-  return { box, width: w, height: h, mask: Uint8Array.from({ length: w * h }, (_, i) => { const x = i % w, y = Math.floor(i / w); return Math.hypot(x - 50, y - 24) < 20 || Math.abs(x - 50) < 36 && y > 36 ? 255 : 0; }) };
+  return { box, width: w, height: h, mask: Uint8Array.from({ length: w * h }, (_, i) => { const x = i % w, y = Math.floor(i / w); return Math.hypot(x - 50, (y - 24) * .85) < 17 || Math.abs(x - 50) < 36 && y > 36 ? 255 : 0; }) };
 };
 /** The crosshair right before an elimination as an enemy without an outline: a ring and an arrow show where to look. */
 const aimAt = ({ width, height }: Pick<Scene, 'width' | 'height'>): NonNullable<Scene['enemy']> => { const side = clamp(height * .1, 40, 160); return { x: width / 2 - side / 2, y: height / 2 - side / 2, width: side, height: side }; };

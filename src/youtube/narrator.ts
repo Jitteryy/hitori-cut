@@ -31,19 +31,26 @@ export const timesOf = (text: string, times: readonly number[]): Word[] => words
 
 export type NarratorParts = {
   pack(): Promise<NarratorPack>;
-  /** One file of the pack. */
-  load(name: string, signal: AbortSignal): Promise<ArrayBuffer>;
+  /** One file of the pack. `moved` is called whenever a part of it has come. */
+  load(name: string, signal: AbortSignal, moved: () => void): Promise<ArrayBuffer>;
   /** One Ogg Opus stream as 48 kHz mono. */
   decode(bytes: ArrayBuffer): Promise<Float32Array>;
   wait(ms: number): Promise<void>;
 };
 /** How many files come down at once, and how long to wait before asking again. */
 const AT_ONCE = 3, AGAIN = [1000, 4000];
+/** A file of which nothing has come for so long will not come: a slow connection still brings a part now and then. */
+const SILENCE = 20_000;
 let ear: BaseAudioContext | undefined;
 const parts: NarratorParts = {
   pack: async () => (await import('./narrator-pack.json')).default as unknown as NarratorPack,
   // The name of a file changes with its content, so the copy the browser keeps is always the right one.
-  load: async (name, signal) => { const response = await fetch(new URL(`narrator/${name}`, document.baseURI), { signal, cache: 'force-cache' }); if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.arrayBuffer(); },
+  load: async (name, signal, moved) => {
+    const response = await fetch(new URL(`narrator/${name}`, document.baseURI), { signal, cache: 'force-cache' }), reader = response.body?.getReader(), came: Uint8Array<ArrayBuffer>[] = [];
+    if (!response.ok || !reader) throw new Error(`HTTP ${response.status}`);
+    for (let part = await reader.read(); !part.done; part = await reader.read()) { moved(); came.push(part.value); }
+    return new Blob(came).arrayBuffer();
+  },
   decode: async bytes => (await (ear ??= new OfflineAudioContext(1, 1, RATE)).decodeAudioData(bytes)).getChannelData(0),
   wait: ms => new Promise(resolve => setTimeout(resolve, ms)),
 };
@@ -64,15 +71,17 @@ export async function recorded(lines: readonly Line[], signal: AbortSignal, onPr
   let done = 0;
   const get = async ({ name, size }: NarratorPack['files'][number]): Promise<ArrayBuffer> => {
     for (let round = 0; ; round++) {
+      const silent = new AbortController(); let timer: ReturnType<typeof setTimeout> | undefined;
+      const moved = () => { clearTimeout(timer); timer = setTimeout(() => silent.abort(new Error('файл завис')), SILENCE); };
       try {
-        const bytes = await load(name, either);
+        moved(); const bytes = await load(name, AbortSignal.any([either, silent.signal]), moved);
         if (bytes.byteLength !== size) throw new Error('файл пришёл не полностью');
         return bytes;
       } catch (error) {
         either.throwIfAborted();
         if (round >= AGAIN.length) throw new Error(`Голос не загрузился. Проверь интернет и попробуй ещё раз. (${error instanceof Error ? error.message : String(error)})`);
         await wait(AGAIN[round]); either.throwIfAborted();
-      }
+      } finally { clearTimeout(timer); }
     }
   };
   const work = async () => {

@@ -109,7 +109,7 @@ unavailable/changed/restricted page fails safely. MP4 MIME and the opening ISO B
   failure. Discovery does not consume job quotas or write video files.
 - One download worker; queue capacity two. A conservative 250 MiB reservation for
   each pending job can reject admission before the queue fills.
-- HTML: 6 MiB; structured JSON parse budget: 2 MiB; at most 1,024 stream
+- HTML: 6 MiB; structured JSON parse budget: 18 MiB; at most 1,024 stream
   candidates and 100,000 traversed metadata nodes. MP4: 250 MiB; total
   cache/reservations: 600 MiB.
 - Public share-page deadline: 120 seconds, including redirects/DNS/headers/page bytes.

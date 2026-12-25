@@ -61,6 +61,13 @@ test('a file that came down badly is asked for again; without a connection the p
   assert.equal(calls, 3); assert.equal(got.size, 1);
   await assert.rejects(recorded([of(some[0])], new AbortController().signal, undefined, parts({ load: async () => { throw new TypeError('Failed to fetch'); } }).parts), /Голос не загрузился. Проверь интернет/);
 });
+test('a voice file that stands still is given up and asked for again, a slow one may take its time', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); let asked = 0; const pass = async (ms: number) => { for (let i = 0; i < 30; i++) await Promise.resolve(); t.mock.timers.tick(ms); for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  const mute = recorded([of(some[0])], new AbortController().signal, undefined, parts({ load: (_, signal) => { asked++; return new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason))); } }).parts).then(() => 'came', (e: Error) => e.message);
+  for (let i = 0; i < 3; i++) await pass(20_000); assert.equal(asked, 3); assert.match(await mute, /^Голос не загрузился\. Проверь интернет/);
+  const flow = parts(), good = flow.parts.load; let alive = () => {}, come = () => {}; const slow = recorded([of(some[0])], new AbortController().signal, undefined, { ...flow.parts, load: async (name, signal, moved) => { alive = moved; await new Promise<void>((yes, no) => { come = yes; signal.addEventListener('abort', () => no(signal.reason)); }); return good(name, signal, moved); } });
+  for (let i = 0; i < 6; i++) { await pass(15_000); alive(); } come(); assert.equal((await slow).size, 1); assert.equal(flow.loads.length, 1);
+});
 test('stopping ends the loading at once, and a phrase that cannot be decoded is left to the other voice', async () => {
   const stop = new AbortController(), waiting = recorded(some.map(of), stop.signal, undefined, parts({ load: (_, signal) => new Promise((_, no) => signal.addEventListener('abort', () => no(signal.reason))) }).parts);
   setTimeout(() => stop.abort(), 5); await assert.rejects(waiting, { name: 'AbortError' });

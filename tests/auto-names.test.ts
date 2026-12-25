@@ -119,6 +119,15 @@ test('a wide picture is looked at next to the middle as well', () => {
   const once = wide([], [], [{ ...channel, pieces: [2] }]); assert.equal(once.cut, 0); near(once.lone!, .123);
   assert.deepEqual(windowsOf(1600, 720).map(w => [w.x, w.width]), [[597.5, 405], [192.5, 405], [1002.5, 405]]); assert.deepEqual(windowsOf(960, 720).map(w => w.x), [277.5, 0, 555]); assert.deepEqual(windowsOf(720, 1556), []);
 });
+test('in a wide picture with black bars a name is cut away only as far as the long video allows', () => {
+  const bars = { top: .098, bottom: .098 }, film = (...signs: Sign[]) => looks(signs, 6, LOOKS_A_PIECE, [[], []], bars), name: Sign = { left: .2, right: .8, top: 19.5, bottom: 23.1 };
+  const high = film(name); near(high.cut, .234); assert.deepEqual([high.left, high.stays], [false, undefined]); assert.equal(film().cut, 0);
+  // A plan that takes more than a quarter is refused. The name stays then, and the page says so.
+  const low = film({ ...name, top: 22, bottom: 25.2 }); assert.deepEqual([low.cut, low.lone, low.left, low.stays?.length], [0, 0, true, 1]); near(low.stays![0].bottom, .252);
+  const both = film(name, { ...name, top: 24, bottom: 25.6 }); assert.ok(both.cut <= .25, `${both.cut}`);
+  // A phone shows less of the width, and its reel may lose more.
+  near(looks([{ ...name, top: 22, bottom: 25.2 }], 6, LOOKS_A_PIECE, [], bars).cut, .255);
+});
 test('green lines of a cheat in a lower corner are found and covered, anywhere else they count as a foreign name', () => {
   const green = { colour: [40, 240, 60] as [number, number, number], step: 4 }, status: Sign = { ...green, left: .05, right: .45, top: 88, bottom: 90.5 }, expiry: Sign = { ...green, left: .05, right: .6, top: 92.6, bottom: 95 };
   const wide = (left: readonly Sign[], middle: readonly Sign[] = []) => looks(middle, 6, LOOKS_A_PIECE, [left, []]), found = wide([status, expiry, { ...status, top: 84, bottom: 86.5, pieces: [2] }]);

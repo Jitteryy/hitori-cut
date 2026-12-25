@@ -15,6 +15,8 @@ export type Project = {version:1;settings:EditSettings;sources:SavedSource[];seg
 const finite=(value:unknown,min:number,max:number):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;
 const object=(value:unknown):value is Record<string,unknown>=>Boolean(value)&&typeof value==='object'&&!Array.isArray(value);
 const member=(value:unknown,allowed:readonly string[]):value is string=>typeof value==='string'&&allowed.includes(value);
+/** Where a laid-over sound may start: inside the montage and within the five minutes that a project keeps. */
+export const layerStart=(seconds:number,montage:number)=>Math.max(0,Math.min(300,montage,seconds));
 /** Project, draft and history boundaries store only local library references and mix decisions. */
 export function cloneSoundLayers(raw:unknown):NonNullable<EditSettings['soundLayers']> {
   if(!Array.isArray(raw)||raw.length>3)throw new Error('В проекте допустим список не более трёх дополнительных звуковых дорожек.');

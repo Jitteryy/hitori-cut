@@ -1,6 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {deleteLocalProject,listLocalProjects,type LocalProjectInfo} from './local-projects';
+import {afterListRead,type ShelfProblem} from './editor-ui';
 import {clock,sizeLabel} from './project';
 import {Glyph} from './ui/Glyph';
 
@@ -26,19 +27,21 @@ function ProjectEntry({row,disabled,onClick}:{row:LocalProjectInfo;disabled:bool
 export default function ProjectShelf({mode,active,busy,starting,defaultName,sourceBytes,canSave,onCancel,onJson,onDownload,onRemove,onRestore,onSave,onBrowse}:Props){
   const ref=useRef<HTMLDialogElement>(null),field=useRef<HTMLInputElement>(null);
   const [rows,setRows]=useState<LocalProjectInfo[]>([]),[name,setName]=useState('');
-  const [problem,setProblem]=useState(''),[operation,setOperation]=useState(''),[checking,setChecking]=useState(false);
+  const [problem,setProblem]=useState<ShelfProblem>(null),[operation,setOperation]=useState(''),[checking,setChecking]=useState(false);
   const [refresh,setRefresh]=useState(0);
   const lock=useRef(false),locked=busy||!!operation;
   // The dialog stays in one place while the list of the last projects stands on the start screen.
   const [host,setHost]=useState<HTMLElement|null>(null);
   useLayoutEffect(()=>setHost(starting?document.getElementById('recent-projects'):null),[starting]);
   useEffect(()=>{
+    // The person opened or closed the window or asked for the list again: what was said before is answered.
+    setProblem(null);
     if(!mode&&!starting)return;
     let alive=true;
     const reload=()=>{
       setChecking(true);
-      void listLocalProjects().then(items=>{if(alive){setRows(items);setProblem('');}})
-        .catch(error=>{if(alive)setProblem(message(error));}).finally(()=>{if(alive)setChecking(false);});
+      void listLocalProjects().then(items=>{if(alive){setRows(items);setProblem(said=>afterListRead(said));}})
+        .catch(error=>{if(alive)setProblem(said=>afterListRead(said,message(error)));}).finally(()=>{if(alive)setChecking(false);});
     };
     reload();window.addEventListener('focus',reload);
     return ()=>{alive=false;window.removeEventListener('focus',reload);};
@@ -46,13 +49,13 @@ export default function ProjectShelf({mode,active,busy,starting,defaultName,sour
   useEffect(()=>{
     if(!mode){ref.current?.close();return;}
     if(!ref.current?.open)ref.current?.showModal();
-    setProblem('');setName((active?.name||defaultName).slice(0,80));
+    setProblem(null);setName((active?.name||defaultName).slice(0,80));
     if(mode==='save')field.current?.select();
   },[mode,active?.id,defaultName]);
   async function work(label:string,fn:()=>Promise<void>){
     if(locked||lock.current)return;
-    lock.current=true;setOperation(label);setProblem('');
-    try{await fn();}catch(e){setProblem(message(e));}
+    lock.current=true;setOperation(label);setProblem(null);
+    try{await fn();}catch(e){setProblem({text:message(e)});}
     finally{lock.current=false;setOperation('');}
   }
   function open(row:LocalProjectInfo){
@@ -76,7 +79,7 @@ export default function ProjectShelf({mode,active,busy,starting,defaultName,sour
     {host&&starting&&rows.length>0&&createPortal(<section className="recent-edits" aria-label="Последние проекты">
       <header><h2>Последние проекты</h2>{rows.length>3&&<button type="button" className="text-button" disabled={locked} onClick={onBrowse}>Все {rows.length}</button>}</header>
       {list(rows.slice(0,3),false)}
-      {!mode&&problem&&<p className="sound-error" role="alert">{problem}</p>}
+      {!mode&&problem&&<p className="sound-error" role="alert">{problem.text}</p>}
       {!mode&&operation&&<p role="status">{operation}</p>}
     </section>,host)}
     <dialog ref={ref} className="project-shelf" aria-labelledby="shelf-title" onCancel={e=>{e.preventDefault();if(!locked)onCancel();}} onKeyDown={e=>{e.stopPropagation();if((e.ctrlKey||e.metaKey)&&['KeyS','KeyO'].includes(e.code))e.preventDefault();}} onClick={e=>{if(e.currentTarget===e.target&&!locked)onCancel();}}>
@@ -93,7 +96,7 @@ export default function ProjectShelf({mode,active,busy,starting,defaultName,sour
           {rows.length>0?list(rows,true):<p className="shelf-empty">{checking?'Открываю список…':'Здесь появятся монтажи, которые ты сохранишь в этом браузере.'}</p>}
         </div>}
         {operation&&<p className="shelf-said" role="status">{operation}</p>}
-        {problem&&<p className="shelf-said sound-error" role="alert"><span>{problem}</span><button className="text-button" disabled={locked} type="button" onClick={()=>setRefresh(n=>n+1)}>Обновить список</button></p>}
+        {problem&&<p className="shelf-said sound-error" role="alert"><span>{problem.text}</span><button className="text-button" disabled={locked} type="button" onClick={()=>setRefresh(n=>n+1)}>Обновить список</button></p>}
         <footer>{mode==='save'?<button type="button" className="btn plain" disabled={locked} title="Только склейки и настройки, без видео и звука" onClick={onDownload}><Glyph name="download-simple"/>Скачать JSON без файлов</button>:<button type="button" className="btn plain" disabled={locked} title="Понадобятся исходные файлы" onClick={onJson}><Glyph name="folder-open"/>Открыть JSON</button>}
           <small title="Очистка данных сайта удалит проекты. Храни оригиналы отдельно">{mode==='open'&&rows.length>0?`${storageSize(rows.reduce((n,row)=>n+row.bytes,0))} из 4 ГБ`:'Очистка данных сайта удалит проекты'}</small></footer>
       </div>

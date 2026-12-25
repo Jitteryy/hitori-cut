@@ -1,4 +1,4 @@
-import {useRef,type CSSProperties,type ReactNode} from 'react';
+import {useId,useRef,type CSSProperties,type ReactNode} from 'react';
 import type {EditSettings} from './contracts';
 import {PRESETS,type PresetId} from './montage-tools';
 import {Glyph,type GlyphName} from './ui/Glyph';
@@ -6,7 +6,11 @@ import {Glyph,type GlyphName} from './ui/Glyph';
 const names={edit:'scissors',auto:'lightning',videos:'film-strip',import:'cards',backup:'archive-box',offline:'cloud-arrow-down',check:'check',close:'x',cut:'scissors',sound:'waveform',adjust:'sliders-horizontal',exports:'upload-simple',arrow:'arrow-right',fold:'caret-down',keys:'keyboard',shield:'shield-check'} satisfies Record<string,GlyphName>;
 export const ToolIcon=({name,size=18}:{name:keyof typeof names;size?:number})=><Glyph name={names[name]} size={size}/>;
 
-export const Slider=({name,said,value,min,max,step,title,onChange}:{name:string;said:string;value:number;min:number;max:number;step:number;title?:string;onChange:(value:number)=>void})=><label className="field" title={title}><span>{name}<output>{said}</output></span><input type="range" min={min} max={max} step={step} value={value} style={{'--v':`${max>min?(value-min)/(max-min)*100:0}%`} as CSSProperties} onChange={e=>onChange(Number(e.target.value))}/></label>;
+/** The number stands before the slider and may be labelled as well: without the id it would take the caption for itself. */
+export function Slider({name,said,value,min,max,step,title,onChange}:{name:string;said:string;value:number;min:number;max:number;step:number;title?:string;onChange:(value:number)=>void}){
+  const id=useId();
+  return <label className="field" htmlFor={id} title={title}><span>{name}<output>{said}</output></span><input id={id} type="range" min={min} max={max} step={step} value={value} aria-label={name} aria-valuetext={said} style={{'--v':`${max>min?(value-min)/(max-min)*100:0}%`} as CSSProperties} onChange={e=>onChange(Number(e.target.value))}/></label>;
+}
 export const Toggle=({name,note,on,disabled,onChange}:{name:string;note?:string;on:boolean;disabled?:boolean;onChange:(on:boolean)=>void})=><label className="toggle"><span>{name}{note&&<small>{note}</small>}</span><input type="checkbox" checked={on} disabled={disabled} onChange={e=>onChange(e.target.checked)}/></label>;
 
 const formats:Record<PresetId,string>={shorts:'ТикТок',youtube:'YouTube',quick:'Быстрый'};

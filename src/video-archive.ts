@@ -9,6 +9,12 @@ export type ArchivedVideo = {
 };
 type Way = FileSystemFileHandle & { queryPermission?(mode: { mode: 'read' }): Promise<PermissionState> };
 
+/** Without the extension and without the date that the montage puts before the caption: it stands below anyway. */
+export const videoTitle = (name: string) => { const bare = name.replace(/\.(mp4|webm|mov|m4v|mkv)$/i, ''); return bare.replace(/^\p{L}+ \d\d\.\d\d\.\d{4} \d\d-\d\d-\d\d /u, '') || bare; };
+const names = new Intl.Collator('ru', {numeric: true, sensitivity: 'base'});
+/** By what the person reads: the hidden date would sort the reels by the day of the month. */
+export const byTitle = (a: Pick<ArchivedVideo, 'name'>, b: Pick<ArchivedVideo, 'name'>) => names.compare(videoTitle(a.name), videoTitle(b.name));
+
 const META = 'videos';
 const BLOBS = 'blobs';
 const GiB = 1024 ** 3;

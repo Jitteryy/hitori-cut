@@ -52,6 +52,8 @@ class JoinTests(unittest.TestCase):
         self.assertEqual((result['checked'], result['ideas'], result['retries'], result['leads']), (['1', '2', '5', '3'], ['e', 'c'], {'3x4': 1}, {'3x9': {'n': 1}}))
         self.assertEqual(result['queries'], {'a': [2, 20, 5, 1, 0], 'b': [2, 9, 1, 0, 0], 'd': [1, 9, 0, 0, 0]})
         self.assertEqual(result['people'], {'y': 3, 'x': 1})
+        # What a former rule has looked at is looked at once more.
+        self.assertEqual([self.joined({'rule': 2, 'looked': ['7']}, {**state, 'looked': ['8']}, 'state.json')['looked'] for state in ({}, {'rule': 2}, {'rule': 3})], [['7'], ['8', '7'], ['8']])
         self.assertEqual(([c['id'] for c in result['backlog']], [c['id'] for c in result['whole']]), (['3x4'], ['3x6']))
 
 

@@ -18,6 +18,7 @@ import { estimate } from '../src/youtube/phrases';
 import { GATHER } from '../src/youtube/picks';
 import { lengthOf } from '../src/youtube/timeline';
 import { filmFault } from '../src/youtube/verify';
+import { createEndurance, readWish } from '../src/wish';
 
 const CHOICE: Choice = { narrator: true, music: null, quality: 'best' };
 const event = (id: string, at: number, i: number): FightEvent => ({ id: `${id}-${i}`, sourceId: id, kind: 'elimination', start: at - 1, action: at - .1, result: at, end: at + 1.5, calm: 3, confidence: 1, evidence: ['reward', 'shots'], own: true, area: null });
@@ -234,11 +235,11 @@ test('results are dated by the closer look, and what the first look saw still te
 });
 
 test('a sign of the game is not cut away in own recordings, and words that stay are passed on', async () => {
-  const lone: Names = { cut: 0, left: false, lone: .116 }, stays = [{ left: .62, right: .78, top: .27, bottom: .41 }], covers = [{ left: .1, right: .26, top: .74, bottom: .97 }], seen: Record<string, Names> = { one: { ...lone, covers }, two: { cut: .163, left: true, lone: .163, stays } };
+  const lone: Names = { cut: 0, left: false, lone: .116 }, stays = [{ left: .62, right: .78, top: .27, bottom: .41 }], seen: Record<string, Names> = { one: lone, two: { cut: .163, left: true, lone: .163, stays } };
   assert.equal(trimOf(lone, false).cut, 0); assert.equal(trimOf(lone, true).cut, .116, 'a stranger\'s clip shows no name, not even a doubtful one'); assert.equal(trimOf({ cut: 0, left: false }, true, { cut: .1, left: false }).cut, .1); assert.equal(trimOf(lone, true, { cut: .17, left: false }).cut, .116);
   const w = world({ one: match('one', 1), two: match('two', 2) }, { inspect: async f => seen[f.name.replace('.mp4', '')] }); await w.runner.files([file('one'), file('two')], CHOICE);
-  const [{ trims, marks, covers: hidden }] = w.projects, one = sourceKey(file('one')), two = sourceKey(file('two'));
-  assert.deepEqual([trims, marks, hidden], [{ [two]: .163 }, { [one]: covers, [two]: stays }, { [one]: covers }]);
+  const [{ trims, marks, covers }] = w.projects, two = sourceKey(file('two'));
+  assert.deepEqual([trims, marks, covers], [{ [two]: .163 }, { [two]: stays }, undefined]);
 });
 
 test('a recording that shows nothing ends with advice and without a voice', async () => {
@@ -503,16 +504,26 @@ test('a chain whose decoder hangs lets go of the button after a stop', async t =
   t.mock.timers.enable({ apis: ['setTimeout'] });
   // Every timer of the page runs at once except the eight seconds after a stop.
   const w = world(plenty(), { scan: () => new Promise(() => {}) }), tick = async () => { for (let i = 0; i < 40; i++) { await Promise.resolve(); t.mock.timers.tick(0); } };
-  void w.runner.make(CHOICE, 0); for (let i = 0; i < 20 && w.runner.get().job?.stage !== 'scan'; i++) await tick();
+  const work = w.runner.make(CHOICE, 0); for (let i = 0; i < 20 && w.runner.get().job?.stage !== 'scan'; i++) await tick();
   assert.equal(w.runner.get().job?.stage, 'scan'); w.runner.cancel(); t.mock.timers.tick(8001); await tick();
-  assert.deepEqual([w.runner.get().job, w.runner.get().chain, w.runner.get().notice], [null, null, 'Остановлено.']);
-  void w.runner.make(CHOICE, 1); assert.ok(w.runner.get().job, 'the next press works'); w.runner.cancel(); t.mock.timers.tick(8001);
+  assert.deepEqual([w.runner.get().job, w.runner.get().chain, w.runner.get().notice], [null, null, 'Остановлено.']); assert.equal(await work, false, 'whoever began it hears that it is over');
+  const next = w.runner.make(CHOICE, 1); assert.ok(w.runner.get().job, 'the next press works'); w.runner.cancel(); t.mock.timers.tick(8001); assert.equal(await next, false);
+});
+test('after a stopped job that hangs the big button works again, and nothing is offered later', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] }); let held = 0; const runs: number[] = [];
+  const w = world(plenty(), { scan: () => new Promise(() => {}) }), tick = async () => { for (let i = 0; i < 40; i++) { await Promise.resolve(); t.mock.timers.tick(0); } }, store = { ...w.disk, removeItem: (key: string) => w.disk.setItem(key, 'null') };
+  const page = createEndurance({ store, now: () => 1, run: ({ of }) => { runs.push(of); return w.runner.make(CHOICE, of as 0 | 1); }, made: () => null, subscribe: (_kind, listener) => w.runner.subscribe(listener), claim: async () => { held++; return () => { held--; }; }, elsewhere: async () => false, busy: () => false, folder: async () => null, allow: async () => true, every: () => () => {} });
+  for (const of of [0, 1]) {
+    const work = page.start({ kind: 'film', of }); for (let i = 0; i < 20 && w.runner.get().job?.stage !== 'scan'; i++) await tick(); assert.deepEqual([w.runner.get().job?.stage, readWish(store, 1)?.of, held], ['scan', of, 1]);
+    w.runner.cancel(); t.mock.timers.tick(8001); await work; assert.deepEqual([readWish(store, 1), held, page.get().doing], [null, 0, null]);
+  }
+  assert.deepEqual(runs, [0, 1]);
 });
 
 test('a decoder that hangs keeps neither the screen on nor the other tabs waiting after a stop', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] }); let lit = 0, held = 0;
   const w = world(plenty(), { scan: () => new Promise(() => {}), awake: () => { lit++; return () => { lit--; }; }, claim: async () => { held++; return () => { held--; }; } }), tick = async () => { for (let i = 0; i < 40; i++) { await Promise.resolve(); t.mock.timers.tick(0); } };
-  for (const many of [0, 1] as const) { void w.runner.make(CHOICE, many); for (let i = 0; i < 20 && w.runner.get().job?.stage !== 'scan'; i++) await tick(); assert.ok(lit > 0 && held === 1); w.runner.cancel(); t.mock.timers.tick(8001); await tick(); assert.deepEqual([lit, held], [0, 0]); }
+  for (const many of [0, 1] as const) { const work = w.runner.make(CHOICE, many); for (let i = 0; i < 20 && w.runner.get().job?.stage !== 'scan'; i++) await tick(); assert.ok(lit > 0 && held === 1); w.runner.cancel(); t.mock.timers.tick(8001); await tick(); assert.deepEqual([lit, held], [0, 0]); assert.equal(await work, false); }
 });
 test('the share of the work begins anew after a match of the feed that was no use', async () => {
   const whole = ID(77), ids = Array.from({ length: 10 }, (_, i) => ID(i + 1)), shares: number[] = [], w = world({ [whole]: scan(whole, 960, []), ...Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])) }, { library: async () => ids.map(id => clip(id)), matches: async () => [clip(whole, { duration: 960 })] });
@@ -588,6 +599,12 @@ test('a film lies on the disk once, in the folder or in «Мои видео», a
   const kept = new Blob(['copy']), none = world(plenty(), { copy: async () => kept, letGo: f => { gone.push(f); } }); gone.length = 0; assert.equal(await none.runner.make(CHOICE), true); assert.equal(none.runner.get().film!.file, kept); assert.equal(gone.length, 1);
   const half = world(plenty(), { save: async () => ({ path: 'Готовое', video: lying(new Blob(['m'])) }), link: async () => ({ id: 'link' }), copy: async () => { throw new Error('no'); }, letGo: f => { gone.push(f); } }); gone.length = 0; assert.equal(await half.runner.make(CHOICE), true); assert.match(half.runner.get().film!.saved ? half.runner.get().past[0].video! : '', /^video-/); assert.equal(gone.length, 0);
   function createdAfter(from: typeof w) { return createFilmRunner({ ...from.deps }); }
+});
+test('a folder that is gone does not stop a chain, and the person learns where the films are', async () => {
+  let there = true, films = 0; const w = world(plenty(80), { save: async () => { if (++films === 2) there = false; if (!there) throw new Error('Папки «Готовые» больше нет. Выбери другую.'); return 'Готовые/Видео'; }, room: async () => 1 }), said = new Set<string | undefined>(), rooms = new Set<string | undefined>();
+  w.runner.subscribe(() => { const { chain } = w.runner.get(); if (chain) { if (chain.made < 2) assert.equal(chain.trouble, undefined); else said.add(chain.trouble); rooms.add(chain.room); } });
+  const trouble = 'В папку не легло, видео пока в «Моих видео». Папки «Готовые» больше нет. Выбери другую.'; assert.equal(await w.runner.make(CHOICE, 3), true); assert.deepEqual([[...said], w.runner.get().notice, w.runner.get().past.map(p => !!p.folder)], [[trouble], `Готово: 3 видео. ${trouble}`, [true, false, false]]);
+  assert.ok(rooms.has('Места на диске осталось на 1 видео.'), 'one word does not take the place of the other');
 });
 test('after a crash a chain counts on, and a full disk or another tab ends it at once', async () => {
   const w = world(plenty(60)), numbers = new Set<number>(); w.runner.subscribe(() => { const { chain } = w.runner.get(); if (chain) numbers.add(chain.number); });

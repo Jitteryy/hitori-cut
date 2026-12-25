@@ -71,7 +71,7 @@ export type YouTubeProject = {
   trims?: Record<string, number>;
   /** Where somebody's words stay in the picture of a recording, by its id, as shares of it. Accents keep away from them. */
   marks?: Record<string, Area[]>;
-  /** Small lines of another cheat in a corner of a recording, as shares of it: they are blurred all the time. Somebody's subtitles are, while they are there. */
+  /** Somebody's subtitles in a recording, as shares of it: they are blurred while they are there. */
   covers?: Record<string, Veil[]>;
   narration: Narration[];
   cards: Card[]; cues: Cue[]; chapters: Chapter[];
@@ -121,6 +121,8 @@ export const proven = (used: readonly Material[]): { whole: boolean; sight: bool
 /** The person has to do something. The text says what. */
 /** The disk is full. Another try would only meet the same. */
 export class RoomProblem extends Error {}
+/** A part of the site did not come: there is no connection. The same works again when it is back. */
+export class LostProblem extends Error {}
 export class StoryProblem extends Error {}
 /** The length of a shot in the finished video. */
 export const shotSeconds = (shot: Pick<Shot, 'from' | 'to' | 'speed' | 'hold'>): number => shot.hold ?? (shot.to - shot.from) / shot.speed;

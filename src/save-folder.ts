@@ -2,8 +2,8 @@ import { siteStore } from './site-store';
 
 /** Where finished videos go by themselves. The person shows the folder once; the browser keeps the handle, the site never learns the path. */
 export type Finished = { name: string; blob: Blob };
-/** `ready` is false after a restart of the browser: then one click has to allow the folder again. */
-export type Folder = { name: string; ready: boolean };
+/** `ready` is false after a restart of the browser: then one click has to allow the folder again. `gone`: it was deleted, renamed or unplugged. */
+export type Folder = { name: string; ready: boolean; gone?: true };
 
 type Permission = { queryPermission?(mode: { mode: 'readwrite' }): Promise<PermissionState>; requestPermission?(mode: { mode: 'readwrite' }): Promise<PermissionState> };
 export type Handle = FileSystemDirectoryHandle & Permission;
@@ -14,6 +14,8 @@ type Notes = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 type Picker = (options: { id: string; mode: 'readwrite'; startIn: 'videos' }) => Promise<Handle>;
 
 const DATABASE = 'hitori-cut-folder', STORE = 'handles', KEY = 'finished', WRITING = 'hitori-cut:folder-writing:v1';
+/** A network drive that is away may never answer, and the page does not wait for it. */
+const LOOKING = 3000;
 const picker = () => (globalThis as { showDirectoryPicker?: Picker }).showDirectoryPicker;
 /** Chrome and Edge on a computer. Elsewhere the finished video is downloaded as usual. */
 export const canSaveToFolder = (): boolean => typeof picker() === 'function';
@@ -51,12 +53,17 @@ export function createSaveFolder(store: FolderStore = browserStore(), notes: Not
   const note = (value: { root: string; inside?: string; files: string[] } | null) => { try { if (value) notes?.setItem(WRITING, JSON.stringify(value)); else notes?.removeItem(WRITING); } catch { /* Then a half file stays. */ } };
   const allowed = async (handle: Handle) => (await handle.queryPermission?.({ mode: 'readwrite' }) ?? 'granted') === 'granted';
   const read = () => store.read().catch(() => null);
+  /** The handle outlives its folder, so somebody has to look. Only a clear answer counts. */
+  const gone = (handle: Handle) => new Promise<boolean>(done => {
+    const timer = setTimeout(() => done(false), LOOKING), look = async () => { await (handle as unknown as { keys(): AsyncIterator<string> }).keys().next(); };
+    void look().then(() => false, error => (error as Error)?.name === 'NotFoundError').then(answer => { clearTimeout(timer); done(answer); });
+  });
   const taken = async (folder: FileSystemDirectoryHandle, name: string) => {
     try { await folder.getFileHandle(name); return true; }
     catch (error) { if ((error as Error)?.name === 'NotFoundError') return false; if ((error as Error)?.name === 'TypeMismatchError') return true; throw error; }
   };
   return {
-    async state(): Promise<Folder | null> { const handle = await read(); return handle && { name: handle.name, ready: await allowed(handle).catch(() => false) }; },
+    async state(): Promise<Folder | null> { const handle = await read(), ready = !!handle && await allowed(handle).catch(() => false); return handle && { name: handle.name, ready, ...(ready && await gone(handle) ? { gone: true as const } : {}) }; },
     /** Only inside a click. Null when the person closed the window without choosing. */
     async choose(): Promise<Folder | null> {
       let handle: Handle;

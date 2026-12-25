@@ -33,11 +33,11 @@ onmessage = async ({ data: { file } }: MessageEvent<{ file: File }>) => {
       }
       return out;
     };
-    /** Bytes of a picture between these seconds, key frames aside. Nothing is opened for that. */
+    /** Bytes a second between these seconds, key frames aside. Nothing is opened for that. Some recorders write no picture at all while nothing moves: then the last one before counts for nothing. */
     const weight = async (from: number, to: number): Promise<number> => {
-      let bytes = 0, n = 0;
-      for (let p = await packets.getPacket(from, only); p && p.timestamp < to; p = await packets.getNextPacket(p, only)) if (p.type === 'delta') { bytes += p.byteLength; n++; }
-      return n ? bytes / n : Infinity;
+      let bytes = 0;
+      for (let p = await packets.getPacket(from, only) ?? await packets.getFirstPacket(only); p && p.timestamp < to; p = await packets.getNextPacket(p, only)) if (p.type === 'delta' && p.timestamp >= from) bytes += p.byteLength;
+      return bytes / (to - from);
     };
     const all: number[] = [], every = (from: number, to: number) => Array.from({ length: Math.floor((to - from) / STEP) + 1 }, (_, k) => from + k * STEP);
     for (let p = await packets.getFirstPacket(only); p; p = await packets.getNextKeyPacket(p, only)) all.push(p.timestamp);
@@ -53,7 +53,7 @@ onmessage = async ({ data: { file } }: MessageEvent<{ file: File }>) => {
       if (rough[i].time - time < STEP + .1) {
         // Half a second without a move is nothing special: first only as long as it lasts. If that is not enough, the same picture has to stand before the key frame. After a short rest it is only looked for where hardly anything moved.
         const calm = await look(every(time, Math.min(duration, time + FAR)), true), end = calm[calm.length - 1], before = end ? end.time - FAR : 0;
-        if (!end || !same(grid, end.grid) && (before < 0 || end.time - time < REST && await weight(before, time) > LIGHT * await weight(end.time, end.time + 1) || !(await look([before])).some(l => same(grid, l.grid)))) continue;
+        if (!end || !same(grid, end.grid) && (before < 0 || end.time - time < REST && await weight(before, time) > LIGHT * await weight(end.time, Math.min(duration, end.time + 1)) || !(await look([before])).some(l => same(grid, l.grid)))) continue;
       }
       // From here on in small steps, as far to both sides as the picture stands still.
       let from = Math.max(0, time - reach), to = Math.min(duration, rough[i].time + reach), found: Range[] = [];

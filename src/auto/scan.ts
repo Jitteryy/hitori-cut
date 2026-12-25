@@ -4,6 +4,7 @@ import { CLEAN, type Names, type NamesMessage } from './names';
 import type { Words } from './screen';
 import type { Range } from './shots';
 import type { Seen } from './sight';
+import { silence } from '../silence';
 
 /** What one recording contains. Plain data: it can be cached and sent between threads. */
 export type Scan = {
@@ -27,7 +28,7 @@ export type Scan = {
   /** When a window with things to take covers the middle. Only the long video looks at it: it needs calm footage. */
   loot?: Range[];
 };
-export type ScanTrouble = 'codec' | 'damaged' | 'empty' | 'browser';
+export type ScanTrouble = 'codec' | 'damaged' | 'empty' | 'browser' | /** The thread itself did not come: that says nothing about the recording or the browser. */ 'site';
 export type ScanMessage = { type: 'progress'; progress: number } | { type: 'done'; scan: Scan } | { type: 'problem'; kind: ScanTrouble; codec?: string; detail?: string };
 
 export class ScanProblem extends Error {
@@ -49,7 +50,7 @@ const AGAIN = [3, 10];
 /** A connection lost for a moment does not end a series of videos: a thread that did not come is begun again. */
 async function begun<T>(signal: AbortSignal, once: () => Promise<T>): Promise<T> {
   for (let time = 0; ; time++) try { return await once(); } catch (error) {
-    if (!(error instanceof ScanProblem) || error.message !== NOT_LOADED || time >= AGAIN.length) throw error;
+    if (!(error instanceof ScanProblem) || error.kind !== 'site' || time >= AGAIN.length) throw error;
     await new Promise<void>((resolve, reject) => {
       const stop = () => { clearTimeout(timer); reject(abortError()); }, timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, AGAIN[time] * 1000);
       signal.addEventListener('abort', stop, { once: true });
@@ -63,22 +64,21 @@ function scanOnce(file: File, id: string, signal: AbortSignal, onProgress: (prog
   if (!canScan()) return Promise.reject(new ScanProblem('browser'));
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' });
-    let timer: ReturnType<typeof setTimeout>, heard = false;
-    const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
+    let heard = false;
+    const finish = (run: () => void) => { quiet.end(); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
     const stop = () => finish(() => reject(abortError()));
     // The thread speaks as soon as it runs. One that never did says nothing about the recording.
-    const failed = () => finish(() => reject(heard ? new ScanProblem('damaged') : new ScanProblem('browser', undefined, NOT_LOADED)));
+    const failed = () => finish(() => reject(heard ? new ScanProblem('damaged') : new ScanProblem('site', undefined, NOT_LOADED)));
     // A decoder can hang on a broken file without an error.
-    const watch = () => { clearTimeout(timer); timer = setTimeout(failed, 45_000); };
+    const quiet = silence(45_000, failed);
     signal.addEventListener('abort', stop, { once: true });
     worker.onmessage = ({ data }: MessageEvent<ScanMessage>) => {
       heard = true;
-      if (data.type === 'progress') { watch(); onProgress(data.progress); }
+      if (data.type === 'progress') { quiet.heard(); onProgress(data.progress); }
       else if (data.type === 'done') finish(() => resolve(data.scan));
       else { if (data.detail) console.warn('Разбор видео:', data.detail); finish(() => reject(new ScanProblem(data.kind, data.codec))); }
     };
     worker.onerror = event => { console.warn('Разбор видео:', event.message); failed(); };
-    watch();
     worker.postMessage({ file, id });
   });
 }
@@ -89,16 +89,15 @@ function inspectOnce(file: File, pieces: readonly Range[], signal: AbortSignal, 
   if (signal.aborted) return Promise.reject(abortError());
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./names.worker.ts', import.meta.url), { type: 'module' });
-    const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
+    const finish = (run: () => void) => { quiet.end(); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
     const stop = () => finish(() => reject(abortError()));
-    let timer: ReturnType<typeof setTimeout>, heard = false;
-    const unknown = (why: string) => { console.warn('Проверка надписей:', why); finish(() => heard ? resolve(CLEAN) : reject(new ScanProblem('browser', undefined, NOT_LOADED))); };
+    let heard = false;
+    const unknown = (why: string) => { console.warn('Проверка надписей:', why); finish(() => heard ? resolve(CLEAN) : reject(new ScanProblem('site', undefined, NOT_LOADED))); };
     // Beside other work it takes longer. Only a thread that says nothing is given up, or somebody's name would stay in the video on a slow computer.
-    const watch = () => { clearTimeout(timer); timer = setTimeout(() => unknown('нет ответа'), heard ? 30_000 : 45_000); };
+    const quiet = silence(45_000, () => unknown('нет ответа'));
     signal.addEventListener('abort', stop, { once: true });
-    worker.onmessage = ({ data: { names, problem } }: MessageEvent<NamesMessage>) => { heard = true; if (names) finish(() => resolve(names)); else if (problem !== undefined) unknown(problem); else watch(); };
+    worker.onmessage = ({ data: { names, problem } }: MessageEvent<NamesMessage>) => { heard = true; if (names) finish(() => resolve(names)); else if (problem !== undefined) unknown(problem); else quiet.heard(30_000); };
     worker.onerror = event => unknown(event.message);
-    watch();
     worker.postMessage({ file, pieces, wide });
   });
 }

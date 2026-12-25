@@ -196,7 +196,7 @@ function Working(){
     <progress className="sr-only" max={1} value={job.progress??undefined} aria-label="Выполнение"/>
     <ol style={{'--v':`${Math.round((job.progress??0)*100)}%`} as CSSProperties}>{steps.map((s,i)=><li key={s} data-state={i<at?'done':i===at?'now':undefined} data-open={i===at&&!known||undefined}><span className="sr-only">{stages[s]}</span></li>)}</ol>
     <footer><span>Прошло {elapsedLabel(now-job.startedAt)}</span><button type="button" className="btn" onClick={runner.cancel}><Icon name="stop" size={15}/>Остановить</button></footer>
-    <small>{note||series?.running&&series.room||(series?.running&&series.made.length?`Уже готово: ${series.made.length}. ${series.reused?'Свежие бои в ленте кончились, поэтому беру прошлые: с другими киллами и другой озвучкой.':'Их можно смотреть и скачивать, пока собираются остальные.'}`:'Можно уйти в другой раздел сайта, монтаж продолжится. Окно не закрывай и не сворачивай, иначе ноутбук уснёт.')}</small>
+    <small>{note||series?.running&&(series.trouble||series.room)||(series?.running&&series.made.length?`Уже готово: ${series.made.length}. ${series.reused?'Свежие бои в ленте кончились, поэтому беру прошлые: с другими киллами и другой озвучкой.':'Их можно смотреть и скачивать, пока собираются остальные.'}`:'Можно уйти в другой раздел сайта, монтаж продолжится. Окно не закрывай и не сворачивай, иначе ноутбук уснёт.')}</small>
   </div>;
 }
 

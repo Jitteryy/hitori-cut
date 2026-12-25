@@ -50,7 +50,7 @@ const onlyCopy = (reel: Reel | null): boolean => !!reel && !reel.saved && !reel.
 const SAVE_IT = 'Скачай его и выбери папку для готовых видео, тогда место не кончится.';
 const UNWRITTEN = 'Браузер не записал историю роликов. После перезапуска сайта они пропадут из списка, а клипы могут повториться. Проверь, что сайту разрешено хранить данные.';
 /** One press makes several reels in a row. It stays here after the end, until something else is started. */
-export type SeriesRun = { /** 0 is without an end. */ total: number; /** The finished reels by the IDs of their records, the newest last. */ made: string[]; running: boolean; /** Every fresh clip has been used, so earlier ones come again with other scenes and another narration. */ reused: boolean; /** The disk is nearly full, in words. */ room?: string };
+export type SeriesRun = { /** 0 is without an end. */ total: number; /** The finished reels by the IDs of their records, the newest last. */ made: string[]; running: boolean; /** Every fresh clip has been used, so earlier ones come again with other scenes and another narration. */ reused: boolean; /** The disk is nearly full, in words. */ room?: string; /** The last reel did not get into the folder, in words. */ trouble?: string };
 export type AutoState = { job: Job | null; reel: Reel | null; problem: Problem | null; notice: string; memory: Memory; series: SeriesRun | null };
 
 export type Deps = {
@@ -119,6 +119,8 @@ export const AWAY = [15, 30, 60, 120, 300, ...Array<number>(47).fill(600)].map(s
 /** Shown while it waits. */
 export const awayNote = (kind: 'offline' | 'download' | string, next: number): string => `${kind === 'offline' ? 'Нет связи' : 'Ролики не скачиваются'}, попробую ещё раз в ${new Date(next).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`;
 class Stop extends Error { constructor(readonly problem: Problem) { super(problem.text); } }
+/** What the look through a recording lacks. A part of the site that did not come is a lost connection, and a series waits for it. */
+const lacking = (error: ScanProblem, name = ''): Stop => new Stop({ kind: error.kind === 'site' ? 'offline' : 'codec', text: name + error.message });
 /** A stick that was pulled out or a network drive may never answer. So long the work waits for it, and after a stop only so long. */
 const PATIENT = 120_000, HURRY = 10_000;
 class Late extends Error {}
@@ -307,7 +309,7 @@ export function createRunner(deps: Deps) {
     for (const { source } of material) {
       const pieces = edit.segments.filter(s => s.sourceId === source.id).map(s => ({ start: s.start, end: s.start + s.duration }));
       if (!pieces.length || !deps.inspect) continue;
-      const names = await deps.inspect(source.file, pieces, signal).catch(error => { throw error instanceof ScanProblem ? new Stop({ kind: 'codec', text: error.message }) : error; });
+      const names = await deps.inspect(source.file, pieces, signal).catch(error => { throw error instanceof ScanProblem ? lacking(error) : error; });
       signal.throwIfAborted();
       cut = Math.max(cut, names.cut); left ||= names.left;
       light.push(...(names.light ?? []).map(l => ({ ...l, sourceId: source.id })));
@@ -466,7 +468,7 @@ export function createRunner(deps: Deps) {
     const way = wayOf(blob), { folder, file, video } = way.came = { ...way.came, ...found };
     if (state.reel?.blob === blob) {
       const reel: Reel = { ...state.reel, ...(folder ? { folder, file, folderProblem: undefined } : {}), ...(video ? { saved: true, saveProblem: undefined } : {}) };
-      set({ reel, problem: state.problem?.kind === 'unsaved' && !onlyCopy(reel) ? null : state.problem });
+      set({ reel, problem: state.problem?.kind === 'unsaved' && !onlyCopy(reel) ? null : state.problem, ...(folder && state.series?.trouble ? { series: { ...state.series, trouble: undefined } } : {}) });
     }
     remember(memory => ({ ...memory, reels: memory.reels.map(r => r.id === id ? { ...r, ...(folder ? { folder } : {}), ...(video ? { video } : {}) } : r) }));
   }
@@ -578,7 +580,7 @@ export function createRunner(deps: Deps) {
         catch (error) {
           if (signal.aborted) throw error;
           // What is missing on the page is no reason to throw away a clip that was looked at already.
-          if (error instanceof ScanProblem && error.kind === 'browser') { if (good.length) break; throw new Stop({ kind: 'codec', text: error.message }); }
+          if (error instanceof ScanProblem && (error.kind === 'browser' || error.kind === 'site')) { if (good.length) break; throw lacking(error); }
           if (error instanceof ScanProblem && error.kind === 'codec') { count.codec++; note({ id: clip.id, at: deps.now(), why: 'codec' }); }
           else { count.file++; note({ id: clip.id, at: deps.now(), why: 'file' }); }
           continue;
@@ -652,7 +654,7 @@ export function createRunner(deps: Deps) {
         catch (error) {
           if (signal.aborted) throw error;
           // Not a word about the clip: the next one would be downloaded for nothing as well.
-          if (error instanceof ScanProblem && error.kind === 'browser') throw new Stop({ kind: 'codec', text: error.message });
+          if (error instanceof ScanProblem && (error.kind === 'browser' || error.kind === 'site')) throw lacking(error);
           if (error instanceof ScanProblem) { note(clip, error.kind === 'codec' ? 'codec' : 'file'); continue; }
           // A clip whose file is gone waits as in the search, or it would stand in the way of the others at every press. A dead connection is not its fault.
           if (!(error instanceof TypeError)) note(clip, received ? 'file' : 'busy');
@@ -706,7 +708,7 @@ export function createRunner(deps: Deps) {
       if (done) {
         const { reel } = state;
         made.push(reel!.id); misses = lost = 0; unfit.clear();
-        tell({ made: [...made], reused: over });
+        tell({ made: [...made], reused: over, trouble: reel!.folderProblem && reel!.saved ? `В папку не легло, ролик пока в «Моих видео». ${reel!.folderProblem}` : undefined });
         // The next reel would take the place of the only copy.
         if (reel!.saved || reel!.folder || made.length === total) continue;
         last = { kind: 'unsaved', offer: 'drop', text: `Остановился, чтобы не потерять ролик: он не сохранился. ${reel!.saveProblem ?? ''} ${SAVE_IT}` };
@@ -753,7 +755,7 @@ export function createRunner(deps: Deps) {
             catch (error) { if (signal.aborted) throw error; throw new Stop({ kind: 'download', text: `Ролик не скачался. ${error instanceof TypeError ? 'Проверь интернет и попробуй ещё раз.' : messageOf(error)}` }); }
           }
           try { material.push(await analyse(file, item.clip, signal, (text, progress) => step('scan', text, progress), part ? part + 'ищу бои' : 'Ищу бои', item.clip && known.get(item.clip.id))); }
-          catch (error) { if (signal.aborted || !(error instanceof ScanProblem)) throw error; throw new Stop({ kind: 'codec', text: (chosen.length > 1 ? `«${file.name}»: ` : '') + error.message }); }
+          catch (error) { if (signal.aborted || !(error instanceof ScanProblem)) throw error; throw lacking(error, chosen.length > 1 ? `«${file.name}»: ` : ''); }
         }
         if (material.some(m => m.scan.duration > 301)) throw new Stop({ kind: 'fights', text: 'Запись длиннее 5 минут. Сначала вырежи из неё нужный кусок в редакторе.' });
         let edits = plans(material, setup.opened.voice, setup.rules);

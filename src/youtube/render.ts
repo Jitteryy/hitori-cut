@@ -1,6 +1,6 @@
 import { loadGuns } from '../auto/sound/reel-sound';
 import { chooseEncoder } from '../native-video-quality';
-import { RoomProblem, StoryProblem, type Progress, type Rendered, type RenderFiles, type YouTubeProject } from './contracts';
+import { LostProblem, RoomProblem, StoryProblem, type Progress, type Rendered, type RenderFiles, type YouTubeProject } from './contracts';
 import { AUDIO_BITRATE, bitrateOf, sizeOf } from './film';
 import { RATE } from './mix';
 import type { FilmJob, FilmMessage } from './render.worker';
@@ -78,7 +78,7 @@ export async function renderYouTube(project: YouTubeProject, files: RenderFiles,
   onProgress(0, 'Проверяю, что умеет браузер');
   const trouble = await orStopped(signal, filmTrouble(project));
   if (trouble) throw new StoryProblem(trouble);
-  const guns = files.fire && await orStopped(signal, loadGuns());
+  const guns = files.fire && await orStopped(signal, loadGuns().catch((error: Error) => { throw new LostProblem(error.message); }));
   await orStopped(signal, cleanOldFilms());
   const handle = await newFile(sizeOf(project, lengthOf(project)));
   // Otherwise the screen goes dark in the middle of a long job and the laptop falls asleep.
@@ -99,19 +99,20 @@ export async function renderYouTube(project: YouTubeProject, files: RenderFiles,
 function work(job: FilmJob, signal: AbortSignal, onProgress: Progress): Promise<{ seconds: number; file: Blob | null }> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./render.worker.ts', import.meta.url), { type: 'module' });
-    let quiet = 0;
+    let quiet = 0, heard = false;
     const finish = (run: () => void) => { clearInterval(watch); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
     const stop = () => finish(() => reject(abortError()));
     // A codec can hang without an error. Counted in steps, so a laptop that slept for an hour is not taken for one.
     const watch = setInterval(() => { if (++quiet > 18) finish(() => reject(new Error('Видеокодек перестал отвечать. Закрой лишние вкладки и попробуй ещё раз.'))); }, 5000);
     signal.addEventListener('abort', stop, { once: true });
     worker.onmessage = ({ data }: MessageEvent<FilmMessage>) => {
-      quiet = 0;
+      quiet = 0; heard = true;
       if (data.type === 'progress') onProgress(data.share, data.note);
       else if (data.type === 'done') finish(() => resolve(data));
       else finish(() => reject(data.full ? new RoomProblem(FULL) : new (data.known ? StoryProblem : Error)(data.text)));
     };
-    worker.onerror = event => { console.warn('Сборка видео:', event.message); finish(() => reject(new Error('Сборка видео сломалась. Обнови страницу и попробуй ещё раз.'))); };
+    // The browser tells of a script it could not fetch without a word.
+    worker.onerror = event => { console.warn('Сборка видео:', event.message); finish(() => reject(event.message || heard ? new Error('Сборка видео сломалась. Обнови страницу и попробуй ещё раз.') : new LostProblem('Не загрузилась часть сайта, которая собирает видео. Проверь интернет и обнови страницу.'))); };
     worker.postMessage(job);
   });
 }

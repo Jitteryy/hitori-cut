@@ -6,7 +6,7 @@ import { inspectPieces } from '../src/auto/scan';
 const NAMES: Names = { cut: .1, left: false }, file = (name: string) => new File([new Uint8Array(10)], `${name}.mp4`, { type: 'video/mp4' });
 
 test('the look for names takes its time beside other work, only a silent one is given up', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] }); t.mock.method(console, 'warn', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] }); t.mock.method(console, 'warn', () => {});
   const workers: { onmessage?: (event: { data: unknown }) => void; ended?: true }[] = [], real = globalThis.Worker;
   globalThis.Worker = class { constructor() { workers.push(this); } postMessage() {} terminate() { (this as { ended?: true }).ended = true; } } as unknown as typeof Worker;
   try {

@@ -1,4 +1,4 @@
-import type { Line, Spoken, Word } from './contracts';
+import { LostProblem, type Line, type Spoken, type Word } from './contracts';
 import side from './narrator-ids.json';
 
 /**
@@ -60,7 +60,7 @@ const parts: NarratorParts = {
  * letter: words the person has changed must be heard changed. Throws when a file does not come down; a phrase that cannot be decoded is left out.
  */
 export async function recorded(lines: readonly Line[], signal: AbortSignal, onProgress: (share: number, found: number) => void = () => {}, { pack, load, decode, wait } = parts): Promise<Map<string, Spoken>> {
-  const { files, lines: all } = await pack().catch(() => { throw new Error('Голос не загрузился. Проверь интернет, обнови страницу и попробуй ещё раз.'); }), known = new Map(Object.values(all).map(e => [e[0], e])), out = new Map<string, Spoken>();
+  const { files, lines: all } = await pack().catch(() => { throw new LostProblem('Голос не загрузился. Проверь интернет, обнови страницу и попробуй ещё раз.'); }), known = new Map(Object.values(all).map(e => [e[0], e])), out = new Map<string, Spoken>();
   signal.throwIfAborted();
   const wanted = new Map<number, { line: Line; entry: Entry }[]>();
   for (const line of lines) {
@@ -79,7 +79,7 @@ export async function recorded(lines: readonly Line[], signal: AbortSignal, onPr
         return bytes;
       } catch (error) {
         either.throwIfAborted();
-        if (round >= AGAIN.length) throw new Error(`Голос не загрузился. Проверь интернет и попробуй ещё раз. (${error instanceof Error ? error.message : String(error)})`);
+        if (round >= AGAIN.length) throw new LostProblem(`Голос не загрузился. Проверь интернет и попробуй ещё раз. (${error instanceof Error ? error.message : String(error)})`);
         await wait(AGAIN[round]); either.throwIfAborted();
       } finally { clearTimeout(timer); }
     }

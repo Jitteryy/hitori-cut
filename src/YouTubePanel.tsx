@@ -206,7 +206,7 @@ function Working({narrator}:{narrator:boolean}){
     <progress className="sr-only" max={1} value={job?.progress??undefined} aria-label="Выполнение"/>
     <ol style={{'--v':`${Math.round((job?.progress??0)*100)}%`} as CSSProperties}>{line.map((s,i)=><li key={s[0]} data-state={i<at?'done':i===at?'now':undefined} data-open={i===at&&!known||undefined}><span className="sr-only">{stages[s[0]]}</span></li>)}</ol>
     <footer>{job&&<span>{at>=0&&`Шаг ${at+1} из ${line.length}, прошло `}{at<0&&'Прошло '}{elapsedLabel(now-job.startedAt)}</span>}{(!job?.saving||chain)&&<button type="button" className="btn" onClick={runner.cancel}><Icon name="stop" size={15}/>Остановить</button>}</footer>
-    <small>{note||chain?.room||`${chain&&chain.made>0?'Готовые видео слева, их уже можно смотреть.':'Можно уйти в другой раздел сайта.'} Окно не закрывай и не сворачивай, иначе ноутбук уснёт.`}</small>
+    <small>{note||chain?.trouble||chain?.room||`${chain&&chain.made>0?'Готовые видео слева, их уже можно смотреть.':'Можно уйти в другой раздел сайта.'} Окно не закрывай и не сворачивай, иначе ноутбук уснёт.`}</small>
   </div>;
 }
 

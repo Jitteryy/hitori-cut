@@ -1,4 +1,5 @@
 import {loadReferences,watchedIds,type Candidate,type Feedback} from './discovery';
+import {patiently} from './ask';
 import refused from './metro-refused.json';
 
 // scripts/metro_index.py searches Kuaishou on a schedule and publishes this library.
@@ -47,19 +48,21 @@ async function loadLibrary(options:RequestInit){
   if(!response.ok)throw new Error('Библиотека роликов недоступна.');
   return parseLibrary(await response.json());
 }
-export async function fetchLibrary(signal:AbortSignal){
-  try{return await loadLibrary({signal,cache:'no-cache'});}
-  catch(error){
-    // The browser's copy from the last visit beats an empty feed when GitHub does not answer.
-    return loadLibrary({signal:AbortSignal.timeout(5000),cache:'force-cache'}).catch(()=>{throw error;});
-  }
+export function fetchLibrary(signal:AbortSignal,pauses?:readonly number[]){
+  return patiently(async()=>{
+    try{return await loadLibrary({signal,cache:'no-cache'});}
+    catch(error){
+      // The browser's copy from the last visit beats an empty feed when GitHub does not answer.
+      return loadLibrary({signal:AbortSignal.timeout(5000),cache:'force-cache'}).catch(()=>{throw error;});
+    }
+  },signal,pauses);
 }
 
 /** The clip of the feed that a pasted link leads to. Its file is public, so it can be fetched even when Kuaishou shows its pages to nobody but people. */
-export async function feedClip(link:string,signal:AbortSignal):Promise<Clip|undefined>{
+export async function feedClip(link:string,signal:AbortSignal,pauses?:readonly number[]):Promise<Clip|undefined>{
   const id=/\/short-video\/(3x[a-z0-9]{13})(?:[/?#]|$)/.exec(link)?.[1];
   if(!id)return undefined;
-  const library=await fetchLibrary(signal).catch(()=>null);
+  const library=await fetchLibrary(signal,pauses).catch(()=>null);
   signal.throwIfAborted();
   return library?.clips.find(clip=>clip.id===id);
 }

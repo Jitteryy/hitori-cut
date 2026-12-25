@@ -68,6 +68,15 @@ test('the film can be opened where it lies', async () => {
   const d = disk('Готовые'), placed = await createSaveFolder(holding(d.handle)).place([{ name: 'Видео.mp4', blob: new Blob(['film']) }, { name: 'Обложка.jpg', blob: new Blob(['c']) }], 'Катка');
   assert.equal(placed.path, 'Готовые/Катка'); assert.equal(await (await placed.video!.getFile()).text(), 'film');
 });
+test('a folder that was deleted is told, one that does not answer or only refuses is not', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const d = disk('Готовые'), folder = createSaveFolder(holding(d.handle)), first = (next: () => Promise<unknown>) => Object.assign(d.handle, { keys: () => ({ next }) }), here = { name: 'Готовые', ready: true };
+  first(async () => ({ done: true })); assert.deepEqual(await folder.state(), here); first(async () => { throw fail('NotAllowedError'); }); assert.deepEqual(await folder.state(), here);
+  first(async () => { throw fail('NotFoundError'); }); assert.deepEqual(await folder.state(), { ...here, gone: true });
+  first(() => new Promise(() => {})); const state = folder.state(); for (let i = 0; i < 9; i++) await Promise.resolve(); t.mock.timers.tick(3000); assert.deepEqual(await state, here, 'a drive that is away does not hold the page');
+  // Without a permission nobody can look.
+  const asks = disk('Видео', { permission: 'prompt' }); Object.assign(asks.handle, { keys: () => assert.fail('not allowed') }); assert.deepEqual(await createSaveFolder(holding(asks.handle)).state(), { name: 'Видео', ready: false });
+});
 test('halves of a crashed visit go away, whole files and strange ones stay', async () => {
   const kept = new Map<string, string>(), notes = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) };
   const crash = (inside: string | undefined, files: string[], root = 'Готовые') => notes.setItem('hitori-cut:folder-writing:v1', JSON.stringify({ root, inside, files }));

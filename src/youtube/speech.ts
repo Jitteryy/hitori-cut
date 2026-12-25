@@ -1,5 +1,6 @@
 import { LIMITS, StoryProblem, type Line, type Progress, type Spoken } from './contracts';
 import { recorded } from './narrator';
+import { silence } from '../silence';
 
 export type VoiceMessage = { type: 'progress'; progress: number; note: string } | { type: 'spoken'; spoken: Spoken } | { type: 'done' } | { type: 'problem'; text: string };
 /** A phrase takes a fraction of a second; only a broken connection is silent for longer than this. */
@@ -41,20 +42,18 @@ function synthesize(said: readonly Line[], signal: AbortSignal, onProgress: Prog
   if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined' || typeof DecompressionStream === 'undefined') throw new StoryProblem('Этот браузер не умеет озвучивать текст. Открой сайт в свежем Chrome или Edge на компьютере или выключи голос.');
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./speech.worker.ts', import.meta.url), { type: 'module' }), done: Spoken[] = [];
-    let timer: ReturnType<typeof setTimeout>;
-    const finish = (run: () => void) => { clearTimeout(timer); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
+    const finish = (run: () => void) => { quiet.end(); signal.removeEventListener('abort', stop); worker.terminate(); run(); };
     const stop = () => finish(() => reject(abortError()));
-    const watch = () => { clearTimeout(timer); timer = setTimeout(() => finish(() => reject(new Error('Голос не отвечает. Проверь интернет и попробуй ещё раз.'))), SILENT); };
+    const quiet = silence(SILENT, () => finish(() => reject(new Error('Голос не отвечает. Проверь интернет и попробуй ещё раз.'))));
     signal.addEventListener('abort', stop, { once: true });
     worker.onmessage = ({ data }: MessageEvent<VoiceMessage>) => {
-      watch();
+      quiet.heard();
       if (data.type === 'progress') onProgress(data.progress, data.note);
       else if (data.type === 'spoken') done.push(data.spoken);
       else if (data.type === 'done') finish(() => { onProgress(1, 'Голос готов'); resolve(done); });
       else finish(() => reject(new Error(data.text)));
     };
     worker.onerror = event => finish(() => reject(new Error(event.message || 'Голос не запустился. Обнови страницу и попробуй ещё раз.')));
-    watch();
     worker.postMessage(said.map(({ id, spoken, style }) => ({ id, spoken, style })));
   });
 }

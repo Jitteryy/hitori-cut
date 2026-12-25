@@ -7,7 +7,7 @@ import type {FightEvent} from '../src/auto/events';
 import {EMPTY_KIT,openKit,withVoice,type Kit} from '../src/auto/kit';
 import {readMemory,writeMemory} from '../src/auto/memory';
 import {AWAY,createRunner,type Deps} from '../src/auto/runner';
-import type {Scan} from '../src/auto/scan';
+import {ScanProblem,type Scan} from '../src/auto/scan';
 import {heard} from './fixtures/made-up-reel';
 import type {Clip} from '../src/metro-feed';
 
@@ -249,9 +249,24 @@ test('another sound reaches the folder also when the old file cannot be written,
   await gone.runner.series(1);refused=true;assert.equal(await gone.runner.resound({volumes:{shots:.5}}),true);
   const {folder,folderProblem,saved}=gone.runner.get().reel!;assert.deepEqual([folder,folderProblem,saved],[undefined,'Папки больше нет.',true]);
 });
+test('a folder that is gone does not stop a series, and the person learns where the reels are',async()=>{
+  let n=0;const w=world(fights(4),{deliver:async()=>{if(++n===2)throw new Error('Папки «Готовое» больше нет. Выбери другую.');return 'Готовое';}}),said:(string|undefined)[]=[];w.runner.subscribe(()=>{const {series}=w.runner.get();if(series?.running)said[series.made.length]=series.trouble;});
+  assert.equal(await w.runner.series(4),4);assert.deepEqual(said.slice(0,4),[undefined,undefined,'В папку не легло, ролик пока в «Моих видео». Папки «Готовое» больше нет. Выбери другую.',undefined]);assert.deepEqual(w.reels().map(r=>[!!r.folder,!!r.video]),[[true,true],[false,true],[true,true],[true,true]]);
+});
 test('after a crash the series counts on from what was finished',async()=>{
   const w=world(fights(6)),places:number[]=[];w.runner.subscribe(()=>{const s=w.runner.get().series;if(s?.running)places.push(s.made.length);});
   assert.equal(await w.runner.series(5,['r1','r2','r3']),5);assert.equal(w.reels().length,2);assert.equal(places[0],3);assert.deepEqual(w.runner.get().series!.made.slice(0,3),['r1','r2','r3']);
+});
+test('a part of the site that does not load is waited for like any other lost connection',async()=>{
+  const site=()=>new ScanProblem('site',undefined,'Не загрузилась часть сайта.');
+  for(const what of ['scan','inspect'] as const){
+    let gone=4;const all=fights(5),w=world(all,{[what]:async(f:File)=>{if(gone-->0)throw site();return what==='scan'?all[f.name.replace('.mp4','')]:{cut:0,left:false};}});
+    assert.equal(await w.runner.series(2),2,w.runner.get().problem?.text);assert.deepEqual([w.waits,w.memory().unsuitable],[AWAY.slice(0,4),[]],what);
+  }
+  // The used clips are looked through as well.
+  const few=fights(1),before=world(few);assert.equal(await before.runner.series(1),1);let memory=before.memory();
+  const next=world(few,{readMemory:()=>memory,writeMemory:m=>{memory=m;return true;},scan:async()=>{throw site();}});assert.equal(await next.runner.again(),false);assert.deepEqual([next.runner.get().problem!.kind,memory.unsuitable],['offline',[]]);
+  const own=world(few,{scan:async()=>{throw site();}});assert.equal(await own.runner.edit([{file:new File(['x'],'mine.mp4')}]),false);assert.deepEqual([own.runner.get().problem!.kind,own.runner.get().problem!.text],['offline','Не загрузилась часть сайта.']);
 });
 test('a night without a connection does not end a series, a full disk and another tab do it at once and say why',async()=>{
   let calls=0;const night=world(fights(3),{library:async()=>{if(++calls<30)throw new TypeError('offline');return Object.keys(fights(3)).map(clip);}}),notes=new Set<string>();night.runner.subscribe(()=>{const n=night.runner.get().job?.note;if(n?.startsWith('Нет связи'))notes.add(n);});

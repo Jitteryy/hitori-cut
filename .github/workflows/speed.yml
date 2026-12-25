@@ -1,0 +1,36 @@
+# The old and the new reader of the ammo counter in turn. Never of main. Only numbers go to the log.
+name: speed
+on:
+  push:
+    branches: ['speed3-*']
+permissions:
+  contents: read
+concurrency:
+  group: speed-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  measure:
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ part: 3, system: windows-latest }]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm rebuild esbuild && npm install --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+      - if: matrix.part == 1
+        run: sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null; npx playwright-core install --with-deps firefox webkit > /dev/null 2>&1 || echo 'no other browsers'
+      - if: matrix.part == 2
+        run: npx playwright-core install webkit > /dev/null 2>&1 || echo 'no other browsers'
+      - run: node .github/trial/speed/run.mjs ${{ matrix.part }}

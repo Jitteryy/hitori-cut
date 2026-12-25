@@ -136,13 +136,10 @@ export function coverWords(facts: CoverFacts, seed: number): CoverWords[] {
   return facts.title ? beside(out, facts.title) : out;
 }
 const stems = (text: string): string[] => (text.toLowerCase().replaceAll('ё', 'е').match(/[а-я]{3,}|\d+/g) ?? []).map(w => /^\d/.test(w) ? w : w.slice(0, 4));
-/** How much of a title the cover says again: 2 its words, 1 only the cheat. */
-export function again({ top, bottom }: CoverWords, title: string): 0 | 1 | 2 {
-  const said = new Set(stems(title.split(' | ')[0])), cheat = (w: string) => w.startsWith('чит'), both = stems(`${top} ${bottom}`).filter(w => said.has(w) || cheat(w) && [...said].some(cheat));
-  return both.some(w => !cheat(w)) ? 2 : both.length ? 1 : 0;
-}
 /** Texts that say nothing of the title again go first, then those that only share the cheat with it. Beside a story stands a number, and beside a number a boast. */
 export function beside(list: readonly CoverWords[], title: string): CoverWords[] {
-  const ranked = list.map(words => ({ words, again: again(words, title) })).sort((a, b) => a.again - b.again), counted = /\d/.test(title), at = Math.max(0, ranked.findIndex(o => !o.again && /\d/.test(o.words.top) !== counted));
+  const said = new Set(stems(title.split(' | ')[0])), cheat = (w: string) => w.startsWith('чит');
+  const again = ({ top, bottom }: CoverWords) => { const both = stems(`${top} ${bottom}`).filter(w => said.has(w) || cheat(w) && [...said].some(cheat)); return both.some(w => !cheat(w)) ? 2 : both.length ? 1 : 0; };
+  const ranked = list.map(words => ({ words, again: again(words) })).sort((a, b) => a.again - b.again), counted = /\d/.test(title), at = Math.max(0, ranked.findIndex(o => !o.again && /\d/.test(o.words.top) !== counted));
   return [ranked[at], ...ranked.slice(0, at), ...ranked.slice(at + 1)].map(o => o.words);
 }

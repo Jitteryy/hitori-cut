@@ -7,6 +7,7 @@ and captions of all other clips supply names of tools and further wordings, so t
 runs out of questions. A query that answers with clips already known to show a cheat is a watch post: a new
 clip of that kind is likely to turn up there, so it is asked again sooner.
 """
+from collections import Counter
 import math
 import re
 
@@ -47,7 +48,11 @@ WHOLE = ('整局', '全程', '完整版', '长视频', '一镜到底', '无剪�
 ENGLISH = ('metro royale hack', 'metro royale esp', 'metro royale cheat', 'pubg metro royale wallhack', 'metro royale aimbot',
            'metro royale vip mod', 'pubgm metro hack gameplay', 'pubg mobile metro royale esp hack', 'metro royale solo vs squad hack')
 
+# Names of the game itself say nothing about a clip.
+PLAIN = frozenset((*GAMES, '和平精英', 'PUBG', 'pubgmobile', 'PUBGMOBILE', '吃鸡', '地铁逃生国际服'))
+
 # People who post one such clip may post more. Further words after the name brought nothing in 466 searches.
+# A question with a name shows four unseen clips on average, a mixture of words only one.
 AUTHOR = ('地铁逃生', '')
 
 METRO = re.compile(r'地铁|地鐵|metro', re.I)
@@ -78,8 +83,31 @@ def shelves(count, rng):
     return [GAMES[i % len(GAMES)] + words[i // len(GAMES) // len(places)] + places[i // len(GAMES) % len(places)] for i in picks]
 
 
+def tagged(stats, items, count, rng):
+    """Mixtures of a hashtag of a confirmed clip with any other word.
+
+    Who puts the same tag on a clip often shows the same thing: one tag of three good clips had been asked about a single
+    time, and one of the five clips it showed was good. Tags of many good clips and tags that brought some come up more often.
+    """
+    found = Counter(tag for item in items for tag in set(re.findall(r'#([^\s#@]{3,18})', item.get('t', ''))) if tag not in PLAIN and not JUNK.search(tag))
+    words = ('', *GAMES[:2], *LOOKS, *TOOLS, *SLANG, *SCENES, *CONTEXTS, *WHOLE, *PLACES)
+    if not found:
+        return []
+
+    def worth(tag):
+        rows = [row for query, row in stats.items() if tag in query]
+        return (found[tag] + sum(row[3] for row in rows)) / (5 + sum(row[0] for row in rows))
+    shares = [worth(tag) for tag in found]
+    picks = (tag + rng.choice(words) for tag in rng.choices(list(found), shares, k=count * 3))
+    return [query for query in dict.fromkeys(picks) if query not in stats][:count]
+
+
 def usable(author):
     return len(author) > 1 and not JUNK.search(author)
+
+
+def person(author):
+    return f'{author} {AUTHOR[0]}'
 
 
 def ideas(title):

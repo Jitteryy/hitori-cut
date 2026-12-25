@@ -18,9 +18,10 @@ async function recording(seconds: number): Promise<File> {
   await output.finalize(); return new File([output.target.buffer!], 'one.mp4', { type: 'video/mp4' });
 }
 /** Black bars above and below a world that moves, and somebody's name that stays. Its heights are shares of the game. */
-type Scene = { bars: Bars; name?: { left: number; right: number; top: number; bottom: number } };
+type Box = { left: number; right: number; top: number; bottom: number };
+type Scene = { bars: Bars; name?: Box; /** What the game itself writes, in some of the pieces only. */ own?: (Box & { only?: number[] })[]; /** Its map: a thin frame. */ map?: Box; /** A bright one, against which the bar has a hard edge. */ sky?: boolean };
 /** The real thread on a page whose canvas draws this scene. */
-async function looked(file: File, { bars, name }: Scene, wide: boolean): Promise<{ names: Names; first: NamesMessage }> {
+async function looked(file: File, { bars, name, own = [], map, sky }: Scene, wide: boolean): Promise<{ names: Names; first: NamesMessage }> {
   const g = globalThis as Record<string, unknown>, before = [g.self, g.OffscreenCanvas, g.VideoFrame, g.onmessage, g.OffscreenCanvasRenderingContext2D], said: NamesMessage[] = [];
   g.self = { postMessage: (m: NamesMessage) => { said.push(m); } }; g.onmessage = null;
   g.VideoFrame = class { timestamp: number; constructor(_: unknown, { timestamp }: { timestamp: number }) { this.timestamp = timestamp; } close() {} };
@@ -31,8 +32,8 @@ async function looked(file: File, { bars, name }: Scene, wide: boolean): Promise
     getImageData(_x: number, _y: number, width: number, height: number) {
       const { t, x, y, w, h } = this.shown, data = new Uint8ClampedArray(width * height * 4).fill(255), us = Array.from({ length: width }, (_, i) => x + (i + .5) / width * w), across = us.map(u => 110 + 50 * Math.sin((u * 1067 + t * 37) / 9));
       for (let j = 0, at = 0; j < height; j++) {
-        const v = y + (j + .5) / height * h, row = (v - bars.top) / (1 - bars.top - bars.bottom), down = 40 * Math.cos((v * 624 + t * 23) / 7), named = name && row > name.top && row < name.bottom && Math.floor(v * 480) % 5 !== 4;
-        for (let i = 0; i < width; i++, at += 4) { const lit = named && us[i] > name.left && us[i] < name.right && Math.floor(us[i] * 1067) % 6 < 3, value = row < 0 || row > 1 ? 0 : across[i] + down; data[at] = lit ? 225 : value; data[at + 1] = lit ? 25 : value; data[at + 2] = lit ? 30 : value * .9; }
+        const v = y + (j + .5) / height * h, row = (v - bars.top) / (1 - bars.top - bars.bottom), down = 40 * Math.cos((v * 624 + t * 23) / 7), named = name && row > name.top && row < name.bottom && Math.floor(v * 480) % 5 !== 4, lines = own.filter(o => row > o.top && row < o.bottom && Math.floor(v * 480) % 5 !== 4 && (!o.only || o.only.includes(Math.floor((t - 1) / 4)))), rim = map && row > map.top && row < map.bottom && Math.min(row - map.top, map.bottom - row) < .006;
+        for (let i = 0; i < width; i++, at += 4) { const lit = named && us[i] > name.left && us[i] < name.right && Math.floor(us[i] * 1067) % 6 < 3, framed = map && us[i] > map.left && us[i] < map.right && (rim || row > map.top && row < map.bottom && Math.min(us[i] - map.left, map.right - us[i]) < .0025), value = row < 0 || row > 1 ? 0 : framed || lines.some(o => us[i] > o.left && us[i] < o.right && Math.floor(us[i] * 1067) % 6 < 3) ? 30 : sky && row < .3 ? 205 + across[i] / 20 : across[i] + down; data[at] = lit ? 225 : value; data[at + 1] = lit ? 25 : value; data[at + 2] = lit ? 30 : value * .9; }
       }
       return { data };
     }
@@ -56,8 +57,20 @@ test('a name under the black bar of a recording is found for the long video as w
   assert.equal((await looked(file, { bars }, true)).names.cut, 0); near((await looked(file, { bars: { top: 0, bottom: 0 }, name }, true)).names.cut, .168);
   assert.deepEqual(film.first, { progress: 0 }, 'it speaks before it opens the recording');
 });
-test('a name written in the black bar itself goes from the long video too', async () => {
-  // The bar ends for the eye where the letters begin, so they stand where the compass would be.
-  const file = await recording(17), bars = { top: .125, bottom: .125 }, inBar = (top: number, bottom: number) => ({ left: .41, right: .59, top: (top - .125) / .75, bottom: (bottom - .125) / .75 });
-  for (const [top, bottom] of [[.07, .105], [.05, .085]]) for (const wide of [true, false]) { const { names } = await looked(file, { bars, name: inBar(top, bottom) }, wide); near(names.cut, bottom + .003); assert.equal(names.left, false); }
+/** The counter of kills begins at the very edge of the game, the map often does, and the compass keeps still while nobody turns. */
+const own = [{ left: .02, right: .17, top: 0, bottom: .05 }, { left: .42, right: .54, top: .02, bottom: .052, only: [0, 2] }], map = { left: .57, right: .64, top: 0, bottom: .148 };
+test('the map and the counter of kills right under a black bar are no name', async () => {
+  const file = await recording(17), bars = { top: .1, bottom: .1 }, clean = { cut: 0, left: false };
+  for (const wide of [true, false]) for (const sky of [true, false]) { const { cut, left, lone = 0 } = (await looked(file, { bars, own, map, sky }, wide)).names; assert.deepEqual({ cut, left, lone }, { ...clean, lone: 0 }, `${wide ? 'long' : 'short'}${sky ? ', bright sky' : ''}`); }
+});
+test('black bars do not change the light of a scene', async () => {
+  const file = await recording(17), light = async (high: number) => (await looked(file, { bars: { top: high, bottom: high } }, false)).names.light!.map(l => l.grade), full = await light(0), barred = await light(.15);
+  // With the bar counted in, the haze stayed and a dark scene became too bright.
+  assert.equal(full.length, PIECES.length); assert.ok(full.every(l => l.black > .05));
+  for (const [i, { black, white, gamma }] of barred.entries()) { assert.equal(black, full[i].black); assert.ok(Math.abs(white - full[i].white) < .02 && Math.abs(gamma - full[i].gamma) < .02, JSON.stringify([barred[i], full[i]])); }
+});
+test('a name written in the black bar itself goes with the whole bar, and nothing of the game with it', async () => {
+  // The bar ends for the eye where the letters begin.
+  const file = await recording(17), bars = { top: .125, bottom: .125 }, inBar = (top: number, bottom: number) => ({ left: .39, right: .53, top: (top - .125) / .75, bottom: (bottom - .125) / .75 });
+  for (const [top, bottom, end] of [[.07, .105, .126], [.05, .085, .126], [.11, .15, .153]]) for (const wide of [true, false]) { const { names } = await looked(file, { bars, name: inBar(top, bottom), own, map, sky: wide }, wide); near(names.cut, end); assert.equal(names.left, false); }
 });

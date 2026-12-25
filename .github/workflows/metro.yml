@@ -8,6 +8,10 @@ on:
       minutes:
         description: How long to search and look at clips
         default: '40'
+      again:
+        description: Look a second time at known clips whose captions have the words of cheats
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['scripts/metro*', 'scripts/kuaishou_frames.py', 'scripts/requirements-metro.txt', '.github/workflows/metro.yml']
@@ -48,6 +52,7 @@ jobs:
       - run: python scripts/metro_index.py data
         env:
           SCAN_MINUTES: ${{ inputs.minutes }}
+          SECOND_LOOK: ${{ inputs.again && '1' || '' }}
       # Long recordings the search came across. The clips are published even when this step fails.
       - run: python scripts/metro_matches.py data
         continue-on-error: true

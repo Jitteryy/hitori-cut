@@ -333,8 +333,12 @@ export async function nativeEncodeVideo(file: File, options: NativeVideoOptions)
     const audioConfig = audio ? await wait(audio.getDecoderConfig()) : null;
     if (audio && !audioConfig) return null;
     const actualDuration = await wait(input.computeDuration(sourceAudio ? [video, sourceAudio] : [video]));
-    const statedDuration = cut?.sourceDuration ?? options.duration, tracks = [video, ...(sourceAudio ? [sourceAudio] : [])].map(track => new mb.EncodedPacketSink(track));
+    const own = [video, ...(sourceAudio ? [sourceAudio] : [])], tracks = own.map(track => new mb.EncodedPacketSink(track));
     const container = await wait(input.getFormat()), whole = !cut || cut.start === 0 && options.duration >= cut.sourceDuration - 0.001;
+    let statedDuration = cut?.sourceDuration ?? options.duration;
+    // The browser plays an MP4 that begins later by the same clock as here, but leaves the time before its beginning out of the length.
+    if (cut && !whole && container === mb.MP4 && actualDuration - statedDuration > 0.25
+      && Math.abs(actualDuration - Math.min(...await Promise.all(own.map(track => wait(track.getFirstTimestamp())))) - statedDuration) <= 0.25) statedDuration = actualDuration;
     // Only FFmpeg follows an edit list that leaves a part out, and counts a recording that begins later from its first picture.
     // Such a file goes to it as a whole, and what is not MP4 went there before in pieces too.
     if (options.framing && actualDuration - statedDuration > 0.25 && (whole || container !== mb.MP4)) return null;

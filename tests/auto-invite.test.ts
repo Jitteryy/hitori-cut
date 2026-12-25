@@ -8,12 +8,13 @@ import {readMemory,writeMemory} from '../src/auto/memory';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
 import {MAX_OUTRO,MIN_OUTRO,OUTRO_LIMITS,parseOutro} from '../src/outro';
 
-const CHEATS=/(?<![а-яё])чит(?!а[йлюет]|ат)/i;
+const CHEATS=/(?<![а-яё])(?:чит(?!а[йлюет]|ат)|вх(?![а-яё]))/i;
 const store=(initial:Record<string,string>={})=>{const data=new Map(Object.entries(initial));return {getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}};};
 
 test('every video asks another question, and none returns before all were asked',()=>{
   const asked:string[]=[];for(let i=0;i<BUILT_IN_HEADINGS.length*2;i++)asked.push(chooseHeading(BUILT_IN_HEADINGS,asked));
   const n=BUILT_IN_HEADINGS.length;assert.equal(new Set(asked.slice(0,n)).size,n);assert.deepEqual(asked.slice(n),asked.slice(0,n));
+  assert.equal(new Set(BUILT_IN_HEADINGS.map((_,i)=>chooseHeading(BUILT_IN_HEADINGS,[],40+i))).size,BUILT_IN_HEADINGS.length,'every new browser asks something else');assert.equal(chooseHeading(['Мой вопрос'],[],7),'Мой вопрос');
   assert.equal(chooseHeading(['Мой вопрос'],['Мой вопрос']),'Мой вопрос');assert.equal(chooseHeading([],[]),BUILT_IN_HEADINGS[0]);
   for(const heading of BUILT_IN_HEADINGS){assert.ok(heading.length<=OUTRO_LIMITS.heading);assert.doesNotMatch(heading,/бан|бесплатн|гарант|топ|лучш|\d/i,'no promises');}
 });
@@ -48,6 +49,8 @@ test('no text below a reel speaks of cheats or leads to their channel',()=>{
     const post=postText(template,phrase,heading);assert.doesNotMatch(post,CHEATS,post);assert.doesNotMatch(post.replace(/\{(?:число|киллы|секунды)\}/g,'7'),/telegram|телеграм|t\.me|профил|ссылк|[{}]/i,post);assert.ok(post.split('\n').some(row=>row.length>5&&!row.startsWith('#')),post);assert.doesNotMatch(post,/^\s|\s$| {2}|\n\n/,JSON.stringify(post));
   }
   assert.match(postText(DEFAULT_POST,'Считай вместе со мной: 5 киллов'),/^Считай вместе со мной: 5 киллов\./,'other words with these letters stay');
+  for(const typed of ['С вх всё видно','ВХ включён','Играю с софтом','Ты читишь?','Мой тг в шапке','Заходи в телегу','Включил WH','Норма для аимбота'])assert.equal(postText('{надпись}',typed),'',typed);
+  for(const typed of ['Вход закрыт','Вхожу первым','Читаю карту','Вот это аим','Который тут White'])assert.equal(postText('{надпись}',typed),typed+'.');
   // What earlier versions stored untouched gives way to the present text, and what a person has typed stays theirs.
   const kept=(post:string)=>readKit(store({'hitori-cut:auto-kit:v1':JSON.stringify({voices:[],post})})).post;assert.deepEqual([kept(FIRST_POST),kept(before),kept('Моё')],[DEFAULT_POST,DEFAULT_POST,'Моё']);
 });

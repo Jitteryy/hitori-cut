@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createEditHistory, reorderSources, withoutSource, type EditSnapshot } from '../src/edit-history';
-import {fullVideoSegments,validateEditedVideo,validateFullVideo} from '../src/full-video';
+import { readFileSync } from 'node:fs';
+import { createEditHistory, noRoom, reorderSources, returnedTrack, withoutSource, type EditSnapshot } from '../src/edit-history';
+import {fullVideoSegments,MAX_VIDEO_PIECES,validateEditedVideo,validateFullVideo} from '../src/full-video';
 import { DEFAULT_SETTINGS } from '../src/project';
 
 const snapshot = (start = 0): EditSnapshot => ({
@@ -250,12 +251,37 @@ test('a removed recording leaves the cuts in the others to take back, and brings
 });
 
 test('removing the only recording with pieces does not leave an empty track, which cannot be saved', () => {
-  const cut = [piece('b', 0, 5), piece('b', 7, 2)], left = withoutSource(cut, 'b', true);
-  assert.deepEqual(left, { segments: [], videoCuts: false });
+  const both = footage.slice(0, 2), cut = [piece('b', 0, 5), piece('b', 7, 2)], left = withoutSource(both, cut, 'b', true);
+  assert.deepEqual([left.segments, left.videoCuts], [[], false]);
   assert.notEqual(validateEditedVideo([footage[0]], left.segments), null, 'as cuts nobody could edit it');
   assert.equal(validateFullVideo([footage[0]], fullVideoSegments([footage[0]])), null, 'whole it can be edited and saved');
-  assert.deepEqual(withoutSource([piece('a', 0, 9), ...cut], 'b', true), { segments: [piece('a', 0, 9)], videoCuts: true });
-  assert.deepEqual(withoutSource([], 'b', false), { segments: [], videoCuts: false });
+  const rest = withoutSource(both, [piece('a', 0, 9), ...cut], 'b', true), whole = withoutSource(both, [], 'b', false);
+  assert.deepEqual([rest.segments, rest.videoCuts, whole.segments, whole.videoCuts], [[piece('a', 0, 9)], true, [], false]);
+});
+
+test('a recording added while the only cut one was away stays in the montage when that one is back', () => {
+  const [a, b, c] = footage, kept = [piece('b', 0, 5), piece('b', 7, 2)];
+  /** b is taken out of the desk and comes back to another one, where everything showed whole. */
+  const back = (desk: typeof footage, next: typeof footage, pieces = kept) =>
+    returnedTrack(next, { source: b, kept, ...withoutSource(desk, pieces, 'b', true) }, source => fullVideoSegments([source]));
+  const track = back([b], [b, a]);
+  assert.equal(seen(montage(track, ['b', 'a'])), 'b:0+5 b:7+2 a:0+20', 'the new one is on the track, not only in the list');
+  assert.equal(validateEditedVideo([b, a], track), null);
+  assert.equal(seen(montage(back([a, b], [a, b]), ['a', 'b'])), 'b:0+5 b:7+2', 'one that stood there without a piece stays so');
+  assert.equal(seen(montage(back([a, b], [a, b, c]), ['a', 'b', 'c'])), 'b:0+5 b:7+2 c:0+8');
+  // Cuts were left behind and somebody showed the videos whole again.
+  assert.equal(seen(montage(back([a, b], [a, b], [piece('a', 0, 9), ...kept]), ['a', 'b'])), 'a:0+20 b:0+5 b:7+2');
+});
+
+test('a recording that no longer fits on the track is refused: with it nothing could be edited or saved', () => {
+  const long = [{ id: 'a', duration: 200 }, { id: 'b', duration: 12 }], full = Array.from({ length: MAX_VIDEO_PIECES }, (_, i) => piece('a', i * 2, 1));
+  assert.equal(validateEditedVideo(long, full), null);assert.notEqual(validateEditedVideo(long, [...full, piece('b', 0, 12)]), null, 'one more is a dead end');
+  assert.match(noRoom(full.length, 1)!, /до 100 фрагментов/);assert.equal(noRoom(full.length - 1, 1), null);
+  const page = readFileSync('src/main.tsx', 'utf8'), part = (name: string) => { const from = page.indexOf(`function ${name}(`); return page.slice(from, page.indexOf('\n  }', from)); };
+  for (const [way, before] of [['addFiles', 'getVideoMetadata('], ['restoreRemovedSource', 'sourceUrls.create('], ['useArchiveVideo', 'addFiles(']]) {
+    const asked = part(way).indexOf('noRoom(');
+    assert.ok(asked > 0 && asked < part(way).indexOf(before), way);
+  }
 });
 
 test('a montage left without a piece by a removed recording shows the others whole, not an empty track', () => {
@@ -289,6 +315,20 @@ test('another main sound keeps the cuts of the picture to take back and never ge
   history.move(montage(picture[1], ['a'], { voiceSubtitles: words, musicRanges: cut, soundLayers: [] }), on(1, one));
   const steps = [];for (let step = history.undo(); step; step = history.undo()) steps.push([seen(step), step.settings.musicRanges?.length ?? 0, step.settings.soundLayers?.length ?? 0]);
   assert.deepEqual(steps, [['a:0+10', 1, 1], ['a:0+20', 1, 1], ['a:0+20', 1, 0], ['a:0+20', 0, 0]], 'the sound that is back has its cuts to take back too');
+});
+
+test('a montage begun on a cleared desk is told from one whose recording was replaced or came back', () => {
+  const sound = 'sound-' + '1'.repeat(64), history = createEditHistory(montage([], [])), none = montage([], []);
+  const show = (id: string, main: string | null = null) => {
+    if (id === 'back a') history.returning('a', [piece('a', 0, 9)]);
+    const name = id.slice(-1), here = footage.filter(source => source.id === name);
+    return !!history.move(here.length ? montage([piece(name, 0, 9)], [name]) : none, { recordings: here, sound: main });
+  };
+  assert.equal(show('a'), false, 'there was none before the first one');
+  show('a', sound);show('-', sound);
+  assert.equal(show('b', sound), false, 'the narration is still here, only the recording is another one');
+  show('b');show('-');assert.equal(show('a'), true, 'nothing of the one before was left');
+  show('-');assert.equal(show('back a'), false, 'it goes on with its own recording');
 });
 
 test('a cut undone while a recording was away can be redone when it is back', () => {

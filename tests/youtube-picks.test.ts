@@ -5,7 +5,7 @@ import type { Clip } from '../src/metro-feed';
 import type { Material } from '../src/youtube/contracts';
 import { closeUp, plainWords } from '../src/youtube/cover-plain';
 import { loadMatches } from '../src/youtube/matches';
-import { arrange, lineUp } from '../src/youtube/picks';
+import { arrange, brings, GATHER, lineUp, supposed } from '../src/youtube/picks';
 import { filmTitle } from '../src/youtube/texts';
 
 const facts = (id: string, kills: number[], extra: Partial<Facts> = {}): Facts => ({
@@ -14,10 +14,25 @@ const facts = (id: string, kills: number[], extra: Partial<Facts> = {}): Facts =
 const clip = (id: string, extra: Partial<Clip> = {}): Clip => ({ id, url: `https://www.kuaishou.com/short-video/${id}`, title: id, author: id, duration: 90, preview: '', added: 1, clarity: .9, size: .8, coverage: .8, fight: .9, likeness: .8, ratio: 2.2, moments: [], style: [], ...extra });
 const row = (n: number, from = 8) => Array.from({ length: n }, (_, i) => from + i * 7);
 
+test('a browser that knows only the number of the film begins with another strong recording and takes other clips than the films beside it', () => {
+  const ids = Array.from({ length: 60 }, (_, i) => `c${i}`), known = new Map(ids.map((id, i) => [id, facts(id, row(3 + i % 8, 9 + i % 3))])), clips = ids.map(id => clip(id)); known.set('c7', facts('c7', Array.from({ length: 12 }, (_, i) => 10 + i * 3)));
+  const film = (n: number, from = clips) => {
+    const { used, opened, seed } = supposed(from, known, new Set(), n), hand: Material[] = []; let have = 0;
+    for (const { clip: c } of lineUp(from, known, used, new Set(), seed).queue) { hand.push({ id: c.id, name: c.id, file: new File([], c.id), clip: c, scan: { ...known.get(c.id)!, sound: null, cuts: [] } } as unknown as Material); if ((have += brings(known.get(c.id)!)) >= GATHER) break; }
+    return arrange(hand, seed, opened).map(m => m.id);
+  };
+  for (const from of [clips, clips.slice(0, 14)]) {
+    const films = Array.from({ length: 12 }, (_, i) => film(i + 1, from));
+    films.slice(1).forEach((f, i) => { assert.notEqual(f[0], films[i][0], `films ${i + 1} and ${i + 2}`); assert.notDeepEqual(f, films[i]); assert.ok(known.get(f[0])!.events.length >= 4, `${f[0]} is strong`); });
+    if (from === clips) films.slice(1).forEach((f, i) => assert.ok(f.filter(id => films[i].includes(id)).length <= f.length * .35, `${f} / ${films[i]}`));
+  }
+  assert.deepEqual([...supposed(clips, known, new Set(), 5).opened], [...supposed(clips, known, new Set(), 5).opened], 'the same number, the same answer');
+});
+
 test('soft, foreign, upright and empty clips are never picked, nobody looks at a spoiled one again', () => {
-  const known = new Map([['good', facts('good', row(6))], ['soft', facts('soft', row(9), { width: 960, height: 430 })], ['foreign', facts('foreign', row(9), { names: { cut: .19, left: true } })], ['none', facts('none', [])], ['tall', facts('tall', row(9), { width: 720, height: 1280 })], ['blink', facts('blink', row(1), { duration: 9 })], ['spoiled', facts('spoiled', row(9))]]);
+  const known = new Map([['good', facts('good', row(6))], ['soft', facts('soft', row(9), { width: 960, height: 430 })], ['foreign', facts('foreign', row(9), { names: { cut: .19, left: true } })], ['none', facts('none', [])], ['tall', facts('tall', row(9), { width: 720, height: 1280 })], ['blink', facts('blink', row(1), { duration: 9 })], ['brisk', facts('brisk', [4.9, 8.7], { duration: 10.9 })], ['spoiled', facts('spoiled', row(9))]]);
   const { queue, aside } = lineUp([...known.keys(), 'new', 'newTall'].map(id => clip(id, id === 'newTall' ? { ratio: .5 } : {})), known, new Map(), new Set(['spoiled']), 1);
-  assert.deepEqual([queue.map(q => q.clip.id).sort(), aside], [['good', 'new'], 2]);
+  assert.deepEqual([queue.map(q => q.clip.id).sort(), aside], [['brisk', 'good', 'new'], 2]);
 });
 
 test('clips no film has shown come first, then the ones shown longest ago, and the dice mix the rest', () => {

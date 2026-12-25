@@ -109,3 +109,37 @@ test('bundled WASM: a mono recording, song and extra track are as loud in the fi
     if (old) Object.defineProperty(globalThis, 'self', old); else Reflect.deleteProperty(globalThis, 'self');
   }
 });
+
+test('bundled WASM: loud shots, alone and under a song, stay below the top of the scale in the finished file', async () => {
+  const require = createRequire(import.meta.url);
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) });
+    let logs: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => logs.push(message));
+    const run = (...args: string[]) => { logs = []; ff.reset(); assert.equal(ff.exec(...args), 0, logs.slice(-14).join('\n')); };
+    // Shots over a quiet bed as a recorder saves them, and a mastered song with drums, bass and a chord.
+    const shots = (side: number) => `1.6*(random(${side})-0.5)*exp(-18*mod(t+${side}*0.003,0.31))+0.06*(random(${side + 2})-0.5)+0.05*sin(2*PI*180*t)`;
+    const song = (side: number) => `0.7*sin(2*PI*55*t)*exp(-7*mod(t,0.5))+0.2*sin(2*PI*${220 + side}*t)+0.2*sin(2*PI*${277 + side}*t)+0.2*sin(2*PI*${330 + side}*t)+0.5*(random(${side})-0.5)*exp(-30*mod(t+0.25,0.5))`;
+    run('-f', 'lavfi', '-i', `aevalsrc='${shots(0)}|${shots(1)}':s=48000:d=6`, '-af', 'lowpass=f=9000,volume=1.9,aformat=sample_fmts=s16', '-c:a', 'aac', '-b:a', '128k', 'shots.m4a');
+    run('-f', 'lavfi', '-i', `aevalsrc='${song(0)}|${song(1)}':s=48000:d=6`, '-af', 'volume=1.6,alimiter=limit=0.98:level=0', 'song.wav');
+    run('-f', 'lavfi', '-i', 'color=s=128x72:r=30', '-i', 'shots.m4a', '-t', '6', '-c:v', 'libx264', '-c:a', 'pcm_f32le', 'clip-0.mov');
+    ff.FS.writeFile('cuts.txt', buildConcatManifest(1, [6]));
+    const measured = (path: string) => {
+      run('-i', path, '-map', '0:a:0', '-af', 'ebur128=peak=true', '-f', 'null', '-');
+      const text = logs.slice(logs.findLastIndex(line => /Summary/.test(line))).join('\n');
+      return { peak: Number(/Peak:\s+(-?[\d.]+) dBFS/.exec(text)![1]), loud: Number(/I:\s+(-?[\d.]+) LUFS/.exec(text)![1]) };
+    };
+    const recorded = measured('clip-0.mov');
+    assert.ok(recorded.peak > 3, `the recording itself is too loud: ${recorded.peak} dBTP`);
+    for (const [name, musicPath, game] of [['alone', null, 1], ['under a song', 'song.wav', .5]] as const) {
+      run(...buildFinalCommand({ listPath: 'cuts.txt', musicPath, outputPath: 'out.mp4', duration: 6, settings: { ...settings, gameVolume: game, musicVolume: .8 } }));
+      const { peak, loud } = measured('out.mp4');
+      assert.ok(peak < .6, `${name}: ${peak} dBTP`);
+      if (!musicPath) assert.ok(loud > recorded.loud - 2.5, `${name}: ${loud} LUFS after ${recorded.loud}`);
+    }
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'self', old); else Reflect.deleteProperty(globalThis, 'self');
+  }
+});

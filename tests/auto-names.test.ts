@@ -125,6 +125,9 @@ test('in a wide picture with black bars a name is cut away only as far as the lo
   // A plan that takes more than a quarter is refused. The name stays then, and the page says so.
   const low = film({ ...name, top: 22, bottom: 25.2 }); assert.deepEqual([low.cut, low.lone, low.left, low.stays?.length], [0, 0, true, 1]); near(low.stays![0].bottom, .252);
   const both = film(name, { ...name, top: 24, bottom: 25.6 }); assert.ok(both.cut <= .25, `${both.cut}`);
+  // The game is smaller between the bars, and so is what stands in it: a short name is found there as well as in a full picture.
+  const short: Sign = { left: .42, right: .58, top: 9, bottom: 12 }, k = 1 - .098 * 2, small: Sign = { left: .5 - .08 * k, right: .5 + .08 * k, top: 9.8 + 9 * k, bottom: 9.8 + 12 * k };
+  near(looks([short], 6, LOOKS_A_PIECE, [[], []]).cut, .123); near(film(small).cut, .098 + .12 * k + .003); near(looks([small], 6, LOOKS_A_PIECE, [], bars).cut, .098 + .12 * k + .003);
   // A phone shows less of the width, and its reel may lose more.
   near(looks([{ ...name, top: 22, bottom: 25.2 }], 6, LOOKS_A_PIECE, [], bars).cut, .255);
 });

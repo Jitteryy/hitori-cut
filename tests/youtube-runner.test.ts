@@ -68,6 +68,28 @@ test('several matches of the person become one checked video with all its texts'
   assert.deepEqual(w.memory().used, [], 'own recordings are not clips of the feed');
 });
 
+test('one long recording becomes a film of the whole match, and the next one uses other words', async () => {
+  const long = (id: string) => scan(id, 960, [100, 210, 400, 560, 750], { width: 1280, height: 576, fps: 30 }), still = [{ start: 20, end: 52 }], asked: string[] = [], lengths: Record<string, number> = { one: 960, two: 960, short: 300 };
+  const w = world({ one: long('one'), two: long('two'), short: match('short', 1, 300) }, { seconds: async f => lengths[f.name.replace('.mp4', '')], stills: async f => { asked.push(f.name); return still; }, watch: async jobs => { w.log.push('watch'); return jobs.map(j => j.pieces.map(p => { const at = [100, 210, 400, 560, 750].filter(k => k - 1 >= p.start && k < p.end); return { from: 'counter', weapon: null, bursts: at.length ? [{ period: 0, shots: at.flatMap(k => [k - .6, k - .4, k - .2, k]).map(time => ({ time, even: time, left: 20, confidence: 1 })) }] : [] }; })); } });
+  const jobs: boolean[] = []; w.runner.subscribe(() => { const { job } = w.runner.get(); if (job) jobs.push(!!job.whole); });
+  assert.equal(await w.runner.files([file('one')], CHOICE), true);
+  const { film, past } = w.runner.get(), project = w.projects[0]; assert.ok(film);
+  assert.deepEqual(w.stages, ['scan', 'shots', 'story', 'voice', 'render', 'check'], 'the shots are read before the text is written, and only once'); assert.equal(w.log.filter(l => l === 'watch').length, 1); assert.ok(jobs[jobs.length - 1]);
+  assert.equal(project.whole, true); assert.ok(film.seconds >= 600 && film.seconds < 780, `${film.seconds}`); assert.deepEqual([film.ready.choice.kind, film.notes, film.outline.facts.eliminations], ['whole', [], 5]);
+  assert.ok(project.shots.every((s, i) => !i || s.from >= project.shots[i - 1].to - 1e-6)); assert.ok(!project.shots.some(s => s.from < 50 && s.to > 22), 'no loading picture');
+  assert.match(film.outline.lines[0].shown, /^Всем привет! Сегодня унижаю/); assert.match(film.tags!, /метро рояль/); assert.deepEqual([past[0].tags, past[0].said!.length], [film.tags, project.narration.length]); assert.ok(film.shots!.count >= 15, `${film.shots!.count} shots`);
+  // Words are changed: nothing is looked for again. The sound of the recording comes in short pieces.
+  assert.equal(await w.runner.again(film.outline.lines, { music: null, recorded: true }), true); assert.equal(asked.length, 1); assert.equal(w.log.filter(l => l === 'watch').length, 1); assert.ok(w.projects[1].shots.length > project.shots.length); assert.ok(Math.abs(lengthOf(w.projects[1]) - film.seconds) < .5);
+  // Another match right after it, and one of several recordings.
+  assert.equal(await w.runner.files([file('short'), file('two')], { ...CHOICE, kind: 'whole' }), true); const second = w.runner.get().film!, first = new Set(past[0].said);
+  assert.deepEqual(second.notes, ['Целая катка собирается из одной записи, взял самую длинную: «two.mp4».']); assert.ok(second.outline.lines.filter(l => first.has(l.id)).length < 9);
+  // A short one says so, and a clear choice for the fights counts more than the length.
+  assert.equal(await w.runner.files([file('short')], { ...CHOICE, kind: 'whole' }), true); assert.match(w.runner.get().film!.notes.join(), /Запись короткая, поэтому видео вышло на 4:\d\d, а не на 10 минут/);
+  assert.equal(await w.runner.files([file('one')], { ...CHOICE, kind: 'fights' }), true); assert.equal(w.runner.get().film!.project.whole, undefined); assert.equal(w.runner.get().film!.tags, undefined); assert.ok(w.runner.get().film!.seconds < 200);
+  // The feed has no whole matches.
+  assert.equal(await w.runner.feed({ ...CHOICE, kind: 'whole' }), true); assert.equal(w.runner.get().film!.project.whole, undefined);
+});
+
 test('from the feed it takes as many clips as the length needs, and marks exactly those as used', async () => {
   const ids = Array.from({ length: 9 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])));
   assert.equal(await w.runner.feed(CHOICE), true);

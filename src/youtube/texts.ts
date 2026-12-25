@@ -45,16 +45,41 @@ export function titleFor({ eliminations, knocks, recordings, sight }: Counted, s
   return `${what} ${endings[Math.floor(dice(seed ^ 0x2f6e2b1)() * endings.length)]}`;
 }
 
+/** A whole match has a loud title. At most 70 letters. */
+export function wholeTitle(eliminations: number, seed = 1): string {
+  const what = eliminations > 1 ? kills(eliminations)[1].toUpperCase() : '';
+  const all = ['УНИЖАЮ С ЧИТАМИ В МЕТРО РОЯЛЬ | ЦЕЛАЯ КАТКА', 'Я БОГ В МЕТРО РОЯЛЬ | ЦЕЛАЯ КАТКА С ЧИТАМИ', 'ЗАШЁЛ С ЧИТАМИ В МЕТРО РОЯЛЬ И ВСЕХ РАЗДАЛ | ЦЕЛАЯ КАТКА', 'С ЧИТАМИ В МЕТРО РОЯЛЬ, И МНЕ НЕ СТЫДНО | ЦЕЛАЯ КАТКА', ...what ? [`УНИЖАЮ С ЧИТАМИ В МЕТРО РОЯЛЬ | ${what} ЗА КАТКУ`, `${what} ЗА КАТКУ С ЧИТАМИ | МЕТРО РОЯЛЬ`, `Я БОГ В МЕТРО РОЯЛЬ | КАТКА С ЧИТАМИ, ${what}`] : []];
+  return all[Math.floor(dice(seed ^ 0x2f6e2b1)() * all.length)];
+}
+/** What is typed into the field for tags. YouTube takes 500 letters. */
+export const TAGS = 'метро рояль, metro royale, метро рояль с читами, читы метро рояль, читы на метро рояль, metro royale читы, пабг мобайл, pubg mobile, читы пабг мобайл, pubg metro royale, целая катка метро рояль, метро рояль пабг';
+
+const links = (material: readonly Material[]) => [...new Set(material.flatMap(m => m.clip?.url ?? []))];
+const invitation = ({ outro }: Pick<YouTubeProject, 'outro'>) => outro ? [outro.heading, outro.note, /^@\w{4,}$/.test(outro.name) ? `Telegram: https://t.me/${outro.name.slice(1)}` : outro.name].filter(Boolean).join('\n') : '';
+/** The text below a whole match: as brazen as the film, with the times of all kills. */
+function wholeDescription(project: YouTubeProject, used: readonly Material[]): string {
+  const total = project.shots.reduce((n, s) => n + (s.kills?.length ?? 0), 0), sources = links(used);
+  return [
+    `Всем привет! Сегодня унижаю с читами в Метро Рояль. Целая катка по порядку${total ? `, ${kills(total)[1]}` : ''}.\nВрагов видно сквозь стены, прицел помогает, есть скины и удобное меню. Читы есть на Android без root и на iPhone.`,
+    invitation(project),
+    total ? `Киллы по времени:\n${project.chapters.map(c => `${clock(c.at)} ${c.title}`).join('\n')}` : '',
+    sources.length ? `Исходные записи:\n${sources.join('\n')}` : '',
+    project.narration.length ? 'Голос за кадром синтезирован на компьютере.' : '',
+    '#МетроРояль #MetroRoyale #PUBGMobile #читы',
+  ].filter(Boolean).join('\n\n');
+}
+
 /** Short and only what is true: counted eliminations, how it was made, where the recordings come from. */
 export function description(project: YouTubeProject, material: readonly Material[]): string {
-  const counted = new Set(project.shots.flatMap(s => (s.kills ?? []).map(k => `${s.sourceId} ${k}`))).size, used = material.filter(m => project.shots.some(s => s.sourceId === m.id)), links = [...new Set(used.flatMap(m => m.clip?.url ?? []))];
-  const seen = used.some(m => m.sight || m.scan.events.some(e => (e.visible ?? 0) >= .7) || m.clip?.moments.length), chapters = chapterList(project), { outro } = project;
+  const counted = new Set(project.shots.flatMap(s => (s.kills ?? []).map(k => `${s.sourceId} ${k}`))).size, used = material.filter(m => project.shots.some(s => s.sourceId === m.id)), sources = links(used);
+  if (project.whole) return wholeDescription(project, used);
+  const seen = used.some(m => m.sight || m.scan.events.some(e => (e.visible ?? 0) >= .7) || m.clip?.moments.length), chapters = chapterList(project);
   const about = `${counted ? `${kills(counted)[1]} в Метро Рояль` : 'Бои в Метро Рояль'}${used.length > 1 ? `, ${used.length} ${plural(used.length, 'запись', 'записи', 'записей')} в одном видео` : ''}. Скучное вырезано, самый сильный бой в конце.`;
   return [
     seen ? `${about}\nИгра идёт с читом: врагов видно сквозь стены.` : about,
-    outro ? [outro.heading, outro.note, /^@\w{4,}$/.test(outro.name) ? `Telegram: https://t.me/${outro.name.slice(1)}` : outro.name].filter(Boolean).join('\n') : '',
+    invitation(project),
     chapters,
-    links.length ? `Исходные записи:\n${links.join('\n')}` : '',
+    sources.length ? `Исходные записи:\n${sources.join('\n')}` : '',
     project.narration.length ? 'Голос за кадром синтезирован на компьютере.' : '',
     '#MetroRoyale #МетроРояль #PUBGMobile',
   ].filter(Boolean).join('\n\n');

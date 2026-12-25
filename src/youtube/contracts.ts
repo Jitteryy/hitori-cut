@@ -3,6 +3,7 @@ import type { Clip } from '../metro-feed';
 import type { Area } from '../auto/events';
 import type { Scan } from '../auto/scan';
 import type { Loudness } from '../auto/gunfire';
+import type { Range } from '../auto/shots';
 import type { Fire } from './fire';
 
 /**
@@ -13,7 +14,9 @@ import type { Fire } from './fire';
  */
 
 /** One recording that was looked through. */
-export type Material = { id: string; name: string; file: File; scan: Scan; /** Known when it came from the feed. */ clip?: Clip; /** The person says that the cheat is drawn in their recording. The detector cannot see that. */ sight?: boolean };
+export type Material = { id: string; name: string; file: File; scan: Scan; /** Known when it came from the feed. */ clip?: Clip; /** The person says that the cheat is drawn in their recording. The detector cannot see that. */ sight?: boolean;
+  /** Only for a whole match: loading pictures and frozen moments, and the moments of the player's own shots. Absent when nobody has looked. */
+  still?: readonly Range[]; fired?: readonly number[] };
 
 /** Seconds of one recording at one speed. Slow motion and a held picture are pieces of their own, so neighbours join without a jump. */
 export type Shot = {
@@ -71,6 +74,8 @@ export type YouTubeProject = {
   /** The invitation over the last seconds. */
   outro: Outro | null;
   title: string;
+  /** One whole match in its own order. */
+  whole?: true;
 };
 
 export type Outline = {
@@ -82,7 +87,9 @@ export type Outline = {
   /** Facts for the panel. */
   facts: { eliminations: number; knocks: number; recordings: number; /** The length of the video with guessed lengths of speech. */ seconds: number };
 };
-export type StoryOptions = { /** Wanted length in seconds. Shorter when there is not enough to show, nothing is shown twice except the teaser. */ length: number; narrator: boolean; look: number; logoOpacity: number; counter: boolean; outro: Outro | null; music: boolean };
+export type StoryOptions = { /** Wanted length in seconds. Shorter when there is not enough to show, nothing is shown twice except the teaser. */ length: number; narrator: boolean; look: number; logoOpacity: number; counter: boolean; outro: Outro | null; music: boolean;
+  /** One whole match from the beginning to the end instead of its fights. `recorded`: the game is heard as it was recorded. `before`: lines of the films made earlier, the latest last. */
+  whole?: { recorded: boolean; before: readonly string[] } };
 
 export type Progress = (progress: number, note: string) => void;
 export type RenderFiles = {
@@ -93,7 +100,9 @@ export type RenderFiles = {
 export type Rendered = { file: Blob; seconds: number; width: number; height: number; fps: number };
 
 /** The limits of this mode. */
-export const LIMITS = { recordings: 8, recordingSeconds: 40 * 60, minimum: 45, maximum: 12 * 60, phrase: 260 } as const;
+export const LIMITS = { recordings: 8, recordingSeconds: 40 * 60, minimum: 45, maximum: 25 * 60, phrase: 260 } as const;
+/** A whole match: the film is at least so long when the recording has enough to show, and a recording from this length on is taken for a whole match. */
+export const WHOLE = { film: 10 * 60, recording: 8 * 60 } as const;
 /** The person has to do something. The text says what. */
 export class StoryProblem extends Error {}
 /** The length of a shot in the finished video. */
@@ -102,6 +111,7 @@ export const shotSeconds = (shot: Pick<Shot, 'from' | 'to' | 'speed' | 'hold'>):
 /* Signatures the parts agree on:
  *   story.ts     outlineStory(material: readonly Material[], options: StoryOptions, seed?: number): Outline      throws StoryProblem
  *                layOut(outline: Outline, material: readonly Material[], spoken: readonly Spoken[], options: StoryOptions): YouTubeProject
+ *   whole.ts     outlineWhole, layOutWhole: the same two steps for one whole match. story.ts calls them when the options say so.
  *   texts.ts     srt(project): string; chapterList(project): string; description(project, material): string
  *   speech.ts    speak(lines: readonly Line[], signal: AbortSignal, onProgress: Progress): Promise<Spoken[]>
  *   timeline.ts  place(project): { shot: Shot; start: number; seconds: number }[]; lengthOf(project): number; checkProject(project, seconds of every recording): void (throws)

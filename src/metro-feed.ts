@@ -131,6 +131,11 @@ export function replan({slots,place}:Feed,clips:Clip[],feedback:Feedback,seen:Re
   const next=planFeed(slots.slice(0,more?slots.length:place+1).filter(slot=>!broken?.has(slot.clip.id)),clips,feedback,seen),left=new Set(next);
   return {slots:next,place:slots.slice(0,place).filter(slot=>left.has(slot)).length};
 }
+/** Another slot comes to the screen. Its number `to` is from the feed as it was drawn, and earlier slots may have gone since. */
+export function turn(now:Feed,drawn:Feed,to:number):Feed{
+  const here=new Set(now.slots),gone=drawn.slots.slice(0,drawn.place).filter(slot=>!here.has(slot)).length;
+  return {...now,place:Math.max(0,Math.min(now.slots.length-1,to-gone))};
+}
 /** A refusal is taken back: the clip is on the screen again. */
 export function bringBack({slots,place}:Feed,clip:Clip,clips:Clip[],feedback:Feedback,seen:ReadonlySet<string>):Feed{
   const before=slots.slice(0,place).filter(slot=>slot.clip.id!==clip.id);

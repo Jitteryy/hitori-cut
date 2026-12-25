@@ -2,7 +2,7 @@ import {useEffect,useEffectEvent,useMemo,useRef,useState,type CSSProperties,type
 import {fetchFacts,type Facts} from './auto/known';
 import {confirmed} from './auto/plan';
 import {changeFeedback,loadFeedback,moveReview,queueOf,rememberWatched,type Candidate,type Feedback,type ReviewQueue} from './discovery';
-import {bestClips,bringBack,clipsIn,fetchLibrary,replan,seenClips,since,type Clip,type Feed,type Library,type Slot} from './metro-feed';
+import {bestClips,bringBack,clipsIn,fetchLibrary,replan,seenClips,since,turn,type Clip,type Feed,type Library,type Slot} from './metro-feed';
 import {ClipBar,ClipPlayer,useReel} from './ClipReel';
 import {ClipStrip} from './ClipStrip';
 import {timecode} from './ui/Monitor';
@@ -111,7 +111,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
 
   function move(to:number){
     if(current&&to>place)rememberWatched(current.clip.id);
-    if(tab==='feed')setFeed(old=>({...old,place:to}));else setPlaces(old=>({...old,[tab]:to}));
+    if(tab==='feed')setFeed(old=>turn(old,feed,to));else setPlaces(old=>({...old,[tab]:to}));
     setPlaying(true);setNotice('');
   }
   function browse(to:Tab){

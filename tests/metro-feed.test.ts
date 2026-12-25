@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {moveReview,recordImported,undoSkip,type Feedback} from '../src/discovery';
-import {appeal,bestClips,bringBack,clipsIn,fetchLibrary,learnTaste,parseLibrary,planFeed,rankClips,replan,since,type Clip,type Feed,type Slot} from '../src/metro-feed';
+import {appeal,bestClips,bringBack,clipsIn,fetchLibrary,learnTaste,parseLibrary,planFeed,rankClips,replan,since,turn,type Clip,type Feed,type Slot} from '../src/metro-feed';
 import refused from '../src/metro-refused.json';
 const empty=():Feedback=>({approved:[],rejected:[]}),nobody=new Set<string>();
 const id=(n:number)=>`3x${String(n).padStart(13,'0')}`;
@@ -121,6 +121,12 @@ test('a clip that leaves the shown part of the feed does not carry a new one pas
   const after=replan(again,clips,without,nobody);
   assert.equal(after.place,5);assert.ok(!ids(again.slots.slice(0,7)).includes(now(after)),'the next one was not shown yet');
   assert.equal(now(bringBack(after,start.slots[5].clip,clips,empty(),nobody)),on);
+});
+test('a step counts from the feed that was drawn, even when it has lost a clip since',()=>{
+  const clips=Array.from({length:20},(_,i)=>clip(i)),drawn:Feed={slots:planFeed([],clips,empty(),nobody),place:5};
+  const broken=new Set([drawn.slots[4].clip.id]),now=replan(drawn,clips.filter(c=>!broken.has(c.id)),empty(),nobody,{broken}),next=turn(now,drawn,6);
+  assert.deepEqual([now.place,next.place],[4,5],'one step, not two');
+  assert.equal(turn(drawn,drawn,9).place,9);assert.equal(turn(now,drawn,4).place,3);assert.equal(turn({slots:[],place:0},drawn,6).place,0);
 });
 test('every new clip comes to the screen once, whatever is refused or dead on the way',()=>{
   let dice=7;const roll=(n:number)=>(dice=dice*48271%2147483647)%n;

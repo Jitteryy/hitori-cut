@@ -1,0 +1,52 @@
+# How the feed behaves: scrolls it like a person and measures every clip. Only numbers leave the machine.
+name: feed
+on:
+  push:
+    branches: ['feed-*']
+permissions:
+  contents: read
+concurrency:
+  group: feed-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  scroll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [touch]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: mkdir /tmp/drive && cd /tmp/drive && npm init -y > /dev/null && npm install --no-audit --no-fund --ignore-scripts playwright-core@1.66.1 > /dev/null && cp "$GITHUB_WORKSPACE"/.github/trial/*.mjs .
+      - name: Build
+        if: hashFiles('.github/trial/build') != ''
+        run: npm ci --no-audit --no-fund && npx vite build > build.txt 2>&1 || { tail -40 build.txt; exit 1; }; mkdir -p /tmp/site && cp -r dist /tmp/site/hitori-cut && (cd /tmp/site && nohup python3 -m http.server 5190 --bind 127.0.0.1 > /dev/null 2>&1 &)
+      - run: |
+          base=https://jitteryy.github.io/hitori-cut/; if [ -f .github/trial/build ]; then base=http://127.0.0.1:5190/hitori-cut/; fi
+          cd /tmp/drive && if [ ${{ matrix.mode }} = touch ]; then node touch.mjs $base; else node feed-check.mjs $base out.json 60 2500 ${{ matrix.mode }}; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: feed-${{ matrix.mode }}
+          path: /tmp/drive/out.json
+          retention-days: 2
+  stock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: github.ref_name == 'feed-stock'
+    steps:
+      - run: sudo apt-get install -y -qq ffmpeg > /dev/null
+      - run: |
+          curl -s https://raw.githubusercontent.com/Jitteryy/hitori-cut/metro-index/library.json | jq -r '.items[] | "\(.id) \(.p)"' > list
+          while read -r id p; do
+            v=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate:format=bit_rate,duration -of csv=p=0 "$p" 2>&1 | tr '\n' ' ')
+            l=$(ffmpeg -nostdin -hide_banner -t 40 -i "$p" -vn -af ebur128 -f null - 2>&1 | grep -E '^ +I:' | tail -1 | tr -s ' ')
+            echo "$id | $v | $l"
+          done < list

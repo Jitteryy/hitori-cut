@@ -69,6 +69,40 @@ function transferFixture(){
   const job={id:'d'.repeat(48),state:'ready',progress:1,message:'ready',fileName:'clip.mp4',bytes:data.length};
   return {data,job};
 }
+// Answers come in, then the clock moves on.
+async function pass(timers:{tick(ms:number):void},ms:number,times=1){
+  const settle=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
+  for(let i=0;i<times;i++){await settle();timers.tick(ms);}
+  await settle();
+}
+test('a status question without an answer is asked again, a refusal and a stop end the import at once',async context=>{
+  context.mock.timers.enable({apis:['setTimeout']});
+  const original=globalThis.fetch,{data,job}=transferFixture(),work={...job,state:'downloading',progress:.3,message:'Загрузка'};
+  let answers:(()=>Response)[]=[],posts=0,asked=0,deletes=0,seen:string[]=[];
+  const lost=()=>{throw new TypeError('Failed to fetch');},refuse=(status:number)=>()=>Response.json({error:`Отказ ${status}`},{status});
+  globalThis.fetch=async(input,init)=>{
+    if(init?.method==='DELETE'){deletes++;return new Response(null,{status:204});}
+    if(init?.method==='POST'){posts++;return Response.json(work);}
+    if(String(input).endsWith('/file'))return new Response(data,{headers:{'Content-Length':'24'}});
+    return answers[Math.min(asked++,answers.length-1)]();
+  };
+  const run=(list:(()=>Response)[],signal=new AbortController().signal)=>{
+    answers=list;posts=asked=deletes=0;seen=[];const end={text:''};
+    void importFromKuaishou('https://v.kuaishou.com/test',signal,state=>seen.push(state.message),{videoValidation:'caller'}).then(({file})=>{end.text=`${file.size} bytes`;},(error:Error)=>{end.text=error.name==='AbortError'?'stopped':error.message;});
+    return end;
+  };
+  try{
+    // The network is away for some seconds, then the proxy stands without its service: the same import goes on.
+    const back=run([()=>Response.json(work),lost,lost,lost,refuse(502),()=>Response.json(job)]);await pass(context.mock.timers,1200,6);
+    assert.deepEqual([back.text,posts,asked,deletes],['24 bytes',1,6,1]);assert.ok(seen.some(message=>message.includes('Нет связи')));
+    // Half a minute of silence is the end.
+    const gone=run([lost]);await pass(context.mock.timers,1200,24);assert.equal(gone.text,'');
+    await pass(context.mock.timers,1200,3);assert.match(gone.text,/Не удалось связаться с сервером импорта/);assert.equal(asked,25);
+    for(const status of [404,403,429]){const end=run([refuse(status)]);await pass(context.mock.timers,1200,3);assert.deepEqual([end.text,asked],[`Отказ ${status}`,1]);}
+    const stop=new AbortController(),stopped=run([lost],stop.signal);await pass(context.mock.timers,1200,3);stop.abort();await pass(context.mock.timers,1200,3);
+    assert.deepEqual([stopped.text,asked],['stopped',3]);
+  }finally{globalThis.fetch=original;context.mock.timers.reset();}
+});
 test('retries an interrupted file on the same job without resubmitting upstream',async()=>{
   const original=globalThis.fetch,{data,job}=transferFixture();let posts=0,files=0,deletes=0;const statuses:string[]=[];
   globalThis.fetch=async(input,init)=>{

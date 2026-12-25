@@ -42,6 +42,17 @@ async function responseError(response:Response):Promise<Error>{
   return new Error(response.status===429?'Сработало ограничение нагрузки. Попробуй позже.':`Обработчик недоступен (${response.status}). Попробуй позже.`);
 }
 function delay(ms:number,signal:AbortSignal):Promise<void>{return new Promise((resolve,reject)=>{if(signal.aborted){reject(new DOMException('Отменено','AbortError'));return;}const abort=()=>{clearTimeout(timer);reject(new DOMException('Отменено','AbortError'));};const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);signal.addEventListener('abort',abort,{once:true});});}
+/** How the import is getting on, or null when no answer came: another network, the proxy without its service, a computer that has just woken up. */
+async function askJob(id:string,signal:AbortSignal):Promise<ImportJob|null>{
+  let response:Response,answer:unknown;
+  try{
+    response=await fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(id),{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),credentials:'omit',cache:'no-store'});
+    if(response.ok)answer=await response.json();
+  }catch{signal.throwIfAborted();return null;}
+  if(response.status>=500)return null;
+  if(!response.ok)throw await responseError(response);
+  return parseImportJob(answer);
+}
 class IncompleteDownload extends Error {}
 async function downloadJobFile(job:ImportJob,signal:AbortSignal,onProgress:(job:ImportJob)=>void):Promise<Blob>{
   for(let attempt=0;attempt<2;attempt++){
@@ -96,11 +107,13 @@ export async function importFromKuaishou(url:string,signal:AbortSignal,onProgres
     const created=await fetch(IMPORT_API+'/v1/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url}),signal:requestSignal,credentials:'omit'});
     if(!created.ok)throw await responseError(created);
     job=parseImportJob(await created.json());reportServer(job);
-    while(job.state!=='ready'&&job.state!=='error'){
+    for(let lost=0;job.state!=='ready'&&job.state!=='error';){
       await delay(1200,requestSignal);
-      const response=await fetch(IMPORT_API+'/v1/jobs/'+encodeURIComponent(job.id),{signal:requestSignal,credentials:'omit',cache:'no-store'});
-      if(!response.ok)throw await responseError(response);
-      job=parseImportJob(await response.json());reportServer(job);
+      const answer:ImportJob|null=await askJob(job.id,requestSignal);
+      // The service works on without the page, so only half a minute of silence ends the import. Questions are counted, not seconds: a computer that sleeps asks none.
+      if(answer){job=answer;lost=0;reportServer(job);}
+      else if(++lost>=25)throw new TypeError('No answer');
+      else if(lost>1)reportServer({...job,message:'Нет связи с сервером импорта. Спрашиваю ещё раз…'});
     }
     if(job.state==='error')throw new Error(job.error||job.message||'Не удалось получить видео.');
     phase='file';clearTimeout(timer);timer=setTimeout(timeout,480000);

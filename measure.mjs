@@ -1,5 +1,5 @@
 import {createServer} from 'node:http';import {readFile} from 'node:fs/promises';import {existsSync,writeFileSync,mkdirSync} from 'node:fs';import path from 'node:path';import {gzipSync} from 'node:zlib';import {execFileSync} from 'node:child_process';
-import {chromium,devices} from 'playwright';
+import {chromium,devices} from 'playwright-core';
 mkdirSync('out',{recursive:true});
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.json':'application/json','.webmanifest':'application/manifest+json','.wasm':'application/wasm','.ogg':'audio/ogg','.webp':'image/webp','.png':'image/png'};
 // Like GitHub Pages: gzip for text, ten minutes of cache.
@@ -17,7 +17,7 @@ const observer=()=>{const w=window;w.__p={long:[],shifts:[],events:[],lcp:null,f
   see('paint',e=>{if(e.name==='first-contentful-paint')w.__p.fcp=Math.round(e.startTime);});
   see('event',e=>w.__p.events.push([e.name,Math.round(e.duration),Math.round(e.processingStart-e.startTime),Math.round(e.processingEnd-e.processingStart)]),{durationThreshold:16});};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),median=a=>[...a].sort((x,y)=>x-y)[a.length>>1],all={};
-const browser=await chromium.launch({args:['--autoplay-policy=no-user-gesture-required']});
+const browser=await chromium.launch({channel:'chrome',args:['--autoplay-policy=no-user-gesture-required']});
 const isOwn=u=>u.includes('/hitori-cut/')&&!u.includes('raw.githubusercontent');
 async function open(profile,url,extra={}){
   const context=await browser.newContext({...profile.ctx,...extra}),page=await context.newPage(),cdp=await context.newCDPSession(page),requests=new Map(),errors=[];
@@ -75,7 +75,7 @@ for(const [name,url] of targets){all[name]={};
 }
 await browser.close();
 for(const [name,url] of targets)for(const kind of ['mobile','laptop']){
-  const scores=[];for(let i=0;i<3;i++)try{execFileSync('npx',['lighthouse',url,'--quiet','--output=json',`--output-path=out/lh-${name}-${kind}.json`,'--chrome-flags=--headless=new --no-sandbox',...(kind==='laptop'?['--preset=desktop','--throttling.cpuSlowdownMultiplier=4']:[])],{env:{...process.env,CHROME_PATH:chromium.executablePath()},stdio:'pipe',timeout:150000});
+  const scores=[];for(let i=0;i<3;i++)try{execFileSync('npx',['lighthouse',url,'--quiet','--output=json',`--output-path=out/lh-${name}-${kind}.json`,'--chrome-flags=--headless=new --no-sandbox',...(kind==='laptop'?['--preset=desktop','--throttling.cpuSlowdownMultiplier=4']:[])],{env:{...process.env,CHROME_PATH:'/usr/bin/google-chrome'},stdio:'pipe',timeout:150000});
     const r=JSON.parse(await readFile(`out/lh-${name}-${kind}.json`,'utf8')),n=k=>Math.round(r.audits[k]?.numericValue??-1);scores.push({perf:Math.round(r.categories.performance.score*100),a11y:Math.round(r.categories.accessibility.score*100),best:Math.round(r.categories['best-practices'].score*100),seo:Math.round(r.categories.seo.score*100),fcp:n('first-contentful-paint'),lcp:n('largest-contentful-paint'),tbt:n('total-blocking-time'),si:n('speed-index'),cls:r.audits['cumulative-layout-shift'].numericValue,bytes:n('total-byte-weight'),failed:Object.values(r.audits).filter(a=>a.score!==null&&a.score<.9).map(a=>a.id+(a.displayValue?`(${a.displayValue})`:''))});}catch(e){console.log('lighthouse',name,kind,String(e.stderr??e).slice(-300));}
   scores.sort((a,b)=>a.perf-b.perf);const s=scores[scores.length>>1];(all[name].lighthouse??={})[kind]=s;console.log('LIGHTHOUSE',name,kind,JSON.stringify(s));
 }

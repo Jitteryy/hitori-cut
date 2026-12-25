@@ -32,10 +32,11 @@ jobs:
           done
       - name: Tools
         run: |
-          npm init -y >/dev/null; npm i --no-audit --no-fund playwright@1.57.0 lighthouse@12 axe-core@4 >/dev/null 2>&1
-          npx playwright install --with-deps chromium >/dev/null 2>&1; ls node_modules | wc -l
+          mkdir -p tools && cd tools && echo '{"name":"tools","version":"1.0.0","private":true}' > package.json
+          npm i --no-audit --no-fund playwright-core lighthouse axe-core > ../npm.txt 2>&1 || { cat ../npm.txt; exit 1; }
+          cp ../measure.mjs . ; for d in before after; do test -d ../$d && ln -s ../$d $d; done; ln -s ../out out; google-chrome --version; npm ls --depth=0
       - name: Measure
-        run: node measure.mjs "${{ steps.order.outputs.live }}"
+        run: cd tools && node measure.mjs "${{ steps.order.outputs.live }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: perf, path: out/, retention-days: 3}

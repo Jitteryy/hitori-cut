@@ -131,6 +131,10 @@ const MOST = 75 * 60;
 const HEAVY = 20 * 60;
 /** So many failures in a row end a chain. */
 const GIVE_UP = 3;
+/** So many downloads in a row that fail mean that the source does not answer. */
+const DEAD = 4;
+/** So long a clip that did not come down stands behind the others. */
+const MISSED = 600_000;
 /** A cover that takes longer is not worth waiting for. */
 const DRAWING = 270_000;
 /** The check opens a few frames. A decoder that says nothing for so long never will. */
@@ -193,6 +197,8 @@ export function createFilmRunner(deps: Deps) {
   const scans = new Map<string, Scan>(), dated = new Map<string, Scan>(), files = new Map<string, File>(), looked = new Map<string, Names>(), stills = new Map<string, Range[]>(), watched = new Map<string, Watched[]>(), voices = new Map<string, Spoken>();
   /** Clips of films that broke. One of them may be the reason, so they stand behind all others while the page is open. */
   const unlucky = new Set<string>();
+  /** Clips that did not come down, with the time. */
+  const missed = new Map<string, number>();
   const keep = <T,>(map: Map<string, T>, key: string, value: T, most = 48) => { map.set(key, value); if (map.size > most) map.delete(map.keys().next().value!); return value; };
   const set = (patch: Partial<FilmState>) => { state = { ...state, ...patch }; for (const tell of listeners) tell(); };
   const stopped = () => state.film ? 'Остановлено. Прошлое видео на месте.' : 'Остановлено.';
@@ -330,9 +336,10 @@ export function createFilmRunner(deps: Deps) {
     const { clips: before } = deps.stock(), memory = deps.memory(), rejected = new Set(deps.feedback().rejected);
     const spoiled = new Set([...deps.aside(), ...rejected, ...avoidedClips({ ...memory, reels: [], used: [] }, deps.now())]);
     const whole = matches.filter(c => c.duration >= WHOLE.recording && c.duration <= LIMITS.recordingSeconds && c.ratio >= WIDE && !before.has(c.id) && !spoiled.has(c.id) && !unlucky.has(c.id)).slice(0, 2), { queue: clips, aside } = lineUp(library, known, before, spoiled, seed);
-    const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips.sort((a, b) => Number(unlucky.has(a.clip.id)) - Number(unlucky.has(b.clip.id)))];
-    const material: Material[] = [], names = new Map<string, Names>(), again = new Set<string>(), silent: string[] = [], rest = new AbortController(), running = AbortSignal.any([signal, rest.signal]);
-    let have = 0, live = 0, tried = 0, offline = 0, refused = 0, received = false, share = 0;
+    const late = (id: string) => deps.now() - (missed.get(id) ?? -Infinity) < MISSED, behind = new Set(clips.flatMap(({ clip: { id } }) => unlucky.has(id) || late(id) ? [id] : []));
+    const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips.sort((a, b) => Number(behind.has(a.clip.id)) - Number(behind.has(b.clip.id)))];
+    const material: Material[] = [], names = new Map<string, Names>(), again = new Set<string>(), failed = new Set<string>(), silent: string[] = [], rest = new AbortController(), running = AbortSignal.any([signal, rest.signal]);
+    let have = 0, live = 0, tried = 0, /** Failures since the last file came down. */ row = 0, offline = false, received = false, share = 0;
     const traces = [...before].flatMap(([id, at]) => { const facts = known.get(id); return facts ? [{ at, trace: traceOf(facts) }] : []; });
     /** A repost under another ID is the clip that was shown: it waits until the new ones are over. */
     const pick = () => {
@@ -342,7 +349,7 @@ export function createFilmRunner(deps: Deps) {
         queue.push({ ...next, last: twin.at });
       }
     };
-    type Load = Choosable & { whole?: true; where: string; note: string; progress: number | null; arrival: Promise<{ file?: File; error?: unknown }> };
+    type Load = Choosable & { whole?: true; /** Came down in an earlier try. */ held: boolean; where: string; note: string; progress: number | null; arrival: Promise<{ file?: File; error?: unknown }> };
     let shown: Load | null = null, ahead: Load | null = null;
     /** How much of a clip will be shown, as far as it is known before the download. */
     const hoped = (clip: Clip): number => { const facts = known.get(clip.id); return facts ? brings(facts) : clip.duration * .6; };
@@ -354,7 +361,7 @@ export function createFilmRunner(deps: Deps) {
     const load = (): Load | null => {
       const next = tried < MAX_DOWNLOADS ? pick() : undefined;
       if (!next) return null;
-      const { clip } = next, where = next.whole ? 'Целая катка' : `Ролик ${++tried}`, item = { ...next, where, note: `${where}: скачиваю`, progress: 0 } as Load, had = files.get(clip.id);
+      const { clip } = next, where = next.whole ? 'Целая катка' : `Ролик ${++tried}`, had = files.get(clip.id), item = { ...next, held: !!had, where, note: `${where}: скачиваю`, progress: 0 } as Load;
       item.arrival = (had ? Promise.resolve(had) : deps.download(clip, running, (text, progress) => {
         const size = /[\d, из]+МБ$/.exec(text)?.[0].trim();
         item.note = `${where}: скачиваю${size ? `, ${size}` : ''}`; item.progress = progress ?? null;
@@ -368,10 +375,13 @@ export function createFilmRunner(deps: Deps) {
       shown = null;
       if (!file) {
         if (signal.aborted) throw error;
-        if (error instanceof TypeError) offline++; else { refused++; silent.push(clip.id); }
+        offline = error instanceof TypeError; if (!offline) silent.push(clip.id);
+        // One that did not come down a moment ago either says nothing new about the connection.
+        if (!late(clip.id)) row++;
+        failed.add(clip.id); missed.set(clip.id, deps.now());
         return null;
       }
-      received = true;
+      if (!item.held) { received = true; row = 0; missed.delete(clip.id); }
       const useless = () => { files.delete(clip.id); return null; };
       // The connection has nothing to do while this clip is looked through.
       if (!item.whole && live + hoped(clip) < GATHER && material.length + 1 < LIMITS.recordings) ahead = load();
@@ -396,8 +406,8 @@ export function createFilmRunner(deps: Deps) {
         ahead = null; shown = item;
         tell(item)('download', item.note, item.progress);
         const found = await through(item);
-        // Several failures in a row without a single success: the source does not answer, more requests would not help.
-        if (!received && offline + refused >= 4) break;
+        // The source does not answer, more requests would not help.
+        if (row >= DEAD) break;
         if (!found) continue;
         const long = filmOf(found).whole;
         if (item.whole && long < WHOLE.recording) { deps.putAside(item.clip.id); files.delete(item.clip.id); continue; }
@@ -407,12 +417,13 @@ export function createFilmRunner(deps: Deps) {
       }
     } finally { rest.abort(); }
     for (const id of silent) note({ id, at: deps.now(), why: received ? 'file' : 'busy' });
+    // What is here already waits for the next try: a short film would only hide that the connection was lost.
+    if (have < WHOLE.film && row > 2 || have < WHOLE.film / 4 && failed.size > 2) throw stop('download', offline ? 'Ролики не скачались: нет связи с Kuaishou. Проверь интернет и нажми ещё раз.' : 'Ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже.', 'retry');
     if (have < WHOLE.film / 4) {
-      if (offline + refused > 2) throw stop('download', offline ? 'Ролики не скачались: нет связи с Kuaishou. Проверь интернет и нажми ещё раз.' : 'Ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже.', 'retry');
       throw stop('empty', `Подходящих роликов в ленте почти нет${aside || deps.aside().size ? ': в остальных чужая надпись или слабая картинка' : ''}. Новые сайт ищет сам, загляни позже или возьми свои записи.`);
     }
-    // The person has to know why the film looks familiar.
-    const notes = [...again.size ? [again.size === material.length ? 'Новых роликов в ленте сейчас нет, поэтому все ролики тут уже были в прошлых видео. Порядок и слова другие.' : `Новых роликов не хватило: ${again.size} из ${material.length} уже были в прошлых видео.`] : [], ...have < WHOLE.film ? [`Чистых роликов хватило только на ${clock(have)}, поэтому видео короче 10 минут.`] : []];
+    // The person has to know why the film looks familiar or is short.
+    const lost = new Set([...failed, ...[...missed.keys()].filter(late)]).size, notes = [...again.size ? [again.size === material.length ? 'Новых роликов в ленте сейчас нет, поэтому все ролики тут уже были в прошлых видео. Порядок и слова другие.' : `Новых роликов не хватило: ${again.size} из ${material.length} уже были в прошлых видео.`] : [], ...have < WHOLE.film ? [`Чистых роликов хватило только на ${clock(have)}${lost ? `, ещё ${lost} ${plural(lost, 'не скачался', 'не скачались', 'не скачались')}` : ''}, поэтому видео короче 10 минут.`] : []];
     return { mode: 'feed', choice, options: optionsOf(choice, tune), tune, seed, material: arrange(material, seed), names, notes };
   }
 

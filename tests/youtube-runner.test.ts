@@ -136,6 +136,20 @@ test('no more is downloaded than needed, and dead sources end the search soon', 
   await offline.runner.make(CHOICE); assert.equal(offline.runner.get().problem!.kind, 'offline');
 });
 
+test('a connection that is lost in the middle makes no short film, and the next try brings the whole one', async () => {
+  let line = 4; const asked: string[] = [], download = async (c: Clip) => { asked.push(c.id); if (line-- <= 0) throw new TypeError('Failed to fetch'); return file(c.id); }, w = world(plenty(), { download });
+  assert.equal(await w.runner.make(CHOICE), false); assert.deepEqual([w.runner.get().problem!.kind, w.runner.get().problem!.offers, w.runner.get().film], ['download', ['retry'], null]); assert.match(w.runner.get().problem!.text, /нет связи с Kuaishou/); assert.equal(asked.length, 8, 'four failures in a row are enough');
+  line = Infinity; assert.equal(await w.runner.retry(), true); const film = w.runner.get().film!; assert.ok(film.seconds >= 600, `${film.seconds}`); assert.deepEqual(film.notes, []);
+  // A chain waits for the connection, and every film of it is as long as it should be.
+  let left = 12; const pauses: number[] = [], chain = world(plenty(), { download: async c => { if (left-- <= 0 && left > -9) throw new TypeError('Failed to fetch'); return file(c.id); }, pause: async ms => { pauses.push(ms); } }), seconds: number[] = []; chain.runner.subscribe(() => { const { film } = chain.runner.get(); if (film && seconds.at(-1) !== film.seconds) seconds.push(film.seconds); });
+  assert.equal(await chain.runner.make(CHOICE, 3), true); assert.deepEqual(pauses, [15_000, 30_000]); assert.ok(seconds.length === 3 && seconds.every(s => s >= 600), seconds.join());
+});
+test('clips that never come down do not stand in the way for ever, and the film says why it is short', async () => {
+  const ids = Array.from({ length: 9 }, (_, i) => ID(i + 1)), dead = ids.slice(5), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])), { download: async c => { if (dead.includes(c.id)) throw new TypeError('Failed to fetch'); return file(c.id); } });
+  let tries = 1; while (!await w.runner.make(CHOICE) && tries < 5) { assert.equal(w.runner.get().problem!.kind, 'download'); tries++; }
+  assert.ok(tries < 4, `${tries} tries`); assert.match(w.runner.get().film!.notes.join(), /^Чистых роликов хватило только на [67]:\d\d, ещё 4 не скачались, поэтому видео короче 10 минут\.$/);
+});
+
 test('when the new clips run out, the ones used longest ago come back, and it is said', async () => {
   let fetched = 0; const ids = Array.from({ length: 10 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])), { download: async c => new File([new Uint8Array(10)], `${c.id}.mp4`, { type: 'video/mp4', lastModified: ++fetched }) });
   await w.runner.make(CHOICE); const first = w.runner.get().film!, used = w.used(), order = first.ready.material.map(m => m.id); assert.deepEqual(first.notes, []);

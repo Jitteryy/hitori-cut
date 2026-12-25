@@ -314,6 +314,15 @@ export function createFilmRunner(deps: Deps) {
     const queue: (Choosable & { whole?: true })[] = [...whole.map(clip => ({ clip, whole: true as const })), ...clips.sort((a, b) => Number(unlucky.has(a.clip.id)) - Number(unlucky.has(b.clip.id)))];
     const material: Material[] = [], names = new Map<string, Names>(), again = new Set<string>(), silent: string[] = [], rest = new AbortController(), running = AbortSignal.any([signal, rest.signal]);
     let have = 0, tried = 0, offline = 0, refused = 0, received = false, share = 0;
+    const traces = [...before].flatMap(([id, at]) => { const facts = known.get(id); return facts ? [{ at, trace: traceOf(facts) }] : []; });
+    /** A repost under another ID is the clip that was shown: it waits until the new ones are over. */
+    const pick = () => {
+      for (;;) {
+        const next = queue.shift(), facts = next && next.last === undefined ? known.get(next.clip.id) : undefined, twin = facts && traces.find(t => sameFights(t.trace, traceOf(facts)));
+        if (!next || !twin) return next;
+        queue.push({ ...next, last: twin.at });
+      }
+    };
     type Load = Choosable & { whole?: true; where: string; note: string; progress: number | null; arrival: Promise<{ file?: File; error?: unknown }> };
     let shown: Load | null = null, ahead: Load | null = null;
     /** One number for the whole gathering: it grows with every second that is found. */
@@ -322,7 +331,7 @@ export function createFilmRunner(deps: Deps) {
       share = Math.max(share, Math.min(.99, ((item.whole ? 0 : have) + item.clip.duration * (from + (to - from) * (progress ?? 0))) / goal)); step(stage, note, share);
     };
     const load = (): Load | null => {
-      const next = tried < MAX_DOWNLOADS ? queue.shift() : undefined;
+      const next = tried < MAX_DOWNLOADS ? pick() : undefined;
       if (!next) return null;
       const { clip } = next, where = next.whole ? 'Целая катка' : `Ролик ${++tried}`, item = { ...next, where, note: `${where}: скачиваю`, progress: 0 } as Load, had = files.get(clip.id);
       item.arrival = (had ? Promise.resolve(had) : deps.download(clip, running, (text, progress) => {

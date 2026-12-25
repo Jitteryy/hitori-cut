@@ -422,3 +422,12 @@ test('a clip that breaks the video does not break every video after it', async (
   writeStock(withFilm(readStock(w.disk), { clips: ids.slice(5), title: 'Раньше', at: 10 }), w.disk);
   assert.equal(await w.runner.make(CHOICE, 3), true); assert.equal(w.runner.get().past.length, 3); assert.ok(!w.used().slice(-20).includes(bad));
 });
+
+test('a repost of a clip from the last film is not taken for a new one', async () => {
+  const ids = Array.from({ length: 24 }, (_, i) => ID(i + 1)), found: Record<string, Scan> = Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)]));
+  // The second half are the same recordings under other IDs.
+  ids.slice(12).forEach((id, i) => { found[id] = { ...found[ids[i]] }; });
+  const known = new Map(ids.map(id => [id, { ...found[id], score: 5, names: { cut: 0, left: false } } as Facts])), w = world(found, { known: async () => known }), twin = (id: string) => ids.indexOf(id) % 12;
+  await w.runner.make(CHOICE); const first = w.used().map(twin); await w.runner.make(CHOICE); const second = w.runner.get().film!.ready.material.map(m => twin(m.clip!.id)), fresh = 12 - new Set(first).size;
+  assert.ok(first.length && second.length); assert.ok(second.filter(n => !first.includes(n)).length >= fresh, `${first} / ${second}`); assert.match(w.runner.get().film!.notes.join(), /уже были в прошлых видео/);
+});

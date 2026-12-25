@@ -14,6 +14,8 @@ import metro_queries as q
 import test_kuaishou_frames as files
 
 NOW = 1_800_000_000
+# The real number would only make the tests slower.
+m.QUERIES = 1200
 
 
 def card(i=1, **fields):
@@ -260,6 +262,67 @@ class SearchTests(unittest.TestCase):
         run([], library, state, find=lambda query: asked.append(query) or [], now=NOW + 60)
         self.assertTrue(any(query.startswith('枪王') for query in asked))
         self.assertFalse(any(query.startswith('路人') for query in asked))
+
+    def test_people_who_post_cheats_are_asked_for_by_name_in_the_same_round(self):
+        asked = []
+
+        def find(query):
+            asked.append(query)
+            return [card(2, author='路人', title='#地铁逃生 日常'), card(3, author='夜猫', title='#地铁逃生 透视'), card(4, author='老师', title='辅助线绘制')] if len(asked) == 1 else []
+        _, state = run([], find=find, load=lambda c, *more: clip(5))
+        self.assertLess(asked.index('夜猫 地铁逃生'), m.WAVE + 5)
+        self.assertNotIn('老师 地铁逃生', asked)
+        self.assertEqual([m.poster(card(author=name, title=title)) for name, title in (('夜猫', '#地铁逃生 透视'), ('路人', '#地铁逃生 日常'), ('老师', '辅助线绘制'), ('卖家', '地铁逃生 绘制教程'))],
+                         [{'夜猫 地铁逃生': m.CHEATER}, {'路人 地铁逃生': m.PLAYER}, {}, {'卖家 地铁逃生': m.PLAYER}])
+        self.assertEqual((len(asked), len(set(asked)), state['people']), (m.QUERIES, m.QUERIES, {}))
+
+    def test_names_leave_room_for_other_questions_and_wait_for_the_next_round(self):
+        people, asked = {q.person(f'夜猫{i}'): 1 + (i == 1500) for i in range(2000)}, []
+        m.ask(q.plan({}, [], NOW, m.QUERIES, random.Random(3)), people, {}, float('inf'), lambda query: asked.append(query) or [], list, lambda c: True)
+        self.assertEqual((len(asked), len(set(asked) & set(people))), (m.QUERIES, m.QUERIES // 2))
+        self.assertIn('夜猫1500 地铁逃生', asked[:3], 'the busiest first')
+        _, state = run([card(1, title='x')], state={'people': people, 'queries': {'夜猫7 地铁逃生': [1, NOW, 0, 0, 0]}}, seconds=0)
+        self.assertEqual(len(state['people']), 1999)
+
+    def test_tags_of_good_clips_are_mixed_with_other_words(self):
+        good = [{'t': '#地铁逃生 #日常素材更新 直装'}, {'t': '#日常素材更新'}, {'t': '#今天一穿四了吗 #和平精英'}]
+        picks = q.tagged({'日常素材更新': [1, NOW, 5, 1, 1]}, good, 200, random.Random(1))
+        often, seldom = ([query for query in picks if query.startswith(tag)] for tag in ('日常素材更新', '今天一穿四了吗'))
+        self.assertEqual((len(picks), len(often) + len(seldom), len(set(picks))), (200, 200, 200), 'the names of the game are no tags')
+        self.assertGreater(len(often), 1.5 * len(seldom))
+        self.assertNotIn('日常素材更新', picks, 'asked already')
+        self.assertEqual(q.tagged({}, [{'t': '1'}], 200, random.Random(1)), [])
+        asked, plan = [], q.plan({}, [], NOW, m.QUERIES, random.Random(3))
+        m.ask(plan, {}, {}, float('inf'), lambda query: asked.append(query) or [], list, lambda c: True, picks)
+        self.assertEqual((len(asked), len(set(asked) & set(picks))), (m.QUERIES, 200))
+
+    def test_the_search_ends_when_there_is_enough_to_look_at(self):
+        asked = []
+
+        def find(query):
+            asked.append(query)
+            return [card(10 * len(asked) + i, title='x') for i in range(6)]
+        with patch.object(m, 'ENOUGH', 500):
+            m.ask(q.plan({}, [], NOW, m.QUERIES, random.Random(3)), {}, {}, float('inf'), find, list, lambda c: True)
+        self.assertEqual(len(asked), m.WAVE)
+
+    def test_a_clip_without_words_goes_first_when_its_author_posts_cheats(self):
+        _, state = run([card(1, title='1', author='路人'), card(2, title='1', author='夜猫')], state={'people': {'路人 地铁逃生': m.PLAYER, '夜猫 地铁逃生': m.CHEATER}}, seconds=0)
+        self.assertEqual([c['id'] for c in state['backlog']], [card(2)['id'], card(1)['id']])
+
+    def test_a_lesson_with_drawn_lines_leads_nowhere(self):
+        lesson, old = card(1, author='数学老师', title='几何辅助线绘制 #初中数学'), {card(9)['id']: {'t': '#cad画图', 'a': 'CAD', 'n': NOW}}
+        _, state = run([lesson], state={'leads': old}, load=lambda c, *more: clip(90, metro=10))
+        self.assertEqual((state['leads'], len(state['checked'])), ({}, 1))
+
+    def test_a_question_that_shows_the_same_clips_again_rests_longer(self):
+        state = {'queries': {'вопрос': [1, 0, 6, 0, 0]}}
+        with patch.object(q, 'plan', return_value=['вопрос']):
+            for expected in ([2, NOW, 4, 0, 0], [3, NOW, 2, 0, 0]):
+                _, state = run([], state=state, find=lambda query: [card(1, title='x')], load=lambda c, *more: clip(5))
+                self.assertEqual(state['queries']['вопрос'], expected)
+        with patch.object(q, 'shelves', return_value=[]), patch.object(q, 'seeds', return_value=[]):
+            self.assertEqual([q.plan(state['queries'], [], NOW + wait, 5, random.Random(1)) for wait in (q.COOLDOWN + 60, q.PAUSE + 60)], [[], ['вопрос']])
 
     def test_blocked_search_stops_early_and_the_importer_feed_still_works(self):
         asked = []

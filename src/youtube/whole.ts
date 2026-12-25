@@ -41,6 +41,8 @@ const LONG = 3.3;
 const INTO = .25, EARLY = 3.2;
 /** So many seconds before the end a line is chosen by its length too, so that no hole stays behind it. */
 const CLOSE = 16;
+/** So much of the film around one fight has its own words. */
+const BUSY = 14;
 /** The last word ends so long before the end of the film. */
 const REST = 1;
 /** A window with things to take is believed when it stays open for so long. */
@@ -241,13 +243,16 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
   let free = START;
   const put = (line: Line | null, role: Say['role'], rank: number, extra: Partial<Say> = {}): number => { if (!line) return 0; says.push({ ...line, role, rank, ...extra }); return long(line); };
   const theme = (loud: boolean): Theme[] => { const open = WAY.filter(t => !used.slice(-2).includes(t) && !(loud && t === 'calm')).map(t => ({ t, order: random() * (t === 'cheat' || t === 'boast' ? .75 : 1) + used.filter(u => u === t).length * .22 })).sort((a, b) => a.order - b.order).map(o => o.t); return open; };
+  /** The talk has to last to the end. In the longest films there is not enough of it, so every pause is that much longer from the beginning on. */
+  const slack = () => { const { lines, seconds } = teller.left(WAY), ahead = finale - free - steps.filter(s => s.fight && filmTime(film, s.at) > free).length * BUSY; return lines ? Math.max(0, (ahead - seconds) / lines - PAUSE) : 0; };
   /** Talk until a second of the film. `loud`: there is shooting, so nobody calls it a quiet minute. */
   const fill = (until: number, first?: Theme[], loud = false) => {
+    const more = slack(), pause = PAUSE + more;
     let opening = first;
     for (;;) {
-      const room = until - free - 2 * LEAST;
+      const room = until - free - 2 * (LEAST + more);
       if (room < 1.5) return;
-      const at = free + PAUSE, window = film.loot.find(w => at > filmTime(film, w.start) && at < filmTime(film, w.end) - 2 && (looted.get(w) ?? -99) < at - 16);
+      const at = free + pause, window = film.loot.find(w => at > filmTime(film, w.start) && at < filmTime(film, w.end) - 2 && (looted.get(w) ?? -99) < at - 16);
       let line: Line | null = null, role: Say['role'] = 'way', rank = 1, extra: Partial<Say> = {};
       if (opening) { line = teller.say(opening, { room, close: room < CLOSE }); role = 'after'; rank = 2; opening = undefined; if (!line) continue; }
       else if (places.length && at > total * places[0]) { line = teller.say(['channel'], { room }); if (line) { places.shift(); role = 'channel'; rank = 5; } }
@@ -255,10 +260,11 @@ function write(film: Film, teller: Bragger, options: StoryOptions): Say[] {
       if (!line) {
         const open = theme(loud);
         // Near the end of the free time the length decides, so more themes are asked at once.
-        for (const themes of [...room < CLOSE ? [open.slice(0, 4)] : [], ...open.map(t => [t])]) { line = teller.say(themes, { room, close: room < CLOSE }); if (line) { used.push(line.id.replace(/-\d+$/, '')); break; } }
+        // Where words are scarce the same kind comes twice in a row before nothing does.
+        for (const themes of [...room < CLOSE ? [open.slice(0, 4)] : [], ...open.map(t => [t]), ...more ? [WAY.filter(t => !(loud && t === 'calm'))] : []]) { line = teller.say(themes, { room, close: room < CLOSE }); if (line) { used.push(line.id.replace(/-\d+$/, '')); break; } }
       }
       if (!line) return;
-      free += (role === 'after' ? AFTER : PAUSE) + put(line, role, rank, extra);
+      free += (role === 'after' ? AFTER : pause) + put(line, role, rank, extra);
     }
   };
   const steps = stepsOf(film), first = steps[0], bye = teller.say([linked ? 'end' : 'endPlain'], { room: Math.max(6, total * .4) }), sums = film.sure && film.kills.length > 1 ? teller.say(['sum'], { total: film.kills.length }) : null;

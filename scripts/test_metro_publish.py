@@ -46,11 +46,12 @@ class JoinTests(unittest.TestCase):
 
     def test_nothing_that_was_checked_or_asked_is_forgotten(self):
         card = lambda i: {'id': f'3x{i}', 'title': 't'}
-        ours = {'checked': ['1', '3'], 'queries': {'a': [2, 20, 5, 1, 0], 'b': [1, 5, 0, 0, 0]}, 'ideas': ['c', 'd'], 'backlog': [card(4), card(5)], 'whole': [], 'retries': {'3x4': 1}}
-        theirs = {'checked': ['1', '2', '5'], 'queries': {'a': [1, 10, 3, 0, 0], 'b': [2, 9, 1, 0, 0], 'd': [1, 9, 0, 0, 0]}, 'ideas': ['e'], 'leads': {'3x9': {'n': 1}}, 'whole': [card(6)]}
+        ours = {'checked': ['1', '3'], 'queries': {'a': [2, 20, 5, 1, 0], 'b': [1, 5, 0, 0, 0]}, 'ideas': ['c', 'd'], 'people': {'d': 2, 'x': 1}, 'backlog': [card(4), card(5)], 'whole': [], 'retries': {'3x4': 1}}
+        theirs = {'checked': ['1', '2', '5'], 'queries': {'a': [1, 10, 3, 0, 0], 'b': [2, 9, 1, 0, 0], 'd': [1, 9, 0, 0, 0]}, 'ideas': ['e'], 'people': {'y': 3}, 'leads': {'3x9': {'n': 1}}, 'whole': [card(6)]}
         result = self.joined(ours, theirs, 'state.json', {'checked': ['1']})
         self.assertEqual((result['checked'], result['ideas'], result['retries'], result['leads']), (['1', '2', '5', '3'], ['e', 'c'], {'3x4': 1}, {'3x9': {'n': 1}}))
         self.assertEqual(result['queries'], {'a': [2, 20, 5, 1, 0], 'b': [2, 9, 1, 0, 0], 'd': [1, 9, 0, 0, 0]})
+        self.assertEqual(result['people'], {'y': 3, 'x': 1})
         self.assertEqual(([c['id'] for c in result['backlog']], [c['id'] for c in result['whole']]), (['3x4'], ['3x6']))
 
 

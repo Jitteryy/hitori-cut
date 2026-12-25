@@ -16,7 +16,7 @@ import {useMonitorTools} from './MonitorTools';
 import {readDraft,writeDraft,removeDraft} from './draft';
 import type {EditorDraft} from './draft';
 import {applyPreset,strongOpening,inspectMontage} from './montage-tools';
-import {coversPieces,findSavedSound,findSavedSource,reconcileProjectSources} from './relink';
+import {coversPieces,findSavedSound,findSavedSource,projectSources,reconcileProjectSources} from './relink';
 import {cutVideoRange,fullVideoSegments,validateEditedVideo,validateFullVideo} from './full-video';
 import {keepVideoRange} from './keep-video-range';
 import ProjectShelf,{type ShelfMode} from './ProjectShelf';
@@ -807,11 +807,7 @@ function App(){
     const legacy=!project.settings.keepFullVideo;
     if(legacy||!project.settings.videoCuts)project={...project,settings:{...project.settings,keepFullVideo:true,videoCuts:false},segments:fullVideoSegments(project.sources)};
     historyReset.current=true;
-    const retained=sources.flatMap(source=>{
-      const saved=findSavedSource(project.sources,source.file,source.id,source.duration,new Set<string>());
-      return saved?[{...source,id:saved.id,candidates:saved.candidates,analyzed:Boolean(saved.candidates.length)}]:[];
-    }).filter((source,index,array)=>array.findIndex(item=>item.id===source.id)===index);
-    retained.sort((a,b)=>project.sources.findIndex(item=>item.id===a.id)-project.sources.findIndex(item=>item.id===b.id));
+    const retained=projectSources(sources,project.sources);
     const complete=project.sources.every(item=>retained.some(source=>source.id===item.id));
     if(complete&&project.segments.length){const issue=project.settings.videoCuts?validateEditedVideo(retained,project.segments,3010):validateFullVideo(retained,project.segments,3010);if(issue)throw new Error(issue);}
     setActiveProject(null);setProjectLayers({});

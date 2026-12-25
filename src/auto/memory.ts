@@ -57,9 +57,17 @@ export function writeMemory(memory: Memory, store: MemoryStore | undefined = glo
 }
 
 /** The oldest records give way, but their clips stay used. */
-export function addReel(memory: Memory, reel: ReelRecord): Memory {
-  const reels = [...memory.reels.filter(r => r.id !== reel.id), reel], old = reels.slice(0, -MAX_REELS);
+function withReels(memory: Memory, reels: ReelRecord[]): Memory {
+  const old = reels.slice(0, -MAX_REELS);
   return { ...(old.length ? addUsed(memory, old.flatMap(r => r.clips)) : memory), reels: reels.slice(-MAX_REELS) };
+}
+export const addReel = (memory: Memory, reel: ReelRecord): Memory => withReels(memory, [...memory.reels.filter(r => r.id !== reel.id), reel]);
+/** Two open tabs share one memory, and what only one of them knows must not get lost. Of a reel that both know the record of `first` counts. */
+export function joinMemory(first: Memory, second: Memory): Memory {
+  const known = new Set(first.reels.map(r => r.id)), clips = new Map(first.unsuitable.map(u => [u.id, u]));
+  for (const item of second.unsuitable) if ((clips.get(item.id)?.at ?? -1) < item.at) clips.set(item.id, item);
+  return withReels({ ...addUsed(first, second.used), unsuitable: [...clips.values()].sort((a, b) => a.at - b.at), forgiven: Math.max(first.forgiven, second.forgiven) },
+    [...first.reels, ...second.reels.filter(r => !known.has(r.id))].sort((a, b) => a.at - b.at));
 }
 export const addUnsuitable = (memory: Memory, item: Unsuitable): Memory => ({ ...memory, unsuitable: [...memory.unsuitable.filter(u => u.id !== item.id), item] });
 /** Links to clips in any text, such as `used-sources.txt`. */

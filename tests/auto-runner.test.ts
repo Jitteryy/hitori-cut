@@ -44,7 +44,7 @@ function world(scans:Record<string,Scan|ScanProblem>,change:Partial<Deps>={}){
     url:()=>'blob:'+(++urls),revoke:u=>{revoked.push(u);},now:()=>clock+=10,...change,
   };
   const runner=createRunner(deps),memory=():Memory=>readMemory(disk);
-  return {runner,log,revoked,used,memory,sounds,archived};
+  return {runner,log,revoked,used,memory,sounds,archived,disk};
 }
 const never=(signal?:AbortSignal)=>new Promise<never>((_,reject)=>signal?.addEventListener('abort',()=>reject(new DOMException('stop','AbortError')),{once:true}));
 
@@ -276,6 +276,24 @@ test('an unsaved reel goes into the folder that was chosen since',async()=>{
   assert.equal(w.runner.get().reel!.folder,'Готовое');assert.equal(w.memory().reels[0].folder,'Готовое');assert.equal(placed[0][0],kept.name);assert.match(placed[0][1],new RegExp('^Название:\\n'+kept.title.replace(/[^а-яё ]/gi,'.')));
   await w.runner.keep();assert.equal(placed.length,1,'it lies there already');
   assert.equal(await w.runner.auto(),true,'in the folder it is safe');assert.equal(placed.length,2);
+});
+test('two open tabs keep one history: no reel is lost and no clip comes twice',async()=>{
+  let clock=1_798_000_000_000;const now=()=>clock+=10,scans={one:scan(RICH),two:scan([5,9,15,21,30,37,44,50]),three:scan([3,8,17,24,31,39,45,52])};
+  const a=world(scans,{now}),b=world(scans,{now,readMemory:()=>readMemory(a.disk),writeMemory:(m:Memory)=>writeMemory(m,a.disk)});
+  await a.runner.auto();const {id}=a.runner.get().reel!;
+  await b.runner.auto();assert.deepEqual(a.memory().reels.map(r=>r.clips[0]),['one','two'],'the second tab knows what the first one took');
+  a.runner.rate(id,'effects');assert.equal(a.memory().reels.length,2);assert.equal(a.runner.get().memory.reels.length,2);
+  b.runner.markUsed('https://www.kuaishou.com/short-video/3x'+'a'.repeat(13));assert.deepEqual(a.memory().reels[0].complaints,['effects'],'a stale copy does not take the complaint back');
+  await a.runner.auto();assert.deepEqual([a.memory().reels.map(r=>r.clips[0]),a.memory().used.length],[['one','two','three'],1]);
+});
+test('a history that the browser does not write is still good for this visit, and the page says so',async()=>{
+  let refuse=true;const w=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50]),three:scan([3,8,17,24,31,39,45,52])},{writeMemory:m=>!refuse&&writeMemory(m,w.disk)});
+  assert.equal(await w.runner.auto(),true);assert.match(w.runner.get().notice,/не записал историю роликов/);assert.equal(w.memory().reels.length,0);
+  assert.equal(await w.runner.auto(),true);assert.deepEqual(w.runner.get().memory.reels.map(r=>r.clips[0]),['one','two'],'the clip is not taken again');
+  w.runner.dismiss();w.runner.rate(w.runner.get().reel!.id,'gaps');assert.match(w.runner.get().notice,/не записал/);assert.deepEqual(w.runner.get().memory.reels.map(r=>r.complaints),[[],['gaps']]);
+  // With storage again everything of this visit is written.
+  refuse=false;assert.equal(await w.runner.auto(),true);assert.equal(w.runner.get().notice,'');assert.deepEqual(w.memory().reels.map(r=>[r.clips[0],r.complaints.length]),[['one',0],['two',1],['three',0]]);
+  refuse=true;const more=world({one:scan(RICH),two:scan([5,9,15,21,30,37,44,50])},{writeMemory:()=>false});await more.runner.series(2);assert.match(more.runner.get().notice,/не записал историю/,'after a series too');
 });
 test('ratings change the next edit at once and can be forgotten',async()=>{
   const w=world({good:scan(RICH)});await w.runner.auto();const {id}=w.runner.get().reel!;

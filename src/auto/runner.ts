@@ -10,7 +10,7 @@ import { accentInvitation, steadyWords } from './captions';
 import { chooseHeading, inviteSeconds, postText } from './invite';
 import { KitProblem, kitVolumes, voiceTurns, type Kit, type KitFiles, type VoiceKit } from './kit';
 import { asCounted, withSight, type Facts } from './known';
-import { addReel, addUnsuitable, addUsed, alreadyUsed, avoidedClips, countRatings, failedClips, forgetRatings, lastUses, linkedClips, poorClips, toggleComplaint, usedClips, type Complaint, type Memory, type Unsuitable } from './memory';
+import { addReel, addUnsuitable, addUsed, alreadyUsed, avoidedClips, countRatings, failedClips, forgetRatings, joinMemory, lastUses, linkedClips, poorClips, toggleComplaint, usedClips, type Complaint, type Memory, type Unsuitable } from './memory';
 import { BATCH, BATCHES, shortlist } from './pick';
 import { confirmed, differs, DRAFT_TASTES, familiar, grounded, planEdits, pushBefore, shortage, type AutoEdit, type Footage, type Shown, type Taste } from './plan';
 import { rulesFrom, type Rules } from './ratings';
@@ -48,6 +48,7 @@ export type Reel = {
 /** It lies nowhere but on the page. */
 const onlyCopy = (reel: Reel | null): boolean => !!reel && !reel.saved && !reel.folder && !reel.taken;
 const SAVE_IT = 'Скачай его и выбери папку для готовых видео, тогда место не кончится.';
+const UNWRITTEN = 'Браузер не записал историю роликов. После перезапуска сайта они пропадут из списка, а клипы могут повториться. Проверь, что сайту разрешено хранить данные.';
 /** One press makes several reels in a row. It stays here after the end, until something else is started. */
 export type SeriesRun = { /** 0 is without an end. */ total: number; /** The finished reels by the IDs of their records, the newest last. */ made: string[]; running: boolean; /** Every fresh clip has been used, so earlier ones come again with other scenes and another narration. */ reused: boolean; /** The disk is nearly full, in words. */ room?: string };
 export type AutoState = { job: Job | null; reel: Reel | null; problem: Problem | null; notice: string; memory: Memory; series: SeriesRun | null };
@@ -178,7 +179,11 @@ export function createRunner(deps: Deps) {
   const listeners = new Set<() => void>(), scans = new Map<string, Scan>();
   const set = (patch: Partial<AutoState>) => { state = { ...state, ...patch }; for (const tell of listeners) tell(); };
   const stopped = () => state.reel ? 'Остановлено. Прошлый ролик на месте.' : 'Остановлено.';
-  const remember = (memory: Memory) => { deps.writeMemory(memory); set({ memory }); };
+  /** Whether the browser took the last change. What it refused is known only here. */
+  let written = true;
+  /** Another tab writes into the same memory, so every change begins from what lies there now. */
+  const latest = (): Memory => { const there = deps.readMemory(); return written ? joinMemory(there, state.memory) : joinMemory(state.memory, there); };
+  const remember = (change: (memory: Memory) => Memory) => { const memory = change(latest()); written = deps.writeMemory(memory); set({ memory, ...(written || state.job ? {} : { notice: UNWRITTEN }) }); };
 
   /** One job at a time. A stopped or finished job can no longer change anything. */
   async function run(mode: Job['mode'], work: (signal: AbortSignal, step: (stage: Stage, note: string, progress?: number | null) => void) => Promise<Reel>, series: AbortController | null = null): Promise<boolean> {
@@ -195,6 +200,7 @@ export function createRunner(deps: Deps) {
     let free: (() => void) | null = null;
     try {
       if (deps.claim && !(free = await deps.claim())) throw new Stop({ kind: 'busy', text: ELSEWHERE });
+      if (live()) set({ memory: latest() });
       // The next reel takes the place of the one on the page, so that one has to lie somewhere first. By now there may be room for it, or a folder.
       if (mode !== 'sound' && onlyCopy(state.reel)) {
         if (live()) set({ job: { mode, stage: 'save', note: 'Сохраняю прошлый ролик', progress: null, startedAt } });
@@ -206,14 +212,14 @@ export function createRunner(deps: Deps) {
       if (id !== serial) { deps.revoke(reel.url); return false; }
       if (mode === 'chosen') deps.used?.(reel.material.flatMap(m => m.clip ?? []));
       const old = state.reel;
-      set({ job: after(), reel });
+      set({ job: after(), reel, notice: written ? '' : UNWRITTEN });
       if (old && old.url !== reel.url) deps.revoke(old.url);
       return true;
     } catch (error) {
       if (id !== serial) return false;
       if (controller.signal.aborted) set({ job: null, notice: stopped() });
       // The next attempt takes another clip. In ten minutes this one may be tried again: it need not be its fault.
-      else if (mode === 'auto' && !(error instanceof Stop || error instanceof KitProblem)) for (const clip of inWork) remember(addUnsuitable(state.memory, { id: clip, at: deps.now(), why: 'busy' }));
+      else if (mode === 'auto' && !(error instanceof Stop || error instanceof KitProblem)) for (const clip of inWork) remember(memory => addUnsuitable(memory, { id: clip, at: deps.now(), why: 'busy' }));
       if (!controller.signal.aborted) set({ job: after(), problem: error instanceof Stop ? error.problem : { kind: error instanceof KitProblem ? 'setup' : 'render', text: error instanceof KitProblem ? error.message : renderText(error) } });
       return false;
     } finally { free?.(); if (id === serial) current = null; }
@@ -384,7 +390,7 @@ export function createRunner(deps: Deps) {
     const linked = !!video;
     if (!video) try { video = (await deps.archive(output.blob, name, output.duration)).id; } catch (error) { saveProblem = messageOf(error); }
     // Only a finished, checked file counts as use of the clip.
-    remember(addReel(state.memory, {
+    remember(memory => addReel(memory, {
       id, at: deps.now(), title, phrase, ...(invite ? { invite } : {}), voice: voice.soundId, told: voice.name, ...(folder ? { folder } : {}), name, duration: output.duration, clips: used.flatMap(m => m.clip ? [m.clip.id] : []), patterns: used.map(m => patternOf(m.scan)),
       signature: edit.signature, opening: edit.scenes[0].key, shown: results(edit).map(r => Math.round(r.at * 100) / 100), video, complaints: [], ...(draft ? { draft: true as const } : {}),
     }));
@@ -419,7 +425,7 @@ export function createRunner(deps: Deps) {
     // The file was moved or is held by a player: the new one goes there beside it.
     else if (changed && folder || onlyCopy(reel)) ({ folder, folderProblem, file, linked } = await deliver(reel, deps.kit()));
     try { video = (await deps.archive(blob, name, duration, state.memory.reels.find(r => r.id === id)?.video)).id; } catch (error) { saveProblem = messageOf(error); }
-    remember({ ...state.memory, reels: state.memory.reels.map(r => r.id === id ? { ...r, video: video ?? r.video, folder } : r) });
+    remember(memory => ({ ...memory, reels: memory.reels.map(r => r.id === id ? { ...r, video: video ?? r.video, folder } : r) }));
     return { saved: !!video, saveProblem, folder, folderProblem, file, linked };
   }
 
@@ -428,7 +434,7 @@ export function createRunner(deps: Deps) {
     const { opened, rules } = setup, tried = new Set<string>(), good: { material: Material[]; edits: AutoEdit[]; names?: Names; crisp: boolean; value: number }[] = [], short: Material[] = [];
     const length = reelSeconds(opened.voice.duration, 30);
     const count = { offline: 0, file: 0, codec: 0, fights: 0 };
-    const note = (item: Unsuitable) => remember(addUnsuitable(state.memory, item)), refused: string[] = [];
+    const note = (item: Unsuitable) => remember(memory => addUnsuitable(memory, item)), refused: string[] = [];
     type Load = { next: Promised; where: string; note: string; progress: number | null; arrival: Promise<{ file?: File; error?: unknown }> };
     let received = false, batch = 0, library: Clip[] = [], known: ReadonlyMap<string, Facts> = new Map(), poor = 0, queue: Promised[] = [], shown: Load | null = null, ahead: Load | null = null;
     const rest = new AbortController(), running = AbortSignal.any([signal, rest.signal]);
@@ -606,7 +612,7 @@ export function createRunner(deps: Deps) {
     }
     if (whole !== mine) return made.length;
     whole = null;
-    set({ job: null, series: { ...state.series!, running: false }, problem: last, notice: mine.signal.aborted ? made.length ? `Остановлено. Готово: ${made.length}, всё на месте.` : stopped() : '' });
+    set({ job: null, series: { ...state.series!, running: false }, problem: last, notice: [mine.signal.aborted ? made.length ? `Остановлено. Готово: ${made.length}, всё на месте.` : stopped() : '', written ? '' : UNWRITTEN].filter(Boolean).join(' ') });
     return made.length;
   }
 
@@ -722,12 +728,12 @@ export function createRunner(deps: Deps) {
     },
     /** The person has the file or does not need it: the next reel may take its place. */
     release(): void { if (state.reel) set({ reel: { ...state.reel, taken: true }, problem: state.problem?.kind === 'unsaved' ? null : state.problem }); },
-    rate(id: string, complaint: Complaint): void { remember(toggleComplaint(state.memory, id, complaint)); },
-    resetRatings(): void { remember(forgetRatings(state.memory, deps.now())); },
+    rate(id: string, complaint: Complaint): void { remember(memory => toggleComplaint(memory, id, complaint)); },
+    resetRatings(): void { remember(memory => forgetRatings(memory, deps.now())); },
     /** Clips from a list of links are already in somebody's videos: the search leaves them alone. Says how many links there were. */
-    markUsed(text: string): number { const ids = linkedClips(text); if (ids.length) remember(addUsed(state.memory, ids)); return ids.length; },
+    markUsed(text: string): number { const ids = linkedClips(text); if (ids.length) remember(memory => addUsed(memory, ids)); return ids.length; },
     /** The long video takes the same clips and shares this memory. */
-    note(change: (memory: Memory) => Memory): void { remember(change(state.memory)); },
+    note(change: (memory: Memory) => Memory): void { remember(change); },
     dismiss(): void { set({ problem: null, notice: '' }); },
     /** An ordinary project with the same pieces and settings. */
     project() {

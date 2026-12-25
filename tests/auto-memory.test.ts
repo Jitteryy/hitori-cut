@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EMPTY_KIT,KitProblem,openKit,parseWordsFile,readKit,sortSetupFiles,speechLevel,voiceName,voiceTurns,withVoice,wordsFile,writeKit,type VoiceKit} from '../src/auto/kit';
-import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,failedClips,forgetRatings,lastUses,linkedClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
+import {addReel,addUnsuitable,addUsed,alreadyUsed,avoidedClips,countRatings,failedClips,forgetRatings,joinMemory,lastUses,linkedClips,readMemory,toggleComplaint,usedClips,writeMemory,type Memory,type ReelRecord} from '../src/auto/memory';
 import {BATCH,shortlist} from '../src/auto/pick';
 import {DEFAULT_TASTE} from '../src/auto/plan';
 import {describeRules,rulesFrom} from '../src/auto/ratings';
@@ -21,6 +21,15 @@ test('history survives a restart, a damaged note starts over, and a full disk do
   assert.deepEqual(readMemory(store({'hitori-cut:auto-memory:v1':'{"reels":[{"id":5}],"unsuitable":"no"}'})),empty);
   assert.deepEqual(readMemory(store({'hitori-cut:auto-memory:v1':'broken'})),empty);
   assert.equal(writeMemory(memory,{getItem:()=>null,setItem:()=>{throw new Error('full');}}),false);
+});
+test('two tabs share one history: nothing of either is lost, and of a reel that both know the first one counts',()=>{
+  const a=addUnsuitable(addReel(addReel(empty,reel('1',{at:1,complaints:['gaps']})),reel('3',{at:3})),{id:'x',at:5,why:'busy'}),b=addUsed(addUnsuitable(addReel(addReel(empty,reel('1',{at:1})),reel('2',{at:2})),{id:'x',at:9,why:'file'}),['used']);
+  const both=joinMemory(a,b);
+  assert.deepEqual(both.reels.map(r=>[r.id,r.complaints]),[['1',['gaps']],['2',[]],['3',[]]],'in the order in which they were made');assert.deepEqual(both.unsuitable,[{id:'x',at:9,why:'file'}],'the later word about a clip');assert.deepEqual(both.used,['used']);
+  assert.deepEqual(joinMemory(b,a).reels[0].complaints,[]);assert.deepEqual(joinMemory(a,a),a);
+  // The oldest records give way as always, and their clips stay used.
+  const many=(from:number)=>Array.from({length:100},(_,i)=>reel('r'+(from+i),{at:from+i})).reduce(addReel,empty),full=joinMemory(many(100),many(1));
+  assert.equal(full.reels.length,150);assert.equal(usedClips(full).size,199);assert.equal(full.reels.at(-1)!.id,'r199');
 });
 test('clips refused for their fights by older rules get another chance, the others stay refused',()=>{
   const disk=store({'hitori-cut:auto-memory:v1':JSON.stringify({unsuitable:[{id:'mistaken',at:5,why:'fights'},{id:'unreadable',at:6,why:'codec'}]})}),memory=readMemory(disk);

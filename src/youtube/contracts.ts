@@ -105,7 +105,7 @@ export type StoryOptions = { narrator: boolean; look: number; logoOpacity: numbe
 
 export type Progress = (progress: number, note: string) => void;
 export type RenderFiles = {
-  recordings: ReadonlyMap<string, File>; speech: readonly Spoken[]; music?: File;
+  recordings: ReadonlyMap<string, File>; speech: readonly Spoken[]; music?: File; /** Other tunes for the matches after the first one. */ more?: readonly File[];
   /** With this the game is made of clean shots at these moments, and the sound of the recordings is not even opened. Without it the recordings are heard as they are. */
   fire?: { seen: Fire; loud?: ReadonlyMap<string, Loudness | null> };
 };
@@ -118,6 +118,8 @@ export const WHOLE = { film: 10 * 60, recording: 8 * 60 } as const;
 /** What may be said about the recordings of a film: one match from its first to its last minute, and a cheat that is seen in the picture. The feed only has clips with one. */
 export const proven = (used: readonly Material[]): { whole: boolean; sight: boolean } => ({ whole: used.length === 1 && used[0].scan.duration >= WHOLE.recording, sight: used.length > 0 && used.every(m => !!m.clip) });
 /** The person has to do something. The text says what. */
+/** The disk is full. Another try would only meet the same. */
+export class RoomProblem extends Error {}
 export class StoryProblem extends Error {}
 /** The length of a shot in the finished video. */
 export const shotSeconds = (shot: Pick<Shot, 'from' | 'to' | 'speed' | 'hold'>): number => shot.hold ?? (shot.to - shot.from) / shot.speed;

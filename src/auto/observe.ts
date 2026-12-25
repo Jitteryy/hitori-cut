@@ -40,11 +40,11 @@ export function createObserver(id: string, width: number, height: number) {
     finish(duration: number, fps: number, sound: Loudness | null): Scan | null {
       if (!samples.length) return null;
       const { shots: whole, cuts, jumps } = findShots(looker.looks, duration), shots = without(whole, screen.hidden());
-      const loot = panels.open(), events = fightEvents(id, { samples, shots, cuts: cuts.map(c => c.time), gunshots: gunshots(sound), width: frame.width, height: frame.height });
+      const loot = panels.open(), marks = sight.finish(), events = fightEvents(id, { samples, shots, cuts: cuts.map(c => c.time), gunshots: gunshots(sound), width: frame.width, height: frame.height });
       return {
         duration, width, height, fps, sound, clutter: overlay.share(),
         shots, cuts: cuts.map(c => c.time), jumps, light: brightness(looker.looks, duration),
-        events: withSeen(events, sight.finish()), words: screen.words(usualRows(events)), ...(loot.length ? { loot } : {}),
+        events: withSeen(events, marks), ...(marks.length ? { marks } : {}), words: screen.words(usualRows(events)), ...(loot.length ? { loot } : {}),
       };
     },
   };

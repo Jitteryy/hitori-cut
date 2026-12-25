@@ -8,6 +8,9 @@ on:
       minutes:
         description: How long to search and look at clips
         default: '20'
+      left:
+        description: How many more rounds follow this one
+        default: '0'
   push:
     branches: [main]
     paths: ['scripts/metro*', 'scripts/kuaishou_frames.py', 'scripts/requirements-metro.txt', '.github/workflows/metro.yml']
@@ -71,3 +74,18 @@ jobs:
           git add -- *.json
           git -c user.name=github-actions -c user.email=github-actions[bot]@users.noreply.github.com commit -q -m 'Refresh clip library'
           git push --force origin HEAD:refs/heads/metro-index
+  # Of three starts an hour GitHub lets about one in five hours through. So a start that came through goes on for seven rounds, and every round is published by itself.
+  again:
+    needs: publish
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.left != '' && inputs.left != '0')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          LEFT: ${{ github.event_name == 'schedule' && '7' || inputs.left }}
+          MINUTES: ${{ inputs.minutes || '20' }}
+        run: |
+          gh workflow run metro.yml -R "$GITHUB_REPOSITORY" --ref main -f minutes="$((MINUTES))" -f left="$((LEFT > 12 ? 11 : LEFT - 1))"

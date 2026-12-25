@@ -1,6 +1,6 @@
 import { loadGuns } from '../auto/sound/reel-sound';
 import { chooseEncoder } from '../native-video-quality';
-import { StoryProblem, type Progress, type Rendered, type RenderFiles, type YouTubeProject } from './contracts';
+import { RoomProblem, StoryProblem, type Progress, type Rendered, type RenderFiles, type YouTubeProject } from './contracts';
 import { AUDIO_BITRATE, bitrateOf, sizeOf } from './film';
 import { RATE } from './mix';
 import type { FilmJob, FilmMessage } from './render.worker';
@@ -29,8 +29,10 @@ export async function filmTrouble(project: Pick<YouTubeProject, 'width' | 'heigh
 
 /* The finished video lies in the browser's own disk space, not in the memory. A lock with its name says that a living page still needs it. */
 const FOLDER = 'youtube-video', LOCK = 'hitori-cut-video:', holds = new Map<string, () => void>();
-const folder = async (): Promise<FileSystemDirectoryHandle> => (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER, { create: true });
+export const folder = async (): Promise<FileSystemDirectoryHandle> => (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER, { create: true });
 const hold = (name: string) => { void navigator.locks?.request(LOCK + name, () => new Promise<void>(release => holds.set(name, release))).catch(() => {}); };
+/** The finished video lies somewhere else by now, and the page shows it from there. */
+export const letGo = (file: Blob): void => { if (file instanceof File && holds.has(file.name)) void forget(file.name); };
 async function forget(name: string): Promise<void> {
   holds.get(name)?.(); holds.delete(name);
   // A stopped worker lets go of its file a moment later.
@@ -60,7 +62,7 @@ async function newFile(need: number): Promise<FileSystemFileHandle | null> {
       hold(name); return handle;
     }
   } catch { /* A private window or an old browser. */ }
-  if (need > IN_MEMORY) throw new StoryProblem(`${room < need ? 'На диске мало места' : 'Браузер не даёт место на диске'}: для такого видео нужно около ${(need / 1e9).toFixed(1).replace('.', ',')} ГБ. ${room < need ? 'Освободи место' : 'Открой сайт в обычном окне'} или выбери 720p.`);
+  if (need > IN_MEMORY) throw new (room < need ? RoomProblem : StoryProblem)(`${room < need ? 'На диске мало места' : 'Браузер не даёт место на диске'}: для такого видео нужно около ${(need / 1e9).toFixed(1).replace('.', ',')} ГБ. ${room < need ? 'Освободи место' : 'Открой сайт в обычном окне'} или выбери 720p.`);
   return null;
 }
 const FULL = 'На диске кончилось место. Освободи его или выбери 720p и собери видео ещё раз.';
@@ -83,7 +85,7 @@ export async function renderYouTube(project: YouTubeProject, files: RenderFiles,
   const awake = await navigator.wakeLock?.request('screen').catch(() => undefined);
   try {
     check();
-    const { seconds, file } = await work({ project, files: { recordings: [...files.recordings], speech: pack(files.speech), music: files.music, ...(guns ? { fire: { ...files.fire!, guns } } : {}) }, handle }, signal, onProgress);
+    const { seconds, file } = await work({ project, files: { recordings: [...files.recordings], speech: pack(files.speech), music: files.music, more: files.more, ...(guns ? { fire: { ...files.fire!, guns } } : {}) }, handle }, signal, onProgress);
     const done = file ?? await handle!.getFile();
     check();
     if (!done.size) throw new Error('Файл получился пустым. Попробуй ещё раз.');
@@ -108,7 +110,7 @@ function work(job: FilmJob, signal: AbortSignal, onProgress: Progress): Promise<
       quiet = 0;
       if (data.type === 'progress') onProgress(data.share, data.note);
       else if (data.type === 'done') finish(() => resolve(data));
-      else finish(() => reject(data.full ? new StoryProblem(FULL) : new (data.known ? StoryProblem : Error)(data.text)));
+      else finish(() => reject(data.full ? new RoomProblem(FULL) : new (data.known ? StoryProblem : Error)(data.text)));
     };
     worker.onerror = event => { console.warn('Сборка видео:', event.message); finish(() => reject(new Error('Сборка видео сломалась. Обнови страницу и попробуй ещё раз.'))); };
     worker.postMessage(job);

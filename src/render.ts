@@ -367,9 +367,11 @@ export function buildSoundCommand({ videoPath, soundPath, outputPath, duration }
     '-c:a', 'aac', '-b:a', duration <= 60 ? '256k' : '192k', '-ar', '48000', '-ac', '2', '-t', end, '-movflags', '+faststart', '-use_editlist', '1', '-map_metadata', '-1', outputPath];
 }
 
-/** core 0.12.10 exposes a wrapper ffprobe API but cannot execute it. */
+/** core 0.12.10 exposes a wrapper ffprobe API but cannot execute it.
+ * Nothing is decoded: this core has no AV1 decoder, and the cover of a song may be damaged. A file without
+ * sound leaves the map empty, FFmpeg then takes the picture by itself; -c copy keeps it from decoding that. */
 export function buildAudioProbeCommand(path: string): string[] {
-  return ['-hide_banner', '-loglevel', 'info', '-threads', '1', '-i', path, '-t', '0', '-f', 'null', '-'];
+  return ['-hide_banner', '-loglevel', 'info', '-threads', '1', '-i', path, '-map', '0:a:0?', '-c', 'copy', '-t', '0', '-f', 'null', '-'];
 }
 
 export function isAudioStreamLog(message: string): boolean {

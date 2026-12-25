@@ -247,6 +247,43 @@ test('audio inspection uses a successful zero-duration null transcode, not ffpro
   assert.ok(args.includes('-hide_banner'));
 });
 
+test('shipped FFmpeg core inspects the sound without decoding the picture or the cover of a song', async () => {
+  const require = createRequire(import.meta.url);
+  const oldSelf = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  Object.defineProperty(globalThis, 'self', { configurable: true, value: { location: { href: 'file:///worker.js' } } });
+  try {
+    const ff = await require('@ffmpeg/core')({ wasmBinary: readFileSync(require.resolve('@ffmpeg/core/wasm')) });
+    let log: string[] = [];
+    ff.setLogger(({ message }: { message: string }) => log.push(message));
+    const run = (...args: string[]): number => { log = []; ff.reset(); return ff.exec(...args); };
+    const picture = ['-f', 'lavfi', '-i', 'color=blue:s=64x64:r=10:d=0.5'], tone = ['-f', 'lavfi', '-i', 'sine=440:d=0.5'];
+    assert.equal(run(...picture, ...tone, '-c:v', 'libx264', '-c:a', 'aac', 'video.mp4'), 0, log.slice(-8).join('\n'));
+    assert.equal(run(...picture, '-c:v', 'libx264', 'silent.mp4'), 0, log.slice(-8).join('\n'));
+    assert.equal(run(...tone, '-c:a', 'libmp3lame', '-id3v2_version', '0', 'song.mp3'), 0, log.slice(-8).join('\n'));
+    // This core cannot decode AV1. A track that is only called AV1 shows whether anybody tries.
+    for (const name of ['video.mp4', 'silent.mp4']) {
+      const bytes = Buffer.from(ff.FS.readFile(name));
+      bytes.write('av01', bytes.indexOf('avc1', bytes.indexOf('stsd')), 'latin1');
+      bytes.write('free', bytes.indexOf('avcC'), 'latin1');
+      ff.FS.writeFile(`av1-${name}`, bytes);
+    }
+    // An error page was saved where the cover should be. Browsers play such a song.
+    const cover = Buffer.from('\0image/jpeg\0\x03\0<html>Not Found</html>', 'latin1');
+    ff.FS.writeFile('cover.mp3', Buffer.concat([Buffer.from(`ID3\x03\0\0\0\0\0${String.fromCharCode(cover.length + 10)}APIC\0\0\0${String.fromCharCode(cover.length)}\0\0`, 'latin1'),
+      cover, Buffer.from(ff.FS.readFile('song.mp3'))]));
+    for (const [name, sound] of [['video.mp4', true], ['silent.mp4', false], ['av1-video.mp4', true], ['av1-silent.mp4', false], ['song.mp3', true], ['cover.mp3', true]] as const) {
+      assert.equal(run(...buildAudioProbeCommand(name)), 0, `${name}\n${log.slice(-8).join('\n')}`);
+      assert.equal(log.some(isAudioStreamLog), sound, name);
+      assert.ok(log.some(line => parseProbeDuration(line) !== null), name);
+    }
+    ff.FS.writeFile('broken.mp4', Buffer.from('not a recording'));
+    assert.notEqual(run(...buildAudioProbeCommand('broken.mp4')), 0);
+  } finally {
+    if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf);
+    else Reflect.deleteProperty(globalThis, 'self');
+  }
+});
+
 test('audio stream metadata is recognized with language and stream-ID variants', () => {
   for (const line of [
     '  Stream #0:1: Audio: aac (LC), 48000 Hz, stereo',

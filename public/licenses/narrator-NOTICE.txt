@@ -1,0 +1,25 @@
+Recorded narrator of the long video: public/narrator/*.ogg
+
+Built with Fish Audio
+
+The sounds are speech made by this project with Fish Audio Drama 3 (the quantized build drama3-apex-gguf by vladshup,
+https://huggingface.co/vladshup/drama3-apex-gguf, of https://huggingface.co/fishaudio/drama-3). The voice is synthetic:
+its sample was itself made by the model, and it is not meant to sound like any real person.
+
+What the Fish Audio Community License, Version 1.0 (13 October 2026) says about such speech
+(the full text: fish-audio-community-license-1.0.txt in this folder, from https://huggingface.co/fishaudio/drama-3):
+
+- The maker owns the output (IV.c.iii). Output is not a derivative work of the model (V). The model itself is not part of
+  this site, neither its weights nor its code, so nobody can make new speech with it here.
+- Commercial use is free of charge as long as the yearly revenue of the user and of everybody under common control stays
+  under 500,000 US dollars (III.a). From that moment on Fish Audio has to be told within 30 days, and after 90 more days a
+  separate agreement is needed (III.b).
+- A product that uses the model shows "Built with Fish Audio" (IV.a). It stands here, in README.md and in
+  THIRD_PARTY_NOTICES.md.
+- The output may not be used to imitate the voice of an identifiable person without consent, to deceive or harass as
+  somebody else, to break applicable laws, or to train another speech or audio model or a foundational model; a watermark
+  in it may not be removed on purpose (IV.b). Ordinary cutting, mixing and compression are allowed. Whoever takes these files
+  takes them with these conditions.
+- No warranty of any kind (IV.d).
+
+Fish Audio is a name of 39 AI, INC. This project is not affiliated with, sponsored or endorsed by Fish Audio.

@@ -132,7 +132,8 @@ export function filmOf(given: Material | readonly Material[]): Film {
     results.push(...found.results.map(r => ({ ...r, at: r.at + on }))); doubts.push(...found.doubts.map(d => d + on));
   }
   if (parts.length > 1) {
-    const sections = parts.map(({ material, offset }) => { const inside = (time: number) => time >= offset && time < offset + material.scan.duration, own = left.filter(r => inside(r.start)); return { start: own[0].start, end: own[own.length - 1].end, hits: results.map(r => r.at).filter(inside) }; });
+    // A whole match has its long ways by nature, they only run faster.
+    const sections = parts.filter(p => p.material.scan.duration < WHOLE.recording).map(({ material, offset }) => { const inside = (time: number) => time >= offset && time < offset + material.scan.duration, own = left.filter(r => inside(r.start)); return { start: own[0].start, end: own[own.length - 1].end, hits: results.map(r => r.at).filter(inside) }; });
     for (const { start, end } of dull(left, sections)) left.splice(0, left.length, ...carve(left, start, end));
   }
   let number = 0, run = 0, latest = -Infinity;

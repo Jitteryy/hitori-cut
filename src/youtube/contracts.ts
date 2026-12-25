@@ -70,6 +70,8 @@ export type YouTubeProject = {
   trims?: Record<string, number>;
   /** Where somebody's words stay in the picture of a recording, by its id, as shares of it. Accents keep away from them. */
   marks?: Record<string, Area[]>;
+  /** Small lines of another cheat in a corner of a recording, as shares of it: they are blurred all the time. */
+  covers?: Record<string, Area[]>;
   narration: Narration[];
   cards: Card[]; cues: Cue[]; chapters: Chapter[];
   /** Gain of the music alone and under speech, null without music. The track repeats when it is shorter than the video. */

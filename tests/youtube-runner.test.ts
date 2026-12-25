@@ -92,7 +92,7 @@ test('from the feed it takes as many clips as ten minutes need, nearly whole, an
   const ids = Array.from({ length: 24 }, (_, i) => ID(i + 1)), w = world(Object.fromEntries(ids.map((id, i) => [id, match(id, i + 1)])));
   assert.equal(await w.runner.make(CHOICE), true);
   const film = w.runner.get().film!, used = w.used(), shown = new Set(film.project.shots.map(s => s.sourceId)).size;
-  assert.ok(film.seconds >= 600 && film.seconds < 760, `${film.seconds} s`); assert.ok(used.length >= 7 && used.length <= 9, `${used.length}`); assert.equal(used.length, shown);
+  assert.ok(film.seconds >= 600 && film.seconds < GATHER + 90, `${film.seconds} s`); assert.ok(used.length >= 7 && used.length <= 9, `${used.length}`); assert.equal(used.length, shown);
   assert.deepEqual([...new Set(w.stages)], ['search', 'download', 'scan', 'shots', 'story', 'voice', 'render', 'check']); assert.deepEqual(film.notes, []);
   assert.ok(used.every(id => film.description.includes(id)), 'the source is named');
   // Every clip is there from its beginning to its end and in its own order.
@@ -180,11 +180,11 @@ test('results are dated by the closer look, and what the first look saw still te
 });
 
 test('a sign of the game is not cut away in own recordings, and words that stay are passed on', async () => {
-  const lone: Names = { cut: 0, left: false, lone: .116 }, stays = [{ left: .62, right: .78, top: .27, bottom: .41 }], seen: Record<string, Names> = { one: lone, two: { cut: .163, left: true, lone: .163, stays } };
+  const lone: Names = { cut: 0, left: false, lone: .116 }, stays = [{ left: .62, right: .78, top: .27, bottom: .41 }], covers = [{ left: .1, right: .26, top: .74, bottom: .97 }], seen: Record<string, Names> = { one: { ...lone, covers }, two: { cut: .163, left: true, lone: .163, stays } };
   assert.equal(trimOf(lone, false).cut, 0); assert.equal(trimOf(lone, true).cut, .116, 'a stranger\'s clip shows no name, not even a doubtful one'); assert.equal(trimOf({ cut: 0, left: false }, true, { cut: .1, left: false }).cut, .1); assert.equal(trimOf(lone, true, { cut: .17, left: false }).cut, .116);
   const w = world({ one: match('one', 1), two: match('two', 2) }, { inspect: async f => seen[f.name.replace('.mp4', '')] }); await w.runner.files([file('one'), file('two')], CHOICE);
-  const [{ trims, marks }] = w.projects, two = sourceKey(file('two'));
-  assert.deepEqual([trims, marks], [{ [two]: .163 }, { [two]: stays }]);
+  const [{ trims, marks, covers: hidden }] = w.projects, one = sourceKey(file('one')), two = sourceKey(file('two'));
+  assert.deepEqual([trims, marks, hidden], [{ [two]: .163 }, { [one]: covers, [two]: stays }, { [one]: covers }]);
 });
 
 test('a recording that shows nothing ends with advice and without a voice', async () => {

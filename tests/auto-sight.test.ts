@@ -40,6 +40,8 @@ test('every result knows how long its enemy was in sight, and what cannot be kno
   assert.ok(Math.abs(found[0].seen! - 1.5) < .13 && Math.abs(found[1].seen! - 2) < .13); assert.equal(found[2].seen, 0, 'he came from nowhere'); assert.equal(found[3].seen, undefined); assert.equal(found[4].seen, undefined);
   // He goes behind a wall for a moment: the scene may be long, but it does not begin there.
   const [hidden] = withSeen([event(5), event(12), event(20)], looks([2, 3.5], [3.8, 5], [10, 12], [18, 20])); assert.ok(hidden.seen! > 2.8); assert.equal(hidden.gaps!.length, 1); assert.ok(hidden.gaps![0][0] > 1 && hidden.gaps![0][1] < 1.7);
+  // Out of sight for the last second: the viewer waits in front of an empty wall for the line of the game.
+  const [gone, stays] = withSeen([event(5), event(12), event(20)], looks([2, 4.1], [10, 11.8], [18, 20])); assert.ok(gone.gaps![0][0] === 0 && gone.gaps![0][1] > .8 && gone.gaps![0][1] < 1.1, `${gone.gaps}`); assert.equal(stays.gaps, undefined);
   // Marks before one of four results: this cheat draws in white.
   const same = [event(5), event(12), event(20), event(26)]; assert.deepEqual(withSeen(same, looks([3.5, 5])), same); assert.deepEqual(withSeen(same, []), same);
 });

@@ -5,10 +5,10 @@ import {steadyWords,suggestAccents,tidyWords} from '../src/auto/captions';
 import type {FightEvent,FightKind} from '../src/auto/events';
 import {STATUS_LINE} from '../src/auto/borders';
 import {chooseLook} from '../src/auto/layout';
-import {confirmed,DEFAULT_TASTE,differs,DRAFT_TASTES,familiar,findScenes,grounded,planEdits,shortage,type Footage} from '../src/auto/plan';
+import {confirmed,DEFAULT_TASTE,differs,DRAFT_TASTES,familiar,findScenes,grounded,planEdits,resultTimes,shortage,type Footage} from '../src/auto/plan';
 import type {Scan} from '../src/auto/scan';
 import {validateEditedVideo} from '../src/full-video';
-import {BUILT_IN_PHRASES,chooseTitle,isBuiltIn,parsePhrases,phraseFits,plural,titleLines,type Observed} from '../src/auto/titles';
+import {BUILT_IN_PHRASES,chooseTitle,isBuiltIn,MAX_PHRASES,parsePhrases,phraseFits,plural,titleLines,type Observed} from '../src/auto/titles';
 import {PUNCH_SECONDS,pictureStyle,pictureWindow,punchScale} from '../src/picture';
 import {parseProject,serializeProject,sourceKey} from '../src/project';
 import {buildFinalCommand,buildVideoFilter,validateExportRequest} from '../src/render';
@@ -27,6 +27,22 @@ test('another edit takes the kills nobody has seen before it repeats the old one
   assert.equal(familiar(events(first),shown.map(s=>({...s,sourceId:'b'}))),0);
   // With nothing new left the old kills still make a video.
   assert.ok(planEdits([many],LENGTH,30,DEFAULT_TASTE,24,many.events.map(e=>({at:e.result}))).length);
+});
+test('the first second shows the enemy: a scene that begins with an empty picture does not open the reel',()=>{
+  const seen=(blind:readonly number[])=>footage(eight.events.map((e,i)=>({...e,seen:3,...(blind.includes(i)?{gaps:[[1.2,2.6] as [number,number]]}:{})}))),opening=(blind:number[])=>planEdits([seen(blind)],LENGTH,30)[0].scenes[0].first;
+  const usual=opening([]),index=eight.events.findIndex(e=>e.result===usual);
+  assert.notEqual(opening([index]),usual);
+  // Smoke for a moment is no empty picture.
+  assert.equal(planEdits([footage(eight.events.map((e,i)=>({...e,seen:3,...(i===index?{gaps:[[1.2,1.55] as [number,number]]}:{})})))],LENGTH,30)[0].scenes[0].first,usual);
+});
+test('nobody is made to wait: of two ways through the same fights the one without a long pause wins',()=>{
+  const times=[4,9,14,19,24,29,34,39,44,49],lazy=footage(times.map((t,i)=>event(t,'elimination',i%3===0?{start:t-3.2}:{}))),[best]=planEdits([lazy],LENGTH,30),at=resultTimes(best);
+  assert.equal(at.length,best.scenes.flatMap(s=>s.events).length);assert.ok(at.every((t,i)=>!i||t-at[i-1]<4),at.map(t=>t.toFixed(1)).join(' '));
+  assert.ok(Math.abs(at[0]-best.payoff)<.05);
+});
+test('a kill where nobody is ever in sight is only the last resort',()=>{
+  const blind=[10,28],hidden=footage(eight.events.map(e=>({...e,seen:blind.includes(e.result)?0:2.5}))),[best]=planEdits([hidden],LENGTH,30);
+  assert.ok(!best.scenes.some(s=>blind.includes(s.first)),best.signature);
 });
 test('the edit fills the voice to the frame, pays off at once and shows no moment twice',()=>{
   for(const fps of [30,48,60] as const){
@@ -134,6 +150,20 @@ test('a draft needs at least two results and no more guesses than scenes with a 
   assert.equal(grounded(draft([6,14,22,30,38,46].map(t=>event(t,'action')))),false);
   assert.equal(grounded(draft([event(6),event(20),event(34)])),true);
 });
+test('knocks alone make no reel, one kill among them does',()=>{
+  const knocks=[4,10,16,22,28,34,40,46].map(t=>event(t,'knock'));
+  assert.deepEqual(planEdits([footage(knocks)],LENGTH,30),[]);assert.deepEqual(DRAFT_TASTES.flatMap(taste=>planEdits([footage(knocks)],LENGTH,30,taste,24).filter(grounded)),[]);
+  const edits=planEdits([footage([...knocks.slice(0,7),event(46)])],LENGTH,30,DEFAULT_TASTE,24);assert.ok(edits.length&&edits.every(e=>e.eliminations===1));
+});
+test('a scene begins before the first shot, and one that is cut in the middle of the shooting only fills what the others cannot',()=>{
+  // Two kills right after a cut: their first shots are not in the recording any more.
+  const times=[4,10,16,22,28,34,40,46],late=[16,34],shots=[{start:0,end:15.1},{start:15.1,end:33.1},{start:33.1,end:60}],early=(e:ReturnType<typeof planEdits>[number])=>e.segments.every((s,i)=>s.start<e.scenes[i].events[0].start-.05);
+  const edits=planEdits([footage(times.map(t=>event(t,'elimination',{confidence:late.includes(t)?1:.9})),{shots})],LENGTH,30);
+  assert.ok(edits.length&&early(edits[0]),JSON.stringify(edits[0]?.scenes.map(s=>s.first)));
+  const few=planEdits([footage([4,10,16,34,40].map(t=>event(t)),{shots})],LENGTH,30,{...DEFAULT_TASTE,look:2.2,maxTail:1.3});assert.ok(few.length&&!early(few[0]),'better than no reel');
+  // A long burst, and a scope that opens where the piece would begin: the edge moves away from it, but not behind the first shot.
+  for(let jump=11.2;jump<12.4;jump+=.05){const long=footage([event(16,'elimination',{start:12.07,calm:2.21}),...[4,26,34,42,50].map(t=>event(t))],{jumps:[jump]});for(const e of planEdits([long],LENGTH,30))e.scenes.forEach((s,i)=>{if(s.first===16&&i)assert.ok(e.segments[i].start<12.07,`${jump}: ${e.segments[i].start}`);});}
+});
 test('squad results, cut-off results and foreign transitions never enter an edit',()=>{
   const shots=[{start:0,end:9.8},{start:10,end:24},{start:24.3,end:60}];
   const scenes=findScenes(footage([event(5,'elimination',{own:false}),event(10.2),event(15),event(24.05),event(30)],{shots}));
@@ -225,7 +255,8 @@ test('the title says what is most special about the edit',()=>{
 test('the list of titles from the first version gives way to the present one, an edited list stays',()=>{
   assert.equal(isBuiltIn(BUILT_IN_PHRASES),true);assert.equal(isBuiltIn(BUILT_IN_PHRASES.slice(0,22)),true);
   assert.equal(isBuiltIn(BUILT_IN_PHRASES.slice(0,9)),false,'the person removed some lines');assert.equal(isBuiltIn([...BUILT_IN_PHRASES.slice(0,21),'Моя строка тут']),false);
-  assert.ok(BUILT_IN_PHRASES.length>=45);assert.equal(new Set(BUILT_IN_PHRASES).size,BUILT_IN_PHRASES.length);
+  assert.equal(isBuiltIn(['Конечная, всем выйти из метро',...BUILT_IN_PHRASES.slice(0,55)]),true,'the list of the version before');
+  assert.ok(BUILT_IN_PHRASES.length>=70&&BUILT_IN_PHRASES.length<=MAX_PHRASES);assert.equal(new Set(BUILT_IN_PHRASES).size,BUILT_IN_PHRASES.length);
 });
 test('the person\'s own list is cleaned, and an empty one returns the original',()=>{
   assert.deepEqual(parsePhrases('  Раз два три \n\nраз два три\nДругая   строка '),['Раз два три','Другая строка']);
@@ -274,6 +305,12 @@ test('the words cover neither the result nor the logo, and a small recording is 
 test('somebody\'s subtitles that stay in the picture are not covered by ours',()=>{
   const source=[{width:1556,height:720}],free=chooseLook(source,[]).captions!.y,moved=chooseLook(source,[],'auto',[{top:.72,bottom:.79}]).captions!.y;
   assert.ok(free>.7&&free<.8);assert.ok(moved<.72/(1-STATUS_LINE)||moved-.04>.79/(1-STATUS_LINE),`${moved}`);
+});
+test('the words never go over the crosshair, even when everything below it is taken',()=>{
+  for(const top of [.5,.54,.56,.58,.6,.62])for(const [cut,bars] of [[0,{top:0,bottom:0}],[.15,{top:0,bottom:0}],[0,{top:.1,bottom:.1}],[0,{top:0,bottom:.1}]] as const){
+    const look=chooseLook([{width:1556,height:720}],[{left:.42,top,right:.58,bottom:.9}],'auto',[],false,cut,bars),from=look.cutTop??0,aim=((bars.top+1-bars.bottom)/2-from)/(1-from-look.cutBottom!);
+    assert.ok(look.fit==='crop'||bars.bottom);if(look.fit==='crop')assert.ok(look.captions!.y-.042>aim+.015,`${top} ${cut}: ${look.captions!.y} over ${aim}`);
+  }
 });
 test('the preview, the canvas and FFmpeg share one picture',()=>{
   const box=pictureWindow(1080,1920,960,430,'blur',.75);
@@ -345,8 +382,8 @@ test('captions make room only for subtitles that are really in the chosen pieces
 test('a title of two or of three lines ends above the first target',()=>{
   const {edit}=reel(),title=(text:string,cut=0)=>reelSettings(edit,new Map([[id,scan()]]),voice,{logoOpacity:.45,frame:'auto',cut},text,30).introTitle!;
   const three=title('Первый, второй, третий, кто дальше?'),two=title('Без разминки, сразу в бой');
-  assert.deepEqual([three.text.split('\n').length,two.text.split('\n').length],[3,2]);assert.deepEqual([three.y,two.y],[.19,.19]);
-  assert.deepEqual([title('Первый, второй, третий, кто дальше?',.15).y,title('Без разминки, сразу в бой',.15).y],[.19,.19]);
+  assert.deepEqual([three.text.split('\n').length,two.text.split('\n').length],[3,2]);assert.deepEqual([three.y,two.y],[.165,.165]);
+  assert.deepEqual([title('Первый, второй, третий, кто дальше?',.15).y,title('Без разминки, сразу в бой',.15).y],[.165,.165]);
 });
 test('the voice and its words do not depend on the chosen moments',()=>{
   const edits=planEdits([{...eight,sourceId:id,events:eight.events.map(e=>({...e,sourceId:id}))}],reelSeconds(voice.duration,30),30,DEFAULT_TASTE,4);

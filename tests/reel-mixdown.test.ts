@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clarity, loudness, measure, mixdown, RATE, TARGET, truePeak, type MixResult, type Stereo } from '../src/auto/sound/mixdown';
 import { chooseStart, mapMusic, placeMusic, type Mark } from '../src/auto/sound/music-start';
+import { killing } from '../src/auto/sound/produce';
 import { SHOT_TIMES, shotTrack, song, speech } from './fixtures/made-up-sound';
 
 const LENGTH = 18.4667;
@@ -35,6 +36,16 @@ test('shots stay where they were and stand high above the tune', () => {
     const over = peak / top(usual.music, from, from + 1400); // Even when a kick lands on the same moment.
     assert.ok(over > 1.5, `shot at ${at} is only ${over} times the tune`);
   }
+});
+test('the shot that brings somebody down is felt, and no word pays for it', () => {
+  const kills = [SHOT_TIMES[2], SHOT_TIMES[SHOT_TIMES.length - 1]].map(t => t + .12), hits = killing(SHOT_TIMES.map(time => ({ time })), kills), felt = mixdown({ voice: voice.sound, shots, music, seconds: LENGTH, hits });
+  assert.deepEqual(hits, kills.map(k => Math.max(...SHOT_TIMES.filter(t => t <= k + .04))));
+  assert.deepEqual(killing([{ time: 1 }, { time: 9 }], [2, 5]), [], 'a kill without a shot of ours has no accent');
+  const energy = (s: Stereo, from: number, to: number) => { let sum = 0; for (let i = Math.round(from * RATE); i < Math.round(to * RATE); i++) sum += s[0][i] ** 2; return 10 * Math.log10(sum + 1e-9); };
+  for (const hit of hits) assert.ok(energy(felt.shots, hit, hit + .1) - energy(usual.shots, hit, hit + .1) > 1.5, `shot at ${hit}`);
+  const report = measure(felt, voice.words);
+  assert.ok(Math.min(...report.words.map(w => w.clear)) >= 8 && Math.min(...report.words.map(w => w.over)) >= 2); assert.ok(truePeak(felt.mix) <= TARGET.peak + .1);
+  for (const c of [0, 1] as const) for (let i = 0; i < voice.sound[c].length; i++) if (felt.voice[c][i] !== usual.voice[c][i]) assert.fail('the narration changed');
 });
 test('the level of the files does not matter', () => {
   const scale = (s: Stereo, g: number) => s.map(c => c.map(v => v * g)) as unknown as Stereo, words = voice.words;

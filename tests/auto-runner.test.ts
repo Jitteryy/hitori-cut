@@ -131,6 +131,21 @@ test('poor recordings do not end the search before a strong clear one',async()=>
   const poor=world(Object.fromEntries(Array.from({length:8},(_,i)=>['soft'+i,scan(RICH.map(t=>t+i*.9),soft)])));
   await poor.runner.auto();assert.equal(poor.log.filter(l=>l.startsWith('scan')).length,5,'five of them are enough to choose from');
 });
+test('a slow recording gets the fights of another one, and a quick one stays alone',async()=>{
+  const w=world({slow:scan([5,14,23,32]),lazy:scan([4,12.5,22,30.5])});
+  assert.equal(await w.runner.auto(),true);const {reel}=w.runner.get();
+  assert.deepEqual([...w.memory().reels[0].clips].sort(),['lazy','slow']);assert.ok(reel!.edit.eliminations>=5);
+  // Somebody else's name in it, and the best clip goes alone as before.
+  const named=world({slow:scan([5,14,23,32]),lazy:scan([4,12.5,22,30.5])},{inspect:async f=>({cut:0,left:f.name==='lazy.mp4'})});
+  assert.equal(await named.runner.auto(),true);assert.deepEqual(named.memory().reels[0].clips,['slow']);
+  const quick=world({good:scan(RICH),slow:scan([5,14,23,32])});
+  await quick.runner.auto();assert.deepEqual(quick.memory().reels[0].clips,['good']);
+});
+test('the title says no number where more enemies fall than it could name',async()=>{
+  const kinds=(['elimination','knock','elimination','knock','elimination','knock','knock'] as const).map((kind,i)=>event(4+i*6,kind)),w=world({mixed:scan([],{events:kinds}),clear:scan(RICH)});
+  assert.equal(await w.runner.edit([{clip:clip('mixed')}]),true);assert.doesNotMatch(w.runner.get().reel!.title,/\d/);
+  assert.equal(await w.runner.edit([{clip:clip('clear')}]),true);assert.match(w.runner.get().reel!.title,/\d/);
+});
 test('the next clip is on its way while one is examined, and stops as soon as the first is enough',async()=>{
   const starts:string[]=[],stopped:string[]=[];let examined=0;
   const w=world({first:scan(RICH),second:scan(RICH.map(t=>t+3)),third:scan(RICH.map(t=>t+5))},{

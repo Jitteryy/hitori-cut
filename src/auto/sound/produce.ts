@@ -42,6 +42,10 @@ export function checkVoice(before: Stereo, after: Stereo, volume: number): void 
   }
 }
 
+/** The shot that brought somebody down is the last one before the game says so. */
+const TOLD = .7;
+export const killing = (shots: readonly Pick<ReelShot, 'time'>[], kills: readonly number[]): number[] => kills.flatMap(kill => { const last = shots.filter(s => s.time <= kill + .04 && s.time > kill - TOLD).map(s => s.time); return last.length ? [Math.max(...last)] : []; });
+
 export function produce({ voice, tune, map, shots, guns, seconds, volumes, kills, cuts, words }: Parts): Produced {
   const fire = volumes.shots > 0 ? shotTrack(shots, guns, seconds) : null;
   let music: Stereo | null = null, musicStart: number | null = null;
@@ -50,7 +54,7 @@ export function produce({ voice, tune, map, shots, guns, seconds, volumes, kills
     const plan = chooseStart(map, seconds, [...kills.map(time => ({ time, weight: 1 })), ...cuts.map(time => ({ time, weight: .3 }))]);
     music = placeMusic(tune, RATE, map, plan, seconds); musicStart = plan.start;
   }
-  const mixed = mixdown({ voice, shots: fire, music, seconds, volumes }), { loudness, peak, words: heard } = measure(mixed, words), volume = 10 ** (mixed.gains.voice / 20);
+  const mixed = mixdown({ voice, shots: fire, music, seconds, volumes, hits: killing(shots, kills) }), { loudness, peak, words: heard } = measure(mixed, words), volume = 10 ** (mixed.gains.voice / 20);
   // A narration full of wild peaks is the only one that may change by more than its volume.
   if (!mixed.limited.voice) checkVoice(voice, mixed.voice, volume);
   return {

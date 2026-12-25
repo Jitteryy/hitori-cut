@@ -19,6 +19,9 @@ const ENOUGH = 3;
 /** More cells than this in one direction are a line across the picture, so many side by side are a bar. */
 const LONG = 14, BAR = 6;
 
+/** Marks that are remembered of one look. */
+const MOST = 8;
+
 type Group = { left: number; right: number; size: number };
 /** The longest level run of these cells, when there is one. */
 function level(cells: readonly number[], columns: number): Group {
@@ -32,7 +35,7 @@ function level(cells: readonly number[], columns: number): Group {
   }
   return best;
 }
-export type Seen = { time: number; /** Share of the height between the middle and the mark that is nearest to it: below zero on the left. Absent without a mark. */ x?: number; /** Marks inside of what a phone shows. */ inside: boolean };
+export type Seen = { time: number; /** Share of the height between the middle and the mark that is nearest to it: below zero on the left. Absent without a mark. */ x?: number; /** Marks inside of what a phone shows. */ inside: boolean; /** Every mark, the nearest first. */ all?: number[] };
 export function createSight(width: number, height: number) {
   const scale = ROWS / height, whole = { width: Math.round(width * scale), height: ROWS }, half = Math.min(whole.width / 2, Math.round(ROWS * REACH));
   const columns = Math.floor(half * 2 / CELL), rows = Math.floor(ROWS * (TO - FROM) / CELL), w = columns * CELL, h = rows * CELL, crop = { x: Math.round((whole.width - w) / 2), y: Math.round(ROWS * FROM), width: w, height: h };
@@ -81,15 +84,15 @@ export function createSight(width: number, height: number) {
           if (group.size >= ENOUGH) groups.push(group);
         }
         if (!groups.length) return { time, inside: false };
-        const place = (g: { left: number; right: number }) => ((g.left + g.right) / 2 - middle) * CELL / ROWS, x = groups.map(place).reduce((a, b) => Math.abs(b) < Math.abs(a) ? b : a);
-        return { time, x: Math.round(x * 1000) / 1000, inside: groups.some(g => Math.abs((g.left + g.right) / 2 - middle) < near) };
+        const place = (g: { left: number; right: number }) => ((g.left + g.right) / 2 - middle) * CELL / ROWS, all = groups.map(g => Math.round(place(g) * 1000) / 1000).sort((a, b) => Math.abs(a) - Math.abs(b)).slice(0, MOST);
+        return { time, x: all[0], all, inside: groups.some(g => Math.abs((g.left + g.right) / 2 - middle) < near) };
       });
     },
   };
 }
 
 /** The enemy is looked for so long before a result; a mark may be hidden by smoke or a wall for a moment. */
-const BACK = 6, LATE = 1.2, GAP = .45, STEADY = .6;
+const BACK = 6, LATE = 1.2, GAP = .45, STEADY = .6, GONE = .55;
 /** With marks before fewer of the results than this the cheat of this recording draws in a way that is not known here. */
 const KNOWN = .5;
 const hundredths = (v: number) => Math.round(v * 100) / 100;
@@ -106,6 +109,9 @@ export function withSeen(events: readonly FightEvent[], looks: readonly Seen[]):
     for (const last = at; at >= 0 && (at === last || before[at + 1] - before[at] <= GAP); at--) if ((last - at + 1) / ((before[last] - before[at]) * SIGHTS + 1) >= STEADY && (at === last || before[at + 1] - before[at] <= 1.6 / SIGHTS)) first = at;
     const seen = Math.max(0, hundredths(e.result - before[first])), gaps: [number, number][] = [];
     for (let i = first + 1; i < before.length; i++) if (before[i] - before[i - 1] > 2.5 / SIGHTS) gaps.push([hundredths(e.result - before[i] + .05), hundredths(e.result - before[i - 1])]);
+    // Gone before he falls: he bleeds out behind a wall, or fell to somebody outside of the picture.
+    const late = hundredths(e.result - before[before.length - 1]);
+    if (late > GONE) gaps.push([0, late]);
     return { seen, ...(gaps.length ? { gaps } : {}) };
   });
   const own = found.filter(v => v !== undefined);

@@ -7,7 +7,7 @@ export type Stereo = readonly [Float32Array, Float32Array];
 export type Span = { start: number; end: number };
 /** 1 is the automatic balance, 0 is off, 2 is twice as loud. */
 export type Volumes = { voice: number; shots: number; music: number };
-export type MixInput = { voice: Stereo; shots: Stereo | null; music: Stereo | null; /** Length of the reel in seconds. */ seconds: number; volumes?: Partial<Volumes>; /** Only for tuning and tests. */ target?: Partial<Target> };
+export type MixInput = { voice: Stereo; shots: Stereo | null; music: Stereo | null; /** Length of the reel in seconds. */ seconds: number; volumes?: Partial<Volumes>; /** Shots that brought somebody down, in seconds: these are felt. */ hits?: readonly number[]; /** Only for tuning and tests. */ target?: Partial<Target> };
 export type MixResult = { mix: Stereo; voice: Stereo; shots: Stereo; music: Stereo; /** Gains that were chosen, in decibels. */ gains: { voice: number; shots: number; music: number }; /** Deepest and average work of the limiter, in decibels. The narration is never limited unless it is too peaky by itself. */ limited: { most: number; average: number; voice: number; /** Factor for every sample of the shots and the tune. */ curve: Float32Array } };
 
 export const RATE = 48000;
@@ -27,6 +27,9 @@ export const TARGET: Readonly<Target> = {
   /** And of the shots all together, over an eighth of a second. */
   clearOfBurst: 6,
 };
+
+/** A shot that brings somebody down, against the others: louder, deeper, and how far the tune rises after it, in decibels. */
+const HIT = 3.5, PUSH = 5, RISE = 4;
 
 const clamp = (v: number, low: number, high: number) => v < low ? low : v > high ? high : v;
 const toDb = (power: number) => 10 * Math.log10(power + 1e-12), gainOf = (db: number) => 10 ** (db / 20);
@@ -205,7 +208,7 @@ function makeRoom(voice: Stereo, rest: Stereo[], ceiling: number): { most: numbe
 }
 
 // ---------------------------------------------------------------- the mix
-export function mixdown({ voice: speech, shots: fire, music: tune, seconds, volumes, target: changed }: MixInput): MixResult {
+export function mixdown({ voice: speech, shots: fire, music: tune, seconds, volumes, hits = [], target: changed }: MixInput): MixResult {
   const target = { ...TARGET, ...changed };
   const length = Math.round(seconds * RATE), volume = { voice: 1, shots: 1, music: 1, ...volumes };
   for (const v of Object.values(volume)) if (!(v >= 0 && v <= 4)) throw new Error('Громкость дорожки должна быть от 0 до 4.');
@@ -233,6 +236,10 @@ export function mixdown({ voice: speech, shots: fire, music: tune, seconds, volu
   const consonants = Float32Array.from(syllable, (p, i) => Math.max(p, around[i] * .05));
   const body = average(heard.map(p => p * voiceScale * voiceScale), 60), carried = average(highest(body, 90, 90), 60);
 
+  // 0..1 at a shot that brings somebody down, and for a moment after it: there the shot is heavier and the tune comes up.
+  const struck = new Float32Array(frames), after = new Float32Array(frames);
+  for (const hit of hits) for (let i = Math.max(0, Math.round(hit * 1000) - 6), from = i; i < Math.min(frames, from + 900); i++) { struck[i] = Math.max(struck[i], Math.min(1, (i - from) / 4, Math.exp(-(i - from - 90) / 80))); after[i] = Math.max(after[i], clamp((i - from - 110) / 60, 0, 1) * Math.min(1, Math.exp(-(i - from - 450) / 160))); }
+
   // ---- shots
   const shots = fitted(volume.shots > 0 ? fire : null, length);
   let shotsGain = 0;
@@ -258,7 +265,9 @@ export function mixdown({ voice: speech, shots: fire, music: tune, seconds, volu
     const second = reference - shotLoudness(weighted(shots));
     for (const c of shots) for (let i = 0; i < length; i++) c[i] *= gainOf(second);
     shotsGain = first + second;
-    const place = Float32Array.from(speaking, a => given.shots + target.shots + (target.shotsUnder - target.shots) * a);
+    const place = Float32Array.from(speaking, (a, i) => given.shots + target.shots + (target.shotsUnder - target.shots) * a + HIT * struck[i]);
+    // The push in the chest: the narration has nothing down there.
+    if (hits.length) for (const c of shots) lower(c, bassPart(c), struck.map(v => v * PUSH));
     // First a hollow in the band of the consonants, the low push and the air stay.
     const held = Float32Array.from(consonants, (p, i) => Math.max(p, around[i] * .1)), distance = clear(target.clearOfShots, given.shots), closeness = clear(target.clearOfBurst, given.shots);
     for (const c of shots) apply(c, place);
@@ -272,7 +281,7 @@ export function mixdown({ voice: speech, shots: fire, music: tune, seconds, volu
     // A long burst is a wall of noise, there the whole track gives way as well.
     const wall = average(weighted(shots), 120);
     const yielding = average(follow(Float32Array.from(wall, (p, i) => speaking[i] * clamp(toDb(Math.max(body[i], carried[i] * .16)) - closeness - toDb(p), -10, 0)), 60, 10), 9);
-    for (let i = 0; i < frames; i++) yielding[i] *= 1 - .4 * strike[i];
+    for (let i = 0; i < frames; i++) yielding[i] *= 1 - Math.max(.4 * strike[i], .6 * struck[i]);
     for (const c of shots) apply(c, average(yielding, 3));
   }
 
@@ -290,7 +299,7 @@ export function mixdown({ voice: speech, shots: fire, music: tune, seconds, volu
     run(middle, design('high', 32, .7));
     // Every shot pushes the tune down for a moment: 8 ms ahead, 30 ms held, back in 110.
     const blow = hasShots ? follow(average(highest(Float32Array.from(power(shots), p => clamp((toDb(p) - reference + 9) / 9, 0, 1)), 30, 8), 7), 0, 110) : new Float32Array(frames);
-    const place = Float32Array.from(speaking, (a, i) => given.music + target.musicOpen + (target.music - target.musicOpen) * a - blow[i] * 4);
+    const place = Float32Array.from(speaking, (a, i) => given.music + target.musicOpen + (target.music - target.musicOpen) * a - blow[i] * 4 + RISE * after[i] * (1 - .6 * a));
     const band = average(power([middle, side], ...CONSONANTS), 60);
     const guard = follow(Float32Array.from(band, (p, i) => speaking[i] * (-2 + clamp(toDb(consonants[i]) - clear(target.clearOfMusic, given.music) - toDb(2 * p) - place[i] + 2, -16, 0))), 120, 25);
     const smooth = average(guard, 25);

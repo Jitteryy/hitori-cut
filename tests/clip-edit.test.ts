@@ -111,3 +111,8 @@ test('100 pieces is the shared cap, repeated splits do not accumulate drift',()=
   assert.equal(trimIssue(clips,78),'');
   assert.equal(validateEditedVideo(source,clips),null);
 });
+test('pieces that are played in one go keep the kills of all of them',()=>{
+  const piece=(id:string,start:number,kills?:number[])=>({id,sourceId:'a',start,duration:4,score:1,reason:'manual' as const,...(kills?{kills}:{})});
+  assert.deepEqual(continuousFootage([piece('1',10,[12]),piece('2',14,[15,17]),piece('3',18),piece('4',22,[12,23])]).map(clip=>[clip.duration,clip.kills]),[[16,[12,15,17,23]]]);
+  assert.equal('kills' in continuousFootage([piece('1',10),piece('2',14)])[0],false);assert.deepEqual(continuousFootage([piece('1',10),piece('2',14,[15])])[0].kills,[15]);
+});

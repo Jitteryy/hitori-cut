@@ -95,8 +95,9 @@ export function buildSimpleAudioFilter(input: { duration: number; originalChanne
   const filters: string[] = [], labels: string[] = [];
   const add = (index: number, count: number, volume: number, start: number, label: string) => {
     const upmix = count === 1 && channels === 2 ? ',pan=stereo|c0=c0|c1=c0' : '';
-    filters.push(`[${index}:a:0]atrim=start=${start.toFixed(6)}:duration=${duration},asetpts=PTS-STARTPTS,` +
-      `aformat=sample_fmts=fltp:sample_rates=${input.sampleRate}${upmix},volume=${volume}:precision=float,` +
+    // Sound that begins later than its picture waits in silence for its own time instead of moving to the start.
+    filters.push(`[${index}:a:0]atrim=start=${start.toFixed(6)}:duration=${duration},asetpts=PTS-${start.toFixed(6)}/TB,` +
+      `aresample=${input.sampleRate}:async=1:first_pts=0,aformat=sample_fmts=fltp:sample_rates=${input.sampleRate}${upmix},volume=${volume}:precision=float,` +
       `apad,atrim=duration=${duration}[${label}]`);
     labels.push(`[${label}]`);
   };

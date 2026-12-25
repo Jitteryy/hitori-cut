@@ -48,3 +48,6 @@ test('actionable hints distinguish memory, unsupported file reads and output val
   assert.match(exportErrorHint('Full output video track verification failed; no partial result')!,/Неполный/);
   assert.equal(exportErrorHint('Автор ограничил доступ к видео'),null);
 });
+test('a damaged recording is named as damaged and never in the words of the decoder',()=>{
+  for(const raw of ['Decoder error. (Unable to determine size of bitstream buffer.)',"Could not inspect the recording's audio (exit 1). Try a standard MP4, MOV, or WebM file. Conversion failed!"])assert.match(exportErrorHint(raw)!,/Запись повреждена.*с запасом/);
+});

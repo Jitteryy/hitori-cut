@@ -225,6 +225,14 @@ test('used clips whose files are gone do not stand in the way of the others',asy
   const offline=world(scans,{download:async()=>{throw new TypeError('network');}});offline.runner.markUsed(ids.map(i=>'https://www.kuaishou.com/short-video/'+i).join(' '));
   assert.equal(await offline.runner.again(),false);assert.deepEqual(offline.memory().unsuitable,[]);
 });
+test('a part of the site that did not load ends the search among used clips at the first of them',async()=>{
+  const scans=spread(7),marks=Object.keys(scans).map(i=>'https://www.kuaishou.com/short-video/'+i).join(' ');
+  for(const change of [{scan:lost},{inspect:lost}] as Partial<Deps>[]){
+    const w=world(scans,change);w.runner.markUsed(marks);
+    assert.equal(await w.runner.again(),false);assert.deepEqual([w.runner.get().problem?.kind,w.runner.get().problem?.text],['codec',LOST]);
+    assert.equal(w.log.filter(l=>l.startsWith('download')).length,1,w.log.join());assert.deepEqual(w.memory().unsuitable,[]);
+  }
+});
 test('of the used clips of one author every one gets its turn, not only the best three',async()=>{
   const scans=spread(6),ids=Object.keys(scans),w=world(scans,{library:async()=>ids.map((id,i)=>clip(id,{author:'один',clarity:1-i*.02}))});
   w.runner.markUsed(ids.map(i=>'https://www.kuaishou.com/short-video/'+i).join(' '));

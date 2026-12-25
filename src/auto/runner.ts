@@ -563,7 +563,9 @@ export function createRunner(deps: Deps) {
         try { const file = await deps.download(clip, signal, (_text, progress) => step('download', `${where}: скачиваю`, progress ?? null)); received = true; found = await analyse(file, clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу другие киллы`, known.get(clip.id)); }
         catch (error) {
           if (signal.aborted) throw error;
-          if (error instanceof ScanProblem) { if (error.kind !== 'browser') note(clip, error.kind === 'codec' ? 'codec' : 'file'); continue; }
+          // Not a word about the clip: the next one would be downloaded for nothing as well.
+          if (error instanceof ScanProblem && error.kind === 'browser') throw new Stop({ kind: 'codec', text: error.message });
+          if (error instanceof ScanProblem) { note(clip, error.kind === 'codec' ? 'codec' : 'file'); continue; }
           // A clip whose file is gone waits as in the search, or it would stand in the way of the others at every press. A dead connection is not its fault.
           if (!(error instanceof TypeError)) note(clip, received ? 'file' : 'busy');
           if (++silent >= 4) break;

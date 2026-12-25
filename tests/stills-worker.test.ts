@@ -48,10 +48,20 @@ test('a loading picture with a single key frame is found', async () => {
   // Two key frames in it were enough before, and hardly any in the whole recording.
   near(await stills(await recording(58, [0, 8, 16, 20, 24, 26, 34, 42, 50]), loading), loading); near(await stills(await recording(58, [0, 30]), loading), loading);
 });
+test('the key frame may come anywhere in a loading picture, or right behind another one', async () => {
+  // Regular key frames: the only one stands near the end of the picture, or near its beginning.
+  for (const loading of [[{ start: 13, end: 22.5 }], [{ start: 18, end: 25 }]]) near(await stills(await recording(58, [0, 10, 20, 30, 40, 50]), loading), loading);
+  const after = [{ start: 20, end: 26 }]; near(await stills(await recording(58, [0, 9.5, 19.5, 20, 30, 40, 50]), after), after);
+});
+test('a recording with hardly any key frames is opened once from the beginning to the end', async () => {
+  const pauses = Array.from({ length: 9 }, (_, i) => ({ start: 6 + i * 12, end: 7 + i * 12 })), loading = { start: 61, end: 65 };
+  near(await stills(await recording(120, [0]), [...pauses.filter(p => p.start !== 66), loading]), [loading]); assert.ok(decoded < 1300, `${decoded} pictures of 1200`);
+});
 test('a game that never stands still costs little more than its key frames', async () => {
   assert.deepEqual(await stills(await recording(60, [0, 8, 16, 24, 32, 40, 48, 56]), []), []); assert.ok(decoded < 100, `${decoded} pictures of 600`);
   // A second without a move at every key frame is no loading picture, and it is not looked at for long.
-  const pauses = [0, 8, 16, 24, 32, 40, 48, 56]; assert.deepEqual(await stills(await recording(60, pauses), pauses.map(start => ({ start, end: start + 1 }))), []); assert.ok(decoded < 500, `${decoded} pictures of 600`);
+  const pauses = [0, 8, 16, 24, 32, 40, 48, 56]; assert.deepEqual(await stills(await recording(60, pauses), pauses.map(start => ({ start, end: start + 1 }))), []); assert.ok(decoded < 300, `${decoded} pictures of 600`);
+  const rests = pauses.map(start => ({ start, end: start + 2.2 })); assert.deepEqual(await stills(await recording(60, pauses), rests), []); assert.ok(decoded < 900, `${decoded} pictures of 600`);
   // With a key frame every two seconds a picture that stays has several of them, and nothing else is opened.
   assert.deepEqual(await stills(await recording(60, Array.from({ length: 30 }, (_, i) => i * 2)), []), []); assert.ok(decoded < 60, `${decoded} pictures of 600`);
 });

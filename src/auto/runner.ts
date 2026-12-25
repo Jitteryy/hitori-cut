@@ -492,7 +492,8 @@ export function createRunner(deps: Deps) {
         try { found = await analyse(file, clip, signal, (text, progress) => step('scan', text, progress), `${where}: ищу бои`, known.get(clip.id)); }
         catch (error) {
           if (signal.aborted) throw error;
-          if (error instanceof ScanProblem && error.kind === 'browser') throw new Stop({ kind: 'codec', text: error.message });
+          // What is missing on the page is no reason to throw away a clip that was looked at already.
+          if (error instanceof ScanProblem && error.kind === 'browser') { if (good.length) break; throw new Stop({ kind: 'codec', text: error.message }); }
           if (error instanceof ScanProblem && error.kind === 'codec') { count.codec++; note({ id: clip.id, at: deps.now(), why: 'codec' }); }
           else { count.file++; note({ id: clip.id, at: deps.now(), why: 'file' }); }
           continue;
@@ -503,7 +504,9 @@ export function createRunner(deps: Deps) {
         found = planned.found;
         if (edits) {
           if (crisp(found.scan)) step('scan', `${where}: проверяю, нет ли чужих надписей`);
-          const { edits: list, names } = crisp(found.scan) ? await cleanest([found], edits, signal) : { edits, names: undefined }, clear = crisp(found.scan, names);
+          let looked: { edits: AutoEdit[]; names?: Names } = { edits };
+          if (crisp(found.scan)) try { looked = await cleanest([found], edits, signal); } catch (error) { if (error instanceof Stop && good.length) break; throw error; }
+          const { edits: list, names } = looked, clear = crisp(found.scan, names);
           if (!clear) note({ id: clip.id, at: deps.now(), why: 'poor' });
           good.push({ material: [found], edits: list, names, crisp: clear, value: worth(list[0], found.scan, clip, names) });
           good.sort((a, b) => Number(b.crisp) - Number(a.crisp) || b.value - a.value);

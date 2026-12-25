@@ -61,6 +61,9 @@ function storageError(action: 'read' | 'write' | 'remove', error: unknown): Erro
 
 /** No I/O on creation. Pass null to model unavailable storage in tests. */
 export function createDraftStorage(storage?: DraftStorage | null) {
+  // What this tab stored last: the whole text, and the montage in it.
+  let stored = '', montage = '';
+
   function access<T>(action: 'read' | 'write' | 'remove', run: (target: DraftStorage) => T): T {
     try {
       // Resolve lazily: accessing localStorage itself can throw in private/restricted contexts.
@@ -103,17 +106,22 @@ export function createDraftStorage(storage?: DraftStorage | null) {
     checkSoundId(soundId);
     const text = JSON.stringify({ version: 1, project, soundId, savedAt: Date.now(), linked:validLink(linked) });
     checkSize(text);
+    const mine = JSON.stringify([project, soundId]);
     // Do not silently replace corrupted/recoverable data during autosave.
     // The caller must offer an explicit removeDraft action before starting over.
     const existing = access('read', target => target.getItem(DRAFT_STORAGE_KEY));
     if (existing !== null) {
-      try { decodeDraft(existing); }
+      let other: EditorDraft;
+      try { other = decodeDraft(existing); }
       catch {
         throw new Error('Предыдущий черновик повреждён или несовместим. Он не перезаписан. Удалите его явно, чтобы сохранить новый.');
       }
+      // Every tab writes once more when it is closed. An old one with nothing new leaves the work that went on with the same recordings in another tab.
+      if (existing !== stored && mine === montage && !other.linked?.unchanged && project.sources.every(({ id }) => other.project.sources.some(source => source.id === id))) return;
     }
     // localStorage.setItem is atomic: never remove an existing value before writing.
     access('write', target => target.setItem(DRAFT_STORAGE_KEY, text));
+    stored = text; montage = mine;
   }
 
   function removeDraft(): void {

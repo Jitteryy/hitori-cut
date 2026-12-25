@@ -70,11 +70,15 @@ function faded(light: readonly number[], dies: (seconds: number) => boolean): nu
   while (n < FADE && light[n] < usual) n++;
   return n && n < FADE && !dies(n * LIGHT_STEP) ? n * LIGHT_STEP : 0;
 }
+/** A change of the whole picture this early ends the clip's own cover. */
+const COVER = .5;
 /** What is left of a recording without its loading pictures, black moments and empty ends. */
 function shown({ scan, still = [] }: Material): Range[] {
   const own = scan.events.filter(e => e.own).map(e => e.result), full = Math.floor(scan.duration / LIGHT_STEP), rest = scan.duration - full * LIGHT_STEP;
   const into = faded(scan.light, s => own.some(t => t < s + 1)), out = faded(scan.light.slice(0, full).reverse(), s => own.some(t => t > scan.duration - rest - s - .4));
-  let left: Range[] = [{ start: into, end: scan.duration - (out ? rest + out : .05) }];
+  // Some clips open on their own cover: a few frames with a big title, then the whole picture changes.
+  const cover = scan.jumps.filter(j => j < COVER).pop();
+  let left: Range[] = [{ start: Math.max(into, cover === undefined ? 0 : cover + .04), end: scan.duration - (out ? rest + out : .05) }];
   const dark: Range[] = scan.light.flatMap((level, i) => level < 10 ? [{ start: i * LIGHT_STEP, end: (i + 1) * LIGHT_STEP }] : []);
   // A still picture is found to half a second; where the whole picture changes at once is known to the frame.
   const near = (time: number, back: number, on: number) => scan.jumps.filter(j => j > time - back && j < time + on);

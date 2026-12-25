@@ -195,4 +195,6 @@ test('a clip that comes out of black and goes back into it is shown without both
   // Dark for longer than a fade, only a little darker, or with a kill in it: nothing goes.
   assert.deepEqual(ends(fade([...level(20, 30), ...level(100)])), [0, 59.95]); assert.deepEqual(ends(fade([80, 80, ...level(118)])), [0, 59.95]);
   assert.equal(ends(fade([2, 30, ...level(118)], { events: [event(1.5), event(40)] }))[0], 0);
+  // A clip's own cover goes, a later cut of the picture stays.
+  assert.equal(ends(fade(level(120), { jumps: [.13] }))[0].toFixed(2), '0.17'); assert.equal(ends(fade(level(120), { jumps: [.9] }))[0], 0);
 });

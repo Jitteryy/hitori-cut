@@ -28,7 +28,7 @@ onmessage = async ({ data: { file, pieces, wide } }: MessageEvent<{ file: File; 
         if (!look) names.piece();
         if (!sample) continue;
         try {
-          if (!wide && look % SPARSE === 1) { sample.draw(whole, 0, 0, width, height, 0, 0, WHOLE.width, WHOLE.height); const { data } = whole.getImageData(0, 0, WHOLE.width, WHOLE.height); looks.push(greyOf(data)); if (!places.length) countLight(scene(data, WHOLE), piece); }
+          if (look % SPARSE === 1) { sample.draw(whole, 0, 0, width, height, 0, 0, WHOLE.width, WHOLE.height); const { data } = whole.getImageData(0, 0, WHOLE.width, WHOLE.height); looks.push(greyOf(data)); if (!places.length) countLight(scene(data, WHOLE), piece); }
           for (const [i, place] of places.entries()) { sample.draw(canvas, place.x, 0, place.width, height, 0, 0, WINDOW.width, WINDOW.height); const { data } = canvas.getImageData(0, 0, WINDOW.width, WINDOW.height); names.add(data, i); if (!wide && !i) countLight(scene(data, WINDOW), piece); }
         } finally { sample.close(); }
         const now = performance.now();
@@ -37,6 +37,6 @@ onmessage = async ({ data: { file, pieces, wide } }: MessageEvent<{ file: File; 
       if (!wide) for (const [i, { start }] of order.entries()) { const grade = gradeOf(counts[i]); if (grade) light.push({ start, grade }); }
     }
     const { top, bottom } = blackBorders(looks, WHOLE.width, WHOLE.height), found = names.finish({ top, bottom }), whole = (list?: Area[]) => list?.map(({ left, right, ...rest }) => { const n = Math.floor(left / 2), { x, width: wide } = places[n], at = (v: number) => (x + (v - n * 2) * wide) / width; return { left: at(left), right: at(right), ...rest }; }), stays = whole(found.stays), covers = whole(found.covers);
-    post({ names: covering({ ...found, ...(stays ? { stays } : {}), ...(covers ? { covers } : {}), ...(top || bottom ? { bars: { top, bottom } } : {}), ...(light.length ? { light } : {}) }) });
+    post({ names: covering({ ...found, ...(stays ? { stays } : {}), ...(covers ? { covers } : {}), ...(!wide && (top || bottom) ? { bars: { top, bottom } } : {}), ...(light.length ? { light } : {}) }) });
   } catch (error) { post({ problem: error instanceof Error ? error.message : String(error) }); } finally { input.dispose(); }
 };

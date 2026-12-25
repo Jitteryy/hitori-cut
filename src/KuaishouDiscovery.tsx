@@ -41,6 +41,8 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
   const [feed,setFeed]=useState<Slot[]>([]),[shortOnly,setShortOnly]=useState(false);
   const [sound,setSound]=useState(storedSound),[playing,setPlaying]=useState(true);
   const [broken,setBroken]=useState<ReadonlySet<string>>(new Set()),[stalled,setStalled]=useState(false);
+  // A player that has given up does not try again by itself: another try gets another player.
+  const [tries,setTries]=useState(0);
   const [undo,setUndo]=useState<{clip:Clip;from:ReviewQueue;message:string}|null>(null),[notice,setNotice]=useState(''),[failure,setFailure]=useState('');
   const [transfer,setTransfer]=useState<{message:string;canStop:boolean;progress?:number}|null>(null);
   const [seen]=useState(seenClips),failures=useRef(0),busy=useRef(false),selected=useRef<HTMLButtonElement>(null);
@@ -147,7 +149,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
     if(++failures.current>=4||navigator.onLine===false){setStalled(true);return;}
     setBroken(old=>new Set(old).add(clip.id));
   }
-  function retry(){failures.current=0;setStalled(false);setBroken(new Set());setRound(n=>n+1);}
+  function retry(){failures.current=0;setStalled(false);setTries(n=>n+1);setBroken(new Set());setRound(n=>n+1);}
   function toggleSound(){
     setSound(!sound);
     try{localStorage.setItem(SOUND,sound?'off':'on');}catch{/* Session only. */}
@@ -184,7 +186,7 @@ export default function KuaishouDiscovery({active,visible,disabled,onQueue,onAut
   function slide(slot:Slot,i:number){
     const {clip}=slot,now=i===place;
     return <section className="feed-slide" key={slot.key} inert={!now} aria-label={now?`Ролик ${place+1}`:undefined}>
-      <div className="feed-view">{open?<ClipPlayer clip={clip} current={now} sound={sound} playing={playing&&!transfer&&!stalled} onPlaying={setPlaying} onMuted={()=>setSound(false)} onVideo={follow}
+      <div className="feed-view">{open?<ClipPlayer key={tries} clip={clip} current={now} sound={sound} playing={playing&&!transfer&&!stalled} onPlaying={setPlaying} onMuted={()=>setSound(false)} onVideo={follow}
         onStart={()=>{failures.current=0;setStarted(true);}} onBroken={()=>lose(clip)}/>:<div className="feed-frame" style={{'--ratio':clip.ratio} as CSSProperties}/>}</div>
       <p className="feed-about" dir="auto"><b>{sight(clip)}</b>{clip.author&&<strong>{clip.author}</strong>} {clip.title}</p>
     </section>;

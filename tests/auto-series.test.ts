@@ -43,15 +43,33 @@ test('one press makes several reels, each from another clip and with another nar
   assert.deepEqual(jobs.slice(1,-1).filter(on=>!on),[],'nobody else gets the coder between two reels');
   assert.equal(w.delivered.length,3);assert.match(w.delivered[0][0],/\.mp4$/);assert.match(w.delivered[0][1],/^Название:\n.+\n\nОписание, копируй целиком:\n[^]+#/);
 });
-test('when the fresh clips are over the series goes on with the ones that rested longest, always under another narration',async()=>{
-  const w=world(fights(3));
-  assert.equal(await w.runner.series(9),9);
-  const reels=w.reels(),{series,problem}=w.runner.get();
-  assert.equal(problem,null);assert.equal(series?.reused,true);
-  assert.equal(new Set(reels.slice(0,3).map(r=>r.clips[0])).size,3);
-  assert.ok(reels.every((r,i)=>!i||r.voice!==reels[i-1].voice&&r.clips[0]!==reels[i-1].clips[0]),reels.map(r=>r.clips[0]+' '+r.voice!.slice(6,7)).join(', '));
-  // The same voice over the same scenes comes at the very end or never.
-  assert.ok(new Set(reels.map(r=>r.signature)).size>=6);
+test('finite, unlimited and resumed series stop without recycling a source, even under a different narration',async()=>{
+  for(const total of [9,0]){
+    const scans=fights(3),w=world(scans);
+    assert.equal(await w.runner.series(total),3);
+    const {series,problem}=w.runner.get();
+    assert.deepEqual([series?.running,problem?.kind,problem?.offer],[false,'empty',undefined]);
+    assert.match(problem!.text,/Собрано: 3.*не повторять/);
+    const made=w.reels().map(r=>r.id);
+    assert.equal(await w.runner.series(total,made),3);
+    assert.equal(w.delivered.length,3);
+    Object.assign(scans,fights(4));
+    assert.equal(await w.runner.series(total,made),4);
+    assert.deepEqual(w.reels().flatMap(r=>r.clips).sort(),Object.keys(scans));
+  }
+});
+test('an imported used list and a repost never turn into spare clips for a series',async()=>{
+  const key='3x'+'a'.repeat(13),used=scan([3,8,14,19,25,31,38,47]);
+  const w=world({[key]:used,...fights(1),copy:fights(1).clip0});
+  w.runner.markUsed('https://www.kuaishou.com/short-video/'+key);
+  assert.equal(await w.runner.series(5),1);
+  assert.equal(w.delivered.length,1);assert.ok(!w.reels()[0].clips.includes(key));
+});
+test('a clip marked as used while it is downloading is not rendered',async()=>{
+  const key='3x'+'b'.repeat(13),w=world({[key]:fights(1).clip0},{download:async c=>{
+    w.runner.markUsed(c.url);return new File([c.id],c.id+'.mp4');
+  }});
+  assert.equal(await w.runner.series(3),0);assert.equal(w.delivered.length,0);
 });
 test('one reel is never made from a used clip without a question',async()=>{
   const w=world(fights(2));assert.equal(await w.runner.series(1),1);assert.equal(await w.runner.series(1),1);
@@ -157,11 +175,13 @@ test('an unsaved reel of a stopped series is not called safe',async()=>{
   w.runner.cancel();release();assert.equal(await work,1);
   const {problem,reel,notice}=w.runner.get();assert.ok(reel);assert.equal(problem?.kind,'unsaved');assert.match(problem!.text,/не сохранился.*Архив заполнен/);assert.doesNotMatch(notice,/на месте/);
 });
-test('a short refusal of the feed does not end a series that works with used clips',async()=>{
-  let clock=1_798_000_000_000,until=0;const waits:number[]=[];
-  const w=world(fights(6),{now:()=>clock+=10,wait:async ms=>{waits.push(ms);clock+=ms;},download:async c=>{if(clock<until)throw new Error('Kuaishou больше не отдаёт этот ролик.');return new File([c.id],c.id+'.mp4',{type:'video/mp4',lastModified:c.id.length});}});
-  assert.equal(await w.runner.series(6),6);until=clock+180_000;
-  assert.equal(await w.runner.series(3),3,w.runner.get().problem?.text);assert.ok(waits.length>0&&waits.length<12,waits.join());
+test('a temporary network failure never makes the series fall back to clips used earlier',async()=>{
+  let broken=false;const scans=fights(3),w=world(scans,{library:async()=>{
+    if(broken){broken=false;throw new TypeError('offline');}return Object.keys(scans).map(clip);
+  }});
+  assert.equal(await w.runner.series(3),3);broken=true;Object.assign(scans,fights(5));
+  assert.equal(await w.runner.series(3),2);assert.deepEqual(w.waits,[15000]);
+  assert.deepEqual(w.reels().flatMap(r=>r.clips).sort(),Object.keys(scans));
 });
 test('a clip that breaks the rendering is left aside and the series goes on',async()=>{
   const w=world(fights(3),{render:async request=>{if(request.sources[0].name==='clip0.mp4')throw new Error('Кодек упал');return {blob:new Blob(['mp4']),fileName:'x',width:1080,height:1920,duration:LENGTH} as unknown as ExportResult;}});
@@ -263,6 +283,8 @@ test('a night without a connection does not end a series, a full disk and anothe
   const other=world(fights(3),{claim:async()=>null});assert.equal(await other.runner.series(3),0);assert.match(other.runner.get().problem!.text,/в другой вкладке/);
 });
 test('sixty reels in a row leave nothing behind but the last one',async()=>{
-  const w=world(fights(12));let most=0;w.runner.subscribe(()=>{most=Math.max(most,w.urls.size);});
-  assert.equal(await w.runner.series(60),60);assert.equal(w.urls.size,1);assert.ok(most<=2,`${most} files were held`);assert.equal(w.reels().length,60);assert.equal(w.runner.get().problem,null);
+  // Enough distinct fights for sixty reels, even after similar patterns are skipped.
+  const pool=Object.fromEntries(Array.from({length:75},(_,i)=>['clip'+i,scan(Array.from({length:8},(_,k)=>4+7*k+((i+1)*(k+1)**2%79)/24))]));
+  const w=world(pool,{library:async()=>Object.keys(pool).map(name=>clip(name,0))});let most=0;w.runner.subscribe(()=>{most=Math.max(most,w.urls.size);});
+  assert.equal(await w.runner.series(60),60);assert.equal(w.urls.size,1);assert.ok(most<=2,`${most} files were held`);assert.equal(w.reels().length,60);assert.equal(new Set(w.reels().flatMap(r=>r.clips)).size,60);assert.equal(w.runner.get().problem,null);
 });

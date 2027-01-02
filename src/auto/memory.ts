@@ -27,7 +27,7 @@ export type Memory = {
 };
 export type MemoryStore = Pick<Storage, 'getItem' | 'setItem'>;
 
-const KEY = 'hitori-cut:auto-memory:v1', MAX_REELS = 150, MAX_UNSUITABLE = 400, MAX_USED = 2000;
+const KEY = 'hitori-cut:auto-memory:v1', MAX_REELS = 150, MAX_UNSUITABLE = 400, MAX_ELSEWHERE = 2000;
 const LASTS: Record<Unsuitable['why'], number> = { fights: Infinity, codec: Infinity, file: 86_400_000, busy: 600_000, poor: 0 };
 /** Raise it when clips are refused by other rules: whatever was refused for its fights before gets another chance. */
 const REFUSALS = 3;
@@ -51,15 +51,17 @@ export function readMemory(store: MemoryStore | undefined = siteStore()): Memory
       complaints: COMPLAINTS.filter(c => time(r.at) > time(raw.forgiven) && Array.isArray(r.complaints) && (r.complaints as unknown[]).includes(c)),
     }] : []),
     unsuitable: rows(raw.unsuitable, MAX_UNSUITABLE).flatMap(r => r && text(r.id, 64) && time(r.at) && typeof r.why === 'string' && Object.hasOwn(LASTS, r.why) && (r.why !== 'fights' || raw.refusals === REFUSALS) ? [{ id: text(r.id, 64), at: time(r.at), why: r.why as Unsuitable['why'], ...(time(r.length) ? { length: time(r.length) } : {}) }] : []),
-    used: (rows(raw.used, MAX_USED) as unknown[]).filter((id): id is string => typeof id === 'string' && /^3x[a-z0-9]{13}$/.test(id)),
+    // Only the detailed reel cards expire. Dropping even one ID lets an old source back into a series.
+    used: Array.isArray(raw.used) ? [...new Set(raw.used.filter((id): id is string => typeof id === 'string' && /^3x[a-z0-9]{13}$/.test(id)))] : [],
     ...(Number.isSafeInteger(raw.turn) && raw.turn as number >= 0 ? { turn: raw.turn as number } : {}),
-    ...(raw.elsewhere && typeof raw.elsewhere === 'object' ? { elsewhere: Object.fromEntries(Object.entries(raw.elsewhere).filter(([id, times]) => /^3x[a-z0-9]{13}$/.test(id) && Number.isSafeInteger(times) && times > 0).slice(-MAX_USED)) } : {}),
+    ...(raw.elsewhere && typeof raw.elsewhere === 'object' ? { elsewhere: Object.fromEntries(Object.entries(raw.elsewhere).filter(([id, times]) => /^3x[a-z0-9]{13}$/.test(id) && Number.isSafeInteger(times) && times > 0).slice(-MAX_ELSEWHERE)) } : {}),
     forgiven: 0,
   };
 }
 /** Private browsing may refuse storage. The edit itself must not fail because of that. */
 export function writeMemory(memory: Memory, store: MemoryStore | undefined = siteStore()): boolean {
-  try { store?.setItem(KEY, JSON.stringify({ reels: memory.reels.slice(-MAX_REELS), unsuitable: memory.unsuitable.slice(-MAX_UNSUITABLE), used: memory.used.slice(-MAX_USED), turn: memory.turn, elsewhere: memory.elsewhere, forgiven: memory.forgiven, refusals: REFUSALS })); return true; }
+  if (!store) return false;
+  try { store.setItem(KEY, JSON.stringify({ reels: memory.reels.slice(-MAX_REELS), unsuitable: memory.unsuitable.slice(-MAX_UNSUITABLE), used: memory.used, turn: memory.turn, elsewhere: memory.elsewhere, forgiven: memory.forgiven, refusals: REFUSALS })); return true; }
   catch { return false; }
 }
 

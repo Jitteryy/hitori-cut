@@ -50,7 +50,7 @@ const onlyCopy = (reel: Reel | null): boolean => !!reel && !reel.saved && !reel.
 const SAVE_IT = 'Скачай его и выбери папку для готовых видео, тогда место не кончится.';
 const UNWRITTEN = 'Браузер не записал историю роликов. После перезапуска сайта они пропадут из списка, а клипы могут повториться. Проверь, что сайту разрешено хранить данные.';
 /** One press makes several reels in a row. It stays here after the end, until something else is started. */
-export type SeriesRun = { /** 0 is without an end. */ total: number; /** The finished reels by the IDs of their records, the newest last. */ made: string[]; running: boolean; /** Every fresh clip has been used, so earlier ones come again with other scenes and another narration. */ reused: boolean; /** The disk is nearly full, in words. */ room?: string };
+export type SeriesRun = { /** 0 is without an end. */ total: number; /** The finished reels by the IDs of their records, the newest last. */ made: string[]; running: boolean; /** The disk is nearly full, in words. */ room?: string };
 export type AutoState = { job: Job | null; reel: Reel | null; problem: Problem | null; notice: string; memory: Memory; series: SeriesRun | null };
 
 export type Deps = {
@@ -332,25 +332,25 @@ export function createRunner(deps: Deps) {
   }
   /**
    * An edit that differs from every earlier one of the same clip: only of kills that were not in them, and where these do not fill it, with them first of all. Of a video made elsewhere only the clip is known, and it surely took the best edit.
-   * `loose` is for the time when nothing of that kind is left anywhere: then it differs from the last one of this clip, or at least another narration speaks over it.
+   * Only for a re-edit requested explicitly, never as a fallback during a series.
    */
-  function other(seen: Seen, clip: Clip, { opened, rules }: Setup, loose = false): { edit: AutoEdit; fresh: boolean } | undefined {
-    const before = state.memory.reels.filter(r => r.clips.includes(clip.id)), taken = state.memory.used.includes(clip.id) ? plans([seen], opened.voice, rules, 1)[0] : undefined, past = loose ? before.slice(-1) : before;
+  function other(seen: Seen, clip: Clip, { opened, rules }: Setup): { edit: AutoEdit; fresh: boolean } | undefined {
+    const before = state.memory.reels.filter(r => r.clips.includes(clip.id)), taken = state.memory.used.includes(clip.id) ? plans([seen], opened.voice, rules, 1)[0] : undefined;
     const shown: Shown[] = [...before.flatMap(r => (r.shown ?? pastTimes(r.signature)).map(at => ({ at }))), ...(taken ? results(taken) : [])];
-    const another = (e: AutoEdit) => (loose || !taken || differs(taken.scenes, e.scenes)) && past.every(r => differs(pastScenes(r.signature, e), e.scenes));
+    const another = (e: AutoEdit) => (!taken || differs(taken.scenes, e.scenes)) && before.every(r => differs(pastScenes(r.signature, e), e.scenes));
     const unseen = plans([without(seen, shown.map(s => s.at))], opened.voice, rules, 24).find(e => e.eliminations >= ENOUGH && another(e));
-    const edit = unseen ?? unlike([seen], opened.voice, rules, shown, another) ?? (loose ? plans([seen], opened.voice, rules, 1, shown)[0] : undefined);
+    const edit = unseen ?? unlike([seen], opened.voice, rules, shown, another);
     return edit && { edit, fresh: familiar(edit.scenes.flatMap(s => s.events), shown) <= .5 };
   }
   /** Used clips that can still give another edit: first the strong ones with new kills, and among equals the one whose last use is the longest ago. Where the kills are counted it is clear without a download that nothing else can be made. */
-  async function earlier(library: readonly Clip[], known: ReadonlyMap<string, Facts>, setup: Setup, signal: AbortSignal, loose = false): Promise<Promised[]> {
+  async function earlier(library: readonly Clip[], known: ReadonlyMap<string, Facts>, setup: Setup, signal: AbortSignal): Promise<Promised[]> {
     const last = lastUses(state.memory), failed = failedClips(state.memory, deps.now()), age = (a: Clip, b: Clip) => last.get(a.id)! - last.get(b.id)!;
     // What was shown a few reels ago waits, as long as there is anything else.
     const now = new Set(state.memory.reels.slice(-3).flatMap(r => r.clips)), late = (p: Promised) => Number(now.has(p.clip.id));
     const list: Promised[] = [];
     let enough = 0;
     for (const clip of shortlist(library.filter(c => last.has(c.id)), deps.feedback(), failed, setup.rules, reelSeconds(setup.opened.voice.duration, 30), poorClips(state.memory), Infinity, Infinity).sort((a, b) => Number(now.has(a.id)) - Number(now.has(b.id)) || age(a, b))) {
-      const scan = known.get(clip.id), next = scan && other({ source: { id: clip.id }, scan, clip }, clip, setup, loose);
+      const scan = known.get(clip.id), next = scan && other({ source: { id: clip.id }, scan, clip }, clip, setup);
       if (scan && next) list.push({ clip, level: !crisp(scan, scan.names) ? 0 : strong(next.edit) && next.fresh ? 3 : 2, value: worth(next.edit, scan, clip, scan.names) });
       else if (!scan) list.push({ clip, level: 1, value: 0 });
       if (list[list.length - 1]?.clip === clip && list[list.length - 1].level > 1 && ++enough >= MAX_ORIGINALS) break;
@@ -630,18 +630,21 @@ export function createRunner(deps: Deps) {
       if (fits < 1) throw new Stop({ kind: 'room', text: noRoom(NEED.reel.originals + NEED.reel.video) });
       if (series && state.series) set({ series: { ...state.series, room: roomNote(fits, state.series.total && state.series.total - state.series.made.length) || undefined } });
       const { material, edits, names } = await search(setup, any, startedAt, signal, step);
+      // A list of used sources can be imported while the originals are downloading.
+      const used = usedClips(latest());
+      if (material.some(m => m.clip && used.has(m.clip.id))) throw new Stop({ kind: 'empty', text: 'Эта запись уже попала в другой ролик. Повторять её не буду.' });
       return make(setup, material, edits[0], [], false, startedAt, signal, step, names);
     }, series);
   }
   /** Another edit of a clip that was already used, with other kills and another opening. */
-  function anew(loose = false, series: AbortController | null = null): Promise<boolean> {
+  function anew(): Promise<boolean> {
     const startedAt = deps.now();
     return run('auto', async (signal, step) => {
       const setup = await begin();
-      step('search', series ? 'Свежие бои кончились, беру прошлые' : 'Смотрю прошлые ролики');
+      step('search', 'Смотрю прошлые ролики');
       let library: Clip[], known: ReadonlyMap<string, Facts> = new Map();
       try { [library, known] = await Promise.all([deps.library(signal), deps.known?.(signal) ?? known]); } catch (error) { if (signal.aborted) throw error; throw new Stop(SILENT); }
-      const list = await earlier(library, known, setup, signal, loose);
+      const list = await earlier(library, known, setup, signal);
       let spare: { found: Material; edit: AutoEdit; names: Names } | undefined, silent = 0, received = false;
       const note = (clip: Clip, why: Unsuitable['why']) => remember(memory => addUnsuitable(memory, { id: clip.id, at: deps.now(), why }));
       for (const [i, { clip }] of list.entries()) {
@@ -659,7 +662,7 @@ export function createRunner(deps: Deps) {
           if (++silent >= 4) break;
           continue;
         }
-        const { found: best, result: edit } = either(found, known.get(clip.id), m => other(m, clip, setup, loose)?.edit);
+        const { found: best, result: edit } = either(found, known.get(clip.id), m => other(m, clip, setup)?.edit);
         if (!edit) continue;
         found = best;
         const names = await look([found], edit, signal);
@@ -667,10 +670,10 @@ export function createRunner(deps: Deps) {
         spare ??= { found, edit, names };
       }
       if (spare) return make(setup, [spare.found], spare.edit, [], false, startedAt, signal, step, spare.names);
-      // Those that did not come down a moment ago are only left out for some minutes: a series waits for them and does not end.
+      // A temporary download problem is not proof that there is no alternative edit.
       const { unsuitable } = state.memory, used = lastUses(state.memory), away = failedClips(state.memory, deps.now()), held = unsuitable.some(u => u.why === 'busy' && away.has(u.id) && used.has(u.id));
       throw new Stop(silent || held ? { kind: 'download', text: 'Прошлые ролики не скачались: Kuaishou не отдаёт файлы. Попробуй позже или выбери свой файл.' } : { kind: 'same', text: 'Из прошлых роликов другого монтажа уже не собрать: остальные киллы слабее или повторяются. Загляни позже или смонтируй свой файл.' });
-    }, series);
+    });
   }
 
   /** One reel after another. `total` 0 goes on until the person stops it. What is finished stays finished, whatever happens later. `before` are the reels of the same press that were finished before the page was closed. */
@@ -681,32 +684,25 @@ export function createRunner(deps: Deps) {
     unfit.clear();
     const say = (note: string) => { if (state.job) set({ job: { ...state.job, note, progress: null }, problem: null }); };
     const tell = (patch: Partial<SeriesRun>) => { if (whole === mine) set({ series: { ...state.series!, ...patch } }); };
-    set({ series: { total, made: [...made], running: true, reused: false }, problem: null, notice: '' });
+    set({ series: { total, made: [...made], running: true }, problem: null, notice: '' });
     while (!mine.signal.aborted && (!total || made.length < total)) {
       // New clips come into the feed all the time, so every turn begins with them.
       const aside = unfit.size;
-      let done = await fresh(false, mine), first = state.problem;
-      // Whoever wants one reel decides about used clips. Only several in a row go on with them by themselves.
-      if (total === 1 && first?.offer === 'again' && !mine.signal.aborted) {
+      const done = await fresh(false, mine), first = state.problem;
+      // A new narration may unlock a shorter fresh clip. It never unlocks a used one.
+      if (!done && first?.offer === 'again' && !mine.signal.aborted) {
         unfit.add(speaker);
         // Fresh clips that were too short for this narration may do for a shorter one.
         const { voices } = deps.kit(), spoke = voices.find(v => v.soundId === speaker), left = (v: VoiceKit) => avoidedClips(state.memory, deps.now(), reelSeconds(v.duration, 30)).size;
         if (unfit.size > aside && spoke && speaking(voices).some(v => !unfit.has(v.soundId) && left(v) < left(spoke))) continue;
-        last = first; break;
-      }
-      const over = total !== 1 && !done && (first?.kind === 'empty' || first?.kind === 'fights');
-      if (over && !mine.signal.aborted) {
-        done = await anew(false, mine);
-        // Nothing unseen is left anywhere: the clip that rested longest comes again under another narration.
-        if (!done && !mine.signal.aborted && state.problem?.kind === 'same') done = await anew(true, mine);
-        // That there was nothing to fall back on explains less than why it was needed.
-        if (!done && state.problem?.kind !== 'same') first = state.problem;
+        last = total === 1 ? first : { kind: 'empty', text: `Собрано: ${made.length}${total ? ` из ${total}` : ''}. Новых подходящих записей больше нет. Чтобы не повторять бои, я остановил серию. Добавь новые записи или загляни позже.` };
+        break;
       }
       // A stop during the saving comes too late for this reel: it is finished and counts.
       if (done) {
         const { reel } = state;
         made.push(reel!.id); misses = lost = 0; unfit.clear();
-        tell({ made: [...made], reused: over });
+        tell({ made: [...made] });
         // The next reel would take the place of the only copy.
         if (reel!.saved || reel!.folder || made.length === total) continue;
         last = { kind: 'unsaved', offer: 'drop', text: `Остановился, чтобы не потерять ролик: он не сохранился. ${reel!.saveProblem ?? ''} ${SAVE_IT}` };

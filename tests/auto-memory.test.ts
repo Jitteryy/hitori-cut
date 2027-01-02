@@ -208,6 +208,13 @@ test('a lost narration gives its turn to the next one',async()=>{
   const open=await openKit(kit,load);assert.deepEqual([open.voice.name,open.gone],['вторая',['voice']]);
   await assert.rejects(openKit(kit,async()=>{throw new Error('gone');}),/Озвучек больше нет в браузере: 2/);
 });
+test('a long used list survives a reload including its very first clip',()=>{
+  const disk=store(),ids=Array.from({length:2101},(_,i)=>'3x'+String(i).padStart(13,'0'));
+  const memory=ids.reduce((m,id,i)=>addReel(m,reel(String(i),{clips:[id],at:i+1})),empty);
+  assert.ok(writeMemory(memory,disk));
+  const used=avoidedClips(readMemory(disk));
+  assert.equal(used.size,ids.length);assert.ok(ids.every(id=>used.has(id)));
+});
 test('old records give way, but their clips stay used, and the last use of a clip is known',()=>{
   let memory=addUsed(empty,['elsewhere']);for(let i=0;i<160;i++)memory=addReel(memory,reel(String(i)));
   assert.equal(memory.reels.length,150);assert.ok(memory.used.includes('clip-0'));assert.ok(avoidedClips(memory).has('clip-9'));
